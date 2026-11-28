@@ -28,6 +28,7 @@ class UMaterialInterface;
 class UStaticMesh;
 class UInstancedStaticMeshComponent;
 class UHierarchicalInstancedStaticMeshComponent;
+class AFarcrestBackdrop;
 class ATidewrightWater;
 class ATidewrightRiver;
 namespace otg { struct FGlbMesh; }
@@ -191,6 +192,11 @@ struct FOTGCourseFarLand
 
 	void BuildFarLand();
 	bool BuildRealFarLand();   // (the export's farland.json: real heights and photos; false if it hasn't one)
+	// Distant mountains past it all, a Farcrest backdrop ring (OTGCourseMountains.cpp): CentreM the
+	// ring's middle (the export's frame, metres x / z), RingM its first row out, BaseM the ground's
+	// level it stands on, ReliefM how high the land round it rises over that (picks the mountains)
+	void BuildMountains(const FVector2D& CentreM, double RingM, double BaseM, double ReliefM);
+	TWeakObjectPtr<AFarcrestBackdrop> Mountains;
 };
 
 // The props: cart paths, bridges, buildings (Hearthline houses on their footprints: OTGHouses.cpp)

@@ -112,7 +112,14 @@ MOW_CONTRAST = (0.11, 0.08)
 FRINGE = (0.036, 0.057, 0.015)   # (the cart paths' concrete, as prop_material's)
 ROUGH_SHADE = 0.55        # the ground under the rough's blades: this much of its colour close by,
 ROUGH_SHADE_M = (35, 85)  # back to all of it between these distances (m; the rough's blades: 70-100 m)
-TURF_AMOUNT = 0.88        # how much of the turf colour over the photo's (the rest the photo's own)
+TURF_GRAZE_DARK = 0.72    # the mown turf's colour looking along it at the horizon (the blades' sides and shade)
+TURF_GRAZE_EXP = 2.5      # (how quickly it darkens toward the horizon: Fresnel exponent)
+GROUND_SPECULAR = 0.1     # the ground's specular: under about 0.25 Unreal's climb to a mirror at a low angle fades
+                          # (at 0.5, and still at 0.3, the fairways and greens seen along the ground glared with the sky)
+TURF_AMOUNT_MOWN = 1.0   # the same on the fairways, tees, greens and collars (the photo's lime there read as a bright carpet)
+MOWN_PHOTO_OUT = 0.3      # 'near the mown cuts': all of it out to 1.2 m round them, none by 3 m (distance field units) -
+                          # the photo's share kept out there, and the rough's shade off the first cut's strip
+TURF_AMOUNT = 0.88     # how much of the turf colour over the photo's (the rest the photo's own)
 WET_BANK = (0.4, 0.55)   # the ground darkens towards the water from 0.6 m out (mask 0.4), to this much at the edge
 EDGE_SOFT_M = 0.3         # how wide the blend is at the edge of each surface
 TREE_CULL_CM = (90000, 130000)   # trees fade out between 900 and 1300 m
@@ -772,6 +779,26 @@ def build_ground(land):
         except Exception:
             warn("Mowing stripes skipped:\n" + traceback.format_exc())
     turf = op(unreal.MaterialExpressionMultiply, turf, shade, -800, -400)
+    # Near the mown cuts: 1 on them and out to 1.2 m round them, easing to 0 by 3 m out (the distance
+    # fields: 0.5 on each outline, 0 at 3 m out) - the first cut's strip and the photo's spill past the
+    # outlines (both below)
+    near_mown = None
+    try:
+        near_m, near_out = None, ""
+        for k in ("fairway", "green", "tee", "fringe"):
+            if k in raw:
+                if near_m is None:
+                    near_m, near_out = raw[k], "R"   # (a texture sample: its red)
+                else:
+                    near_m, near_out = op(unreal.MaterialExpressionMax, near_m, raw[k], -1050, -60, near_out, "R"), ""
+        if near_m is not None:
+            near_mown = E(unreal.MaterialExpressionSmoothStep, -950, -60)
+            mel.connect_material_expressions(const(0.0, -1050, -20), "", near_mown, "Min")
+            mel.connect_material_expressions(const(MOWN_PHOTO_OUT, -1050, 20), "", near_mown, "Max")
+            mel.connect_material_expressions(near_m, near_out, near_mown, "Value")
+    except Exception:
+        near_mown = None
+        warn("Near the mown cuts skipped:" + chr(10) + traceback.format_exc())
     # (the ground under the rough's blades, near enough for them to be drawn: in their shade - darker,
     # fading back to the rough's own colour where the blades thin away. Seen between the blades as the
     # same bright green as the far rough, the rough looked thin and painted)
@@ -788,7 +815,13 @@ def build_ground(land):
         rk = E(unreal.MaterialExpressionLinearInterpolate, -950, 7400)
         mel.connect_material_expressions(const(1.0, -1100, 7650), "", rk, "A")
         mel.connect_material_expressions(under, "", rk, "B")
-        mel.connect_material_expressions(m["rough"], "", rk, "Alpha")
+        # (not in the first cut's strip round the mown cuts: its 3 cm blades shade nothing, and the
+        # ground between them drawn in the rough's shade was a dark outline round every green)
+        shaded = m["rough"]
+        if near_mown is not None:
+            shaded = op(unreal.MaterialExpressionMultiply, m["rough"],
+                        op(unreal.MaterialExpressionSubtract, const(1.0, -1150, 7700), near_mown, -1050, 7700), -1000, 7680)
+        mel.connect_material_expressions(shaded, "", rk, "Alpha")
         turf = op(unreal.MaterialExpressionMultiply, turf, rk, -750, -350)
     except Exception:
         warn("Rough's shade under its blades skipped:" + chr(10) + traceback.format_exc())
@@ -821,6 +854,26 @@ def build_ground(land):
         except Exception:
             warn("Roads not painted in the ground:\n" + traceback.format_exc())
     amount = const(TURF_AMOUNT, -800, -100)
+    # (the mown cuts: the turf's colour alone - the photo's greens and fairways are a pale lime, four to
+    # ten times as light as the palette's, so its share made most of how light they read and the
+    # palette hardly moved them. The photo's light and shade still comes through: shade, above)
+    try:
+        mown_all = mown
+        if "fringe" in m:
+            mown_all = op(unreal.MaterialExpressionAdd, mown, m["fringe"], -950, -150, "", "")
+        mown01_ = E(unreal.MaterialExpressionSaturate, -850, -150)
+        mel.connect_material_expressions(mown_all, "", mown01_, "")
+        # (and a few metres out round them: the photo's lime spreads past the outlines, and its share of
+        # the rough's colour drew a pale ring round every green - the distance fields, 0 at 3 m out)
+        if near_mown is not None:
+            mown01_ = op(unreal.MaterialExpressionMax, mown01_, near_mown, -800, -100)
+        am = E(unreal.MaterialExpressionLinearInterpolate, -750, -120)
+        mel.connect_material_expressions(amount, "", am, "A")
+        mel.connect_material_expressions(const(TURF_AMOUNT_MOWN, -850, -80), "", am, "B")
+        mel.connect_material_expressions(mown01_, "", am, "Alpha")
+        amount = am
+    except Exception:
+        warn("Mown turf's own colour skipped:\n" + traceback.format_exc())
     if "road" in m:
         # (on a road, the asphalt alone: none of the photo's own green under it)
         ra_ = E(unreal.MaterialExpressionLinearInterpolate, -700, -100)
@@ -970,6 +1023,27 @@ def build_ground(land):
         normal = bed_nrm
     except Exception:
         warn("Stream bed skipped:\n" + traceback.format_exc())
+    # The mown turf seen at a low angle: darker, as real turf is - looking along it you see the blades'
+    # sides and the shade between them, not the lit tops. Drawn as a flat floor it took the sun full
+    # on and read as a bright lime carpet next to the rough's own blades (the green 2.6 times as
+    # light as the rough on screen). TURF_GRAZE_DARK at the horizon, none looking straight down
+    try:
+        fr = E(unreal.MaterialExpressionFresnel, -700, -450)
+        fr.set_editor_property("exponent", TURF_GRAZE_EXP)
+        fr.set_editor_property("base_reflect_fraction", 0.0)
+        cut = mown
+        if "fringe" in m:
+            cut = op(unreal.MaterialExpressionAdd, mown, m["fringe"], -850, -500, "", "")
+        cut01 = E(unreal.MaterialExpressionSaturate, -700, -500)
+        mel.connect_material_expressions(cut, "", cut01, "")
+        graze = op(unreal.MaterialExpressionMultiply, fr, cut01, -550, -450)
+        gd = E(unreal.MaterialExpressionLinearInterpolate, -400, -450)
+        mel.connect_material_expressions(const(1.0, -550, -400), "", gd, "A")
+        mel.connect_material_expressions(const(TURF_GRAZE_DARK, -550, -350), "", gd, "B")
+        mel.connect_material_expressions(graze, "", gd, "Alpha")
+        base = op(unreal.MaterialExpressionMultiply, base, gd, -300, -450)
+    except Exception:
+        warn("Turf grazing shade skipped:\n" + traceback.format_exc())
     # wet: in rain the ground darkens (water in the soil and on the blades) - drying after
     wet = None
     try:
@@ -1013,6 +1087,8 @@ def build_ground(land):
         except Exception:
             warn("Wet sheen skipped:\n" + traceback.format_exc())
     mel.connect_material_property(rough_out, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    # (grass and soil reflect little: GROUND_SPECULAR)
+    mel.connect_material_property(const(GROUND_SPECULAR, -400, 500), "", unreal.MaterialProperty.MP_SPECULAR)
 
     # Turf on the rough and the fairways (and tees): grown a metre past each edge (Unreal places
     # grass by a coarse map, one value a landscape sample), and cut off at the edge itself by the

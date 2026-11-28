@@ -31,5 +31,7 @@ public class OpenTeeGolf : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "Tidewright", "ProceduralMeshComponent" });
 		// (the houses round the course: the Hearthline Homes plugin - OTGHouses.cpp - its houses made static meshes here)
 		PrivateDependencyModuleNames.AddRange(new string[] { "HearthlineHomes", "GeometryCore", "GeometryFramework" });
+		// (the mountains on the horizon: the Farcrest plugin's backdrop ring - OTGCourseMountains.cpp)
+		PrivateDependencyModuleNames.AddRange(new string[] { "Farcrest" });
 	}
 }

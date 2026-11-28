@@ -741,6 +741,24 @@ void AOTGRound::Tick(float Dt)
 				if (Apart < FMath::DegreesToRadians(150.0))
 					Look = Eye + FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(ToBall, ToPin), A).RotateVector(ToBall) * FVector::Dist(Eye, B);
 			}
+			// (a chip or pitch - from within 100 yards of the pin: the camera tilts up after the ball no further
+			// than keeps the foot of the pin in the picture, a little above its bottom edge - never just sky)
+			const FVector PinW = World(Pin());
+			if (FVector::Dist2D(Camera.ShotFrom, PinW) < 100.0 / M_TO_YD * 100.0)
+			{
+				const FVector Eye = Camera.CamPos, D = Look - Eye, Tp = PinW - Eye;
+				const double H = FVector(D.X, D.Y, 0).Size(), Hp = FVector(Tp.X, Tp.Y, 0).Size();
+				FVector2D Vp(16, 9);
+				if (UGameViewportClient* GV = GetWorld()->GetGameViewport()) { GV->GetViewportSize(Vp); if (Vp.X < 1 || Vp.Y < 1) Vp = FVector2D(16, 9); }
+				const double HalfV = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(30.0)) * Vp.Y / Vp.X);   // (60 degrees across)
+				const double Yaw = FMath::Acos(FMath::Clamp(FVector::DotProduct(FVector(D.X, D.Y, 0).GetSafeNormal(), FVector(Tp.X, Tp.Y, 0).GetSafeNormal()), -1.0, 1.0));
+				if (H > 1 && Hp > 1 && Yaw < FMath::DegreesToRadians(35.0))
+				{
+					const double MaxPitch = FMath::Atan2(Tp.Z, Hp) + HalfV - FMath::DegreesToRadians(3.0);
+					if (FMath::Atan2(D.Z, H) > MaxPitch)
+						Look = Eye + FVector(D.X, D.Y, H * FMath::Tan(MaxPitch)).GetSafeNormal() * D.Size();
+				}
+			}
 			Camera.CamLook = Look;
 			Camera.CamLookNow = Look;
 		}

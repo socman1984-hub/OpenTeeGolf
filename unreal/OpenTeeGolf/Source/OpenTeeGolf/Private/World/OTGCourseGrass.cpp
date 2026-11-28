@@ -329,15 +329,15 @@ void FOTGCourseTurf::SetGrassColours(const TArray<otg::FGrassKind>& Kinds)
 // The turf's palette (OTGPalette.h), tunable live
 static TAutoConsoleVariable<float> CVarPalRed(TEXT("OTG.Palette.Red"), 0.55f, TEXT("The turf's hue: red as a share of its green (lower: fresher, bluer; 0.66 was the old olive)"));
 static TAutoConsoleVariable<float> CVarPalBlue(TEXT("OTG.Palette.Blue"), 0.35f, TEXT("The turf's hue: blue as a share of its green"));
-static TAutoConsoleVariable<float> CVarPalGreen(TEXT("OTG.Palette.Green"), 0.08f, TEXT("The greens' lightness (their linear green; their short blades, lit from above, read about 40% lighter than this)"));
-static TAutoConsoleVariable<float> CVarPalFairway(TEXT("OTG.Palette.Fairway"), 0.1f, TEXT("The fairways' and tees' lightness"));
-static TAutoConsoleVariable<float> CVarPalFringe(TEXT("OTG.Palette.Fringe"), 0.095f, TEXT("The collars' lightness"));
+static TAutoConsoleVariable<float> CVarPalGreen(TEXT("OTG.Palette.Green"), 0.1f, TEXT("The greens' lightness (their linear green; their short blades, lit from above, read about 40% lighter than this)"));
+static TAutoConsoleVariable<float> CVarPalFairway(TEXT("OTG.Palette.Fairway"), 0.094f, TEXT("The fairways' and tees' lightness"));
+static TAutoConsoleVariable<float> CVarPalFringe(TEXT("OTG.Palette.Fringe"), 0.088f, TEXT("The collars' lightness"));
 static TAutoConsoleVariable<float> CVarPalRough(TEXT("OTG.Palette.Rough"), 0.085f, TEXT("The rough's (and first cut's) lightness"));
 static TAutoConsoleVariable<float> CVarPalRoughRed(TEXT("OTG.Palette.RoughRed"), 0.88f, TEXT("The rough's blades' red against the palette's (their tips are yellower than the ground they were made for)"));
 static TAutoConsoleVariable<float> CVarPalNative(TEXT("OTG.Palette.Native"), 0.9f, TEXT("The deep rough's ground: x its own straw-green"));
 static TAutoConsoleVariable<float> CVarPalNativeStraw(TEXT("OTG.Palette.NativeStraw"), 0.25f, TEXT("The deep rough: how far from the rough's green to its own straw colour (0..1)"));
 static TAutoConsoleVariable<float> CVarPalMat(TEXT("OTG.Palette.MatLight"), 1.15f, TEXT("Greensward's mats (the deep rough) against our blades in the same colour (their dense blades shade each other: darker)"));
-static TAutoConsoleVariable<float> CVarPalCut1(TEXT("OTG.Palette.FirstCut"), 1.04f, TEXT("The first cut's blades against the rough's colour (a touch lighter: shorter)"));
+static TAutoConsoleVariable<float> CVarPalCut1(TEXT("OTG.Palette.FirstCut"), 0.92f, TEXT("The first cut's blades against the rough's colour (darker: its short blades, lit through from the side, read lighter than their colour - at 1.04 a pale ring round every green)"));
 
 // The ground's colour on every surface: the palette's, turned by the grass designer's colours - the
 // fairways' and greens' looks, and the rough's kind (the ground under its blades the same as they are)

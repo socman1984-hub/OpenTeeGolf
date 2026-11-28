@@ -45,6 +45,8 @@ import unreal
 #   clump_mix: the share of blades in clumps (the rest spread evenly)
 #   patch_cm: a round patch this wide (blades thinning out at its edge, so the patches overlap
 #   without seams)
+MOWN_SPEC = 0.1   # the mown cuts' blades' specular (see cut_material)
+
 TURF_CUTS = {
     # (the mown cuts tile: square patches, patch_cm a side, on an exact grid as dense as that -
     # OTGGrass.cpp's density is 1e4 / patch_cm^2 per 100 m2 - turned by quarter turns, so they cover
@@ -424,7 +426,10 @@ def cut_material(kind, land_size_cm):
     except Exception:
         pass
     mel.connect_material_property(const(cfg.get("rough", 0.58 if cfg.get("cut") else 0.65), -500, 820), "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(const(cfg.get("spec", 0.4), -500, 880), "", unreal.MaterialProperty.MP_SPECULAR)
+    # (the mown cuts' short, flat-lying blades: hardly any - Unreal's specular climbs to a mirror at a
+    # low angle unless it's under about 0.25, and seen along the ground they glared with the sky, a
+    # pale band whatever their colour)
+    mel.connect_material_property(const(cfg.get("spec", MOWN_SPEC if cfg.get("cut") else 0.4), -500, 880), "", unreal.MaterialProperty.MP_SPECULAR)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_loaded_asset(mat)
     return mat

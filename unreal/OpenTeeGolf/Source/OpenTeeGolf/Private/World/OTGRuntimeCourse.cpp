@@ -115,7 +115,8 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 void AOTGRuntimeCourse::EnsureWindCollections(UWorld* W)
 {
 	if (!W) return;
-	for (const TCHAR* Path : { TEXT("/Game/OpenTeeGolf/Game/MPC_Wind.MPC_Wind"), TEXT("/Game/Fab/MaterialParameterCollection/QMPC_GlobalFoliageActor.QMPC_GlobalFoliageActor") })
+	for (const TCHAR* Path : { TEXT("/Game/OpenTeeGolf/Game/MPC_Wind.MPC_Wind"), TEXT("/Game/Fab/MaterialParameterCollection/QMPC_GlobalFoliageActor.QMPC_GlobalFoliageActor"),
+		TEXT("/Farcrest/Materials/MPC_Farcrest.MPC_Farcrest") })   // (the Farcrest mountains' snow and wetness: OTGCourseMountains.cpp)
 		if (UMaterialParameterCollection* C = LoadObject<UMaterialParameterCollection>(nullptr, Path))
 			W->GetParameterCollectionInstance(C);   // (made, and added to the scene, if it isn't there)
 }

@@ -163,6 +163,23 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 	C->SetBoundsScale(1.f);
 	Course->Parts.Add(C);
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("The land round it: real heights and %d photos, %d km across"), NL, FMath::RoundToInt(Half * 2 / 1000));
+	// the mountains past it: a ring just beyond its corners (the land ends there, and its rim's hills
+	// hide their feet), on the course's own level, the tallest of the real land round it picking them
+	{
+		double Sum = 0, Top = -1e9;
+		int32 Num = 0;
+		for (int32 j = 0; j < Side; j++)
+			for (int32 i = 0; i < Side; i++)
+			{
+				const double Sx = S(double(i) / Grid), Sz = S(double(j) / Grid);
+				const double H = Hts[j * Side + i];
+				if (FMath::Abs(Sx) * Half < 1500 && FMath::Abs(Sz) * Half < 1500) { Sum += H; Num++; }
+				if (FMath::Max(FMath::Abs(Sx), FMath::Abs(Sz)) < 0.8) Top = FMath::Max(Top, H);
+			}
+		double Level = Num ? Sum / Num : 0;
+		if (Course->Water.bSea) Level = FMath::Max(Level, Course->Water.SeaLevelM);
+		BuildMountains(FVector2D(Cx, Cz), Half * UE_SQRT_2 * 1.03, Level, Top - Level);
+	}
 	return true;
 }
 
@@ -258,4 +275,6 @@ void FOTGCourseFarLand::BuildFarLand()
 	C->SetBoundsScale(1.f);
 	Course->Parts.Add(C);
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("The land round it: %d km out"), FMath::RoundToInt(Rings[NumRings - 1] / 1000));
+	// the mountains past its line of hills (OTGCourseMountains.cpp)
+	BuildMountains(Mid, SizeM / 2 + Rings[NumRings - 1] + 4000, MeanH, 0);
 }
