@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "Course/OTGTextures.h"
+#include "HAL/IConsoleManager.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -346,7 +347,8 @@ void FOTGCourseTrees::BuildBoulders()
 // Drawn as the trees are (shadows, Lumen), still: their wind off.
 namespace
 {
-	constexpr int32 BushCull[2] = { 20000, 26000 };
+	constexpr int32 BushCull[2] = { 20000, 26000 };   // (drawn with shadows this far)
+	TAutoConsoleVariable<float> CVarBushFarM(TEXT("OTG.Bushes.FarM"), 1300.f, TEXT("How far the bushes are seen (m), without their shadows past 260 m; 260 or less: only that far, shadows and all (as the course is built)"));
 	constexpr double BushStepCm = 250.0;
 	constexpr double BushClearM = 2.0;    // (kept this far off the mown grass)
 
@@ -440,12 +442,33 @@ void FOTGCourseTrees::BuildBushes()
 	// (and the bushes added in the designer, where they were put)
 	for (const FOTGBushEdit& E : Design.Bushes)
 		if (E.bAdded && !E.bRemoved) Put(E.X * 100.0, E.Z * 100.0, E.Size, E.Model.IsEmpty() ? Design.BushModel : E.Model, true);
+	// (seen as far as the trees, but their shadows only near: drawn out to 1.3 km with no shadow, and
+	// the shadows cast by a hidden copy out to BushCull - their shadows were most of their cost, and at
+	// 260 m they ended while the trees round them went on to the horizon, the woods thinning out bare)
+	const int32 FarCm = int32(FMath::Max(0.f, CVarBushFarM.GetValueOnGameThread()) * 100.f);
 	for (auto& P : ByMesh)
 	{
-		UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1]);
-		C->SetEvaluateWorldPositionOffset(false);   // (no wind: still)
-		BushComps.Add(C);
 		BushCount += P.Value.Num();
+		if (FarCm <= BushCull[1])
+		{
+			// (as before: drawn and shadowed to BushCull)
+			UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1]);
+			C->SetEvaluateWorldPositionOffset(false);
+			BushComps.Add(C);
+			continue;
+		}
+		UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, FMath::Min(TreeCull[0], FarCm), FarCm);
+		C->SetEvaluateWorldPositionOffset(false);   // (no wind: still)
+		C->SetCastShadow(false);
+		BushComps.Add(C);
+		UHierarchicalInstancedStaticMeshComponent* S = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1]);
+		S->SetEvaluateWorldPositionOffset(false);
+		S->bCastHiddenShadow = true;
+		S->SetHiddenInGame(true);
+		S->bAffectDistanceFieldLighting = false;
+		S->bAffectDynamicIndirectLighting = false;   // (Lumen sees the one drawn)
+		S->MarkRenderStateDirty();
+		BushComps.Add(S);
 	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Bushes: %d"), BushCount);
 }
