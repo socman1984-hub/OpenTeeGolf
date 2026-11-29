@@ -4,6 +4,15 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.35.0 - 29 November 2026
+- Real ground under courses outside the US: courses in the Netherlands, England, Scotland, France, Flanders, North Rhine-Westphalia, Norway and Canada are built on 1 m lidar from each country's own survey, and courses in Japan on a 5 m model, instead of coarse worldwide elevation. Flat courses show their real mounds, bunkers, ditches and dykes instead of made-up bumps. A course you built before gets it when you build it again on the Course builder page.
+- A new sky: Ultra Dynamic Sky's sun, clouds, fog and lightning, with its own rain, wet surfaces, haze, and the sound of rain, wind and thunder. The sun stands where the real one does at the course's time of day.
+- A ball hidden in the rough or long grass has an outline round it. Settings > Ball in long grass picks the outline, the tag or nothing.
+- Keys: a new Settings page to choose your own keys. Each action in a round gets two keys (click one, then press a key), it warns you when a key does two things, and one click puts the game's own keys back. Esc always opens the menu.
+- The rough rises out of the first cut, from a third of its height at the edge to full height a metre and a half out, instead of standing along it like a wall.
+- No more grass growing up through bridges, and the tall grass no longer spreads over the tee boxes.
+- Two ponds close together at different levels are joined by a creek where the ground dips between them, instead of a dry hole with the upper pond's water hanging in the air over it.
+
 ## 0.34.0 - 29 November 2026
 - Metric or imperial: Settings has a Units choice. Imperial shows yards, feet, mph and °F; Metric shows metres, km/h and °C. Every screen switches together, at once: the hole and the pin, the minimap, the shot data, the wind and weather, the scorecard, the putt circle, the driving range and the menus.
 
