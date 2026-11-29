@@ -6,6 +6,7 @@
 #           round draws the streaks round the camera: AOTGRound, rain)
 
 import os
+import re
 import unreal
 
 FOLDER = "/Game/OpenTeeGolf/Game"
@@ -111,9 +112,14 @@ def course_level():
 # and gv_bushes) - its leaf and branch parts, mannequin demo and overview map aren't drawn.
 SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/Game/Megaplant_Library", 3), ("/Game/Fab", 4), ("/Game/KiteDemo", 5),
                   ("/Game/GV_FreeShrubsPack", 6))
-# (folder: the folders its meshes are named from, and which of their meshes by name)
-NAMED_MESHES = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norway_Spruce", "/Game/Megaplant_Library/Tree_Baltic_Pine"), lambda n: n.startswith("SM_")),
-                "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda n: "_full_" in n)}
+# (folder: the folders its assets are named from, and which of them by class and name)
+# The Fab grass surfaces (Content/Fab/Megascans/Surfaces) cook only their 2K colour, normal and ORM maps:
+# the turf textures the grass designer picks from (build_course.py TURF_SLOTS) - not their 4K copies,
+# which the 2048 cap would only shrink, nor their own materials
+NAMED_ASSETS = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norway_Spruce", "/Game/Megaplant_Library/Tree_Baltic_Pine"), lambda c, n: c == "StaticMesh" and n.startswith("SM_")),
+                "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda c, n: c == "StaticMesh" and "_full_" in n),
+                "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",), lambda c, n: c == "Texture2D" and FAB_SURFACE_MAP.search(n) is not None)}
+FAB_SURFACE_MAP = re.compile(r"^T_.+_2K_(B|N|ORM)$")
 
 
 def always_cooked():
@@ -134,10 +140,10 @@ def named_assets(folder):
             for a in ar.get_assets_by_path(d, recursive=True):
                 if str(a.asset_class_path.asset_name) != "PrimaryAssetLabel":
                     out.append(str(a.package_name))
-    folders, wanted = NAMED_MESHES.get(folder, ((), None))
+    folders, wanted = NAMED_ASSETS.get(folder, ((), None))
     for f in folders:
         for a in ar.get_assets_by_path(f, recursive=True):
-            if str(a.asset_class_path.asset_name) == "StaticMesh" and wanted(str(a.asset_name)):
+            if wanted(str(a.asset_class_path.asset_name), str(a.asset_name)):
                 out.append(str(a.package_name))
     return [eal.load_asset(p) for p in sorted(set(out))]
 
@@ -349,6 +355,26 @@ def grass_icons():
     log("grass pictures: %d" % len(tasks))
 
 
+def fab_surfaces():
+    """The Fab grass surfaces' 2K maps - the mown turf's textures (build_course.py TURF_SLOTS) - never
+    streamed: the ground reads them in Custom HLSL at world-position UVs, which texture streaming can't
+    measure, so streamed they could sit at a low mip and the turf go soft. ~11 MB a surface, only the
+    ones a course uses loaded."""
+    folder = "/Game/Fab/Megascans/Surfaces"
+    if not eal.does_directory_exist(folder):
+        return
+    n = 0
+    for path in eal.list_assets(folder, recursive=True, include_folder=False):
+        if not FAB_SURFACE_MAP.search(path.split(".")[-1]):
+            continue
+        t = eal.load_asset(path)
+        if isinstance(t, unreal.Texture2D) and not t.get_editor_property("never_stream"):
+            t.set_editor_property("never_stream", True)
+            eal.save_loaded_asset(t)
+            n += 1
+    log("Fab grass surfaces: %d maps set never streamed" % n)
+
+
 if not eal.does_directory_exist(FOLDER):
     eal.make_directory(FOLDER)
 grass_icons()
@@ -362,6 +388,7 @@ except Exception as e:
     unreal.log_warning("[OpenTeeGolf assets] Tidewright ray-tracing guard: %s" % e)
 fab_tints()
 gv_tints()
+fab_surfaces()
 kite_usage()
 rain()
 # the clouds: make_sky.py

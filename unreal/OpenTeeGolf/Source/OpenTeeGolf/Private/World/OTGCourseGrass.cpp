@@ -455,7 +455,78 @@ void FOTGCourseTurf::SetTurfLook(const FString& Surface, const FOTGTurfLook& Loo
 {
 	TurfLooks.Add(Surface, Look);
 	if (!Course->GroundMat) return;
+	ApplyTurfTexture(Surface);
 	TintGrass();   // (the ground, and the blades mown on it)
+}
+
+TArray<FString> FOTGCourseTurf::TurfSlots()
+{
+	return { TEXT("fairway"), TEXT("tee"), TEXT("green"), TEXT("fringe"), TEXT("cut1") };
+}
+
+// (a Fab grass surface's 2K colour, normal and ORM maps - T_<id>_2K_B, _N, _ORM - all three, or none)
+static bool TurfTextureMaps(const FString& Folder, UTexture* Out[3])
+{
+	Out[0] = Out[1] = Out[2] = nullptr;
+	for (const FAssetData& A : AssetsUnder(*(TEXT("/Game/Fab/Megascans/Surfaces/") + Folder), UTexture2D::StaticClass()))
+	{
+		const FString N = A.AssetName.ToString();
+		const int32 I = N.EndsWith(TEXT("_2K_B")) ? 0 : N.EndsWith(TEXT("_2K_N")) ? 1 : N.EndsWith(TEXT("_2K_ORM")) ? 2 : -1;
+		if (I >= 0 && !Out[I]) Out[I] = Cast<UTexture>(A.GetAsset());
+	}
+	return Out[0] && Out[1] && Out[2];
+}
+
+// The Fab grass surfaces the game has (Content/Fab/Megascans/Surfaces/<folder>, with their 2K maps), named
+// from their folders: "Grass_Cut_ogiqw0" is "Grass cut", a second of a name "Grass cut 2"
+TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
+{
+	TMap<FString, int32> Maps;
+	for (const FAssetData& A : AssetsUnder(TEXT("/Game/Fab/Megascans/Surfaces"), UTexture2D::StaticClass()))
+	{
+		const FString N = A.AssetName.ToString();
+		if (!N.EndsWith(TEXT("_2K_B")) && !N.EndsWith(TEXT("_2K_N")) && !N.EndsWith(TEXT("_2K_ORM"))) continue;
+		TArray<FString> Bits;
+		A.PackagePath.ToString().ParseIntoArray(Bits, TEXT("/"));
+		if (Bits.Num() >= 5) Maps.FindOrAdd(Bits[4])++;
+	}
+	TArray<FString> Folders;
+	for (const auto& P : Maps) if (P.Value >= 3) Folders.Add(P.Key);
+	Folders.Sort();
+	TArray<TPair<FString, FString>> Out;
+	TMap<FString, int32> Seen;
+	for (const FString& F : Folders)
+	{
+		FString L = F;
+		int32 Us;
+		if (L.FindLastChar(TEXT('_'), Us)) L = L.Left(Us);
+		L = L.Replace(TEXT("_"), TEXT(" ")).ToLower();
+		if (L.Len()) L[0] = FChar::ToUpper(L[0]);
+		const int32 n = ++Seen.FindOrAdd(L);
+		Out.Add(TPair<FString, FString>(F, n > 1 ? FString::Printf(TEXT("%s %d"), *L, n) : L));
+	}
+	return Out;
+}
+
+// A mown surface's ground texture, as its look has it (the ground material's Turf_<slot>_Colour, _Normal,
+// _ORM: build_course.py TURF_SLOTS): a Fab surface's maps, or the material's own
+void FOTGCourseTurf::ApplyTurfTexture(const FString& Slot)
+{
+	UMaterialInstanceDynamic* M = Course->GroundMat;
+	if (!M || !TurfSlots().Contains(Slot)) return;
+	const FOTGTurfLook* L = TurfLooks.Find(Slot);
+	UTexture* Maps[3];
+	const bool bFab = L && !L->Texture.IsEmpty() && TurfTextureMaps(L->Texture, Maps);
+	if (L && !L->Texture.IsEmpty() && !bFab)
+		UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("Turf %s: no grass surface %s in the game - its own texture"), *Slot, *L->Texture);
+	static const TCHAR* Suffix[3] = { TEXT("Colour"), TEXT("Normal"), TEXT("ORM") };
+	for (int32 i = 0; i < 3; i++)
+	{
+		const FName P(*FString::Printf(TEXT("Turf_%s_%s"), *Slot, Suffix[i]));
+		UTexture* T = bFab ? Maps[i] : nullptr;
+		if (!T && M->GetBaseMaterial()) M->GetBaseMaterial()->GetTextureParameterValue(FHashedMaterialParameterInfo(P), T);
+		if (T) M->SetTextureParameterValue(P, T);
+	}
 }
 
 FLinearColor FOTGCourseTurf::TurfLookTint(const FString& Kind) const
@@ -475,7 +546,7 @@ TMap<FString, FOTGTurfLook> FOTGCourseTurf::SavedTurfLooks() const
 	const TSharedPtr<FJsonValue> V = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("turf.json")));
 	const TSharedPtr<FJsonObject> O = V.IsValid() ? V->AsObject() : nullptr;
 	if (!O.IsValid()) return Out;
-	for (const TCHAR* S : { TEXT("fairway"), TEXT("green") })
+	for (const FString& S : TurfSlots())
 	{
 		const TSharedPtr<FJsonObject>* Lp = nullptr;
 		if (!O->TryGetObjectField(S, Lp) || !Lp || !Lp->IsValid()) continue;
@@ -485,6 +556,7 @@ TMap<FString, FOTGTurfLook> FOTGCourseTurf::SavedTurfLooks() const
 		if (L->TryGetNumberField(TEXT("hue"), D)) T.Hue = FMath::Clamp(float(D), -otg::FGrassKind::HueMax, otg::FGrassKind::HueMax);
 		if (L->TryGetNumberField(TEXT("sat"), D)) T.Sat = FMath::Clamp(float(D), otg::FGrassKind::SatLo, otg::FGrassKind::SatHi);
 		if (L->TryGetNumberField(TEXT("bright"), D)) T.Bright = FMath::Clamp(float(D), otg::FGrassKind::BrightLo, otg::FGrassKind::BrightHi);
+		L->TryGetStringField(TEXT("texture"), T.Texture);
 		Out.Add(S, T);
 	}
 	return Out;
@@ -503,6 +575,7 @@ bool FOTGCourseTurf::SaveTurfLooks(FString* Where) const
 		L->SetNumberField(TEXT("hue"), P.Value.Hue);
 		L->SetNumberField(TEXT("sat"), P.Value.Sat);
 		L->SetNumberField(TEXT("bright"), P.Value.Bright);
+		if (!P.Value.Texture.IsEmpty()) L->SetStringField(TEXT("texture"), P.Value.Texture);
 		O->SetObjectField(P.Key, L);
 	}
 	FString Text;

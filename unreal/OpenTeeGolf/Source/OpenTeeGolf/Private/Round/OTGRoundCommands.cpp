@@ -101,12 +101,13 @@ namespace
 		// (saved first: a Shipping build leaves out the log, its arguments and all)
 		if (AOTGRuntimeCourse* C = CourseOf(W)) { const bool bOk = C->SaveTreeDesign(&Where); UE_LOG(LogTemp, Display, TEXT("Trees %s %s"), bOk ? TEXT("saved to") : TEXT("NOT saved to"), *Where); }
 	}));
-	FAutoConsoleCommandWithWorldAndArgs TurfSetCmd(TEXT("OTG.Turf.Set"), TEXT("OTG.Turf.Set fairway|green hue|sat|bright <value>: (testing) the mown turf's colour, as the grass designer turns it"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs TurfSetCmd(TEXT("OTG.Turf.Set"), TEXT("OTG.Turf.Set fairway|tee|green|fringe|cut1 hue|sat|bright|texture <value>: (testing) the mown turf's colour or grass texture (a Fab surface's folder, none: the game's own), as the grass designer sets it"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		AOTGRuntimeCourse* C = CourseOf(W);
 		if (!C || A.Num() < 3) return;
 		FOTGTurfLook L = C->TurfLook(A[0]);
 		const float V = FCString::Atof(*A[2]);
 		if (A[1] == TEXT("hue")) L.Hue = V; else if (A[1] == TEXT("sat")) L.Sat = V; else if (A[1] == TEXT("bright")) L.Bright = V;
+		else if (A[1] == TEXT("texture")) L.Texture = A[2] == TEXT("none") ? FString() : A[2];
 		C->SetTurfLook(A[0], L);
 	}));
 	// (the turf's colour checked: unreal/tests/turf_colours.ps1 photographs each cut so - the free view

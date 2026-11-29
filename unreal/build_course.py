@@ -52,7 +52,8 @@ THATCH_M = (12.0, 40.0)
 THATCH_AMOUNT = 0.85
 DETAIL_TILE_M = 2.5       # metres each ground texture covers
 DETAIL_FADE_M = (60.0, 220.0)   # the ground textures' detail eased off between these distances...
-DETAIL_FAR = 0.35               # ...to this much of it (0.85 close by)
+DETAIL_NEAR = 1.0               # the ground textures' detail close by (0.85 read as a soft, washed turf up close)
+DETAIL_FAR = 0.35               # ...to this much of it far off
 # The surface masks are always in memory (never streamed: streamed down, the course's edges go
 # blocky), so a big course's 8192-pixel masks are kept at this size: they're smooth distance fields,
 # so the edges still follow the outlines (a dozen masks: 0.25 GB at 4096, 1 GB at 8192). The mowing
@@ -87,9 +88,14 @@ BANK_DARK = 0.7
 BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAME_TEXTURES)), "unreal", "textures"))
 # The mown turf's ground (fairways, tees, greens) from Fab when it's in the project: Megascans Cut
 # Grass (Content/Fab, not in git - the public repo keeps the ambientCG turf above, used without it).
-# Its colour, normal and ORM maps (roughness in green); its average colour is measured each build
-# (fab_mean), since the ground divides each texture by its own average to keep only its detail.
+# Its colour, normal and ORM maps (roughness in green): what the turf slots (TURF_SLOTS) start as;
+# the grass designer picks any of the Fab surfaces for each (OTGCourseGrass.cpp).
 FAB_TURF = "/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/Medium/sfenffsa_tier_2/Textures/T_sfenffsa_2K_"
+# The mown surfaces whose ground texture the grass designer picks, each its own (OTGCourseGrass.cpp
+# TurfSlots: keep the two the same): fairways, tees, greens, collars, the first cut
+TURF_SLOTS = ("fairway", "tee", "green", "fringe", "cut1")
+TURF_TWO = (0.1, 0.45)      # the turf's second, larger repeat (hiding the first's grid): this much close by..
+TURF_TWO_M = (8.0, 35.0)    # ..to this much far off, between these distances
 # The game's turf colours (linear; scene.js terrain shader): the photo gives only light and shade on
 # the grass, the colour is the turf's own - deep, even greens rather than the photo's lime and grey.
 # The mown turf only a little brighter and greener than the rough (it was 60% brighter: lime fairways
@@ -323,57 +329,6 @@ def warn(msg):
     unreal.log_warning("[OpenTeeGolf] " + msg)
 
 
-def fab_mean(t):
-    """A texture's average colour (linear), from its source exported to a TGA (BGRA, plain or RLE):
-    every 7th pixel, sRGB undone. None if it can't be read."""
-    import struct, tempfile
-    path = os.path.join(tempfile.gettempdir(), "OTG_mean_%s.tga" % t.get_name())
-    try:
-        task = unreal.AssetExportTask()
-        task.object = t
-        task.filename = path
-        task.automated = True
-        task.replace_identical = True
-        task.prompt = False
-        if not unreal.Exporter.run_asset_export_task(task):
-            raise RuntimeError("export failed")
-        d = open(path, "rb").read()
-        idl, kind, w, h, bpp = d[0], d[2], struct.unpack("<H", d[12:14])[0], struct.unpack("<H", d[14:16])[0], d[16] // 8
-        if kind not in (2, 10) or bpp < 3:
-            raise RuntimeError("TGA type %d, %d bytes a pixel" % (kind, bpp))
-        px = d[18 + idl:]
-        if kind == 10:
-            out, i, need = bytearray(), 0, w * h * bpp
-            while len(out) < need:
-                c = px[i]
-                i += 1
-                n = (c & 0x7f) + 1
-                if c & 0x80:
-                    out += px[i:i + bpp] * n
-                    i += bpp
-                else:
-                    out += px[i:i + n * bpp]
-                    i += n * bpp
-            px = bytes(out)
-        lin = [((v / 255.0) / 12.92 if v <= 10 else ((v / 255.0 + 0.055) / 1.055) ** 2.4) for v in range(256)]
-        s = [0.0, 0.0, 0.0]
-        n = 0
-        for o in range(0, w * h * bpp, 7 * bpp):
-            s[0] += lin[px[o + 2]]
-            s[1] += lin[px[o + 1]]
-            s[2] += lin[px[o]]
-            n += 1
-        return tuple(round(v / n, 4) for v in s)
-    except Exception:
-        warn("Average colour of %s not read: %s" % (t.get_name(), traceback.format_exc().splitlines()[-1]))
-        return None
-    finally:
-        try:
-            os.remove(path)
-        except OSError:
-            pass
-
-
 def step(name, fn):
     """Run one part of the build; report and carry on if it fails."""
     try:
@@ -575,15 +530,13 @@ def build_ground(land):
         tex["lawn"] = import_texture(os.path.join(BED_TEXTURES, "turf_color.jpg"), "T_turf_color")
         tex["lawn_n"] = import_texture(os.path.join(BED_TEXTURES, "turf_normal.jpg"), "T_turf_normal", "normal")
         tex["lawn_r"] = import_texture(os.path.join(BED_TEXTURES, "turf_roughness.jpg"), "T_turf_roughness", "mask")
-    tex["lawn_r_ch"], tex["lawn_r_s"] = "R", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE
-    # (the Fab cut grass in their place when it's there: FAB_TURF)
+    # (the mown turf's slots - TURF_SLOTS - start as the Fab cut grass when it's there: FAB_TURF. Their
+    # roughness is a packed ORM's green; without Fab, a plain one - the ambientCG roughness is a
+    # greyscale texture, which a masks parameter can't take)
+    tex["turf"] = (tex["lawn"], tex["lawn_n"], default_texture("masks"))
     if all(unreal.EditorAssetLibrary.does_asset_exist(FAB_TURF + s) for s in ("B", "N", "ORM")):
-        mean = fab_mean(unreal.load_asset(FAB_TURF + "B"))
-        if mean:
-            tex["lawn"], tex["lawn_n"], tex["lawn_r"] = (unreal.load_asset(FAB_TURF + s) for s in ("B", "N", "ORM"))
-            tex["lawn_r_ch"], tex["lawn_r_s"] = "G", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
-            GROUND_MEAN["lawn"] = mean
-            log("Mown turf: Fab cut grass, average %.3f %.3f %.3f" % mean)
+        tex["turf"] = tuple(unreal.load_asset(FAB_TURF + s) for s in ("B", "N", "ORM"))
+        log("Mown turf: Fab cut grass to start with")
     # the rough: the game's own rough grass photographed from above (bake_turf.py), when it's there -
     # the ground under the blades and on past them the same grass, not the web version's texture
     if os.path.exists(os.path.join(BED_TEXTURES, "rough_baked_color.jpg")):
@@ -700,7 +653,8 @@ def build_ground(land):
     # the first cut: a band FirstCutM wide round the fairways, tees and collars (the game sets it - 0
     # when the first cut is off), on the rough - no blades grow on it (OTGGrassKinds.cpp cut1), so it's
     # the mown turf's ground there, not the rough's (nor its thatch close by)
-    lawn_w, rough_w = mown, m["rough"]
+    band = None
+    rough_w = m["rough"]
     try:
         bm, bout = None, ""
         for k in ("fairway", "tee", "fringe"):
@@ -722,11 +676,90 @@ def build_ground(land):
             on = E(unreal.MaterialExpressionSaturate, -1800, 2700)
             mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, fc, const(10.0, -1900, 2720), -1850, 2700), "", on, "")
             band = op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, inner, on, -1650, 2450), m["rough"], -1550, 2450)
-            lawn_w = op(unreal.MaterialExpressionAdd, mown, band, -1450, 2400)
-            rough_w = op(unreal.MaterialExpressionSubtract, m["rough"], band, -1450, 2500)
     except Exception:
+        band = None
         warn("First cut's mown ground skipped:" + chr(10) + traceback.format_exc())
-    for i, (k, w, wout) in enumerate((("lawn", lawn_w, ""), ("rough", rough_w, ""), ("sand", m["bunker"], ""))):
+    # The mown turf: a texture for each of TURF_SLOTS - the fairways, tees, greens, collars and the first
+    # cut - parameters the game sets (Turf_<slot>_Colour, _Normal, _ORM: the grass designer's choice of
+    # the Fab surfaces, FOTGTurfLook::Texture). Each read only where its own surface is (a branch in
+    # Custom HLSL - five sets read everywhere and blended by weight would cost every ground pixel 25
+    # samples), over its own average colour (its smallest mip: so any texture can be swapped in at run
+    # time, no measuring first). And each with its second, larger repeat (TURF_TWO) only far off: close
+    # by the two overlaid read as a ghosted, double image - the turf looked soft up close
+    turf_detail = turf_normal = turf_rough = turf_w = None
+    try:
+        one_minus = lambda x, y: op(unreal.MaterialExpressionSubtract, const(1.0, -1700, y), x, -1650, y)
+        g = m["green"]
+        f = op(unreal.MaterialExpressionMultiply, m["fringe"], one_minus(g, 3100), -1600, 3100) if "fringe" in m else const(0.0, -1600, 3100)
+        gf = op(unreal.MaterialExpressionAdd, g, f, -1550, 3150)
+        t = op(unreal.MaterialExpressionMultiply, m["tee"], one_minus(gf, 3200), -1600, 3200)
+        gft = op(unreal.MaterialExpressionAdd, gf, t, -1550, 3250)
+        fw = op(unreal.MaterialExpressionMultiply, m["fairway"], one_minus(gft, 3300), -1600, 3300)
+        taken = E(unreal.MaterialExpressionSaturate, -1500, 3350)
+        mel.connect_material_expressions(op(unreal.MaterialExpressionAdd, gft, fw, -1550, 3350), "", taken, "")
+        cut = op(unreal.MaterialExpressionMultiply, band, one_minus(taken, 3400), -1600, 3400) if band is not None else const(0.0, -1600, 3400)
+        weights = {"fairway": fw, "tee": t, "green": g, "fringe": f, "cut1": cut}
+        # (the rough's own ground less the collars and the first cut, which are the turf's now)
+        rough_w = op(unreal.MaterialExpressionMax, op(unreal.MaterialExpressionSubtract, op(unreal.MaterialExpressionSubtract, m["rough"], f, -1500, 3500), cut, -1450, 3500), const(0.0, -1500, 3550), -1400, 3500)
+        # (the second repeat: TURF_TWO[0] close by, TURF_TWO[1] from TURF_TWO_M[1] on)
+        two_far = E(unreal.MaterialExpressionSmoothStep, -1700, 3600)
+        mel.connect_material_expressions(const(TURF_TWO_M[0] * 100.0, -1850, 3600), "", two_far, "Min")
+        mel.connect_material_expressions(const(TURF_TWO_M[1] * 100.0, -1850, 3650), "", two_far, "Max")
+        mel.connect_material_expressions(E(unreal.MaterialExpressionPixelDepth, -1850, 3700), "", two_far, "Value")
+        two = E(unreal.MaterialExpressionLinearInterpolate, -1550, 3600)
+        mel.connect_material_expressions(const(TURF_TWO[0], -1650, 3650), "", two, "A")
+        mel.connect_material_expressions(const(TURF_TWO[1], -1650, 3700), "", two, "B")
+        mel.connect_material_expressions(two_far, "", two, "Alpha")
+
+        def custom(code, out_type, inputs, x, y):
+            c = E(unreal.MaterialExpressionCustom, x, y)
+            c.set_editor_property("code", code)
+            c.set_editor_property("output_type", out_type)
+            ins = []
+            for n_, _, _ in inputs:
+                ci = unreal.CustomInput()
+                ci.set_editor_property("input_name", n_)
+                ins.append(ci)
+            c.set_editor_property("inputs", ins)
+            for n_, node, out in inputs:
+                mel.connect_material_expressions(node, out, c, n_)
+            return c
+
+        head = ("float2 dx = ddx(UV), dy = ddy(UV);\n"
+                "if (W < 0.0005) return 0;\n"
+                "SamplerState S = GetMaterialSharedSampler(TexSampler, View.MaterialTextureBilinearWrapedSampler);\n"
+                "float2 U2 = UV / 2.7 + float2(0.37, 0.71);\n")
+        code_c = head + ("float3 mean = max(Tex.SampleLevel(S, float2(0.5, 0.5), 15).rgb, 0.002);\n"
+                         "float3 c = Tex.SampleGrad(S, UV, dx, dy).rgb / mean;\n"
+                         "float3 c2 = Tex.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rgb / mean;\n"
+                         "return c * lerp(1, c2, Two) * W;")
+        code_n = head + ("float2 a = Tex.SampleGrad(S, UV, dx, dy).rg * 2 - 1;\n"
+                         "float2 b = Tex.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rg * 2 - 1;\n"
+                         "float2 xy = lerp(a, b, Two * 0.9);\n"
+                         "return float3(xy, sqrt(saturate(1 - dot(xy, xy)))) * W;")
+        code_r = head + "return lerp(0.68, 0.95, Tex.SampleGrad(S, UV, dx, dy).g) * W;"
+        F3, F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.CustomMaterialOutputType.CMOT_FLOAT1
+        for i, slot in enumerate(TURF_SLOTS):
+            y = 4000 + i * 400
+            w = weights[slot]
+            outs = []
+            for j, (suffix, sampler, code, ot) in enumerate((("Colour", S.SAMPLERTYPE_COLOR, code_c, F3), ("Normal", S.SAMPLERTYPE_NORMAL, code_n, F3), ("ORM", S.SAMPLERTYPE_MASKS, code_r, F1))):
+                p = E(unreal.MaterialExpressionTextureObjectParameter, -1900, y + j * 120)
+                p.set_editor_property("parameter_name", "Turf_%s_%s" % (slot, suffix))
+                p.set_editor_property("texture", tex["turf"][j])
+                p.set_editor_property("sampler_type", sampler)
+                outs.append(custom(code, ot, [("Tex", p, ""), ("UV", fine, ""), ("W", w, ""), ("Two", two, "")], -1650, y + j * 120))
+            turf_detail = outs[0] if turf_detail is None else op(unreal.MaterialExpressionAdd, turf_detail, outs[0], -1400, y)
+            turf_normal = outs[1] if turf_normal is None else op(unreal.MaterialExpressionAdd, turf_normal, outs[1], -1400, y + 120)
+            turf_rough = outs[2] if turf_rough is None else op(unreal.MaterialExpressionAdd, turf_rough, outs[2], -1400, y + 240)
+            turf_w = w if turf_w is None else op(unreal.MaterialExpressionAdd, turf_w, w, -1400, y + 300)
+    except Exception:
+        turf_detail = turf_normal = turf_rough = turf_w = None
+        rough_w = m["rough"]
+        warn("Mown turf's textures skipped:" + chr(10) + traceback.format_exc())
+    if turf_detail is not None:
+        detail, normal = turf_detail, turf_normal
+    for i, (k, w, wout) in enumerate((("rough", rough_w, ""), ("sand", m["bunker"], ""))):
         c = sample(tex[k], fine, -1800, 1600 + i * 500, S.SAMPLERTYPE_COLOR)
         n = sample(tex[k + "_n"], fine, -1800, 1850 + i * 500, S.SAMPLERTYPE_NORMAL)
         r = op(unreal.MaterialExpressionDivide, c, const3(GROUND_MEAN[k], -1600, 1700 + i * 500), -1400, 1600 + i * 500, "RGB")
@@ -802,7 +835,7 @@ def build_ground(land):
         op(unreal.MaterialExpressionSubtract, E(unreal.MaterialExpressionPixelDepth, -1400, 1200), const(DETAIL_FADE_M[0] * 100.0, -1400, 1260), -1250, 1200),
         const((DETAIL_FADE_M[1] - DETAIL_FADE_M[0]) * 100.0, -1250, 1280), -1100, 1200), "", far, "")
     strength = E(unreal.MaterialExpressionLinearInterpolate, -900, 1200)
-    mel.connect_material_expressions(const(0.85, -1000, 1150), "", strength, "A")
+    mel.connect_material_expressions(const(DETAIL_NEAR, -1000, 1150), "", strength, "A")
     mel.connect_material_expressions(const(DETAIL_FAR, -1000, 1300), "", strength, "B")
     mel.connect_material_expressions(far, "", strength, "Alpha")
     mel.connect_material_expressions(strength, "", mix, "Alpha")
@@ -1154,18 +1187,15 @@ def build_ground(land):
     mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
     # roughness: dull ground, the mown turf a little less so where its blades lie flat (the grass's own map)
     rough_out = const(0.88, -400, 400)
-    if tex.get("lawn_r") is not None:
+    if turf_rough is not None:
         try:
-            tr = sample(tex["lawn_r"], fine, -1800, 7600, tex.get("lawn_r_s", S.SAMPLERTYPE_LINEAR_GRAYSCALE))
-            tv = E(unreal.MaterialExpressionLinearInterpolate, -600, 7600)
-            mel.connect_material_expressions(const(0.68, -750, 7600), "", tv, "A")
-            mel.connect_material_expressions(const(0.95, -750, 7650), "", tv, "B")
-            mel.connect_material_expressions(tr, tex.get("lawn_r_ch", "R"), tv, "Alpha")
+            # (the turf slots' own, weighted by their surfaces: over their total, eased in by it)
+            tv = op(unreal.MaterialExpressionDivide, turf_rough, op(unreal.MaterialExpressionMax, turf_w, const(0.001, -750, 7650), -650, 7650), -600, 7600)
             ro = E(unreal.MaterialExpressionLinearInterpolate, -450, 7600)
             mel.connect_material_expressions(rough_out, "", ro, "A")
             mel.connect_material_expressions(tv, "", ro, "B")
             mown01 = E(unreal.MaterialExpressionSaturate, -600, 7700)
-            mel.connect_material_expressions(mown, "", mown01, "")
+            mel.connect_material_expressions(turf_w, "", mown01, "")
             mel.connect_material_expressions(mown01, "", ro, "Alpha")
             rough_out = ro
         except Exception:

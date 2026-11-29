@@ -50,10 +50,14 @@ struct FOTGPicked
 // The mown turf's colour - the fairways (and tees), the greens - as the grass designer turns it:
 // its hue (degrees, + bluer), colour strength and brightness (1: as it is). Saved for the course
 // (turf.json)
+// And each mown surface's ground texture - the fairways, tees, greens, collars, first cut
+// (FOTGCourseTurf::TurfSlots) - one of the Fab grass surfaces (TurfTextures: its folder), or none:
+// the game's own
 struct FOTGTurfLook
 {
 	float Hue = 0, Sat = 1, Bright = 1;
-	bool IsOwn() const { return Hue == 0 && Sat == 1 && Bright == 1; }
+	FString Texture;
+	bool IsOwn() const { return Hue == 0 && Sat == 1 && Bright == 1 && Texture.IsEmpty(); }
 };
 
 // The ground: the heightmap as tiles of mesh made here (four levels of detail each), with the game's
@@ -236,6 +240,11 @@ struct FOTGCourseTurf
 	TArray<otg::FGrassKind> SavedGrassKinds() const;
 	FOTGTurfLook TurfLook(const FString& Surface) const { const FOTGTurfLook* L = TurfLooks.Find(Surface); return L ? *L : FOTGTurfLook(); }
 	void SetTurfLook(const FString& Surface, const FOTGTurfLook& Look);
+	// (the mown surfaces whose ground texture is picked - build_course.py TURF_SLOTS - and the Fab grass
+	// surfaces there are to pick from: their folder and a name for them)
+	static TArray<FString> TurfSlots();
+	static TArray<TPair<FString, FString>> TurfTextures();
+	void ApplyTurfTexture(const FString& Slot);
 	bool SaveTurfLooks(FString* Where = nullptr) const;
 	TMap<FString, FOTGTurfLook> SavedTurfLooks() const;
 	FLinearColor TurfLookTint(const FString& Kind) const;

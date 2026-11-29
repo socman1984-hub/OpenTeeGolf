@@ -3,6 +3,8 @@
 #include "UI/Hud/SOTGPanels.h"
 
 #include "UI/OTGUi.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Rendering/DrawElements.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SSlider.h"
@@ -16,8 +18,33 @@ using namespace otg::ui;
 
 // ------------------------------------------------------------------ the weather panel
 
+// The ground mist (OTGMist.cpp: at dawn and dusk, in fog and rain) as the player wants it: none, light,
+// as the weather has it, or heavy - OTG.Mist.Amount, kept in the player's settings ([OpenTeeGolf]
+// MistAmount in GameUserSettings.ini)
+namespace
+{
+	const TArray<TPair<FString, float>>& MistChoices()
+	{
+		static const TArray<TPair<FString, float>> C = {
+			{ TEXT("None"), 0.f }, { TEXT("Light"), 0.5f }, { TEXT("As the weather has it"), 1.f }, { TEXT("Heavy"), 1.6f } };
+		return C;
+	}
+	IConsoleVariable* MistCvar() { return IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Amount")); }
+	FString MistNow()
+	{
+		const float A = MistCvar() ? MistCvar()->GetFloat() : 1.f;
+		const TPair<FString, float>* Best = nullptr;
+		for (const auto& C : MistChoices()) if (!Best || FMath::Abs(C.Value - A) < FMath::Abs(Best->Value - A)) Best = &C;
+		return Best->Key;
+	}
+}
+
 void SOTGWeatherPanel::Construct(const FArguments&)
 {
+	// (the player's mist, as they last left it)
+	float Mist = 1.f;
+	if (GConfig && MistCvar() && GConfig->GetFloat(TEXT("OpenTeeGolf"), TEXT("MistAmount"), Mist, GGameUserSettingsIni))
+		MistCvar()->Set(FMath::Max(0.f, Mist), ECVF_SetByGameSetting);
 	ChildSlot[SAssignNew(Body, SBox).WidthOverride(380)];
 	Rebuild();
 }
@@ -82,6 +109,28 @@ void SOTGWeatherPanel::Rebuild()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Sun behind you"), [this]() { if (OnHour) OnHour(-1); }, 12)]
 	];
+	// the ground mist: early and late in the day, in fog and rain - or none
+	{
+		TArray<FString> Names;
+		for (const auto& C : MistChoices()) Names.Add(C.Key);
+		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(110)[Text(TEXT("Ground mist"), 13, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				Dropdown(Names, MistNow(), nullptr, [this](const FString& K) {
+					for (const auto& C : MistChoices())
+						if (C.Key == K && MistCvar())
+						{
+							MistCvar()->Set(C.Value, ECVF_SetByGameSetting);
+							if (GConfig) { GConfig->SetFloat(TEXT("OpenTeeGolf"), TEXT("MistAmount"), C.Value, GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); }
+						}
+					Rebuild();
+				}, 12)
+			]
+		];
+	}
 	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Text(TEXT("The wind, air and wet ground play in every shot."), 11, Soft)];
 	Body->SetContent(Box(V, FMargin(14, 10), Solid));
 }
