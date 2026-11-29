@@ -48,7 +48,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 // Rain: streaks round the camera, falling and blown with the wind (M_Rain: make_game_assets.py)
 void FOTGRoundRain::UpdateRain(float Dt)
 {
-	const double Mm = Round->Weather.RainMm;
+	// (under Ultra Dynamic Sky the rain and its splashes are its weather's: OTGSkyUds.cpp)
+	const double Mm = Round->Scene.Uds ? 0.0 : Round->Weather.RainMm;
 	UpdateRainFar(Dt, Mm);
 	Round->WaterFx.UpdateRipples(Dt);
 	if (Mm <= 0.05 || !RainMat || !Round->Camera.Cam)

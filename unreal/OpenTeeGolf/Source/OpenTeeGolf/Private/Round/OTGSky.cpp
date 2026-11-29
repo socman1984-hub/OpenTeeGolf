@@ -265,6 +265,14 @@ void FOTGRoundScene::ApplySky()
 
 void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, float Dim, float Over)
 {
+	// (Ultra Dynamic Sky: the haze is its fog, and it sets its own exposure for cloud and rain - the
+	// look's grade stays, without our darkening for the weather on top)
+	if (Uds)
+	{
+		if (LookVolume) LookVolume->Settings.AutoExposureBias = Cv(TEXT("OTG.Look.Exposure"), -0.45f);
+		ApplyMist();
+		return;
+	}
 	if (UExponentialHeightFogComponent* LF = LevelFog.Get())
 	{
 		LF->SetFogDensity(FMath::Lerp(OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f), 0.25f, float(FMath::Min(1.0, Round->Weather.Fog + RainHaze))));

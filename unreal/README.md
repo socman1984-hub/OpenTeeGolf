@@ -435,10 +435,13 @@ Everything the golf needs runs inside the game, in C++.
   - **Ultra Dynamic Sky** (`OTGSkyUds.cpp`), optional: a paid Fab pack, not in git. When it's in
     `Content/UltraDynamicSky` it takes Meridian's place (the released game carries it, cooked, in
     `pakchunk7`); without it the game uses Meridian. It's driven the same way, through its Blueprint
-    variables by name: the time of day, the course's latitude and longitude, the cloud, fog, wind
-    and lightning (Ultra_Dynamic_Weather, each held with its manual override). Its rain, wet ground
-    and sounds stay off; our rain, haze, mist and thunder are used. `-meridian` on the command line
-    keeps Meridian; `OTG.Uds.*` console variables tune its sun, sky light, cloud and fog.
+    variables by name: the time of day, the course's latitude and longitude, and the round's weather
+    on Ultra_Dynamic_Weather (cloud, fog, rain, wind, lightning and wet surfaces, each held with its
+    manual override). Then the rain, its splashes, the haze, the weather's sounds and the thunder are
+    UDS's, in place of the game's own (which come back without it). The round's weather (what the
+    physics plays), the turf's wetness, rain rings on ponds, the ground mist and the colour grade
+    stay ours; UDW's wind camera shake is off. `-meridian` on the command line keeps Meridian;
+    `OTG.Uds.*` console variables tune its sun, sky light, cloud, fog and rain.
   - **Greensward** (`OTGGrass.cpp`): the deep rough (under the tall grass) is its 15 to 30 cm
     Nanite rough mats, tiled in the game's own streamed grass cells, with no wind, so the rough
     meets it in a clear step up in height. The rough itself stays our own blades: their material

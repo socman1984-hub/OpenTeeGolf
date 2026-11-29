@@ -167,8 +167,7 @@ struct FOTGRoundScene
 	float UdsYawSign = 1.f;          // (which way NorthYaw turns UDS's sun: found by trying)
 	int32 UdsAimTries = 0;
 	float UdsLastErr = 0;
-	bool bUdsFlash = false;
-	double UdsFlashElapsed = 0;      // (UDW's lightning clock last frame: a flash restarts it)
+	float UdsWet = -1.f;             // (the wetness last given UDW)
 
 	// The ground mist (the Mistwright plugin - OTGMist.cpp): a layer over the hole at dawn and dusk, in
 	// fog and in rain, from ApplySky

@@ -28,6 +28,13 @@
 // every 343 m to the strike, louder the nearer it was
 void FOTGRoundScene::UpdateStorm(float Dt)
 {
+	// (under Ultra Dynamic Sky the rain, wind and thunder are heard from its weather: OTGSkyUds.cpp)
+	if (Uds)
+	{
+		if (WxSound) WxSound->SetLevels(0.f, 0.f);
+		UpdateUds(Dt);
+		return;
+	}
 	if (!WxSound)
 	{
 		WxSound = NewObject<UOTGWeatherSound>(Round);
@@ -40,8 +47,6 @@ void FOTGRoundScene::UpdateStorm(float Dt)
 	WxSound->SetLevels(Rain, Wind);
 	// (under the Meridian sky the lightning's its: OnSkyBolt brings the thunder)
 	if (Sky) return;
-	// (under Ultra Dynamic Sky the lightning's its too: OTGSkyUds.cpp brings the thunder)
-	if (Uds) { UpdateUds(Dt); return; }
 	// lightning: a storm's (heavy rain), every 6 to 22 s
 	const bool bStorm = Mm >= 5.0;
 	BoltAge += Dt;

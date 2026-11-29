@@ -8,11 +8,15 @@
 // once if this copy of the pack hasn't got it (an older or newer UDS: the sky still comes up, that
 // variable left as the pack has it).
 //
-// Two actors: Ultra_Dynamic_Sky (the sun, sky, sky light, clouds - the time of day at the course's
-// latitude and longitude, on midsummer's day, at local sun time) and Ultra_Dynamic_Weather (the cloud
-// cover, fog, wind and lightning, each held with its manual override). Ours still, as with Meridian:
-// the rain (UDW's rain and wet ground are turned off), the weather's sound (UDW's at volume 0), the
-// level's height fog (UDS's is hidden), the ground's wetness, the mist and the picture's grade.
+// Two actors: Ultra_Dynamic_Sky (the sun, sky, sky light, clouds and fog - the time of day at the
+// course's latitude and longitude, on midsummer's day, at local sun time) and Ultra_Dynamic_Weather
+// (the cloud cover, fog, rain, wind, lightning and wet surfaces, each held with its manual override
+// at the round's weather, and the weather's sounds: rain, wind, thunder). They take over what the game
+// does itself under Meridian: our rain streaks and splashes, our weather sound and thunder, the
+// level's height fog (hidden) and our darker exposure in rain (OTGSky.cpp ApplySkyAround). Ours still:
+// the round's weather itself (what the physics plays), the turf's and rough's wetness (MPC_Weather:
+// our materials, which UDW's wetness doesn't reach), the rain's rings on ponds, the ground mist, the
+// trees' and flag's wind and the picture's grade. UDW's wind camera shake is off (aiming).
 //
 // The sun: UDS turns its compass with NorthYaw; which way it turns isn't documented, so the sun is
 // aimed by looking - each frame for the first few, the sun light's yaw is read back and NorthYaw
@@ -29,14 +33,14 @@
 #include "MeridianAstronomy.h"
 #include "Misc/PackageName.h"
 #include "UObject/UnrealType.h"
-#include "WeatherSound/OTGWeatherSound.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGUds, Log, All);
 
 static TAutoConsoleVariable<float> CVarUdsSun(TEXT("OTG.Uds.Sun"), 1.f, TEXT("Ultra Dynamic Sky's sun (x the level's sun as the look has it)"));
 static TAutoConsoleVariable<float> CVarUdsSky(TEXT("OTG.Uds.Sky"), 1.f, TEXT("Ultra Dynamic Sky's sky light (x)"));
 static TAutoConsoleVariable<float> CVarUdsCloud(TEXT("OTG.Uds.Cloud"), 10.f, TEXT("Ultra Dynamic Sky's cloud coverage at full cloud (its scale is 0-10)"));
-static TAutoConsoleVariable<float> CVarUdsFog(TEXT("OTG.Uds.Fog"), 3.f, TEXT("Ultra Dynamic Weather's fog at full fog (its scale is 0-10; the level's haze is the rest)"));
+static TAutoConsoleVariable<float> CVarUdsFog(TEXT("OTG.Uds.Fog"), 7.f, TEXT("Ultra Dynamic Weather's fog at full fog (its scale is 0-10)"));
+static TAutoConsoleVariable<float> CVarUdsRain(TEXT("OTG.Uds.Rain"), 10.f, TEXT("Ultra Dynamic Weather's rain in a 7 mm/h storm (its scale is 0-10)"));
 
 namespace
 {
@@ -91,12 +95,6 @@ namespace
 		if (FDoubleProperty* D = CastField<FDoubleProperty>(P)) return D->GetPropertyValue_InContainer(O);
 		if (FFloatProperty* F = CastField<FFloatProperty>(P)) return F->GetPropertyValue_InContainer(O);
 		return 0;
-	}
-
-	bool GetBool(UObject* O, const TCHAR* Name)
-	{
-		FBoolProperty* B = CastField<FBoolProperty>(Var(O, Name));
-		return B && B->GetPropertyValue_InContainer(O);
 	}
 
 	void SetObj(UObject* O, const TCHAR* Name, UObject* V)
@@ -170,22 +168,15 @@ bool FOTGRoundScene::EnsureUds()
 		if (X)
 		{
 			SetObj(X, TEXT("UltraDynamicSky"), S);
-			// (ours: the rain, its sound and the wet ground - UDW's rain stays off, its sounds silent)
-			SetNum(X, TEXT("WeatherSoundsMasterVolume"), 0.0);
-			SetNum(X, TEXT("WindDebrisParticleSpawnCount"), 0.0);
-			SetBool(X, TEXT("RainRippleNormalDecals"), false);
+			SetNum(X, TEXT("WindCameraShakeScale"), 0.0);   // (no shaking while aiming)
 			X->FinishSpawning(FTransform::Identity);
 			UdsWeather = X;
-			for (const TCHAR* N : { TEXT("Rain"), TEXT("Snow"), TEXT("Dust"), TEXT("MaterialWetness") }) Hold(X, N, 0.0);
+			for (const TCHAR* N : { TEXT("Snow"), TEXT("Dust") }) Hold(X, N, 0.0);   // (the round has neither)
 		}
 	}
 
-	// (the level's haze stays, as under Meridian: UDS's own fog hidden)
-	if (LevelFog.IsValid())
-	{
-		TInlineComponentArray<UExponentialHeightFogComponent*> Fogs(S);
-		for (UExponentialHeightFogComponent* F : Fogs) F->SetVisibility(false);
-	}
+	// (the haze is UDS's fog: the level's hidden)
+	if (UExponentialHeightFogComponent* LF = LevelFog.Get()) LF->SetVisibility(false);
 	// (the sun's shadows as the level's sun had them: what they cost, and the grass's contact shadows)
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
@@ -258,8 +249,9 @@ void FOTGRoundScene::ApplyUds()
 		Hold(X, TEXT("WindIntensity"), FMath::Clamp(Mps / 1.5, 0.0, 10.0));   // (UDW's 0-10: about a strong gale at 10)
 		// (UDW's 0-10: at 10 a flash every 3 to 6 s; a storm's here are fewer, as ours were)
 		Hold(X, TEXT("ThunderAndLightning"), Mm >= 5.0 ? 3.0 + 3.0 * Storm : 0.0);
+		// (its rain: a shower light, a 7 mm/h storm at OTG.Uds.Rain)
+		Hold(X, TEXT("Rain"), Mm > 0.05 ? FMath::Clamp(Mm / 7.0, 0.15, 1.0) * CVarUdsRain.GetValueOnGameThread() : 0.0);
 		SetNum(X, TEXT("WindDirection"), ToYaw);
-		for (const TCHAR* N : { TEXT("Rain"), TEXT("Snow"), TEXT("Dust"), TEXT("MaterialWetness") }) Hold(X, N, 0.0);
 	}
 	else
 	{
@@ -308,18 +300,10 @@ void FOTGRoundScene::UpdateUds(float Dt)
 			}
 		}
 
-	// ---- the thunder after UDW's lightning: a second for every 343 m, louder the nearer. (A flash is
-	// seen by its clock starting again - LightningFlashTimeElapsed back near 0; its Active flag is too
-	// brief to catch between frames)
-	if (!UdsWeather) return;
-	const double Elapsed = GetNum(UdsWeather, TEXT("LightningFlashTimeElapsed"));
-	const bool bFlash = Elapsed < UdsFlashElapsed - 0.05 || (GetBool(UdsWeather, TEXT("LightningFlashActive")) && !bUdsFlash);
-	UdsFlashElapsed = Elapsed;
-	if (bFlash && WxSound)
+	// ---- UDW's wet surfaces as wet as our ground (FOTGRoundRain::UpdateWet: soaking in, drying out)
+	if (UdsWeather && FMath::Abs(Round->RainFx.Wet - UdsWet) > 0.02f)
 	{
-		const float Km = FMath::FRandRange(1.5f, 6.5f);   // (UDW's flashes: 1.5 to 6.5 km off)
-		WxSound->Thunder(Km * 1000.f / 343.f, FMath::Clamp(1.6f / Km, 0.15f, 1.f));
-		UE_LOG(LogOTGUds, Log, TEXT("UDS: lightning %.1f km off - thunder in %.1f s"), Km, Km * 1000.f / 343.f);
+		UdsWet = FMath::Max(0.f, Round->RainFx.Wet);
+		Hold(UdsWeather, TEXT("MaterialWetness"), UdsWet);
 	}
-	bUdsFlash = GetBool(UdsWeather, TEXT("LightningFlashActive"));
 }

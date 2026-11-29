@@ -31,7 +31,7 @@ building from source:
 
 | Pack | Without it |
 | --- | --- |
-| Ultra Dynamic Sky (Everett Gunther, paid): the sky, sun, clouds, fog and lightning (`OTGSkyUds.cpp`) | The game uses the Meridian Sky plugin (`unreal/OpenTeeGolf/Plugins/MeridianSky_Package`) |
+| Ultra Dynamic Sky (Everett Gunther, paid): the sky, sun, clouds, fog, rain, lightning and the weather's sounds (`OTGSkyUds.cpp`) | The game uses the Meridian Sky plugin (`unreal/OpenTeeGolf/Plugins/MeridianSky_Package`) and its own rain, haze and weather sounds |
 
 ## Textures (in `public/textures/`)
 
