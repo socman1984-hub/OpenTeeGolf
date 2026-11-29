@@ -110,14 +110,18 @@ def course_level():
 # editing, and were half its download.
 # Greenleaf's Free Shrubs Pack is chunk 6: only its nine whole shrubs (*_full_*, OTGKiteDemo.h gv_shrubs
 # and gv_bushes) - its leaf and branch parts, mannequin demo and overview map aren't drawn.
+# Ultra Dynamic Sky (a Fab pack, sold separately: OTGSkyUds.cpp) is chunk 7: its sky and weather
+# Blueprints, and all they use - the game finds them by path, so nothing else would cook them. Only the
+# released game carries it, cooked; a build without the pack has the Meridian sky.
 SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/Game/Megaplant_Library", 3), ("/Game/Fab", 4), ("/Game/KiteDemo", 5),
-                  ("/Game/GV_FreeShrubsPack", 6))
+                  ("/Game/GV_FreeShrubsPack", 6), ("/Game/UltraDynamicSky", 7))
 # (folder: the folders its assets are named from, and which of them by class and name)
 # The Fab grass surfaces (Content/Fab/Megascans/Surfaces) cook only their 2K colour, normal and ORM maps:
 # the turf textures the grass designer picks from (build_course.py TURF_SLOTS) - not their 4K copies,
 # which the 2048 cap would only shrink, nor their own materials
 NAMED_ASSETS = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norway_Spruce", "/Game/Megaplant_Library/Tree_Baltic_Pine"), lambda c, n: c == "StaticMesh" and n.startswith("SM_")),
                 "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda c, n: c == "StaticMesh" and "_full_" in n),
+                "/Game/UltraDynamicSky": (("/Game/UltraDynamicSky/Blueprints",), lambda c, n: n in ("Ultra_Dynamic_Sky", "Ultra_Dynamic_Weather")),
                 "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",), lambda c, n: c == "Texture2D" and FAB_SURFACE_MAP.search(n) is not None)}
 FAB_SURFACE_MAP = re.compile(r"^T_.+_2K_(B|N|ORM)$")
 

@@ -47,7 +47,8 @@ By hand:
 3. From **Fab** (free), add to the project: **European Beech** and **European Hornbeam** (whole
    broadleaf trees) and the **Megaplants Norway Spruce** and **Baltic Pine**. (The grass is made
    by the script: no grass pack needed.) Optional: Epic's **Open World Demo Collection** (KiteDemo,
-   in `Content/KiteDemo`) for the heather, wildflowers, Scots pine, hill oak and rocks below.
+   in `Content/KiteDemo`) for the heather, wildflowers, Scots pine, hill oak and rocks below, and
+   **Ultra Dynamic Sky** (paid) for the sky - without it the game uses the Meridian Sky plugin.
 4. Conifers: open each Megaplant's `PVE_...` graph and **Export** two to four variants as
    **Static Mesh** (Create Nanite Foliage off) named `SM_...`, next to the graph.
    (`unreal/list_assets.py` lists what's in the project, into `exports/ue_assets.txt`.)
@@ -431,6 +432,13 @@ Everything the golf needs runs inside the game, in C++.
     drives the sky from them. The sun sits where it really is for the course's latitude and
     longitude on midsummer's day; "sun behind you" turns the sky so the sun shines down each hole.
     The rain streaks, the height fog, the thunder and the colour grade stay the game's own.
+  - **Ultra Dynamic Sky** (`OTGSkyUds.cpp`), optional: a paid Fab pack, not in git. When it's in
+    `Content/UltraDynamicSky` it takes Meridian's place (the released game carries it, cooked, in
+    `pakchunk7`); without it the game uses Meridian. It's driven the same way, through its Blueprint
+    variables by name: the time of day, the course's latitude and longitude, the cloud, fog, wind
+    and lightning (Ultra_Dynamic_Weather, each held with its manual override). Its rain, wet ground
+    and sounds stay off; our rain, haze, mist and thunder are used. `-meridian` on the command line
+    keeps Meridian; `OTG.Uds.*` console variables tune its sun, sky light, cloud and fog.
   - **Greensward** (`OTGGrass.cpp`): the deep rough (under the tall grass) is its 15 to 30 cm
     Nanite rough mats, tiled in the game's own streamed grass cells, with no wind, so the rough
     meets it in a clear step up in height. The rough itself stays our own blades: their material
@@ -585,7 +593,8 @@ Everything the golf needs runs inside the game, in C++.
 - Updates (`OTGUpdateSubsystem`): the game keeps itself up to date from GitHub releases tagged
   `unreal-v<version>`, downloading only the files that changed. The content is cooked in chunks so
   every file is under GitHub's 2 GB limit: the game is `pakchunk0`, the tree scenery `pakchunk1`-`3`,
-  the Megascans plants `pakchunk4` and KiteDemo's pieces `pakchunk5` (only the folders the game
+  the Megascans plants `pakchunk4`, KiteDemo's pieces `pakchunk5`, Greenleaf's shrubs `pakchunk6` and
+  Ultra Dynamic Sky `pakchunk7` (only the folders the game
   uses: `DefaultGame.ini`, `KITE_DIRS`) (labels made by `make_game_assets.py`). `make_release.ps1` writes `manifest.json` (every file's
   size and SHA-1, `release_manifest.py`); `python unreal/publish_release.py` (needs the GitHub CLI,
   signed in; `--dry-run` to see what would go up) uploads only the files no earlier release has,

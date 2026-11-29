@@ -21,6 +21,18 @@ OpenTeeGolf is free software under the GNU General Public License v3 (see `LICEN
 | Tidewright Water 0.6.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/Tidewright`): the ponds, lakes, rivers and sea in the Unreal game (`OTGWater.cpp`) | No licence stated in the plugin |
 | Hearthline Homes 0.1.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/HearthlineHomes`): the houses round the course in the Unreal game (`OTGHouses.cpp`); its textures generated for the plugin | No licence stated in the plugin (its README: "All Rights Reserved", publisher not named) |
 
+## Unreal Engine packs in the released game (not in this repository)
+
+The released Unreal game also carries packs from [Fab](https://www.fab.com) under the Fab Standard
+License, cooked into the game only. Their files aren't in this repository (`unreal/OpenTeeGolf/Content`
+is ignored) and may not be redistributed on their own; to build the game with them, get them from Fab
+yourself. The game's own notices list them (`unreal/release/NOTICE.md`). One of them is optional for
+building from source:
+
+| Pack | Without it |
+| --- | --- |
+| Ultra Dynamic Sky (Everett Gunther, paid): the sky, sun, clouds, fog and lightning (`OTGSkyUds.cpp`) | The game uses the Meridian Sky plugin (`unreal/OpenTeeGolf/Plugins/MeridianSky_Package`) |
+
 ## Textures (in `public/textures/`)
 
 | File | Source | License |

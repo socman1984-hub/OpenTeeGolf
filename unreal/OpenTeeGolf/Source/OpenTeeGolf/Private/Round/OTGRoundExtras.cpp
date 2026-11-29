@@ -40,6 +40,8 @@ void FOTGRoundScene::UpdateStorm(float Dt)
 	WxSound->SetLevels(Rain, Wind);
 	// (under the Meridian sky the lightning's its: OnSkyBolt brings the thunder)
 	if (Sky) return;
+	// (under Ultra Dynamic Sky the lightning's its too: OTGSkyUds.cpp brings the thunder)
+	if (Uds) { UpdateUds(Dt); return; }
 	// lightning: a storm's (heavy rain), every 6 to 22 s
 	const bool bStorm = Mm >= 5.0;
 	BoltAge += Dt;

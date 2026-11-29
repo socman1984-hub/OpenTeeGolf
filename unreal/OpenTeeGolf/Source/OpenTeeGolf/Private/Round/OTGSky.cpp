@@ -14,6 +14,8 @@
 // (Meridian's NorthYaw) so it shines down each hole from behind the tee, OTG.Look.SunSide to the left.
 //
 // -oldsky on the command line: the level's own sky as before (comparing looks and frame times).
+// Ultra Dynamic Sky, when its pack is in the project, takes Meridian's place (OTGSkyUds.cpp);
+// -meridian on the command line keeps Meridian.
 
 #include "Round/OTGRound.h"
 
@@ -63,7 +65,7 @@ namespace
 
 bool FOTGRoundScene::EnsureSky()
 {
-	if (Sky) return true;
+	if (Sky || Uds) return true;
 	if (bSkyTried) return false;
 	bSkyTried = true;
 	if (FParse::Param(FCommandLine::Get(), TEXT("oldsky")))
@@ -111,6 +113,11 @@ bool FOTGRoundScene::EnsureSky()
 	if (OrigSun < 0) { OrigSun = 10.f; OrigSunColour = FLinearColor::White; }
 	if (OrigSky < 0) OrigSky = 1.f;
 	if (OrigFog < 0) OrigFog = 0.02f;
+	bLevelDfShadows = bDfShadows; bLevelRealTime = bRealTime;
+	LevelShadowDist = ShadowDist; LevelDfDist = DfDist; LevelCascades = Cascades;
+
+	// (Ultra Dynamic Sky when it's there and -meridian isn't asked for: OTGSkyUds.cpp)
+	if (!FParse::Param(FCommandLine::Get(), TEXT("meridian")) && EnsureUds()) return true;
 
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -181,6 +188,7 @@ bool FOTGRoundScene::EnsureSky()
 
 void FOTGRoundScene::ApplySky()
 {
+	if (Uds) { ApplyUds(); return; }
 	if (!Sky) return;
 	// ---- the time of day
 	const float Pitch = Cv(TEXT("OTG.Look.SunPitch"), -42.f), Side = Cv(TEXT("OTG.Look.SunSide"), 40.f);
@@ -241,6 +249,22 @@ void FOTGRoundScene::ApplySky()
 	Sky->SunIntensity = OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * FMath::Lerp(1.f, Cv(TEXT("OTG.Weather.SunOwn"), 0.4f), Dim);
 	Sky->SkyLightIntensity = OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * FMath::Lerp(1.f, 0.85f, Over);
 	Sky->FogDensityRange.X = OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f) * CVarSkyFog.GetValueOnGameThread();
+	Sky->CloudySkyLightBoost = CVarSkyBoost.GetValueOnGameThread();
+	if (UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(Sky, TEXT("SunLight")))
+	{
+		// (soft shadow edges on the hills, more under cloud; warmer than white)
+		Sun->SetLightSourceAngle(FMath::Lerp(Cv(TEXT("OTG.Look.SunSoft"), 1.2f), Cv(TEXT("OTG.Weather.Soft"), 20.f), Dim));
+		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
+		Sun->SetLightColor(FMath::Lerp(OrigSunColour, FLinearColor(1.f, 0.86f, 0.68f), Cv(TEXT("OTG.Look.SunWarm"), 0.35f)));
+	}
+	Sky->UpdateSky();
+	if (USkyLightComponent* SL = Part<USkyLightComponent>(Sky, TEXT("SkyLight"))) if (!SL->bRealTimeCapture) SL->RecaptureSky();
+	SkyNow = Sky->SkyLightIntensity;
+	ApplySkyAround(Mm, RainHaze, Storm, Dim, Over);
+}
+
+void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, float Dim, float Over)
+{
 	if (UExponentialHeightFogComponent* LF = LevelFog.Get())
 	{
 		LF->SetFogDensity(FMath::Lerp(OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f), 0.25f, float(FMath::Min(1.0, Round->Weather.Fog + RainHaze))));
@@ -253,16 +277,6 @@ void FOTGRoundScene::ApplySky()
 		LF->SetFogInscatteringColor(FMath::Lerp(OrigFogLight, Grey, Mist));
 		LF->SetSkyAtmosphereAmbientContributionColorScale(FMath::Lerp(OrigFogSkyScale, FLinearColor(0.1f, 0.1f, 0.1f), Mist));
 	}
-	Sky->CloudySkyLightBoost = CVarSkyBoost.GetValueOnGameThread();
-	if (UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(Sky, TEXT("SunLight")))
-	{
-		// (soft shadow edges on the hills, more under cloud; warmer than white)
-		Sun->SetLightSourceAngle(FMath::Lerp(Cv(TEXT("OTG.Look.SunSoft"), 1.2f), Cv(TEXT("OTG.Weather.Soft"), 20.f), Dim));
-		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
-		Sun->SetLightColor(FMath::Lerp(OrigSunColour, FLinearColor(1.f, 0.86f, 0.68f), Cv(TEXT("OTG.Look.SunWarm"), 0.35f)));
-	}
-	Sky->UpdateSky();
-	if (USkyLightComponent* SL = Part<USkyLightComponent>(Sky, TEXT("SkyLight"))) if (!SL->bRealTimeCapture) SL->RecaptureSky();
 	// (the rain's streaks far off grey under a dark sky; rain and storms are darker days)
 	// (and pale against a storm's grey mist, or they're lost in it)
 	if (Round->RainFx.RainMat) Round->RainFx.RainMat->SetVectorParameterValue(TEXT("Tint"), FMath::Lerp(FMath::Lerp(FLinearColor(0.75f, 0.78f, 0.82f), FLinearColor(0.58f, 0.61f, 0.66f), Dim), FLinearColor(0.9f, 0.92f, 0.95f), float(FMath::Clamp(RainHaze / 0.4, 0.0, 1.0))));
@@ -271,7 +285,6 @@ void FOTGRoundScene::ApplySky()
 		const float Gloom = float(FMath::Clamp((Mm - 0.05) / 7.0, 0.0, 1.0));
 		LookVolume->Settings.AutoExposureBias = Cv(TEXT("OTG.Look.Exposure"), -0.45f) - (Mm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
 	}
-	SkyNow = Sky->SkyLightIntensity;
 	ApplyMist();   // (the ground mist: OTGMist.cpp)
 }
 
@@ -288,6 +301,8 @@ void FOTGRoundScene::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObject(OwnCloudMat);
 	Collector.AddReferencedObject(LookVolume);
 	Collector.AddReferencedObject(Sky);
+	Collector.AddReferencedObject(Uds);
+	Collector.AddReferencedObject(UdsWeather);
 	Collector.AddReferencedObject(WxSound);
 	Collector.AddReferencedObject(WxAudio);
 }

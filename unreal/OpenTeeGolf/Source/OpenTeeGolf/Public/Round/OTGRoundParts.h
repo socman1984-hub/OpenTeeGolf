@@ -127,7 +127,7 @@ struct FOTGRoundScene
 	void ApplyLook();                   // (the course's colour and light: OTG.Look.* console variables)
 	uint32 LookStampNow() const;        // (the look's settings, the hole and the hour, hashed: ApplyLook again when it changes)
 	void ApplyWeatherToScene();
-	bool EnsureSky();                   // (true: the Meridian sky's in charge - spawned the first time)
+	bool EnsureSky();                   // (true: Ultra Dynamic Sky or the Meridian sky's in charge - spawned the first time)
 	void ApplySky();                    // (the look and the weather on it: from ApplyLook and ApplyWeatherToScene)
 	void UpdateStorm(float Dt);
 	void AddReferencedObjects(FReferenceCollector& Collector);
@@ -149,6 +149,26 @@ struct FOTGRoundScene
 	TObjectPtr<UAudioComponent> WxAudio;
 	float NextBolt = 5.f, BoltAge = 99.f, BoltNear = 0.f;
 	float SkyNow = -1.f;   // (the sky light as the weather set it: a flash lifts it for a moment)
+	// (the level's sun and sky light settings, kept when they go: the new sky costs what they did)
+	bool bLevelDfShadows = false, bLevelRealTime = true;
+	float LevelShadowDist = -1, LevelDfDist = -1;
+	int32 LevelCascades = -1;
+	// (what both skies do around the sky itself: the level's haze, the rain's tint, the exposure, the mist)
+	void ApplySkyAround(double Mm, double RainHaze, float Storm, float Dim, float Over);
+
+	// Ultra Dynamic Sky (a Fab pack, sold separately - not in the repository): used in place of Meridian
+	// when it's in Content/UltraDynamicSky, driven by its Blueprint variables' names (OTGSkyUds.cpp)
+	bool EnsureUds();
+	void ApplyUds();
+	void UpdateUds(float Dt);
+	TObjectPtr<AActor> Uds;          // (Ultra_Dynamic_Sky)
+	TObjectPtr<AActor> UdsWeather;   // (Ultra_Dynamic_Weather: the clouds, fog, wind and lightning)
+	double UdsTowardSun = 0;         // (the yaw in the level towards the sun, as it should be)
+	float UdsYawSign = 1.f;          // (which way NorthYaw turns UDS's sun: found by trying)
+	int32 UdsAimTries = 0;
+	float UdsLastErr = 0;
+	bool bUdsFlash = false;
+	double UdsFlashElapsed = 0;      // (UDW's lightning clock last frame: a flash restarts it)
 
 	// The ground mist (the Mistwright plugin - OTGMist.cpp): a layer over the hole at dawn and dusk, in
 	// fog and in rain, from ApplySky
