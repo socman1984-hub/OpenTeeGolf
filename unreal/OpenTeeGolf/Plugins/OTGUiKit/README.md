@@ -9,6 +9,11 @@ OTGWindIndicator). It's one header, `UI/OTGUi.h`, with everything in `namespace 
 - `Text(string, size, colour)`: a text block
 - `Button(label, onClick, size, on)` and `ButtonStyle(on)`: rounded buttons, the "on" ones green
 
+`UI/OTGUnits.h` (`namespace otg::units`) is the player's choice of units, imperial or metric, and
+how numbers read in them: `Distance(metres)`, `Short(metres)`, `Height(metres)`, `Speed(mph)`,
+`Temperature(°C)`. Every screen formats its numbers with these, so they all switch together.
+The choice is kept in GameUserSettings.ini (`[OpenTeeGolf.Units] Units=Imperial|Metric`).
+
 ## How it's used
 
 `#include "UI/OTGUi.h"`, then `using namespace otg::ui;` and build widgets with these helpers.

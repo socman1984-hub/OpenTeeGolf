@@ -45,6 +45,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
+#include "UI/OTGUnits.h"
 
 // The course's look: a clear summer day, rich warm greens and a deep blue sky (tunable live)
 static TAutoConsoleVariable<float> CVarLookExposure(TEXT("OTG.Look.Exposure"), -0.45f, TEXT("Exposure bias (stops; - darker)"));
@@ -233,7 +234,7 @@ void AOTGRound::SetupWeather()
 				R->Weather = W;
 				R->Scene.ApplyWeatherToScene();
 				R->HudView.UpdateHudInfo();
-				R->HudView.Toast(FString::Printf(TEXT("Weather at the course: %s, %.0f\u00B0C, wind %.0f mph"), *W.Label, W.TempC, W.WindMph), 4.f);
+				R->HudView.Toast(FString::Printf(TEXT("Weather at the course: %s, %s, wind %s"), *W.Label, *otg::units::Temperature(W.TempC), *otg::units::Speed(W.WindMph)), 4.f);
 			});
 		}
 	}
@@ -419,5 +420,5 @@ FString AOTGRound::WindText() const
 	else if (A < 112.5) Where = TEXT("from the ") + SideS;
 	else if (A < 157.5) Where = TEXT("helping, from the ") + SideS;
 	else Where = TEXT("helping");
-	return FString::Printf(TEXT("Wind %.0f mph %s"), Weather.WindMph, *Where);
+	return FString::Printf(TEXT("Wind %s %s"), *otg::units::Speed(Weather.WindMph), *Where);
 }

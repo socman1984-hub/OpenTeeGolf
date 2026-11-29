@@ -4,6 +4,7 @@
 #include "UI/Editor/SOTGCourseEditor.h"
 
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
 #include "Course/OTGTextures.h"
 #include "Course/OTGCourseData.h"
 #include "Course/OTGCourseSubsystem.h"
@@ -225,7 +226,7 @@ TSharedRef<SWidget> SOTGCourseEditor::HolePanel()
 	{
 		const FVector2D* P = H.Tees.Find(T);
 		FString Yd = TEXT("not set");
-		if (P) { TArray<FVector2D> L = { *P }; L.Append(H.Aims); L.Add(H.Green); double D = 0; for (int32 k = 1; k < L.Num(); k++) D += FVector2D::Distance(L[k - 1], L[k]); Yd = FString::Printf(TEXT("%d yd"), FMath::RoundToInt(D * MToYd)); }
+		if (P) { TArray<FVector2D> L = { *P }; L.Append(H.Aims); L.Add(H.Green); double D = 0; for (int32 k = 1; k < L.Num(); k++) D += FVector2D::Distance(L[k - 1], L[k]); Yd = otg::units::Distance(D); }
 		PointRow(Teal(T), T, Yd, TEXT("tee"), T, P != nullptr);
 	}
 	V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)[Text(TEXT("Aim points (doglegs)"), 13, Gold, "Bold")];

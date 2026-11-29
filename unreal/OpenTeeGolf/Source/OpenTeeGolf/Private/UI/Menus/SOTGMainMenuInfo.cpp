@@ -26,6 +26,7 @@
 #include "Course/OTGCourseData.h"
 #include "OTGLaunchMonitorSubsystem.h"
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -219,6 +220,18 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		W->AddSlot().AutoHeight()[Btns];
 		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("The web version's Export to Unreal puts courses in the usual place (Documents\\OpenTeeGolf\\Courses)."), 12, Soft)];
 		Row2(TEXT("Courses folder"), W);
+	}
+	// the units numbers show in: distances, heights, speeds, the temperature (display only)
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
+		[
+			otg::ui::Dropdown({ TEXT("Imperial"), TEXT("Metric") }, otg::units::Metric() ? TEXT("Metric") : TEXT("Imperial"),
+				[](const FString& U) { return U == TEXT("Metric") ? FString(TEXT("Metric (metres, km/h, °C)")) : FString(TEXT("Imperial (yards, feet, mph, °F)")); },
+				[this](const FString& U) { otg::units::SetMetric(U == TEXT("Metric")); Rebuild(); }, 14)
+		];
+		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("How distances, heights, speeds and the temperature read everywhere in the game. It changes at once."), 12, Soft)];
+		Row2(TEXT("Units"), W);
 	}
 	// playing: the scorecard after each hole, or straight on
 	{

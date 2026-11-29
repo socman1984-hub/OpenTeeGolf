@@ -51,6 +51,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
+#include "UI/OTGUnits.h"
 
 AOTGRound::AOTGRound()
 {
@@ -442,8 +443,8 @@ double AOTGRound::PuttMps(double Extra) const
 }
 otg::V3 AOTGRound::AimPoint() const { return OnGround(Ball.x + FMath::Sin(Heading) * AimDist, Ball.z + FMath::Cos(Heading) * AimDist); }
 
-FString AOTGRound::Len(double M) const { return FString::Printf(TEXT("%d yd"), FMath::RoundToInt(M * M_TO_YD)); }
-FString AOTGRound::Putt(double M) const { return FString::Printf(TEXT("%d ft"), FMath::RoundToInt(M * M_TO_FT)); }
+FString AOTGRound::Len(double M) const { return otg::units::Distance(M); }
+FString AOTGRound::Putt(double M) const { return otg::units::Short(M); }
 
 // ------------------------------------------------------------------ the hole
 
@@ -496,7 +497,7 @@ void AOTGRound::StartHole(int32 Index)
 	}
 	if (bRange)
 	{
-		HudView.Banner(TEXT("Driving range"), TEXT("Targets at 50, 100, 150, 200 and 250 yards"), 3.f);
+		HudView.Banner(TEXT("Driving range"), otg::units::Metric() ? TEXT("Targets at 46, 91, 137, 183 and 229 metres (50 to 250 yards)") : TEXT("Targets at 50, 100, 150, 200 and 250 yards"), 3.f);
 		RangeMode.UpdateRange();
 	}
 	else HudView.Banner(H.Name.IsEmpty() ? FString::Printf(TEXT("Hole %d"), H.Number) : FString::Printf(TEXT("Hole %d  ·  %s"), H.Number, *H.Name), FString::Printf(TEXT("Par %d  ·  %s%s"), H.Par, *HoleLen(LenM),

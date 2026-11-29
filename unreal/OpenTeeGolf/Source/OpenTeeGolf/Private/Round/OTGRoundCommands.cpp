@@ -17,6 +17,7 @@
 #include "Engine/Texture2D.h"
 #include "Minimap/SOTGMinimap.h"
 #include "UI/Hud/SOTGPanels.h"
+#include "UI/OTGUnits.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Camera/CameraComponent.h"
@@ -224,6 +225,10 @@ namespace
 		else R->SetWeatherKey(A[0]);
 	}));
 	FAutoConsoleCommandWithWorldAndArgs NewBallCmd(TEXT("OTG.Range.NewBall"), TEXT("The driving range: a new ball on the mat now (Enter / Backspace)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->NewBall(); }));
+	FAutoConsoleCommandWithWorldAndArgs UnitsCmd(TEXT("OTG.Units"), TEXT("OTG.Units imperial|metric: the units numbers show in (the Settings page's Units)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld*) {
+		if (A.Num()) otg::units::SetMetric(A[0].Equals(TEXT("metric"), ESearchCase::IgnoreCase));
+		UE_LOG(LogTemp, Display, TEXT("Units: %s"), otg::units::Metric() ? TEXT("metric") : TEXT("imperial"));
+	}));
 	FAutoConsoleCommandWithWorldAndArgs CardCmd(TEXT("OTG.Round.Scorecard"), TEXT("Show / hide the scorecard (the Tab key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleScorecard(); }));
 
 }

@@ -44,8 +44,12 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
+#include "UI/OTGUnits.h"
 
 // ------------------------------------------------------------------ the driving range
+
+// (a range flag by its yardage: "150", or in metres "137 m")
+static FString RangeFlag(int32 Yards) { return otg::units::Metric() ? otg::units::Distance(Yards / M_TO_YD) : FString::FromInt(Yards); }
 
 double FOTGRoundRangeMode::ClubCarryM() const { return FMath::Max(10.0, Clubs[ClubIndex(Round->Club)].CarryYd / M_TO_YD); }
 
@@ -85,8 +89,8 @@ void FOTGRoundRangeMode::RangeShotDone()
 	FString Say;
 	if (Round->Res.result == "holed") Say = TEXT("In the hole at the 150!");
 	else if (Round->Res.result == "oob" || Rest == otg::Surface::None || Rest == otg::Surface::Oob) Say = TEXT("Off the range");
-	else if (Near && Rest == otg::Surface::Green && NearM < Near->R * 1.4) Say = FString::Printf(TEXT("On the %d green, %s from the flag"), Near->Yards, *Round->Putt(NearM));
-	else if (Near && NearM < 25) Say = FString::Printf(TEXT("%s from the %d flag"), *Round->Len(NearM), Near->Yards);
+	else if (Near && Rest == otg::Surface::Green && NearM < Near->R * 1.4) Say = FString::Printf(TEXT("On the %s green, %s from the flag"), *RangeFlag(Near->Yards), *Round->Putt(NearM));
+	else if (Near && NearM < 25) Say = FString::Printf(TEXT("%s from the %s flag"), *Round->Len(NearM), *RangeFlag(Near->Yards));
 	else Say = FString::Printf(TEXT("In the %s"), *SurfaceDisplay(Rest).ToLower());
 	Round->HudView.Toast(Say, 3.f);
 	UE_LOG(LogOTGRound, Display, TEXT("Range ball %d, %s: carry %.0f yd, total %.0f yd, offline %.1f yd, apex %.0f ft (%s)"), RangeBalls, *S.ClubName, S.CarryYd, S.TotalYd, S.OfflineYd, S.ApexFt, *Say);

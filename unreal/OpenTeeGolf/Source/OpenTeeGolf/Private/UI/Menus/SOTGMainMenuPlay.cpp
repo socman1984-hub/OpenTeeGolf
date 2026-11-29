@@ -42,6 +42,7 @@
 using namespace otg::ui;
 
 #include "UI/Menus/SOTGMenuStyle.h"
+#include "UI/OTGUnits.h"
 
 // ------------------------------------------------------------------ the Play page
 
@@ -289,7 +290,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 	TSharedRef<SVerticalBox> RoundRows = SNew(SVerticalBox);
 	TArray<FString> Tees, Pins;
 	int32 Par = 0;
-	double Yards = 0;
+	double LengthM = 0;
 	if (Course)
 	{
 		for (const TCHAR* T : TeeOrder) for (const FOTGHole& H : Course->Holes) if (H.Tees.Contains(T)) { Tees.AddUnique(T); break; }
@@ -305,7 +306,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			const FVector* T = H.Tees.Find(Setup.Tee);
 			if (!T) continue;
 			FVector2D At(T->X, T->Z);
-			auto Walk = [&](const FVector& P) { Yards += FVector2D::Distance(At, FVector2D(P.X, P.Z)) * 1.0936; At = FVector2D(P.X, P.Z); };
+			auto Walk = [&](const FVector& P) { LengthM += FVector2D::Distance(At, FVector2D(P.X, P.Z)); At = FVector2D(P.X, P.Z); };
 			for (const FVector& A : H.Aims) Walk(A);
 			const FVector* Pin = H.Pins.Find(Setup.Pin);
 			Walk(Pin ? *Pin : H.GreenCenter);
@@ -359,7 +360,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 				const FString K = D.Key;
 				Dir->AddSlot().Padding(0, 0, 6, 6)[Chip(D.Value, [this, K]() { Setup.WindDir = K; Remember(); Rebuild(); }, Setup.WindDir == K)];
 			}
-			WeatherRows->AddSlot().AutoHeight().Padding(0, 6, 0, 10)[Option(TEXT("Wind (mph)"), Number(0, 40, 1, [this]() { return Setup.WindMph; }, [this](double X) { Setup.WindMph = FMath::RoundToDouble(X); Remember(); }))];
+			WeatherRows->AddSlot().AutoHeight().Padding(0, 6, 0, 10)[Option(FString::Printf(TEXT("Wind (%s)"), otg::units::SpeedUnit()), Number(0, FMath::RoundToDouble(otg::units::SpeedValue(40)), 1, [this]() { return FMath::RoundToDouble(otg::units::SpeedValue(Setup.WindMph)); }, [this](double X) { Setup.WindMph = FMath::RoundToDouble(X) / otg::units::SpeedValue(1.0); Remember(); }))];
 			WeatherRows->AddSlot().AutoHeight()[Option(TEXT("Wind from"), Dir)];
 		}
 	}
@@ -423,10 +424,10 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		{
 			TSharedRef<SHorizontalBox> Sizes = SNew(SHorizontalBox);
 			for (const double Ft : { 6.0, 10.0, 15.0, 20.0 })
-				Sizes->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Chip(FString::Printf(TEXT("%.0f ft"), Ft), [this, Ft]() { Setup.AutoPuttFt = Ft; Remember(); Rebuild(); }, FMath::IsNearlyEqual(Setup.AutoPuttFt, Ft))];
+				Sizes->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Chip(otg::units::Short(Ft / 3.2808399), [this, Ft]() { Setup.AutoPuttFt = Ft; Remember(); Rebuild(); }, FMath::IsNearlyEqual(Setup.AutoPuttFt, Ft))];
 			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Option(TEXT("Auto-putt circle"), Sizes)];
 			GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
-			[Para(FString::Printf(TEXT("Once your ball stops on the green the hole's done: 1 putt from inside %.0f ft of the hole (the circle on the green), 2 from further away."), Setup.AutoPuttFt), 12, Dim)];
+			[Para(FString::Printf(TEXT("Once your ball stops on the green the hole's done: 1 putt from inside %s of the hole (the circle on the green), 2 from further away."), *otg::units::Short(Setup.AutoPuttFt / 3.2808399)), 12, Dim)];
 		}
 	}
 
@@ -457,7 +458,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 	TSharedRef<SHorizontalBox> Stats = SNew(SHorizontalBox);
 	if (Info) Stats->AddSlot().AutoWidth().Padding(0, 0, 34, 0)[Stat(FString::FromInt(Course ? Course->Holes.Num() : Info->Holes), TEXT("Holes"))];
 	if (Course && Par) Stats->AddSlot().AutoWidth().Padding(0, 0, 34, 0)[Stat(FString::FromInt(Par), TEXT("Par"))];
-	if (Course && Yards > 0) Stats->AddSlot().AutoWidth().Padding(0, 0, 34, 0)[Stat(FText::AsNumber(FMath::RoundToInt(Yards)).ToString(), TEXT("Yards · ") + Setup.Tee)];
+	if (Course && LengthM > 0) Stats->AddSlot().AutoWidth().Padding(0, 0, 34, 0)[Stat(FText::AsNumber(FMath::RoundToInt(otg::units::DistanceValue(LengthM))).ToString(), FString(otg::units::DistanceWord()) + TEXT(" · ") + Setup.Tee)];
 	if (Info)
 	{
 		const FDateTime Played = LastPlayedOf(*Info);

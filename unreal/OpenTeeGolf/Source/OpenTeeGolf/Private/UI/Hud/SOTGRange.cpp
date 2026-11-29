@@ -3,6 +3,7 @@
 #include "UI/Hud/SOTGRange.h"
 
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/SBoxPanel.h"
@@ -20,6 +21,10 @@ namespace
 		return Places ? FString::Printf(TEXT("%.1f%s %s"), R, Unit, Way) : FString::Printf(TEXT("%.0f%s %s"), R, Unit, Way);
 	}
 	FString Whole(double V) { return FText::AsNumber(FMath::RoundToInt(V)).ToString(); }
+	// (the shots are kept in yards, feet and mph: shown in the player's units)
+	constexpr double FtPerM = 3.2808399, YdPerM = 1.0936133;
+	double Val(double Yards) { return otg::units::DistanceValue(Yards / YdPerM); }
+	FString Yd(double Y) { return Whole(Val(Y)) + TEXT(" ") + otg::units::DistanceUnit(); }
 }
 
 void SOTGRangePanel::Construct(const FArguments&)
@@ -48,8 +53,8 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 	const FOTGRangeShot& L = Shots.Last();
 	TSharedRef<SGridPanel> Grid = SNew(SGridPanel);
 	const TPair<FString, FString> Cells[] = {
-		{ TEXT("Carry"), Whole(L.CarryYd) + TEXT(" yd") }, { TEXT("Total"), Whole(L.TotalYd) + TEXT(" yd") }, { TEXT("Offline"), Side(L.OfflineYd, TEXT(" yd")) },
-		{ TEXT("Ball speed"), FString::Printf(TEXT("%.1f mph"), L.Mph) }, { TEXT("Launch"), FString::Printf(TEXT("%.1f°"), L.Launch) }, { TEXT("Apex"), Whole(L.ApexFt) + TEXT(" ft") },
+		{ TEXT("Carry"), Yd(L.CarryYd) }, { TEXT("Total"), Yd(L.TotalYd) }, { TEXT("Offline"), Side(Val(L.OfflineYd), *(FString(TEXT(" ")) + otg::units::DistanceUnit())) },
+		{ TEXT("Ball speed"), otg::units::Speed(L.Mph, 1) }, { TEXT("Launch"), FString::Printf(TEXT("%.1f°"), L.Launch) }, { TEXT("Apex"), otg::units::Height(L.ApexFt / FtPerM) },
 		{ TEXT("Spin"), L.EarlySpin >= 0 ? Whole(L.EarlySpin) + TEXT(" first\n") + Whole(L.Spin) + TEXT(" final") : Whole(L.Spin) + TEXT(" rpm") }, { TEXT("Spin axis"), Side(L.Axis, TEXT("°"), 1) }, { TEXT("Direction"), Side(L.Direction, TEXT("°"), 1) },
 	};
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Cells); i++)
@@ -76,7 +81,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 	const TCHAR* Head[] = { TEXT("#"), TEXT("Carry"), TEXT("Total"), TEXT("Offline"), TEXT("Speed"), TEXT("Spin") };
 	for (int32 c = 0; c < UE_ARRAY_COUNT(Head); c++) Table->AddSlot(c, 0).Padding(0, 0, 10, 3)[Text(Head[c], 11, Soft)];
 	auto Row = [&](int32 R, const FString& Label, const FOTGRangeShot& S, const FLinearColor& Colour, const char* Weight) {
-		const FString V[] = { Label, Whole(S.CarryYd), Whole(S.TotalYd), Side(S.OfflineYd, TEXT("")), FString::Printf(TEXT("%.0f"), S.Mph), Whole(S.Spin) };
+		const FString V[] = { Label, Whole(Val(S.CarryYd)), Whole(Val(S.TotalYd)), Side(Val(S.OfflineYd), TEXT("")), Whole(otg::units::SpeedValue(S.Mph)), Whole(S.Spin) };
 		for (int32 c = 0; c < UE_ARRAY_COUNT(V); c++) Table->AddSlot(c, R).Padding(0, 1, 10, 1)[Text(V[c], 13, Colour, Weight)];
 	};
 	for (int32 i = 0; i < FMath::Min(RowsShown, Mine.Num()); i++) Row(i + 1, FString::FromInt(Mine.Num() - i), *Mine[i], i == 0 ? Ink : Soft, "Regular");
@@ -96,6 +101,6 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 	if (Mine.Num() > 1)
 		Body->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 		[
-			Text(FString::Printf(TEXT("Launch %.1f°  ·  apex %s ft  ·  spread %s yd"), A.Launch, *Whole(A.ApexFt), *Whole(Hi - Lo)), 12, Soft)
+			Text(FString::Printf(TEXT("Launch %.1f°  ·  apex %s  ·  spread %s"), A.Launch, *otg::units::Height(A.ApexFt / FtPerM), *Yd(Hi - Lo)), 12, Soft)
 		];
 }

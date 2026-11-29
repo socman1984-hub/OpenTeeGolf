@@ -4,6 +4,7 @@
 #include "Widgets/Images/SImage.h"
 
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Minimap/SOTGMinimap.h"
 #include "UI/Hud/SOTGPanels.h"
@@ -449,10 +450,10 @@ void SOTGHud::ShowShotSettings(bool bShow)
 		// (a sample until there's a shot, so the choice can be seen)
 		if (!ShotValues.Num())
 		{
-			ShotValues = { { TEXT("ballspeed"), TEXT("148.2 mph") }, { TEXT("clubspeed"), TEXT("101.4 mph") }, { TEXT("smash"), TEXT("1.46") }, { TEXT("launch"), TEXT("12.1°") },
+			ShotValues = { { TEXT("ballspeed"), otg::units::Speed(148.2, 1) }, { TEXT("clubspeed"), otg::units::Speed(101.4, 1) }, { TEXT("smash"), TEXT("1.46") }, { TEXT("launch"), TEXT("12.1°") },
 				{ TEXT("direction"), TEXT("R1.2°") }, { TEXT("spin"), TEXT("2,650 rpm") }, { TEXT("backspin"), TEXT("2,610 rpm") }, { TEXT("sidespin"), TEXT("460 rpm R") },
 				{ TEXT("axis"), TEXT("R4.1°") }, { TEXT("aoa"), TEXT("2.0° up") }, { TEXT("path"), TEXT("R1.5°") }, { TEXT("face"), TEXT("R0.4°") }, { TEXT("loft"), TEXT("14.2°") },
-				{ TEXT("carry"), TEXT("246 yd") }, { TEXT("total"), TEXT("271 yd") }, { TEXT("offline"), TEXT("9 yd R") }, { TEXT("apex"), TEXT("94 ft") } };
+				{ TEXT("carry"), otg::units::Distance(225) }, { TEXT("total"), otg::units::Distance(248) }, { TEXT("offline"), otg::units::Distance(8) + TEXT(" R") }, { TEXT("apex"), otg::units::Height(28.6) } };
 			bSample = true;
 			BuildTiles();
 		}
@@ -685,7 +686,7 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 		auto Filler = [&](int32 R) { for (int32 i = End; i < Start + PerRow; i++) Cell(1 + i - Start, R, T(FString(), CardInk), Paper, HoleW); };
 		if (bYards)
 		{
-			Cell(0, Row, T(Card.Tee.IsEmpty() ? FString(TEXT("YARDS")) : Card.Tee.ToUpper(), CardSoft, true, 12), Paper, LabelW);
+			Cell(0, Row, T(Card.Tee.IsEmpty() ? FString(otg::units::DistanceWord()).ToUpper() : Card.Tee.ToUpper(), CardSoft, true, 12), Paper, LabelW);
 			for (int32 i = Start; i < End; i++) Cell(1 + i - Start, Row, T(FString::FromInt(Card.Holes[i].Yards), CardSoft, false, 12), Paper, HoleW);
 			Filler(Row);
 			Cell(SubCol, Row, T(FString::FromInt(SubYards), CardSoft, true, 12), PaperShade, SubW);

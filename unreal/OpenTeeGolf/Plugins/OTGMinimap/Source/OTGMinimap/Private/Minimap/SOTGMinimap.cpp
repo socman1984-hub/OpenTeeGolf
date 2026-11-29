@@ -6,15 +6,16 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
 #include "Rendering/DrawElements.h"
 
 using namespace otg::ui;
 
 namespace
 {
-	constexpr double M_TO_YD = 1.09361, M_TO_FT = 3.28084;
-	FString Yd(double M) { return FString::Printf(TEXT("%d yd"), FMath::RoundToInt(M * M_TO_YD)); }
-	FString Ft(double M) { return FString::Printf(TEXT("%d ft"), FMath::RoundToInt(M * M_TO_FT)); }
+	// (in the player's units: UI/OTGUnits.h)
+	FString Yd(double M) { return otg::units::Distance(M); }
+	FString Ft(double M) { return otg::units::Short(M); }
 }
 
 void SOTGMinimap::Construct(const FArguments&)

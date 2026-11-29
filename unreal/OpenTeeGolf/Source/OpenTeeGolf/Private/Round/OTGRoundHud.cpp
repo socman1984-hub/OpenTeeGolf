@@ -44,6 +44,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
+#include "UI/OTGUnits.h"
 
 void FOTGRoundHud::UpdatePinTag()
 {
@@ -62,9 +63,9 @@ void FOTGRoundHud::UpdatePinTag()
 	const FVector2D At = Px * K;
 	if (At.X < 0 || At.Y < 0 || At.X > Local.X || At.Y > Local.Y) { Round->Hud->SetPinTag(false, FVector2D::ZeroVector, FString(), FString(), FLinearColor::White); return; }
 	const double D = Round->DistToPin();
-	const double Up = (P.y - Round->Ball.y) * M_TO_FT;   // (the hole above the ball +, below -)
-	const int32 Ft = FMath::RoundToInt(Up);
-	const FString Elev = Ft == 0 ? FString(TEXT("level")) : FString::Printf(TEXT("%d ft %s"), FMath::Abs(Ft), Ft > 0 ? TEXT("uphill") : TEXT("downhill"));
+	const double UpM = P.y - Round->Ball.y;   // (the hole above the ball +, below -)
+	const int32 Ft = FMath::RoundToInt(UpM * M_TO_FT);   // (level: within half a foot, in either units)
+	const FString Elev = Ft == 0 ? FString(TEXT("level")) : FString::Printf(TEXT("%s %s"), *otg::units::Short(FMath::Abs(UpM)), Ft > 0 ? TEXT("uphill") : TEXT("downhill"));
 	const FLinearColor C = Ft >= 1 ? FLinearColor(1.f, 0.62f, 0.45f) : Ft <= -1 ? FLinearColor(0.55f, 0.8f, 1.f) : FLinearColor(0.8f, 0.85f, 0.8f);
 	Round->Hud->SetPinTag(true, At, Round->OnGreen() ? Round->Putt(D) : Round->Len(D), Elev, C);
 }
@@ -115,8 +116,7 @@ void FOTGRoundHud::UpdateWindBox()
 	if (!Round->Hud || !Round->Hud->Wind()) return;
 	double Mps, FromDeg;
 	Round->HoleWind(Mps, FromDeg);
-	const double TempF = Round->Weather.TempC * 1.8 + 32;
-	const FString Line2 = FString::Printf(TEXT("%s%s  ·  %d\u00B0F%s"), Round->Weather.bLive ? TEXT("Live: ") : TEXT(""), *Round->Weather.Label, FMath::RoundToInt(TempF), Round->Weather.Wetness() > 0 ? TEXT("  ·  wet ground") : TEXT(""));
+	const FString Line2 = FString::Printf(TEXT("%s%s  ·  %s%s"), Round->Weather.bLive ? TEXT("Live: ") : TEXT(""), *Round->Weather.Label, *otg::units::Temperature(Round->Weather.TempC), Round->Weather.Wetness() > 0 ? TEXT("  ·  wet ground") : TEXT(""));
 	if (Mps <= 0)
 	{
 		Round->Hud->Wind()->Set(0, true, TEXT("Calm"), Line2);
@@ -125,8 +125,8 @@ void FOTGRoundHud::UpdateWindBox()
 	const double BlowRel = FromDeg + 180 - FMath::RadiansToDegrees(Round->Heading);
 	const double Along = FMath::Cos(FMath::DegreesToRadians(BlowRel));
 	const FString Feel = FMath::Abs(Along) < 0.4 ? TEXT("cross") : Along > 0 ? TEXT("helping") : TEXT("into you");
-	const FString Gust = Round->Weather.GustMph > Round->Weather.WindMph + 3 ? FString::Printf(TEXT(", gusts %d"), FMath::RoundToInt(Round->Weather.GustMph)) : FString();
-	Round->Hud->Wind()->Set(BlowRel, false, FString::Printf(TEXT("%d mph%s  ·  %s"), FMath::RoundToInt(Round->Weather.WindMph), *Gust, *Feel), Line2);
+	const FString Gust = Round->Weather.GustMph > Round->Weather.WindMph + 3 ? FString::Printf(TEXT(", gusts %d"), FMath::RoundToInt(otg::units::SpeedValue(Round->Weather.GustMph))) : FString();
+	Round->Hud->Wind()->Set(BlowRel, false, FString::Printf(TEXT("%s%s  ·  %s"), *otg::units::Speed(Round->Weather.WindMph), *Gust, *Feel), Line2);
 }
 
 void FOTGRoundHud::UpdateHudInfo()
@@ -192,7 +192,7 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 {
 	if (!Round->Hud) return;
 	const FOTGShot& S = Round->LastShot;
-	const FString L1 = FString::Printf(TEXT("%.1f mph  ·  %.1f%s up  ·  %s  ·  %s rpm  ·  axis %s"), S.SpeedMph, S.VLA, DEG, *Side(S.HLA),
+	const FString L1 = FString::Printf(TEXT("%s  ·  %.1f%s up  ·  %s  ·  %s rpm  ·  axis %s"), *otg::units::Speed(S.SpeedMph, 1), S.VLA, DEG, *Side(S.HLA),
 		*FText::AsNumber(FMath::RoundToInt(S.TotalSpin)).ToString(), *Side(S.SpinAxis));
 	FString L2;
 	if (Round->bHasRes && (Round->bCarryShown || bWithResult))
@@ -202,8 +202,8 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 		if (bWithResult && !bPutt)
 		{
 			L2 += FString::Printf(TEXT("  ·  Total %s"), *Round->Len(Round->Res.total));
-			if (FMath::Abs(Round->Res.offline) >= 0.5) L2 += FString::Printf(TEXT("  ·  %d yd %s"), FMath::RoundToInt(FMath::Abs(Round->Res.offline) * M_TO_YD), Round->Res.offline > 0 ? TEXT("right") : TEXT("left"));
-			L2 += FString::Printf(TEXT("  ·  apex %d ft"), FMath::RoundToInt(Round->Res.apex * M_TO_FT));
+			if (FMath::Abs(Round->Res.offline) >= 0.5) L2 += FString::Printf(TEXT("  ·  %s %s"), *otg::units::Distance(FMath::Abs(Round->Res.offline)), Round->Res.offline > 0 ? TEXT("right") : TEXT("left"));
+			L2 += FString::Printf(TEXT("  ·  apex %s"), *otg::units::Height(Round->Res.apex));
 		}
 	}
 	Round->Hud->SetShotData(FString(), FString());
@@ -212,8 +212,8 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 	auto Num = [](double X, int32 Places, const TCHAR* Unit) { return FMath::IsFinite(X) ? FString::SanitizeFloat(FMath::RoundToDouble(X * FMath::Pow(10.0, Places)) / FMath::Pow(10.0, Places), Places) + Unit : FString(); };
 	auto Rpm = [](double X) { return FText::AsNumber(FMath::RoundToInt(FMath::Abs(X))).ToString() + TEXT(" rpm"); };
 	const FOTGClubData& Cl = S.Club;
-	V.Add(TEXT("ballspeed"), FString::Printf(TEXT("%.1f mph"), S.SpeedMph));
-	V.Add(TEXT("clubspeed"), Cl.bValid ? Num(Cl.SpeedMph, 1, TEXT(" mph")) : FString());
+	V.Add(TEXT("ballspeed"), otg::units::Speed(S.SpeedMph, 1));
+	V.Add(TEXT("clubspeed"), Cl.bValid && FMath::IsFinite(Cl.SpeedMph) ? otg::units::Speed(Cl.SpeedMph, 1) : FString());
 	{
 		double Smash = Cl.bValid ? Cl.SmashFactor : NAN;
 		if (!FMath::IsFinite(Smash) && Cl.bValid && FMath::IsFinite(Cl.SpeedMph) && Cl.SpeedMph > 1) Smash = S.SpeedMph / Cl.SpeedMph;
@@ -245,9 +245,9 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 			if (bWithResult)
 			{
 				V.Add(TEXT("total"), Round->Len(Round->Res.total));
-				const int32 Off = FMath::RoundToInt(FMath::Abs(Round->Res.offline) * M_TO_YD);
-				V.Add(TEXT("offline"), Off == 0 ? FString(TEXT("0 yd")) : FString::Printf(TEXT("%d yd %s"), Off, Round->Res.offline > 0 ? TEXT("R") : TEXT("L")));
-				V.Add(TEXT("apex"), FString::Printf(TEXT("%d ft"), FMath::RoundToInt(Round->Res.apex * M_TO_FT)));
+				const int32 Off = FMath::RoundToInt(otg::units::DistanceValue(FMath::Abs(Round->Res.offline)));
+				V.Add(TEXT("offline"), Off == 0 ? otg::units::Distance(0) : FString::Printf(TEXT("%s %s"), *otg::units::Distance(FMath::Abs(Round->Res.offline)), Round->Res.offline > 0 ? TEXT("R") : TEXT("L")));
+				V.Add(TEXT("apex"), otg::units::Height(Round->Res.apex));
 			}
 		}
 	}
@@ -286,7 +286,7 @@ void FOTGRoundHud::ShowScorecard(bool bShow)
 			if (!Pn && H.Pins.Num()) Pn = &H.Pins.CreateConstIterator()->Value;
 			const FVector Q = Pn ? *Pn : H.GreenCenter;
 			const otg::V3 T = Round->TeeOf(H, Round->TeeName);
-			Yards = FMath::RoundToInt(FMath::Sqrt(FMath::Square(T.x - Q.X) + FMath::Square(T.z - Q.Z)) * 1.09361);
+			Yards = FMath::RoundToInt(otg::units::DistanceValue(FMath::Sqrt(FMath::Square(T.x - Q.X) + FMath::Square(T.z - Q.Z))));   // (in the units shown)
 		}
 		Card.Holes.Add(FOTGScoreRow{ H.Number, H.Par, Yards });
 	}

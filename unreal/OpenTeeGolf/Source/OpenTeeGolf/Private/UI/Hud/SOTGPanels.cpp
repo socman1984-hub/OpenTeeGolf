@@ -3,6 +3,7 @@
 #include "UI/Hud/SOTGPanels.h"
 
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Rendering/DrawElements.h"
@@ -86,7 +87,7 @@ void SOTGWeatherPanel::Rebuild()
 			]
 		];
 	};
-	Slider(TEXT("Wind"), 0, 40, [](const FOTGWeatherView& X) { return X.WindMph; }, [](double D) { return FString::Printf(TEXT("%d mph"), FMath::RoundToInt(D)); }, &OnWind);
+	Slider(TEXT("Wind"), 0, 40, [](const FOTGWeatherView& X) { return X.WindMph; }, [](double D) { return otg::units::Speed(D); }, &OnWind);
 	Slider(TEXT("Wind from"), 0, 360, [](const FOTGWeatherView& X) { return X.From; }, [](double D) {
 		const double A = FMath::Fmod(D + 360.0, 360.0);
 		return A < 22.5 || A >= 337.5 ? FString(TEXT("into you")) : A < 67.5 ? FString(TEXT("ahead right")) : A < 112.5 ? FString(TEXT("the right")) : A < 157.5 ? FString(TEXT("behind right"))
@@ -95,7 +96,7 @@ void SOTGWeatherPanel::Rebuild()
 	Slider(TEXT("Cloud"), 0, 1, [](const FOTGWeatherView& X) { return X.Cloud; }, [](double D) { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(D * 100)); }, &OnCloud);
 	Slider(TEXT("Rain"), 0, 8, [](const FOTGWeatherView& X) { return X.RainMm; }, [](double D) { return D < 0.05 ? FString(TEXT("none")) : FString::Printf(TEXT("%.1f mm/h"), D); }, &OnRain);
 	Slider(TEXT("Fog"), 0, 1, [](const FOTGWeatherView& X) { return X.Fog; }, [](double D) { return D < 0.02 ? FString(TEXT("none")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(D * 100)); }, &OnFog);
-	Slider(TEXT("Temperature"), -5, 40, [](const FOTGWeatherView& X) { return X.TempC; }, [](double D) { return FString::Printf(TEXT("%d\u00B0F"), FMath::RoundToInt(D * 1.8 + 32)); }, &OnTemp);
+	Slider(TEXT("Temperature"), -5, 40, [](const FOTGWeatherView& X) { return X.TempC; }, [](double D) { return otg::units::Temperature(D); }, &OnTemp);
 	// the time of day: the sun where it is then (its shadows long at dawn and dusk); or, as golf
 	// games light a course, behind you on every hole
 	Slider(TEXT("Time of day"), 5.5, 19.5, [](const FOTGWeatherView& X) { return X.Hour < 0 ? 13.0 : X.Hour; }, [this](double D) {
