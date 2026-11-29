@@ -4,6 +4,9 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.34.0 - 29 November 2026
+- Metric or imperial: Settings has a Units choice. Imperial shows yards, feet, mph and °F; Metric shows metres, km/h and °C. Every screen switches together, at once: the hole and the pin, the minimap, the shot data, the wind and weather, the scorecard, the putt circle, the driving range and the menus.
+
 ## 0.33.0 - 28 November 2026
 - Bushes fill in under the trees wherever they stand together, in forests and copses, so the woods look full. They never grow on the fairways, greens, tees, sand, paths or water.
 - Course designer (R in a round): its tabs are now Grass, Trees, Rocks, Bushes and Bridges. On Bushes you can click a bush to make it bigger or smaller, draw it as another shrub or take it out, add bushes where you click, and turn them all on or off, pick their look, size and how many.
