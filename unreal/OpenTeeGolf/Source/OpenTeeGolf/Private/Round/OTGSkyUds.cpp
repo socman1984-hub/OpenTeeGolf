@@ -40,6 +40,7 @@ static TAutoConsoleVariable<float> CVarUdsSun(TEXT("OTG.Uds.Sun"), 1.f, TEXT("Ul
 static TAutoConsoleVariable<float> CVarUdsSky(TEXT("OTG.Uds.Sky"), 1.f, TEXT("Ultra Dynamic Sky's sky light (x)"));
 static TAutoConsoleVariable<float> CVarUdsCloud(TEXT("OTG.Uds.Cloud"), 10.f, TEXT("Ultra Dynamic Sky's cloud coverage at full cloud (its scale is 0-10)"));
 static TAutoConsoleVariable<float> CVarUdsFog(TEXT("OTG.Uds.Fog"), 7.f, TEXT("Ultra Dynamic Weather's fog at full fog (its scale is 0-10)"));
+static TAutoConsoleVariable<bool> CVarUdsInstant(TEXT("OTG.Uds.InstantSun"), true, TEXT("A new hour or heading (the next hole) puts Ultra Dynamic Sky's sun there at once, instead of easing it round"));
 static TAutoConsoleVariable<float> CVarUdsRain(TEXT("OTG.Uds.Rain"), 10.f, TEXT("Ultra Dynamic Weather's rain in a 7 mm/h storm (its scale is 0-10)"));
 
 namespace
@@ -108,12 +109,15 @@ namespace
 		if (FObjectPropertyBase* P = CastField<FObjectPropertyBase>(Var(O, Name))) P->SetObjectPropertyValue_InContainer(O, V);
 	}
 
-	// (a Blueprint function of no arguments, when there is one)
+	// (a Blueprint function of no arguments, when there is one - each missing one said once)
 	void Call(UObject* O, const TCHAR* Name)
 	{
 		if (!O) return;
 		UFunction* F = O->FindFunction(FName(Name));
-		if (F && F->NumParms == 0) O->ProcessEvent(F, nullptr);
+		if (F && F->NumParms == 0) { O->ProcessEvent(F, nullptr); return; }
+		static TSet<FString> Said;
+		const FString Key = O->GetClass()->GetName() + TEXT(".") + Name;
+		if (!Said.Contains(Key)) { Said.Add(Key); UE_LOG(LogOTGUds, Warning, TEXT("UDS: no %s() of no arguments in this copy of the pack"), *Key); }
 	}
 
 	// (a UDW value held where we put it: the value and its manual override, and its replication
@@ -272,6 +276,15 @@ void FOTGRoundScene::ApplyUds()
 	Call(S, TEXT("Update Static Variables"));
 	if (GetBool(S, TEXT("DaylightSavingsTime")) != bDst) SetClock();   // (its summer time worked out again: the clock with it)
 	Call(S, TEXT("Update Active Variables"));
+	// (a new hour or a new heading - the next hole, "sun behind you" turning the sky down it: UDS would
+	// ease its sun and sky round to it over the next seconds from its cache, the shadows sweeping
+	// across the new hole as it comes up. Its cache rebuilt now, the sun is there at once.)
+	if (!FMath::IsNearlyEqual(Hour, UdsHour, 0.01) || !FMath::IsNearlyEqual(North, UdsNorth, 0.05))
+	{
+		UdsHour = Hour;
+		UdsNorth = North;
+		if (CVarUdsInstant.GetValueOnGameThread()) Call(S, TEXT("Hard Reset Cache"));
+	}
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
 		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
@@ -279,21 +292,29 @@ void FOTGRoundScene::ApplyUds()
 		// (where it should be: checked when UDS has moved it, on its next ticks - UpdateUds)
 		const FMeridianCelestialState C = At(Hour);
 		UdsWant = FVector(Hour, Wrap180(C.SunAzimuth + North), C.SunElevation);
-		UdsCheckIn = 0.5f;
+		UdsCheckAt = 0.f;
 	}
 	ApplySkyAround(Mm, RainHaze, Storm, Dim, Over);
 }
 
 void FOTGRoundScene::UpdateUds(float Dt)
 {
-	// ---- (the log, -LogCmds="LogOTGUds Verbose": the sun where UDS put it, beside the real one)
-	if (UdsCheckIn > 0.f && (UdsCheckIn -= Dt) <= 0.f)
-		if (UDirectionalLightComponent* Sun = UdsSun(Uds))
-		{
-			const FVector To = -Sun->GetForwardVector();
-			UE_LOG(LogOTGUds, Verbose, TEXT("UDS: %.2f h - the sun's yaw %.1f, height %.1f (the real sun: %.1f, %.1f)"), UdsWant.X,
-				FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), FMath::RadiansToDegrees(FMath::Asin(To.Z)), UdsWant.Y, UdsWant.Z);
-		}
+	// ---- (the log, -LogCmds="LogOTGUds Verbose": the sun where UDS put it, beside the real one - a
+	// quarter of a second after a change and again at 2.5 s, which should agree)
+	if (UdsCheckAt >= 0.f)
+	{
+		const float Was = UdsCheckAt;
+		UdsCheckAt += Dt;
+		for (const float T : { 0.25f, 2.5f })
+			if (Was < T && UdsCheckAt >= T)
+				if (UDirectionalLightComponent* Sun = UdsSun(Uds))
+				{
+					const FVector To = -Sun->GetForwardVector();
+					UE_LOG(LogOTGUds, Verbose, TEXT("UDS: %.2f h, %.2f s on - the sun's yaw %.1f, height %.1f (the real sun: %.1f, %.1f)"), UdsWant.X, T,
+						FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), FMath::RadiansToDegrees(FMath::Asin(To.Z)), UdsWant.Y, UdsWant.Z);
+				}
+		if (UdsCheckAt > 2.5f) UdsCheckAt = -1.f;
+	}
 	// ---- UDW's wet surfaces as wet as our ground (FOTGRoundRain::UpdateWet: soaking in, drying out)
 	if (UdsWeather && FMath::Abs(Round->RainFx.Wet - UdsWet) > 0.02f)
 	{

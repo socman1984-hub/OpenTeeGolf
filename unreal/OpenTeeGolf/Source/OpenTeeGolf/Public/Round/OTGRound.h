@@ -57,6 +57,7 @@ public:
 	void ToggleScorecard();
 	void Mulligan();
 	void DropNearPin(double Yards);    // (testing)
+	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)
 	void CastTest();                   // (testing)
 	void SurfaceTest();                // (testing) carry and roll by landing surface, logged
 	void AimAt(double X, double Z);    // (course metres: the minimap, a click on the ground)

@@ -164,7 +164,8 @@ struct FOTGRoundScene
 	TObjectPtr<AActor> Uds;          // (Ultra_Dynamic_Sky)
 	TObjectPtr<AActor> UdsWeather;   // (Ultra_Dynamic_Weather: the clouds, fog, wind and lightning)
 	FVector UdsWant = FVector::ZeroVector;   // (the hour, and the sun's yaw and height as they should be)
-	float UdsCheckIn = -1.f;
+	float UdsCheckAt = -1.f;         // (seconds since the sun was last set, for the log; below 0: not counting)
+	double UdsHour = -100.0, UdsNorth = -1000.0;   // (the hour and heading UDS last had: a change rebuilds its cache)
 	float UdsWet = -1.f;             // (the wetness last given UDW)
 
 	// The ground mist (the Mistwright plugin - OTGMist.cpp): a layer over the hole at dawn and dusk, in

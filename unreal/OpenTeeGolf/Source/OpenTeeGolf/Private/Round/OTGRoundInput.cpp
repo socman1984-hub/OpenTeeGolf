@@ -116,6 +116,12 @@ void AOTGRound::Continue()
 	else if (Phase == EPhase::Done) QuitToMenu();
 }
 
+void AOTGRound::TestHole(int32 Number)
+{
+	if (!Data || Online.bOn || !Data->Holes.IsValidIndex(Number - 1)) return;
+	StartHole(Number - 1);
+}
+
 void AOTGRound::DropNearPin(double Yards)
 {
 	if (Phase != EPhase::Ready || Online.bOn) return;
