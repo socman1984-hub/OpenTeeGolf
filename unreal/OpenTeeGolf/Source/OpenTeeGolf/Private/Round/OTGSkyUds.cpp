@@ -18,9 +18,9 @@
 // our materials, which UDW's wetness doesn't reach), the rain's rings on ponds, the ground mist, the
 // trees' and flag's wind and the picture's grade. UDW's wind camera shake is off (aiming).
 //
-// The sun: UDS turns its compass with NorthYaw; which way it turns isn't documented, so the sun is
-// aimed by looking - each frame for the first few, the sun light's yaw is read back and NorthYaw
-// nudged until it lies where it should (UpdateUds). -meridian on the command line: Meridian instead.
+// The sun: UDS's real-sun simulation at the course, its compass turned with NorthYaw (north the
+// level's -Y; "sun behind you" turns it so the sun shines down the hole) and its clock an hour on
+// when it keeps summer time. -meridian on the command line: Meridian instead.
 
 #include "Round/OTGRound.h"
 
@@ -97,6 +97,12 @@ namespace
 		return 0;
 	}
 
+	bool GetBool(UObject* O, const TCHAR* Name)
+	{
+		FBoolProperty* B = CastField<FBoolProperty>(Var(O, Name));
+		return B && B->GetPropertyValue_InContainer(O);
+	}
+
 	void SetObj(UObject* O, const TCHAR* Name, UObject* V)
 	{
 		if (FObjectPropertyBase* P = CastField<FObjectPropertyBase>(Var(O, Name))) P->SetObjectPropertyValue_InContainer(O, V);
@@ -150,7 +156,6 @@ bool FOTGRoundScene::EnsureUds()
 	SetBool(S, TEXT("SimulateRealSun"), true);
 	SetBool(S, TEXT("SimulateRealMoon"), false);
 	SetBool(S, TEXT("SimulateRealStars"), false);
-	SetBool(S, TEXT("DaylightSavingsTime"), false);
 	SetNum(S, TEXT("Latitude"), Lat);
 	SetNum(S, TEXT("Longitude"), Lon);
 	SetNum(S, TEXT("TimeZone"), Lon / 15.0);   // (the clock is the sun's time there: 12 is noon)
@@ -200,19 +205,18 @@ void FOTGRoundScene::ApplyUds()
 	const bool bPlace = Round->Data && (Round->Data->Latitude != 0 || Round->Data->Longitude != 0);
 	const double Lat = bPlace ? Round->Data->Latitude : 40.0, Lon = bPlace ? Round->Data->Longitude : 0.0;
 
-	// ---- the time of day, and where the sun should lie (the yaw towards it in the level: north -Y)
+	// ---- the time of day, and which way north lies. UDS's sun: its real bearing + NorthYaw, as the
+	// yaw towards it in the level (as Meridian's); its clock keeps summer time (DaylightSavingsTime: its
+	// own, worked out from the date - set off, it comes back on), an hour ahead of the sun's
 	const double Day0 = FDateTime(FDateTime::Now().GetYear(), 6, 21).GetJulianDay();
 	auto At = [&](double H) { return MeridianAstronomy::Compute(Day0 + (H - Lon / 15.0) / 24.0, Lat, Lon); };
 	const float Pitch = Cv(TEXT("OTG.Look.SunPitch"), -42.f), Side = Cv(TEXT("OTG.Look.SunSide"), 40.f);
-	double Hour = 12;
-	if (Round->SunHour >= 0)
-	{
-		Hour = Round->SunHour;
-		UdsTowardSun = At(Hour).SunAzimuth - 90.0;
-	}
+	double Hour = 12, North = -90.0;   // (north: the level's -Y)
+	if (Round->SunHour >= 0) Hour = Round->SunHour;
 	else
 	{
-		// ("sun behind you": the afternoon hour it's that high, shining down the hole from behind the tee)
+		// ("sun behind you": the afternoon hour it's that high, the sky turned so it shines down the hole
+		// from behind the tee, OTG.Look.SunSide to the left)
 		const double Want = Pitch > 900 ? 42.0 : -Pitch;
 		for (double H = 12; H <= 19.5; H += 0.05)
 			if (At(H).SunElevation <= Want) { Hour = H; break; }
@@ -224,10 +228,11 @@ void FOTGRoundScene::ApplyUds()
 			const double Hd = FMath::Atan2(H.GreenCenter.X - T.x, H.GreenCenter.Z - T.z);
 			Yaw = FMath::RadiansToDegrees(FMath::Atan2(-FMath::Cos(Hd), FMath::Sin(Hd))) + Side;
 		}
-		UdsTowardSun = Yaw + 180.0;   // (the light travels down the hole: the sun's behind)
+		North = Wrap180(Yaw + 180.0 - At(Hour).SunAzimuth);   // (the light travels down the hole: the sun's behind)
 	}
-	SetNum(S, TEXT("TimeOfDay"), Hour * 100.0);   // (UDS's clock: 0-2400)
-	UdsAimTries = 0;                               // (UpdateUds aims it)
+	SetNum(S, TEXT("NorthYaw"), North);
+	auto SetClock = [&]() { SetNum(S, TEXT("TimeOfDay"), (Hour + (GetBool(S, TEXT("DaylightSavingsTime")) ? 1.0 : 0.0)) * 100.0); };   // (UDS's clock: 0-2400)
+	SetClock();
 
 	// ---- the weather (as OTGSky.cpp has it: rain is overcast whatever the cloud says)
 	const double Mm = Round->Weather.RainMm;
@@ -263,43 +268,32 @@ void FOTGRoundScene::ApplyUds()
 	// ---- the light: the look's strengths on the level's (UDS dims its sun under cloud itself)
 	SetNum(S, TEXT("SunLightIntensity"), OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * CVarUdsSun.GetValueOnGameThread());
 	SetNum(S, TEXT("SkyLightIntensity"), OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * CVarUdsSky.GetValueOnGameThread());
+	const bool bDst = GetBool(S, TEXT("DaylightSavingsTime"));
 	Call(S, TEXT("Update Static Variables"));
+	if (GetBool(S, TEXT("DaylightSavingsTime")) != bDst) SetClock();   // (its summer time worked out again: the clock with it)
 	Call(S, TEXT("Update Active Variables"));
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
 		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
 		SkyNow = -1.f;
+		// (where it should be: checked when UDS has moved it, on its next ticks - UpdateUds)
+		const FMeridianCelestialState C = At(Hour);
+		UdsWant = FVector(Hour, Wrap180(C.SunAzimuth + North), C.SunElevation);
+		UdsCheckIn = 0.5f;
 	}
 	ApplySkyAround(Mm, RainHaze, Storm, Dim, Over);
 }
 
 void FOTGRoundScene::UpdateUds(float Dt)
 {
-	// ---- the sun aimed: NorthYaw nudged until the sun light lies where it should (a few frames, after
-	// each change of hour or hole; which way NorthYaw turns it is learnt on the first tries)
-	if (UdsAimTries < 12)
+	// ---- (the log, -LogCmds="LogOTGUds Verbose": the sun where UDS put it, beside the real one)
+	if (UdsCheckIn > 0.f && (UdsCheckIn -= Dt) <= 0.f)
 		if (UDirectionalLightComponent* Sun = UdsSun(Uds))
 		{
-			// (the light travels away from the sun: towards it is its yaw + 180)
-			const double Now = Sun->GetComponentRotation().Yaw + 180.0;
-			const float Err = float(Wrap180(UdsTowardSun - Now));
-			if (FMath::Abs(Err) < 0.5f)
-			{
-				UE_LOG(LogOTGUds, Log, TEXT("UDS: the sun aimed in %d tries (NorthYaw turns it %s)"), UdsAimTries, UdsYawSign > 0 ? TEXT("with it") : TEXT("against it"));
-				UdsAimTries = 99;
-			}
-			else
-			{
-				if (UdsAimTries > 0 && FMath::Abs(Err) > FMath::Abs(UdsLastErr) + 0.1f) UdsYawSign = -UdsYawSign;   // (it went the wrong way)
-				const double North = GetNum(Uds, TEXT("NorthYaw"));
-				SetNum(Uds, TEXT("NorthYaw"), Wrap180(North + UdsYawSign * Err));
-				Call(Uds, TEXT("Update Static Variables"));
-				Call(Uds, TEXT("Update Active Variables"));
-				UdsLastErr = Err;
-				if (++UdsAimTries == 12) UE_LOG(LogOTGUds, Warning, TEXT("UDS: the sun couldn't be aimed (%.1f degrees out)"), Err);
-			}
+			const FVector To = -Sun->GetForwardVector();
+			UE_LOG(LogOTGUds, Verbose, TEXT("UDS: %.2f h - the sun's yaw %.1f, height %.1f (the real sun: %.1f, %.1f)"), UdsWant.X,
+				FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), FMath::RadiansToDegrees(FMath::Asin(To.Z)), UdsWant.Y, UdsWant.Z);
 		}
-
 	// ---- UDW's wet surfaces as wet as our ground (FOTGRoundRain::UpdateWet: soaking in, drying out)
 	if (UdsWeather && FMath::Abs(Round->RainFx.Wet - UdsWet) > 0.02f)
 	{
