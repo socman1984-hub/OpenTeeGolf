@@ -116,6 +116,9 @@ private:
 	SOverlay::FOverlaySlot* TilePlace = nullptr;
 	TMap<FString, FString> ShotValues;
 	TSet<FString> ShotShown;
+	TArray<FString> ShotOrder;   // (every item's id, in the order the player put them: ShotItems' own at first)
+	TArray<const FShotItem*> OrderedShotItems() const;
+	void MoveShotItem(const FString& Id, int32 By);
 	FString ShotWhere = TEXT("bottom");
 	bool bSample = false;   // (the settings' sample numbers, until a shot)
 	void LoadShotSettings();

@@ -419,9 +419,12 @@ void AOTGRound::ToggleGrassDesigner(int32 Tab)
 		AOTGRuntimeCourse* C = nullptr;
 		for (TActorIterator<AOTGRuntimeCourse> It(GetWorld()); It; ++It) { C = *It; break; }
 		TWeakObjectPtr<AOTGRound> Self(this);
-		Hud->Designer()->Trees()->OnChanged = [Self]() { if (Self.IsValid()) Self->RefreshTrees(); };
-		Hud->Designer()->Trees()->OnShow = [Self](const FString& Kind) { if (Self.IsValid()) Self->ShowTree(Kind); };
-		Hud->Designer()->Trees()->OnShowArea = [Self](const TArray<FVector2D>& Pts) { if (Self.IsValid()) Self->ShowArea(Pts); };
+		for (const TSharedPtr<SOTGTreeDesigner>& T : Hud->Designer()->TreeTabs())
+		{
+			T->OnChanged = [Self]() { if (Self.IsValid()) Self->RefreshTrees(); };
+			T->OnShow = [Self](const FString& Kind) { if (Self.IsValid()) Self->ShowTree(Kind); };
+			T->OnShowArea = [Self](const TArray<FVector2D>& Pts) { if (Self.IsValid()) Self->ShowArea(Pts); };
+		}
 		Hud->Designer()->GrassTab()->OnShow = [Self](const FString& Kind) { if (Self.IsValid()) Self->ShowGrass(Kind); };
 		Hud->Designer()->BridgeTab()->OnChanged = [Self]() { if (Self.IsValid()) Self->RefreshBridges(); };
 		Hud->Designer()->Open(C);

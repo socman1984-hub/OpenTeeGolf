@@ -67,6 +67,24 @@ void FOTGTreeDesign::ClearRockEdit(double X, double Z)
 	Rocks.RemoveAll([&](const FOTGRockEdit& E) { return FMath::Abs(E.X - X) < Near && FMath::Abs(E.Z - Z) < Near; });
 }
 
+const FOTGBushEdit* FOTGTreeDesign::BushEditAt(double X, double Z) const
+{
+	return Bushes.FindByPredicate([&](const FOTGBushEdit& E) { return FMath::Abs(E.X - X) < Near && FMath::Abs(E.Z - Z) < Near; });
+}
+
+FOTGBushEdit& FOTGTreeDesign::BushEdit(double X, double Z)
+{
+	if (FOTGBushEdit* E = const_cast<FOTGBushEdit*>(BushEditAt(X, Z))) return *E;
+	FOTGBushEdit& E = Bushes.AddDefaulted_GetRef();
+	E.X = X; E.Z = Z;
+	return E;
+}
+
+void FOTGTreeDesign::ClearBushEdit(double X, double Z)
+{
+	Bushes.RemoveAll([&](const FOTGBushEdit& E) { return FMath::Abs(E.X - X) < Near && FMath::Abs(E.Z - Z) < Near; });
+}
+
 const TArray<FString>& FOTGTreeDesign::AllSpecies()
 {
 	static const TArray<FString> A = [] { TArray<FString> Out; for (const TCHAR* K : SpeciesKeys) Out.Add(K); return Out; }();
@@ -100,6 +118,20 @@ FString FOTGTreeDesign::RockModelLabel(const FString& Model)
 	if (Model == TEXT("plains")) return TEXT("Big weathered boulder");
 	if (Model == TEXT("volcanic")) return TEXT("Dark volcanic rock");
 	return TEXT("The game's stones");
+}
+
+const TArray<FString>& FOTGTreeDesign::BushModels()
+{
+	static const TArray<FString> M = { FString(), TEXT("low"), TEXT("tall"), TEXT("A"), TEXT("B"), TEXT("C"), TEXT("D"), TEXT("E"), TEXT("F"), TEXT("G"), TEXT("H"), TEXT("I") };
+	return M;
+}
+
+FString FOTGTreeDesign::BushModelLabel(const FString& Model)
+{
+	if (Model == TEXT("low")) return TEXT("Low shrubs only");
+	if (Model == TEXT("tall")) return TEXT("Tall bushes only");
+	if (Model.Len() == 1) return FString::Printf(TEXT("Shrub %s"), *Model);
+	return TEXT("The game's mix");
 }
 
 FString FOTGTreeDesign::ModelLabel(const FString& Model)
@@ -163,6 +195,13 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 		Num(*R, TEXT("density"), D.RockDensity, 0.f, 1.f);
 		if ((*R)->TryGetStringField(TEXT("model"), D.RockModel) && !RockModels().Contains(D.RockModel)) D.RockModel.Empty();
 	}
+	if (J->TryGetObjectField(TEXT("bushes"), R))
+	{
+		(*R)->TryGetBoolField(TEXT("on"), D.bBushes);
+		Num(*R, TEXT("size"), D.BushSize, 0.3f, 2.5f);
+		Num(*R, TEXT("density"), D.BushDensity, 0.f, 2.5f);
+		if ((*R)->TryGetStringField(TEXT("model"), D.BushModel) && !BushModels().Contains(D.BushModel)) D.BushModel.Empty();
+	}
 	const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
 	if (J->TryGetArrayField(TEXT("trees"), List))
 		for (const TSharedPtr<FJsonValue>& V : *List)
@@ -196,6 +235,20 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 			Num(O, TEXT("size"), E.Size, FOTGRockEdit::SizeLo, FOTGRockEdit::SizeHi);
 			if (O->TryGetStringField(TEXT("model"), E.Model) && !RockModels().Contains(E.Model)) E.Model.Empty();
 			D.Rocks.Add(E);
+		}
+	if (J->TryGetArrayField(TEXT("bushEdits"), List))
+		for (const TSharedPtr<FJsonValue>& V : *List)
+		{
+			const TSharedPtr<FJsonObject> O = V.IsValid() ? V->AsObject() : nullptr;
+			double X, Z;
+			if (!O.IsValid() || !O->TryGetNumberField(TEXT("x"), X) || !O->TryGetNumberField(TEXT("z"), Z) || !FMath::IsFinite(X) || !FMath::IsFinite(Z)) continue;
+			FOTGBushEdit E;
+			E.X = X; E.Z = Z;
+			O->TryGetBoolField(TEXT("added"), E.bAdded);
+			O->TryGetBoolField(TEXT("removed"), E.bRemoved);
+			Num(O, TEXT("size"), E.Size, FOTGBushEdit::SizeLo, FOTGBushEdit::SizeHi);
+			if (O->TryGetStringField(TEXT("model"), E.Model) && !BushModels().Contains(E.Model)) E.Model.Empty();
+			D.Bushes.Add(E);
 		}
 	if (J->TryGetArrayField(TEXT("forests"), List))
 		for (const TSharedPtr<FJsonValue>& V : *List)
@@ -243,6 +296,12 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 	R->SetNumberField(TEXT("density"), RockDensity);
 	if (!RockModel.IsEmpty()) R->SetStringField(TEXT("model"), RockModel);
 	J->SetObjectField(TEXT("rocks"), R);
+	const TSharedRef<FJsonObject> Bu = MakeShared<FJsonObject>();
+	Bu->SetBoolField(TEXT("on"), bBushes);
+	Bu->SetNumberField(TEXT("size"), BushSize);
+	Bu->SetNumberField(TEXT("density"), BushDensity);
+	if (!BushModel.IsEmpty()) Bu->SetStringField(TEXT("model"), BushModel);
+	J->SetObjectField(TEXT("bushes"), Bu);
 	if (Trees.Num())
 	{
 		TArray<TSharedPtr<FJsonValue>> List;
@@ -278,6 +337,22 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 		}
 		J->SetArrayField(TEXT("rockEdits"), List);
 	}
+	if (Bushes.Num())
+	{
+		TArray<TSharedPtr<FJsonValue>> List;
+		for (const FOTGBushEdit& E : Bushes)
+		{
+			const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+			O->SetNumberField(TEXT("x"), E.X);
+			O->SetNumberField(TEXT("z"), E.Z);
+			if (E.bAdded) O->SetBoolField(TEXT("added"), true);
+			if (E.bRemoved) O->SetBoolField(TEXT("removed"), true);
+			O->SetNumberField(TEXT("size"), E.Size);
+			if (!E.Model.IsEmpty()) O->SetStringField(TEXT("model"), E.Model);
+			List.Add(MakeShared<FJsonValueObject>(O));
+		}
+		J->SetArrayField(TEXT("bushEdits"), List);
+	}
 	if (Forests.Num())
 	{
 		TArray<TSharedPtr<FJsonValue>> List;
@@ -305,6 +380,7 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 bool FOTGTreeDesign::IsDefault() const
 {
 	if (AllSize != 1.f || AllDensity != 1.f || !bRocks || RockSize != 1.f || RockDensity != 1.f || !RockModel.IsEmpty() || Trees.Num() || Rocks.Num() || Forests.Num()) return false;
+	if (!bBushes || BushSize != 1.f || BushDensity != 1.f || !BushModel.IsEmpty() || Bushes.Num()) return false;
 	for (const auto& KV : Species) if (KV.Value.Model != TEXT("auto") || KV.Value.Size != 1.f || KV.Value.Density != 1.f) return false;
 	return true;
 }

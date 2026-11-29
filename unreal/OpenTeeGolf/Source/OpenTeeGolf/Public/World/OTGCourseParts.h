@@ -38,6 +38,7 @@ namespace otg { struct FGlbMesh; }
 struct FOTGPicked
 {
 	bool bRock = false;
+	bool bBush = false;           // (a bush: as a rock is - X, Z the level's metres, HeightM its height)
 	double X = 0, Z = 0;          // (a tree: course metres; a rock: the level's metres, as boulders.json)
 	FString Kind;                 // (a tree's species as drawn)
 	double HeightM = 0;           // (a tree's height as drawn; a rock's size across)
@@ -146,14 +147,17 @@ struct FOTGCourseTrees
 
 	void BuildTrees();
 	void BuildBoulders();
+	void BuildBushes();
 	const FOTGTreeDesign& TreeDesign() const;
 	void SetTreeDesign(const FOTGTreeDesign& Design);
 	bool SaveTreeDesign(FString* Where = nullptr) const;
 	FOTGTreeDesign SavedTreeDesign() const;
 	TArray<TPair<FString, int32>> TreeSpecies() const;
 	bool NearestTree(const FString& Kind, const FVector& From, FVector& OutBase, double& OutHeightCm) const;
-	bool Pick(const FVector& Origin, const FVector& Dir, double MaxT, FOTGPicked& Out) const;
-	bool Picked(bool bRock, double X, double Z, FOTGPicked& Out) const;
+	// (What: which may be picked - PickTrees | PickRocks | PickBushes)
+	enum { PickTrees = 1, PickRocks = 2, PickBushes = 4, PickAll = 7 };
+	bool Pick(const FVector& Origin, const FVector& Dir, double MaxT, FOTGPicked& Out, int32 What = PickAll) const;
+	bool Picked(bool bRock, double X, double Z, FOTGPicked& Out, bool bBush = false) const;
 	void MarkPicked(const FOTGPicked& P);
 	// The design's forests (by their place in it) outlined on the ground with beads, while it's asked
 	// for each frame (the tree designer: the forests picked)
@@ -182,10 +186,11 @@ struct FOTGCourseTrees
 	bool bTreesRead = false, bRocksRead = false;
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> TreeComps;
 	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> RockComps;
-	int32 TreeCount = 0, RockCount = 0;
+	TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BushComps;
+	int32 TreeCount = 0, RockCount = 0, BushCount = 0;
 	// (each tree and rock as drawn, for picking: foot, height or radius, cm; key; species)
 	struct FDrawn { FVector Base; double H = 0, R = 0; double X = 0, Z = 0; FString Kind; bool bAdded = false; UStaticMesh* Mesh = nullptr; bool bColourable = false; int32 Instance = INDEX_NONE; };
-	TArray<FDrawn> DrawnTrees, DrawnRocks;
+	TArray<FDrawn> DrawnTrees, DrawnRocks, DrawnBushes;
 };
 
 // The land beyond the course, out to the horizon: the real land round it (farland.json) or rings of

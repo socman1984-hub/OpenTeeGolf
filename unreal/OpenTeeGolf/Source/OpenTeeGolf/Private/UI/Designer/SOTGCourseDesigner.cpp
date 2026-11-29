@@ -28,27 +28,37 @@ void SOTGCourseDesigner::Construct(const FArguments&)
 			SAssignNew(Switch, SWidgetSwitcher)
 			+ SWidgetSwitcher::Slot()[SAssignNew(GrassPanel, SOTGGrassDesigner)]
 			+ SWidgetSwitcher::Slot()[SAssignNew(TreePanel, SOTGTreeDesigner)]
+			+ SWidgetSwitcher::Slot()[SAssignNew(RockPanel, SOTGTreeDesigner)]
+			+ SWidgetSwitcher::Slot()[SAssignNew(BushPanel, SOTGTreeDesigner)]
 			+ SWidgetSwitcher::Slot()[SAssignNew(BridgePanel, SOTGBridgeDesigner)]
 		]
 	];
+	RockPanel->SetMode(SOTGTreeDesigner::ModeRocks);
+	BushPanel->SetMode(SOTGTreeDesigner::ModeBushes);
 	ShowTab(0);
 }
 
 void SOTGCourseDesigner::ShowTab(int32 Tab)
 {
-	Current = Tab;
-	Switch->SetActiveWidgetIndex(Tab);
-	TabRow->SetContent(
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Grass"), [this]() { ShowTab(0); }, 13, Current == 0)]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Trees and rocks"), [this]() { ShowTab(1); }, 13, Current == 1)]
-		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Bridges"), [this]() { ShowTab(2); }, 13, Current == 2)]);
+	Current = FMath::Clamp(Tab, 0, 4);
+	Switch->SetActiveWidgetIndex(Current);
+	// (the trees', rocks' and bushes' tabs each keep their own copy of the course's tree design: the one
+	// shown takes it afresh, with what the others changed)
+	if (Current >= 1 && Current <= 3 && Course.IsValid() && Trees().IsValid()) Trees()->Open(Course.Get());
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	const TCHAR* Names[] = { TEXT("Grass"), TEXT("Trees"), TEXT("Rocks"), TEXT("Bushes"), TEXT("Bridges") };
+	for (int32 t = 0; t < 5; t++)
+		Row->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[Button(Names[t], [this, t]() { ShowTab(t); }, 13, Current == t)];
+	TabRow->SetContent(Row);
 }
 
-void SOTGCourseDesigner::Open(AOTGRuntimeCourse* Course)
+void SOTGCourseDesigner::Open(AOTGRuntimeCourse* InCourse)
 {
-	GrassPanel->Open(Course);
-	TreePanel->Open(Course);
-	BridgePanel->Open(Course);
+	Course = InCourse;
+	GrassPanel->Open(InCourse);
+	TreePanel->Open(InCourse);
+	RockPanel->Open(InCourse);
+	BushPanel->Open(InCourse);
+	BridgePanel->Open(InCourse);
 	ShowTab(Current);
 }

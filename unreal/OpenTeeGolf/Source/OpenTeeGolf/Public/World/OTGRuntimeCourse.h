@@ -102,10 +102,11 @@ public:
 	bool NearestTree(const FString& Kind, const FVector& From, FVector& OutBase, double& OutHeightCm) const { return Trees.NearestTree(Kind, From, OutBase, OutHeightCm); }
 	int32 TreesDrawn() const { return Trees.TreeCount; }
 	int32 RocksDrawn() const { return Trees.RockCount; }
+	int32 BushesDrawn() const { return Trees.BushCount; }
 	// The tree or rock along a line from the camera (the level's cm), before the ground at MaxT cm:
 	// false if none. And one again by where it stands (after the trees are drawn again)
-	bool Pick(const FVector& Origin, const FVector& Dir, double MaxT, FOTGPicked& Out) const { return Trees.Pick(Origin, Dir, MaxT, Out); }
-	bool Picked(bool bRock, double X, double Z, FOTGPicked& Out) const { return Trees.Picked(bRock, X, Z, Out); }
+	bool Pick(const FVector& Origin, const FVector& Dir, double MaxT, FOTGPicked& Out, int32 What = FOTGCourseTrees::PickAll) const { return Trees.Pick(Origin, Dir, MaxT, Out, What); }
+	bool Picked(bool bRock, double X, double Z, FOTGPicked& Out, bool bBush = false) const { return Trees.Picked(bRock, X, Z, Out, bBush); }
 	// The picked one marked on the course (a gold ring round it, a gold marker above): called each
 	// frame while it's picked - not called for a moment, the marks go
 	void MarkPicked(const FOTGPicked& P) { Trees.MarkPicked(P); }

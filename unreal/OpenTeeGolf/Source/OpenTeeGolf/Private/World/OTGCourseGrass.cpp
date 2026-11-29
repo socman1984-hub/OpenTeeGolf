@@ -461,7 +461,7 @@ void FOTGCourseTurf::SetTurfLook(const FString& Surface, const FOTGTurfLook& Loo
 
 TArray<FString> FOTGCourseTurf::TurfSlots()
 {
-	return { TEXT("fairway"), TEXT("tee"), TEXT("green"), TEXT("fringe"), TEXT("cut1") };
+	return { TEXT("fairway"), TEXT("tee"), TEXT("green"), TEXT("fringe"), TEXT("cut1"), TEXT("rough"), TEXT("native") };
 }
 
 // (a Fab grass surface's 2K colour, normal and ORM maps - T_<id>_2K_B, _N, _ORM - all three, or none)
@@ -527,6 +527,9 @@ void FOTGCourseTurf::ApplyTurfTexture(const FString& Slot)
 		if (!T && M->GetBaseMaterial()) M->GetBaseMaterial()->GetTextureParameterValue(FHashedMaterialParameterInfo(P), T);
 		if (T) M->SetTextureParameterValue(P, T);
 	}
+	// (the rough's and the tall grass's slots are only read when a texture is picked for them: their own
+	// ground otherwise - build_course.py TURF_OPT_IN)
+	M->SetScalarParameterValue(FName(*FString::Printf(TEXT("Turf_%s_On"), *Slot)), bFab ? 1.f : 0.f);
 }
 
 FLinearColor FOTGCourseTurf::TurfLookTint(const FString& Kind) const

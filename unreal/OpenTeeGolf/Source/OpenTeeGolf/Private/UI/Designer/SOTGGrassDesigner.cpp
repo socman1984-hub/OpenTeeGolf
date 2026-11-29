@@ -366,13 +366,15 @@ void SOTGGrassDesigner::Rebuild()
 	};
 	// the mown turf: the fairways (and tees) and the greens - their colour, seen at once
 	List->AddSlot().AutoHeight().Padding(0, 4, 0, 6)[BiomePanel()];
-	List->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Text(TEXT("Fairways and greens"), 15, Gold, "Bold")];
-	List->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("The mown turf: each surface's grass texture, and the colour of the fairways (with the tees) and the greens."))).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(470)];
+	List->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Text(TEXT("Grass textures"), 15, Gold, "Bold")];
+	List->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("Each surface's grass texture on the ground - the mown turf, and under the rough and the tall grass - and the colour of the fairways (with the tees) and the greens."))).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(470)];
 	List->AddSlot().AutoHeight()[TurfRow(TEXT("fairway"), TEXT("Fairways"))];
 	List->AddSlot().AutoHeight()[TurfRow(TEXT("tee"), TEXT("Tees"))];
 	List->AddSlot().AutoHeight()[TurfRow(TEXT("green"), TEXT("Greens"))];
 	List->AddSlot().AutoHeight()[TurfRow(TEXT("fringe"), TEXT("Collars"))];
 	List->AddSlot().AutoHeight()[TurfRow(TEXT("cut1"), TEXT("First cut"))];
+	List->AddSlot().AutoHeight()[TurfRow(TEXT("rough"), TEXT("Rough (the ground under its blades)"))];
+	List->AddSlot().AutoHeight()[TurfRow(TEXT("native"), TEXT("Tall grass (the ground under it)"))];
 	// (their blades, each cut at its own height: off, the ground alone draws them - quicker)
 	for (int32 i = 0; i < Edit.Num(); i++)
 		if (Edit[i].bMown && Edit[i].FarOf.IsEmpty()) List->AddSlot().AutoHeight()[KindRow(i)];

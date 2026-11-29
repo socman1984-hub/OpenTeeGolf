@@ -167,15 +167,15 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs GrassShowCmd(TEXT("OTG.Grass.Show"), TEXT("OTG.Grass.Show <kind>: the free view flown to where it grows"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (AOTGRound* R = RoundIn(W)) if (A.Num()) R->ShowGrass(A[0]);
 	}));
-	FAutoConsoleCommandWithWorldAndArgs DesignClickCmd(TEXT("OTG.Trees.Click"), TEXT("OTG.Trees.Click <0..1 across> <0..1 down> [pick|tree|rock|out]: (testing) a click on the course in the designer's trees tab"),
+	FAutoConsoleCommandWithWorldAndArgs DesignClickCmd(TEXT("OTG.Trees.Click"), TEXT("OTG.Trees.Click <0..1 across> <0..1 down> [pick|tree|rock|bush|out]: (testing) a click on the course in the designer's trees, rocks or bushes tab"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			AOTGRound* R = RoundIn(W);
 			if (!R || A.Num() < 2) return;
-			if (A.Num() > 2) R->SetDesignTool(A[2] == TEXT("tree") ? 1 : A[2] == TEXT("rock") ? 2 : A[2] == TEXT("out") ? 3 : 0);
+			if (A.Num() > 2) R->SetDesignTool(A[2] == TEXT("tree") ? 1 : A[2] == TEXT("rock") ? 2 : A[2] == TEXT("bush") ? 4 : A[2] == TEXT("out") ? 3 : 0);
 			R->DesignClickAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
 		}));
-	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|bridges: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(A.Num() && A[0] == TEXT("trees") ? 1 : A.Num() && A[0] == TEXT("bridges") ? 2 : -1);
+	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : -1);
 	}));
 	// (testing the bridges tab - the designer open on it first, OTG.Round.GrassDesigner bridges: a click
 	// on the course, a bridge from one point to another in course metres, the picked or new one changed)

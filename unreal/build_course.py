@@ -91,9 +91,12 @@ BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAM
 # Its colour, normal and ORM maps (roughness in green): what the turf slots (TURF_SLOTS) start as;
 # the grass designer picks any of the Fab surfaces for each (OTGCourseGrass.cpp).
 FAB_TURF = "/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/Medium/sfenffsa_tier_2/Textures/T_sfenffsa_2K_"
-# The mown surfaces whose ground texture the grass designer picks, each its own (OTGCourseGrass.cpp
-# TurfSlots: keep the two the same): fairways, tees, greens, collars, the first cut
-TURF_SLOTS = ("fairway", "tee", "green", "fringe", "cut1")
+# The surfaces whose ground texture the grass designer picks, each its own (OTGCourseGrass.cpp
+# TurfSlots: keep the two the same): fairways, tees, greens, collars, the first cut - and the rough and
+# the tall grass, whose own ground (the rough's baked grass, its thatch close by) stays unless a texture
+# is picked for them (TURF_OPT_IN: Turf_<slot>_On)
+TURF_SLOTS = ("fairway", "tee", "green", "fringe", "cut1", "rough", "native")
+TURF_OPT_IN = ("rough", "native")
 TURF_TWO = (0.1, 0.45)      # the turf's second, larger repeat (hiding the first's grid): this much close by..
 TURF_TWO_M = (8.0, 35.0)    # ..to this much far off, between these distances
 # The game's turf colours (linear; scene.js terrain shader): the photo gives only light and shade on
@@ -701,6 +704,18 @@ def build_ground(land):
         weights = {"fairway": fw, "tee": t, "green": g, "fringe": f, "cut1": cut}
         # (the rough's own ground less the collars and the first cut, which are the turf's now)
         rough_w = op(unreal.MaterialExpressionMax, op(unreal.MaterialExpressionSubtract, op(unreal.MaterialExpressionSubtract, m["rough"], f, -1500, 3500), cut, -1450, 3500), const(0.0, -1500, 3550), -1400, 3500)
+        # (the rough and the tall grass in it: their own ground - rough_w, below - unless the game turns
+        # their slot on, Turf_<slot>_On 1 - then the texture picked, read only there)
+        nat_w = op(unreal.MaterialExpressionMultiply, m["native"], rough_w, -1350, 3550) if "native" in m else const(0.0, -1350, 3550)
+        rough_only = op(unreal.MaterialExpressionSubtract, rough_w, nat_w, -1300, 3500)
+        own = []
+        for k_, w_, y_ in (("rough", rough_only, 3750), ("native", nat_w, 3850)):
+            on = E(unreal.MaterialExpressionScalarParameter, -1450, y_)
+            on.set_editor_property("parameter_name", "Turf_%s_On" % k_)
+            on.set_editor_property("default_value", 0.0)
+            weights[k_] = op(unreal.MaterialExpressionMultiply, w_, on, -1300, y_)
+            own.append(op(unreal.MaterialExpressionMultiply, w_, one_minus(on, y_ + 50), -1250, y_ + 50))
+        rough_w = op(unreal.MaterialExpressionAdd, own[0], own[1], -1200, 3800)
         # (the second repeat: TURF_TWO[0] close by, TURF_TWO[1] from TURF_TWO_M[1] on)
         two_far = E(unreal.MaterialExpressionSmoothStep, -1700, 3600)
         mel.connect_material_expressions(const(TURF_TWO_M[0] * 100.0, -1850, 3600), "", two_far, "Min")

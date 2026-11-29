@@ -57,7 +57,7 @@ void SOTGTreeDesigner::Reselect()
 {
 	if (!bPicked || !Course.IsValid()) return;
 	FOTGPicked P;
-	if (Course->Picked(Picked.bRock, Picked.X, Picked.Z, P)) Picked = P;
+	if (Course->Picked(Picked.bRock, Picked.X, Picked.Z, P, Picked.bBush)) Picked = P;
 	else bPicked = false;   // (taken out)
 }
 
@@ -67,26 +67,30 @@ bool SOTGTreeDesigner::WorldClick(const FVector& Origin, const FVector& Dir, boo
 	const double MaxT = bGround ? FVector::Dist(Origin, Ground) : 1e9;
 	if (Tool == 0 || Tool == 3)
 	{
+		// (only this tab's: a tree, a rock or a bush)
+		const int32 What = Mode == ModeRocks ? FOTGCourseTrees::PickRocks : Mode == ModeBushes ? FOTGCourseTrees::PickBushes : FOTGCourseTrees::PickTrees;
+		const TCHAR* One = Mode == ModeRocks ? TEXT("a rock") : Mode == ModeBushes ? TEXT("a bush") : TEXT("a tree");
 		FOTGPicked P;
-		if (!Course->Pick(Origin, Dir, MaxT, P))
+		if (!Course->Pick(Origin, Dir, MaxT, P, What))
 		{
-			if (Tool == 0) { bPicked = false; Status = TEXT("Nothing there: click a tree or a rock"); Rebuild(); }
+			if (Tool == 0) { bPicked = false; Status = FString::Printf(TEXT("Nothing there: click %s"), One); Rebuild(); }
 			return true;
 		}
 		if (Tool == 3)
 		{
 			// taken out (one added here: gone altogether)
-			if (P.bRock) { if (P.bAdded) Edit.ClearRockEdit(P.X, P.Z); else Edit.RockEdit(P.X, P.Z).bRemoved = true; }
+			if (P.bBush) { if (P.bAdded) Edit.ClearBushEdit(P.X, P.Z); else Edit.BushEdit(P.X, P.Z).bRemoved = true; }
+			else if (P.bRock) { if (P.bAdded) Edit.ClearRockEdit(P.X, P.Z); else Edit.RockEdit(P.X, P.Z).bRemoved = true; }
 			else { if (P.bAdded) Edit.ClearTreeEdit(P.X, P.Z); else Edit.TreeEdit(P.X, P.Z).bRemoved = true; }
-			if (bPicked && Picked.bRock == P.bRock && FMath::Abs(Picked.X - P.X) < 0.15 && FMath::Abs(Picked.Z - P.Z) < 0.15) bPicked = false;
+			if (bPicked && Picked.bRock == P.bRock && Picked.bBush == P.bBush && FMath::Abs(Picked.X - P.X) < 0.15 && FMath::Abs(Picked.Z - P.Z) < 0.15) bPicked = false;
 			Apply();
-			Status = P.bRock ? TEXT("Rock taken out (not saved yet)") : TEXT("Tree taken out (not saved yet)");
+			Status = P.bBush ? TEXT("Bush taken out (not saved yet)") : P.bRock ? TEXT("Rock taken out (not saved yet)") : TEXT("Tree taken out (not saved yet)");
 			Rebuild();
 			return true;
 		}
 		bPicked = true;
 		Picked = P;
-		const FOTGTreeEdit* E = P.bRock ? nullptr : Edit.TreeEditAt(P.X, P.Z);
+		const FOTGTreeEdit* E = P.bRock || P.bBush ? nullptr : Edit.TreeEditAt(P.X, P.Z);
 		PickedBaseM = E && !E->bAdded ? P.HeightM / FMath::Max(0.1f, E->Size) : P.HeightM;
 		Rebuild();
 		return true;
@@ -100,6 +104,14 @@ bool SOTGTreeDesigner::WorldClick(const FVector& Origin, const FVector& Dir, boo
 		E.bAdded = true; E.bRemoved = false; E.Kind = *AddKind; E.Height = AddHeight; E.Size = 1.f;
 		Apply();
 		Status = FString::Printf(TEXT("%s added (not saved yet)"), *FOTGTreeDesign::SpeciesLabel(*AddKind));
+	}
+	else if (Tool == 4)
+	{
+		const FVector2D At = Course->RockXY(Ground);
+		FOTGBushEdit& E = Edit.BushEdit(At.X, At.Y);
+		E.bAdded = true; E.bRemoved = false; E.Size = AddBush; E.Model = AddBushModel;
+		Apply();
+		Status = TEXT("Bush added (not saved yet)");
 	}
 	else
 	{
@@ -118,7 +130,14 @@ void SOTGTreeDesigner::EditPicked(const FString& Field, const FString& Value)
 	if (!bPicked) { UE_LOG(LogTemp, Warning, TEXT("OTG.Trees.Edit: nothing picked")); return; }
 	const double X = Picked.X, Z = Picked.Z;
 	const float V = FCString::Atof(*Value);
-	if (Picked.bRock)
+	if (Picked.bBush)
+	{
+		if (Field == TEXT("out")) { const FOTGBushEdit* E = Edit.BushEditAt(X, Z); if (E && E->bAdded) Edit.ClearBushEdit(X, Z); else Edit.BushEdit(X, Z).bRemoved = true; bPicked = false; }
+		else if (Field == TEXT("reset")) Edit.ClearBushEdit(X, Z);
+		else if (Field == TEXT("model")) Edit.BushEdit(X, Z).Model = FOTGTreeDesign::BushModels().Contains(Value) ? Value : FString();
+		else Edit.BushEdit(X, Z).Size = FMath::Clamp(V, FOTGBushEdit::SizeLo, FOTGBushEdit::SizeHi);
+	}
+	else if (Picked.bRock)
 	{
 		if (Field == TEXT("out")) { const FOTGRockEdit* E = Edit.RockEditAt(X, Z); if (E && E->bAdded) Edit.ClearRockEdit(X, Z); else Edit.RockEdit(X, Z).bRemoved = true; bPicked = false; }
 		else if (Field == TEXT("reset")) Edit.ClearRockEdit(X, Z);
@@ -171,6 +190,40 @@ TSharedRef<SWidget> SOTGTreeDesigner::PickPanel()
 				SNew(SBox).WidthOverride(130)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Ink).Text_Lambda([Fmt]() { return FText::FromString(Fmt()); })]
 			]);
 	};
+	if (Picked.bBush)
+	{
+		V->AddSlot().AutoHeight().Padding(0, 4, 0, 2)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[Text(Picked.bAdded ? TEXT("A bush you added") : TEXT("A bush"), 14, Ink, "Bold")]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(6, 0, 0, 1)[Text(FString::Printf(TEXT("%s  ·  %.1f m tall"), *FOTGTreeDesign::BushModelLabel(Picked.Kind), Picked.HeightM), 11, Soft)]
+		];
+		Slider(TEXT("Size"), FOTGBushEdit::SizeLo, FOTGBushEdit::SizeHi,
+			[this, X, Z]() { const FOTGBushEdit* E = Edit.BushEditAt(X, Z); return E ? E->Size : 1.f; },
+			[this, X, Z](float F) { Edit.BushEdit(X, Z).Size = FMath::RoundToFloat(F * 20) / 20; },
+			[this, X, Z]() { const FOTGBushEdit* E = Edit.BushEditAt(X, Z); const float S = E ? E->Size : 1.f; return FMath::IsNearlyEqual(S, 1.f) ? FString(TEXT("as it grew")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(S * 100)); });
+		{
+			const FOTGBushEdit* E0 = Edit.BushEditAt(X, Z);
+			Row(TEXT("Drawn as"), Dropdown(FOTGTreeDesign::BushModels(), E0 ? E0->Model : FString(),
+				[](const FString& K) { return K.IsEmpty() ? FString(TEXT("As the course's bushes")) : FOTGTreeDesign::BushModelLabel(K); },
+				[this, X, Z](const FString& K) { Edit.BushEdit(X, Z).Model = K; Apply(); Reselect(); Rebuild(); }));
+		}
+		V->AddSlot().AutoHeight().Padding(130, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Take it out"), [this, X, Z]() {
+				const FOTGBushEdit* E = Edit.BushEditAt(X, Z);
+				if (E && E->bAdded) Edit.ClearBushEdit(X, Z); else Edit.BushEdit(X, Z).bRemoved = true;
+				bPicked = false; Apply(); Status = TEXT("Bush taken out (not saved yet)"); Rebuild();
+			}, 11)]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("As it was"), [this, X, Z]() {
+				const FOTGBushEdit* E = Edit.BushEditAt(X, Z);
+				if (E && E->bAdded) { Edit.BushEdit(X, Z).Size = AddBush; Edit.BushEdit(X, Z).Model = AddBushModel; } else Edit.ClearBushEdit(X, Z);
+				Apply(); Reselect(); Rebuild();
+			}, 11)]
+		];
+		return V;
+	}
 	if (Picked.bRock)
 	{
 		V->AddSlot().AutoHeight().Padding(0, 4, 0, 2)[Text(Picked.bAdded ? TEXT("A rock you added") : TEXT("A rock"), 14, Ink, "Bold")];
@@ -298,7 +351,7 @@ TSharedRef<SWidget> SOTGTreeDesigner::PickPanel()
 			if (E && E->bAdded) { FOTGTreeEdit& M = Edit.TreeEdit(X, Z); M.Model.Empty(); M.Size = 1; M.Hue = 0; M.Bright = 1; }
 			else Edit.ClearTreeEdit(X, Z);
 			Apply(); Reselect();
-			if (bPicked && !Picked.bRock) PickedBaseM = Picked.HeightM;
+			if (bPicked && !Picked.bRock && !Picked.bBush) PickedBaseM = Picked.HeightM;
 			Rebuild();
 		}, 11)]
 	];
@@ -408,10 +461,10 @@ void SOTGTreeDesigner::Rebuild()
 	V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()[Text(TEXT("Trees and rocks"), 18, Ink, "Bold")]
+		+ SHorizontalBox::Slot().AutoWidth()[Text(Mode == ModeRocks ? TEXT("Rocks") : Mode == ModeBushes ? TEXT("Bushes") : TEXT("Trees"), 18, Ink, "Bold")]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(8, 0, 0, 2)[Text(TEXT("seen at once  ·  R: close"), 12, Soft)]
 	];
-	if (!Course.IsValid() || !Species.Num())
+	if (!Course.IsValid() || (Mode == ModeTrees && !Species.Num()))
 	{
 		V->AddSlot().AutoHeight()[Text(TEXT("This course has no trees to design (a course pack, or still loading)."), 12, Soft)];
 		Body->SetContent(Box(V, FMargin(14, 10), Solid));
@@ -444,10 +497,17 @@ void SOTGTreeDesigner::Rebuild()
 	// one at a time: what a click on the course does
 	List->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Text(TEXT("Click on the course to"), 15, Gold, "Bold")];
 	{
+		// (pick, add this tab's kind, take out)
+		const int32 AddTool = Mode == ModeRocks ? 2 : Mode == ModeBushes ? 4 : 1;
+		if (Tool != 0 && Tool != 3 && Tool != AddTool) Tool = 0;
 		TSharedRef<SHorizontalBox> Tools = SNew(SHorizontalBox);
-		const TCHAR* Names[] = { TEXT("Pick one"), TEXT("Add a tree"), TEXT("Add a rock"), TEXT("Take out") };
-		for (int32 t = 0; t < 4; t++)
-			Tools->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[Button(Names[t], [this, t]() { Tool = t; Rebuild(); }, 12, Tool == t)];
+		const TPair<int32, const TCHAR*> Names[] = { { 0, TEXT("Pick one") },
+			{ AddTool, Mode == ModeRocks ? TEXT("Add a rock") : Mode == ModeBushes ? TEXT("Add a bush") : TEXT("Add a tree") }, { 3, TEXT("Take out") } };
+		for (const auto& T : Names)
+		{
+			const int32 t = T.Key;
+			Tools->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[Button(T.Value, [this, t]() { Tool = t; Rebuild(); }, 12, Tool == t)];
+		}
 		List->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Tools];
 	}
 	if (Tool == 1)
@@ -470,13 +530,29 @@ void SOTGTreeDesigner::Rebuild()
 	}
 	else if (Tool == 2)
 		Slider(List, TEXT("Size"), FOTGRockEdit::SizeLo, FOTGRockEdit::SizeHi, [this](FOTGTreeDesign&) { return &AddRock; }, [](float F) { return FString::Printf(TEXT("%.1f m across"), F); });
+	else if (Tool == 4)
+	{
+		List->AddSlot().AutoHeight().Padding(18, 4, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Shrub"), 12, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Dropdown(FOTGTreeDesign::BushModels(), AddBushModel,
+				[](const FString& K) { return K.IsEmpty() ? FString(TEXT("As the course's bushes")) : FOTGTreeDesign::BushModelLabel(K); },
+				[this](const FString& K) { AddBushModel = K; Rebuild(); })]
+		];
+		Slider(List, TEXT("Size"), FOTGBushEdit::SizeLo, FOTGBushEdit::SizeHi, [this](FOTGTreeDesign&) { return &AddBush; }, [](float F) { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
+	}
+	const TCHAR* One = Mode == ModeRocks ? TEXT("a rock") : Mode == ModeBushes ? TEXT("a bush") : TEXT("a tree");
 	List->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(450).Text(FText::FromString(
-		Tool == 0 ? TEXT("Click a tree or a rock to change it. Fly with F (W A S D, right mouse to look) to get close.")
-		: Tool == 1 ? TEXT("Click the ground where it should stand (anywhere you like). The ball meets it too.")
-		: Tool == 2 ? TEXT("Click the ground where it should lie.")
-		: TEXT("Click a tree or a rock to take it out.")))];
+		Tool == 0 ? FString::Printf(TEXT("Click %s to change it. Fly with F (W A S D, right mouse to look) to get close."), One)
+		: Tool == 1 ? FString(TEXT("Click the ground where it should stand (anywhere you like). The ball meets it too."))
+		: Tool == 2 ? FString(TEXT("Click the ground where it should lie."))
+		: Tool == 4 ? FString(TEXT("Click the ground where it should grow (anywhere you like)."))
+		: FString::Printf(TEXT("Click %s to take it out."), One)))];
 	if (bPicked) List->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[PickPanel()];
 
+	if (Mode == ModeTrees)
+	{
 	List->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[Text(TEXT("All trees"), 15, Gold, "Bold")];
 	Slider(List, TEXT("Size"), 0.5f, 1.8f, [](FOTGTreeDesign& D) { return &D.AllSize; }, SizeFmt);
 	Slider(List, TEXT("How many"), 0.f, 2.5f, [](FOTGTreeDesign& D) { return &D.AllDensity; }, Times);
@@ -515,7 +591,10 @@ void SOTGTreeDesigner::Rebuild()
 		Slider(Row, TEXT("How many"), 0.f, 3.f, [Kind](FOTGTreeDesign& D) { return &D.Species.FindOrAdd(Kind).Density; }, Times);
 		List->AddSlot().AutoHeight()[Row];
 	}
+	}
 
+	if (Mode == ModeRocks)
+	{
 	List->AddSlot().AutoHeight().Padding(0, 12, 0, 0)
 	[
 		SNew(SHorizontalBox)
@@ -536,6 +615,34 @@ void SOTGTreeDesigner::Rebuild()
 		];
 		Slider(List, TEXT("Size"), 0.4f, 2.5f, [](FOTGTreeDesign& D) { return &D.RockSize; }, SizeFmt);
 		Slider(List, TEXT("How many"), 0.f, 1.f, [](FOTGTreeDesign& D) { return &D.RockDensity; }, Times);
+	}
+	}
+
+	// the bushes: Greenleaf's shrubs under the trees where they stand together
+	if (Mode == ModeBushes)
+	{
+		List->AddSlot().AutoHeight().Padding(0, 12, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[SNew(SCheckBox).IsChecked(Edit.bBushes ? ECheckBoxState::Checked : ECheckBoxState::Unchecked).OnCheckStateChanged_Lambda([this](ECheckBoxState St) { Edit.bBushes = St == ECheckBoxState::Checked; Apply(); Rebuild(); })]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Bushes under the trees"), 15, Gold, "Bold")]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Show me"), [this]() { if (OnShow) OnShow(TEXT("bush")); }, 11)]
+		];
+		List->AddSlot().AutoHeight()[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(470)
+			.Text(FText::FromString(TEXT("They fill in under the trees where they stand together - a forest, a copse - in patches, never on the mown grass, sand, paths or water. Added ones grow anywhere.")))];
+		if (Edit.bBushes)
+		{
+			List->AddSlot().AutoHeight().Padding(18, 2, 0, 0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Look like"), 12, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1)[Dropdown(FOTGTreeDesign::BushModels(), Edit.BushModel,
+					[](const FString& K) { return FOTGTreeDesign::BushModelLabel(K); },
+					[this](const FString& K) { Edit.BushModel = K; Apply(); Rebuild(); })]
+			];
+			Slider(List, TEXT("Size"), 0.4f, 2.f, [](FOTGTreeDesign& D) { return &D.BushSize; }, SizeFmt);
+			Slider(List, TEXT("How many"), 0.f, 2.5f, [](FOTGTreeDesign& D) { return &D.BushDensity; }, Times);
+		}
 	}
 	// (the list's scroll kept: a change rebuilds it, which would start it at the top again)
 	const float ScrolledTo = Scroll.IsValid() ? Scroll->GetScrollOffset() : 0.f;
@@ -559,7 +666,11 @@ void SOTGTreeDesigner::Rebuild()
 			Rebuild();
 		}, 12)]
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("As mapped"), [this]() {
-			Edit = FOTGTreeDesign();
+			// (this tab's only: the trees, the rocks or the bushes)
+			const FOTGTreeDesign Def;
+			if (Mode == ModeRocks) { Edit.bRocks = Def.bRocks; Edit.RockSize = Def.RockSize; Edit.RockDensity = Def.RockDensity; Edit.RockModel = Def.RockModel; Edit.Rocks.Reset(); }
+			else if (Mode == ModeBushes) { Edit.bBushes = Def.bBushes; Edit.BushSize = Def.BushSize; Edit.BushDensity = Def.BushDensity; Edit.BushModel = Def.BushModel; Edit.Bushes.Reset(); }
+			else { Edit.Species.Reset(); Edit.AllSize = Def.AllSize; Edit.AllDensity = Def.AllDensity; Edit.Trees.Reset(); Edit.Forests = FOTGTreeDesign().Forests; }
 			Apply();
 			Reselect();
 			Status = TEXT("As mapped (not saved yet)");
@@ -569,8 +680,8 @@ void SOTGTreeDesigner::Rebuild()
 	V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 	[
 		SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).Text_Lambda([this]() {
-			const int32 T = Course.IsValid() ? Course->TreesDrawn() : 0, R = Course.IsValid() ? Course->RocksDrawn() : 0;
-			return FText::FromString(FString::Printf(TEXT("%s%s%d trees, %d rocks"), *Status, Status.IsEmpty() ? TEXT("") : TEXT("  ·  "), T, R));
+			const int32 N = !Course.IsValid() ? 0 : Mode == ModeRocks ? Course->RocksDrawn() : Mode == ModeBushes ? Course->BushesDrawn() : Course->TreesDrawn();
+			return FText::FromString(FString::Printf(TEXT("%s%s%d %s"), *Status, Status.IsEmpty() ? TEXT("") : TEXT("  ·  "), N, Mode == ModeRocks ? TEXT("rocks") : Mode == ModeBushes ? TEXT("bushes") : TEXT("trees")));
 		})
 	];
 	Body->SetContent(Box(V, FMargin(14, 10), Solid));

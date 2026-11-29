@@ -246,9 +246,38 @@ namespace
 	}
 }
 
+// The items in the player's order (any the saved order hasn't - new ones - after, in their own)
+TArray<const SOTGHud::FShotItem*> SOTGHud::OrderedShotItems() const
+{
+	TArray<const FShotItem*> Out;
+	for (const FString& Id : ShotOrder)
+		if (const FShotItem* I = ShotItems().FindByPredicate([&](const FShotItem& X) { return X.Id == Id; })) Out.AddUnique(I);
+	for (const FShotItem& I : ShotItems()) Out.AddUnique(&I);
+	return Out;
+}
+
+// One item moved up (By -1) or down (+1) the order
+void SOTGHud::MoveShotItem(const FString& Id, int32 By)
+{
+	TArray<FString> L;
+	for (const FShotItem* I : OrderedShotItems()) L.Add(I->Id);
+	const int32 At = L.Find(Id), To = At + By;
+	if (At == INDEX_NONE || !L.IsValidIndex(To)) return;
+	L.Swap(At, To);
+	ShotOrder = L;
+	SaveShotSettings(); BuildTiles(); BuildShotSettings();
+}
+
 void SOTGHud::LoadShotSettings()
 {
 	ShotShown.Reset();
+	ShotOrder.Reset();
+	FString Order;
+	if (GConfig && GConfig->GetString(ShotSection, TEXT("Order"), Order, GGameUserSettingsIni))
+	{
+		Order.ParseIntoArray(ShotOrder, TEXT(","));
+		for (FString& S : ShotOrder) S.TrimStartAndEndInline();
+	}
 	FString Shown;
 	if (GConfig && GConfig->GetString(ShotSection, TEXT("Shown"), Shown, GGameUserSettingsIni))
 	{
@@ -269,6 +298,9 @@ void SOTGHud::SaveShotSettings() const
 	for (const FShotItem& I : ShotItems()) if (ShotShown.Contains(I.Id)) L.Add(I.Id);
 	GConfig->SetString(ShotSection, TEXT("Shown"), L.Num() ? *FString::Join(L, TEXT(",")) : TEXT("none"), GGameUserSettingsIni);
 	GConfig->SetString(ShotSection, TEXT("Where"), *ShotWhere, GGameUserSettingsIni);
+	TArray<FString> O;
+	for (const FShotItem* I : OrderedShotItems()) O.Add(I->Id);
+	GConfig->SetString(ShotSection, TEXT("Order"), *FString::Join(O, TEXT(",")), GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -302,8 +334,8 @@ void SOTGHud::BuildTiles()
 	if (W == TEXT("right"))
 	{
 		TSharedRef<SWrapBox> V = SNew(SWrapBox).Orientation(Orient_Vertical).UseAllottedSize(true).InnerSlotPadding(FVector2D(4, 4));
-		for (const FShotItem& I : ShotItems())
-			if (ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { V->AddSlot()[SNew(SBox).MinDesiredWidth(130)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
+		for (const FShotItem* P : OrderedShotItems())
+			if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { V->AddSlot()[SNew(SBox).MinDesiredWidth(130)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
 		SideSlot->SetContent(V);
 		SideSlot->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 		TileSlot->SetContent(SNullWidget::NullWidget);
@@ -315,15 +347,15 @@ void SOTGHud::BuildTiles()
 	if (bSide)
 	{
 		TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-		for (const FShotItem& I : ShotItems())
-			if (ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[SNew(SBox).MinDesiredWidth(130)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
+		for (const FShotItem* P : OrderedShotItems())
+			if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[SNew(SBox).MinDesiredWidth(130)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
 		Tiles = V;
 	}
 	else
 	{
 		TSharedRef<SHorizontalBox> H = SNew(SHorizontalBox);
-		for (const FShotItem& I : ShotItems())
-			if (ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { H->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).MinDesiredWidth(92)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
+		for (const FShotItem* P : OrderedShotItems())
+			if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { H->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).MinDesiredWidth(92)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
 		Tiles = H;
 	}
 	TileSlot->SetContent(Tiles);
@@ -336,21 +368,27 @@ void SOTGHud::BuildShotSettings()
 	// (two columns of switches)
 	TSharedRef<SHorizontalBox> Cols = SNew(SHorizontalBox);
 	TSharedRef<SVerticalBox> C1 = SNew(SVerticalBox), C2 = SNew(SVerticalBox);
-	const int32 Half = (ShotItems().Num() + 1) / 2;
-	for (int32 k = 0; k < ShotItems().Num(); k++)
+	// (in the order they show - down the first column, then the second - each moved up or down it)
+	const TArray<const FShotItem*> Ordered = OrderedShotItems();
+	const int32 Half = (Ordered.Num() + 1) / 2;
+	for (int32 k = 0; k < Ordered.Num(); k++)
 	{
-		const FShotItem& I = ShotItems()[k];
+		const FShotItem& I = *Ordered[k];
 		const FString Id = I.Id;
 		const bool bOn = ShotShown.Contains(Id);
 		(k < Half ? C1 : C2)->AddSlot().AutoHeight().Padding(0, 2)
 		[
-			Check(I.Label, bOn, [this, Id](bool b) {
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(28)[Text(FString::Printf(TEXT("%d"), k + 1), 12, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SBox).MinDesiredWidth(170)[Check(I.Label, bOn, [this, Id](bool b) {
 				if (b) ShotShown.Add(Id); else ShotShown.Remove(Id);
 				SaveShotSettings(); BuildTiles(); BuildShotSettings();
-			}, 14)
+			}, 14)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 2, 0)[Button(TEXT("Up"), [this, Id]() { MoveShotItem(Id, -1); }, 11, false)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Down"), [this, Id]() { MoveShotItem(Id, 1); }, 11, false)]
 		];
 	}
-	Cols->AddSlot().AutoWidth().Padding(0, 0, 10, 0)[C1];
+	Cols->AddSlot().AutoWidth().Padding(0, 0, 24, 0)[C1];
 	Cols->AddSlot().AutoWidth()[C2];
 	TSharedRef<SHorizontalBox> Places = SNew(SHorizontalBox);
 	for (const FString& P : ShotPlaces())
@@ -360,14 +398,14 @@ void SOTGHud::BuildShotSettings()
 			+ SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1)[Text(TEXT("Shot data"), 22, Ink, "Bold")]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Close (D)"), [this]() { ShowShotSettings(false); }, 13)]]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 10)[Text(TEXT("The numbers shown after each shot. Ticked ones show; club numbers need a launch monitor that measures the club."), 13, Soft)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 10)[Text(TEXT("The numbers shown after each shot, in this order (Up, Down). Ticked ones show; club numbers need a launch monitor that measures the club."), 13, Soft)]
 			+ SVerticalBox::Slot().AutoHeight()[Cols]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 4)[Text(TEXT("Where on the screen"), 15, Gold, "Bold")]
 			+ SVerticalBox::Slot().AutoHeight()[Places]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)[SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Show all"), [this]() { for (const FShotItem& I : ShotItems()) ShotShown.Add(I.Id); SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Hide all"), [this]() { ShotShown.Reset(); SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13)]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("As it was"), [this]() { ShotShown.Reset(); for (const FShotItem& I : ShotItems()) if (I.bDefault) ShotShown.Add(I.Id); ShotWhere = TEXT("bottom"); SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13)]],
+				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("As it was"), [this]() { ShotShown.Reset(); ShotOrder.Reset(); for (const FShotItem& I : ShotItems()) if (I.bDefault) ShotShown.Add(I.Id); ShotWhere = TEXT("bottom"); SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13)]],
 			FMargin(24, 18), Solid));
 }
 

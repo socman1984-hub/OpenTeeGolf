@@ -49,7 +49,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 // trees are): a species drawn with the model picked for it, larger or smaller, fewer or more.
 // The woods: where trees stand together - a forest, a copse, a thick line of them - as a mask the
 // grass reads ("woods": 1 among them, 0 in the open, OTGGrass Chance), so the shrubs under the trees
-// (OTGGrassKinds.cpp woods_shrubs, woods_bushes) fill in the space between the trunks. Made from
+// (BuildBushes) fill in the space between the trunks. Made from
 // the trees as they're planted (Stands: land cm x, y and the tree's height), 2 m a pixel: a spot is
 // in the woods where WoodsCount trees or more stand within WoodsReachM, and near one of them (its
 // crown's reach and a little more) - so a lone tree, or a pair, gets none, and the shrubs stop just
@@ -333,6 +333,121 @@ void FOTGCourseTrees::BuildBoulders()
 	}
 	for (auto& P : ByMesh) { RockComps.Add(Course->Instances(P.Key, P.Value, BoulderCull[0], BoulderCull[1])); RockCount += P.Value.Num(); }
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Boulders: %d"), RockCount);
+	// (and the bushes under the woods' trees: the woods are the trees' - BuildTrees made them just now)
+	BuildBushes();
+}
+
+// The bushes: Greenleaf's shrubs (OTGKiteDemo.h gv_shrubs, gv_bushes: none where the pack isn't in
+// the game) filling in under the trees where they stand together - the woods mask (MakeWoods) - as
+// the tree designer has them: there or not, their look, size and how many, and one at a time picked,
+// changed, taken out or added (FOTGTreeDesign::Bushes). Each grows on a spot of a 2.5 m grid, jittered,
+// kept in patches through the woods and off the mown grass, sand, water and paths: the spots are the
+// same whatever the trees do, so a bush's edit (to 15 cm, the level's metres as the rocks') stays on it.
+// Drawn as the trees are (shadows, Lumen), still: their wind off.
+namespace
+{
+	constexpr int32 BushCull[2] = { 20000, 26000 };
+	constexpr double BushStepCm = 250.0;
+	constexpr double BushClearM = 2.0;    // (kept this far off the mown grass)
+
+	// (a mask's value at a spot, land cm: 0..1)
+	float PicAt(const otg::FPicture* P, double X, double Y, double LandCm)
+	{
+		if (!P || !P->W || !P->H || LandCm <= 0) return 0.f;
+		const int32 I = FMath::Clamp(FMath::FloorToInt32(X / LandCm * P->W), 0, P->W - 1);
+		const int32 J = FMath::Clamp(FMath::FloorToInt32(Y / LandCm * P->H), 0, P->H - 1);
+		return P->Pixels[(J * P->W + I) * FMath::Max(1, P->Channels)] / 255.f;
+	}
+	bool IsTallBush(const FString& L) { return L != TEXT("A") && L != TEXT("B"); }
+}
+
+void FOTGCourseTrees::BuildBushes()
+{
+	for (UHierarchicalInstancedStaticMeshComponent* C : BushComps) if (C) { Course->Parts.Remove(C); C->DestroyComponent(); }
+	BushComps.Reset();
+	BushCount = 0;
+	DrawnBushes.Reset();
+	if (!Course->Data) return;
+	// (the shrubs by their letter: GV_Vol7_Shrub_<L>_full_...)
+	TMap<FString, UStaticMesh*> Shrubs;
+	for (const TCHAR* Key : { TEXT("gv_shrubs"), TEXT("gv_bushes") })
+		if (const otgkite::FPlant* P = otgkite::Plant(Key))
+			for (const TCHAR* Path : P->Meshes)
+				if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, Path))
+				{
+					const FString L = M->GetName();
+					const int32 At = L.Find(TEXT("Shrub_"));
+					if (At != INDEX_NONE) Shrubs.Add(L.Mid(At + 6, 1), M);
+				}
+	if (!Shrubs.Num()) return;
+	TArray<FString> Low, Tall;
+	for (const auto& S : Shrubs) (IsTallBush(S.Key) ? Tall : Low).Add(S.Key);
+	Low.Sort(); Tall.Sort();
+	const FOTGTreeDesign& Design = Course->Data->TreeDesign;
+	TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
+	// one bush at (X, Y) land cm: its shrub by its look (the game's mix: mostly low shrubs, a tall one in four)
+	auto Put = [&](double X, double Y, double Size, const FString& Model, bool bAdded) {
+		const double Xm = X / 100.0, Zm = Y / 100.0;
+		FString L;
+		if (Shrubs.Contains(Model)) L = Model;
+		else
+		{
+			const bool bTall = Model == TEXT("tall") ? Tall.Num() > 0 : Model == TEXT("low") ? !Low.Num() : (FOTGTreeDesign::Hash01(Xm, Zm, 31) >= 0.74 && Tall.Num()) || !Low.Num();
+			const TArray<FString>& From = bTall ? Tall : Low;
+			L = From[int32(FOTGTreeDesign::Hash01(Xm, Zm, 37) * From.Num()) % From.Num()];
+		}
+		UStaticMesh* M = Shrubs[L];
+		// (the pack's shrubs are 2-10 m: the low ones to 1-2.5 m, the tall ones to 2-5 m - OTGKiteDemo.h)
+		const double S = (IsTallBush(L) ? FMath::Lerp(0.35, 0.55, FOTGTreeDesign::Hash01(Xm, Zm, 41)) : FMath::Lerp(0.55, 0.85, FOTGTreeDesign::Hash01(Xm, Zm, 41))) * Size;
+		const FBox B = M->GetBoundingBox();
+		const FVector Foot = Course->Data->LevelOrigin + FVector(X, Y, Course->Ground.GroundAt(X, Y) - 10.0);
+		ByMesh.FindOrAdd(M).Add(FTransform(FRotator(0, FOTGTreeDesign::Hash01(Xm, Zm, 43) * 360.0, 0), Foot, FVector(S)));
+		FOTGCourseTrees::FDrawn& D = DrawnBushes.AddDefaulted_GetRef();
+		D.Base = Foot; D.H = B.Max.Z * S; D.R = FMath::Max(60.0, 0.4 * FMath::Max(B.GetSize().X, B.GetSize().Y) * S);
+		D.X = Xm; D.Z = Zm; D.Kind = L; D.bAdded = bAdded; D.Mesh = M;
+	};
+	const otg::FPicture* Woods = Course->MaskPixels.Find(TEXT("woods"));
+	const double Land = Course->LandCm;
+	if (Design.bBushes && Design.BushDensity > 0 && Woods && Land > 0)
+	{
+		const TMap<FString, otg::FPicture>& Masks = Course->MaskPixels;
+		auto Mk = [&](const TCHAR* K) { return Masks.Find(K); };
+		const otg::FPicture* Mown[] = { Mk(TEXT("fairway")), Mk(TEXT("tee")), Mk(TEXT("green")), Mk(TEXT("fringe")) };
+		const otg::FPicture* Off[] = { Mk(TEXT("water")), Mk(TEXT("path")), Mk(TEXT("road")), Mk(TEXT("bunker")), Mk(TEXT("stream")) };
+		const int32 N = FMath::CeilToInt32(Land / BushStepCm);
+		for (int32 j = 0; j < N; j++)
+			for (int32 i = 0; i < N; i++)
+			{
+				// (the spot: its cell's middle, jittered - the cell's own, whatever else changes)
+				const double Ci = (i + 0.5) * BushStepCm / 100.0, Cj = (j + 0.5) * BushStepCm / 100.0;
+				const double X = (i + 0.5 + (FOTGTreeDesign::Hash01(Ci, Cj, 47) - 0.5) * 0.9) * BushStepCm;
+				const double Y = (j + 0.5 + (FOTGTreeDesign::Hash01(Ci, Cj, 53) - 0.5) * 0.9) * BushStepCm;
+				const float W = PicAt(Woods, X, Y, Land);
+				if (W < 0.5f) continue;
+				// (in patches through the woods - thick here, none there - thinning at the woods' edge)
+				const double Patch = FMath::PerlinNoise2D(FVector2D(X, Y) / 1600.0) * 0.5 + 0.5;
+				const double Keep = Design.BushDensity * 0.8 * FMath::SmoothStep(0.32, 0.55, Patch) * FMath::SmoothStep(0.5, 0.9, double(W));
+				if (FOTGTreeDesign::Hash01(Ci, Cj, 59) >= Keep) continue;
+				bool bOff = false;
+				for (const otg::FPicture* P : Mown) if (PicAt(P, X, Y, Land) > 0.5f - BushClearM / 6.f) { bOff = true; break; }
+				for (const otg::FPicture* P : Off) if (!bOff && PicAt(P, X, Y, Land) > 0.42f) bOff = true;
+				if (bOff) continue;
+				const FOTGBushEdit* E = Design.Bushes.Num() ? Design.BushEditAt(X / 100.0, Y / 100.0) : nullptr;
+				if (E && E->bRemoved) continue;
+				Put(X, Y, Design.BushSize * (E ? E->Size : 1.f), E && !E->Model.IsEmpty() ? E->Model : Design.BushModel, false);
+			}
+	}
+	// (and the bushes added in the designer, where they were put)
+	for (const FOTGBushEdit& E : Design.Bushes)
+		if (E.bAdded && !E.bRemoved) Put(E.X * 100.0, E.Z * 100.0, E.Size, E.Model.IsEmpty() ? Design.BushModel : E.Model, true);
+	for (auto& P : ByMesh)
+	{
+		UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1]);
+		C->SetEvaluateWorldPositionOffset(false);   // (no wind: still)
+		BushComps.Add(C);
+		BushCount += P.Value.Num();
+	}
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Bushes: %d"), BushCount);
 }
 
 const FOTGTreeDesign& FOTGCourseTrees::TreeDesign() const
@@ -384,6 +499,15 @@ bool FOTGCourseTrees::NearestTree(const FString& Kind, const FVector& From, FVec
 		}
 		return Best < TNumericLimits<double>::Max();
 	}
+	if (Kind == TEXT("bush"))
+	{
+		for (const FOTGCourseTrees::FDrawn& D : DrawnBushes)
+		{
+			const double Dist = FVector::DistSquared2D(D.Base, From);
+			if (Dist < Best && Dist > 1500.0 * 1500.0) { Best = Dist; OutBase = D.Base; OutHeightCm = D.H; }
+		}
+		return Best < TNumericLimits<double>::Max();
+	}
 	if (!Course->Data || TreeRecs.Num() != Course->Data->Trees.Num()) return false;
 	Course->Data->ForEachDesignedTree([&](int32 Src, double X, double Z, double Ground, float Scale, const FOTGTreeEdit* E) {
 		const FString& K = E && !E->Kind.IsEmpty() ? E->Kind : Course->Data->Trees[Src].Kind;
@@ -396,14 +520,15 @@ bool FOTGCourseTrees::NearestTree(const FString& Kind, const FVector& From, FVec
 	return Best < TNumericLimits<double>::Max();
 }
 
-bool FOTGCourseTrees::Pick(const FVector& Origin, const FVector& Dir, double MaxT, FOTGPicked& Out) const
+bool FOTGCourseTrees::Pick(const FVector& Origin, const FVector& Dir, double MaxT, FOTGPicked& Out, int32 What) const
 {
 	const FVector D = Dir.GetSafeNormal();
 	double Best = TNumericLimits<double>::Max();
 	const FOTGCourseTrees::FDrawn* Hit = nullptr;
-	bool bRock = false;
+	bool bRock = false, bBush = false;
+	static const TArray<FDrawn> NoTrees;
 	// a tree: the line passing within its crown's reach of its trunk's line, foot to top
-	for (const FOTGCourseTrees::FDrawn& T : DrawnTrees)
+	for (const FOTGCourseTrees::FDrawn& T : (What & PickTrees) ? DrawnTrees : NoTrees)
 	{
 		const FVector W0 = Origin - T.Base;
 		const double B = D.Z, Dd = FVector::DotProduct(D, W0), E = W0.Z, Den = FMath::Max(1e-6, 1 - B * B);
@@ -417,15 +542,28 @@ bool FOTGCourseTrees::Pick(const FVector& Origin, const FVector& Dir, double Max
 		Best = At; Hit = &T; bRock = false;
 	}
 	// a rock: within its size of its middle
-	for (const FOTGCourseTrees::FDrawn& R : DrawnRocks)
-	{
-		const FVector C = R.Base + FVector(0, 0, R.R * 0.4);
-		const double At = FVector::DotProduct(C - Origin, D);
-		if (At <= 0 || At > MaxT + R.R || At >= Best) continue;
-		if (FVector::DistSquared(Origin + D * At, C) > R.R * R.R * 1.2) continue;
-		Best = At; Hit = &R; bRock = true;
-	}
+	if (What & PickRocks)
+		for (const FOTGCourseTrees::FDrawn& R : DrawnRocks)
+		{
+			const FVector C = R.Base + FVector(0, 0, R.R * 0.4);
+			const double At = FVector::DotProduct(C - Origin, D);
+			if (At <= 0 || At > MaxT + R.R || At >= Best) continue;
+			if (FVector::DistSquared(Origin + D * At, C) > R.R * R.R * 1.2) continue;
+			Best = At; Hit = &R; bRock = true;
+		}
+	// a bush: within its spread of its middle, half its height up
+	if (What & PickBushes)
+		for (const FOTGCourseTrees::FDrawn& B : DrawnBushes)
+		{
+			const FVector C = B.Base + FVector(0, 0, B.H * 0.45);
+			const double Reach = FMath::Max(B.R, B.H * 0.5);
+			const double At = FVector::DotProduct(C - Origin, D);
+			if (At <= 0 || At > MaxT + Reach || At >= Best) continue;
+			if (FVector::DistSquared(Origin + D * At, C) > Reach * Reach) continue;
+			Best = At; Hit = &B; bRock = false; bBush = true;
+		}
 	if (!Hit) return false;
+	Out.bBush = bBush;
 	Out.bRock = bRock; Out.X = Hit->X; Out.Z = Hit->Z; Out.Kind = Hit->Kind; Out.HeightM = Hit->H / 100.0; Out.bAdded = Hit->bAdded; Out.Base = Hit->Base; Out.bColourable = Hit->bColourable; Out.RadiusM = Hit->R / 100.0;
 	return true;
 }
@@ -456,13 +594,13 @@ void FOTGCourseTrees::MarkPicked(const FOTGPicked& P)
 		}
 	}
 	// (the cone: over its top)
-	const FVector Top = P.Base + FVector(0, 0, (P.bRock ? P.RadiusM * 100.0 : P.HeightM * 100.0) + 250.0);
+	const FVector Top = P.Base + FVector(0, 0, (P.bRock && !P.bBush ? P.RadiusM * 100.0 : P.HeightM * 100.0) + 250.0);
 	const bool bMoved = PickMarkedAt < 0 || !PickRing->IsVisible() || !PickConeAt.Equals(Top, 1.0);
 	PickMarkedAt = FPlatformTime::Seconds();
 	if (!bMoved) return;
 	PickConeAt = Top;
 	// the ring: round the crown's edge (a rock's), on the ground
-	const double R = FMath::Max(P.bRock ? 120.0 : 220.0, P.RadiusM * 100.0 * (P.bRock ? 1.3 : 0.9));
+	const double R = FMath::Max(P.bRock || P.bBush ? 120.0 : 220.0, P.RadiusM * 100.0 * (P.bRock || P.bBush ? 1.3 : 0.9));
 	const int32 N = 32;
 	PickRing->ClearInstances();
 	for (int32 i = 0; i < N; i++)
@@ -588,12 +726,12 @@ void FOTGCourseTrees::MarkForests(const TArray<int32>& Which)
 	ForestBeads->SetVisibility(true);
 }
 
-bool FOTGCourseTrees::Picked(bool bRock, double X, double Z, FOTGPicked& Out) const
+bool FOTGCourseTrees::Picked(bool bRock, double X, double Z, FOTGPicked& Out, bool bBush) const
 {
-	for (const FOTGCourseTrees::FDrawn& T : bRock ? DrawnRocks : DrawnTrees)
+	for (const FOTGCourseTrees::FDrawn& T : bBush ? DrawnBushes : bRock ? DrawnRocks : DrawnTrees)
 		if (FMath::Abs(T.X - X) < 0.15 && FMath::Abs(T.Z - Z) < 0.15)
 		{
-			Out.bRock = bRock; Out.X = T.X; Out.Z = T.Z; Out.Kind = T.Kind; Out.HeightM = T.H / 100.0; Out.bAdded = T.bAdded; Out.Base = T.Base; Out.bColourable = T.bColourable; Out.RadiusM = T.R / 100.0;
+			Out.bRock = bRock; Out.bBush = bBush; Out.X = T.X; Out.Z = T.Z; Out.Kind = T.Kind; Out.HeightM = T.H / 100.0; Out.bAdded = T.bAdded; Out.Base = T.Base; Out.bColourable = T.bColourable; Out.RadiusM = T.R / 100.0;
 			return true;
 		}
 	return false;
@@ -626,4 +764,5 @@ void FOTGCourseTrees::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObject(ForestBeads);
 	Collector.AddReferencedObjects(TreeComps);
 	Collector.AddReferencedObjects(RockComps);
+	Collector.AddReferencedObjects(BushComps);
 }

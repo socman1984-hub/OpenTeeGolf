@@ -50,6 +50,18 @@ struct FOTGRockEdit
 	static constexpr float SizeLo = 0.3f, SizeHi = 4.f;
 };
 
+// One bush taken out, resized, drawn as another shrub, or added (the level's metres, as the rocks).
+// The bushes are Greenleaf's shrubs (OTGKiteDemo.h gv_shrubs, gv_bushes) grown under the trees where
+// they stand together - the woods (OTGCourseTrees.cpp MakeWoods, BuildBushes)
+struct FOTGBushEdit
+{
+	double X = 0, Z = 0;
+	bool bAdded = false, bRemoved = false;
+	float Size = 1.f;               // x its size (an added bush: its shrub's size in the game)
+	FString Model;                  // (drawn as this shrub instead: BushModels; empty: as the course's bushes are)
+	static constexpr float SizeLo = 0.3f, SizeHi = 2.5f;
+};
+
 // A forest's make-up - a forest preset, made in the studio (SOTGStudio) and kept in the library
 // (OTGBiomes.h OTGLibrary): its species, each with its share and the model it's drawn with, how tall,
 // how close they stand, and the grass biome under them
@@ -101,6 +113,10 @@ struct OPENTEEGOLF_API FOTGTreeDesign
 	FString RockModel;                                         // (the rocks' look: RockModels; empty: the game's stones)
 	TArray<FOTGTreeEdit> Trees;                                // (one at a time: picked, changed, added)
 	TArray<FOTGRockEdit> Rocks;
+	bool bBushes = true;                                       // (the bushes under the woods' trees)
+	float BushSize = 1.f, BushDensity = 1.f;
+	FString BushModel;                                         // (their look: BushModels; empty: the game's mix)
+	TArray<FOTGBushEdit> Bushes;
 	TArray<FOTGForest> Forests;                                // (the course editor's: OTGCourseData ForEachDesignedTree)
 	const FOTGForest* ForestAt(double X, double Z) const;      // (the last drawn that holds it)
 
@@ -111,6 +127,9 @@ struct OPENTEEGOLF_API FOTGTreeDesign
 	FOTGRockEdit& RockEdit(double X, double Z);
 	void ClearTreeEdit(double X, double Z);
 	void ClearRockEdit(double X, double Z);
+	const FOTGBushEdit* BushEditAt(double X, double Z) const;
+	FOTGBushEdit& BushEdit(double X, double Z);
+	void ClearBushEdit(double X, double Z);
 	static const TArray<FString>& AllSpecies();                // (every species SpeciesLabel knows, for adding)
 	static bool IsConifer(const FString& Kind);
 
@@ -118,6 +137,8 @@ struct OPENTEEGOLF_API FOTGTreeDesign
 	static FString ModelLabel(const FString& Model);
 	static const TArray<FString>& RockModels();                // "" (the game's stones) mossy grey river field plains volcanic
 	static FString RockModelLabel(const FString& Model);
+	static const TArray<FString>& BushModels();                // "" (the game's mix) low tall A .. I (one shrub)
+	static FString BushModelLabel(const FString& Model);
 	static FString SpeciesLabel(const FString& Kind);          // (the web version's names: "Red maple")
 
 	static FOTGTreeDesign Load(const FString& Dir);
