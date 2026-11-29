@@ -130,7 +130,7 @@ struct FOTGCourseWater
 	TArray<FBox2D> RiverBoxes;   // (Rivers' footprints, in step)
 	TArray<TArray<FVector2D>> PondOutlines;   // (each lake's outline, rounded, cm in the level's frame: LiftPondBanks; a still pond's water is laid over it)
 	TArray<double> PondLevels;   // (each lake's water level, cm, in water_bodies.json's order: LiftPondBanks)
-	struct FCreek { TArray<FVector> Pts; TArray<double> W; };
+	struct FCreek { TArray<FVector> Pts; TArray<double> W; bool bLink = false; };   // (bLink: laid between two ponds, PlanCreeks - the stream mask drawn for it, RedrawPondMasks)
 	TArray<FCreek> Creeks;
 	bool bCreeksPlanned = false;
 	double TidewrightCheckAt = 0;

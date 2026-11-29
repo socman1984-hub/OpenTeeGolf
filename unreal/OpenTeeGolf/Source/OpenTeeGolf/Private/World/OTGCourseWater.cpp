@@ -200,12 +200,50 @@ void FOTGCourseWater::RedrawPondMasks()
 			const int32 J0 = FMath::Max(0, FMath::FloorToInt((C.Y - 0.5) * Step / My)), J1 = FMath::Min(M->H - 1, FMath::CeilToInt((C.Y + 0.5) * Step / My));
 			for (int32 j = J0; j <= J1; j++) for (int32 i = I0; i <= I1; i++) M->Pixels[j * M->W + i] = M == Ro ? 255 : 0;
 		}
+	// (the creeks laid between two ponds - PlanCreeks: in none of the export's masks - drawn into the
+	// stream and water masks and taken off the rough's: their bed painted under the water, no grass growing up
+	// through it. A distance field as the others: 0.5 on the edge, 1/6 a metre in or out)
+	int32 LinkPx = 0;
+	if (St && St->W)
+		for (const FCreek& Cr : Creeks)
+		{
+			if (!Cr.bLink || Cr.Pts.Num() < 2) continue;
+			const double Half = Cr.W[0] * 0.5;
+			FBox2D B(ForceInit);
+			for (const FVector& V : Cr.Pts) B += FVector2D(V);
+			B = B.ExpandBy(Half + Reach);
+			const double Mx = Course->LandCm / St->W, My = Course->LandCm / St->H;
+			const bool bRough = Ro && Ro->W == St->W && Ro->H == St->H;
+			const int32 I0 = FMath::Max(0, FMath::FloorToInt(B.Min.X / Mx)), I1 = FMath::Min(St->W - 1, FMath::CeilToInt(B.Max.X / Mx));
+			const int32 J0 = FMath::Max(0, FMath::FloorToInt(B.Min.Y / My)), J1 = FMath::Min(St->H - 1, FMath::CeilToInt(B.Max.Y / My));
+			for (int32 j = J0; j <= J1; j++)
+				for (int32 i = I0; i <= I1; i++)
+				{
+					const FVector2D Q((i + 0.5) * Mx, (j + 0.5) * My);
+					double D = TNumericLimits<double>::Max(), Zw = 0;
+					for (int32 a = 0; a + 1 < Cr.Pts.Num(); a++)
+					{
+						const FVector2D A(Cr.Pts[a]), AB = FVector2D(Cr.Pts[a + 1]) - A;
+						const double T = FMath::Clamp(FVector2D::DotProduct(Q - A, AB) / FMath::Max(AB.SizeSquared(), 1e-6), 0.0, 1.0);
+						const double Da = FVector2D::Distance(Q, A + AB * T);
+						if (Da < D) { D = Da; Zw = FMath::Lerp(Cr.Pts[a].Z, Cr.Pts[a + 1].Z, T); }
+					}
+					// (only where the ground's under its water: past a pond's edge, on its bank, a dry bed showed)
+					if (D > Half + Reach || Course->Ground.GroundAt(Q.X, Q.Y) > Zw + 4.0) continue;
+					const uint8 V = uint8(FMath::Clamp(0.5 + (Half - D) / 600.0, 0.0, 1.0) * 255.0 + 0.5);
+					uint8& Sp = St->Pixels[j * St->W + i];
+					Sp = FMath::Max(Sp, V);
+					if (P->W == St->W && P->H == St->H) { uint8& Wp = P->Pixels[j * W + i]; Wp = FMath::Max(Wp, V); }   // (and the water's: a bed, not grass, under it)
+					if (bRough) { uint8& Rp = Ro->Pixels[j * Ro->W + i]; Rp = FMath::Min(Rp, uint8(255 - V)); }
+					LinkPx++;
+				}
+		}
 	if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, Course))
 	{
 		Course->Textures.Add(TEXT("Mask_water"), T);
 		Course->GroundMat->SetTextureParameterValue(TEXT("Mask_water"), T);
 	}
-	if (Course->Ground.BermCells.Num())
+	if (Course->Ground.BermCells.Num() || LinkPx)
 		for (const TPair<const TCHAR*, otg::FPicture*> KV : { TPair<const TCHAR*, otg::FPicture*>(TEXT("Mask_stream"), St), TPair<const TCHAR*, otg::FPicture*>(TEXT("Mask_rough"), Ro) })
 			if (KV.Value && KV.Value->W)
 				if (UTexture2D* T = otg::MakeTexture(*KV.Value, otg::ETexKind::Mask, Course))
