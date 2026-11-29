@@ -57,7 +57,33 @@ void otg::FGrass::Init(AActor* InOwner, UOTGCourseData* InData, const TMap<FStri
 	Land = LandCm;
 	Done = MakeShared<TQueue<TPair<FCellKey, FPlaced>, EQueueMode::Mpsc>>();
 	InFlight = MakeShared<FThreadSafeCounter>();
+	Bridges = Data ? Data->Bridges : FOTGBridgeDesign();
 	SetKinds(InKinds, KindsHave);
+}
+
+void otg::FGrass::SetBridges(const FOTGBridgeDesign& Design)
+{
+	Wait();   // (no worker reading the old ones)
+	Bridges = Design;
+	Clear();
+}
+
+// (on a bridge's deck, or within a little of it - the blades of a tuft just off it lean in: the ends
+// sit on the ground, and the grass there grew up through the planks)
+bool otg::FGrass::UnderBridge(double X, double Y) const
+{
+	if (!Bridges.Bridges.Num() || !Data) return false;
+	constexpr double MarginM = 0.4;
+	const FVector C = Data->WorldToCourse(FVector(X, Y, 0) + Data->LevelOrigin);
+	for (const FOTGBridge& B : Bridges.Bridges)
+	{
+		const double DX = B.BX - B.AX, DZ = B.BZ - B.AZ, L = FMath::Sqrt(DX * DX + DZ * DZ);
+		if (L < 1e-3) continue;
+		const double Along = ((C.X - B.AX) * DX + (C.Z - B.AZ) * DZ) / L;
+		const double Across = FMath::Abs((C.X - B.AX) * DZ - (C.Z - B.AZ) * DX) / L;
+		if (Along >= -MarginM && Along <= L + MarginM && Across <= B.HalfReach() + MarginM) return true;
+	}
+	return false;
 }
 
 void otg::FGrass::Clear()
@@ -179,6 +205,7 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// its blades' tips poking up through it where the material didn't cut them off. Any kind, past a few
 	// cm inside the outline; the blades of tufts just outside still lean over it and are cut there)
 	if (Mask(TEXT("bunker"), X, Y) > 0.5f + 0.04f / 6.f) return 0.f;
+	if (UnderBridge(X, Y)) return 0.f;
 	// (a mown cut's own blades: on its surface - the material folds away any past its outline)
 	if (K.bMown) return P;
 	// (Greensward's mats aren't cut off by the masks as our blades are, by their material: they're kept
@@ -198,7 +225,11 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	}
 	// (the rest kept out of the first cut too, when it grows - but for blades reaching into it - and
 	// a wide clump K.Margin inside)
-	const float Edge = 0.52f - (K.Masks.Contains(TEXT("rough")) ? FMath::Max(0.f, FirstCut - 0.25f) / 6.f : 0.f);
+	// The tall grass: kept back from the mown outlines, not up to them - where its area meets a tee
+	// (the course's outlines share an edge) its clumps rooted on the outline itself, and a metre-wide
+	// clump spread over the tee box. The Megascans plants, which no material cuts at the outline, further
+	const float Edge = K.Masks.Contains(TEXT("native")) ? 0.5f - (K.Fab.Num() ? 0.7f : 0.35f) / 6.f
+		: 0.52f - (K.Masks.Contains(TEXT("rough")) ? FMath::Max(0.f, FirstCut - 0.25f) / 6.f : 0.f);
 	P *= 1.f - FMath::Clamp((Mown - Edge + K.Margin / 6.f) * 12.f, 0.f, 1.f);
 	if (K.Margin > 0) P *= FMath::Clamp((W - 0.5f - K.Margin / 6.f) * 12.f + 1.f, 0.f, 1.f);
 	if (K.PatchM > 0)

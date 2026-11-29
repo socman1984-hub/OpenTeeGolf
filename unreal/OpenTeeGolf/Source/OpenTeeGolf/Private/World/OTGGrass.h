@@ -17,6 +17,7 @@
 
 #include "CoreMinimal.h"
 #include "Course/OTGTextures.h"
+#include "World/OTGBridges.h"
 
 class AActor;
 class UInstancedStaticMeshComponent;
@@ -122,8 +123,14 @@ namespace otg
 		void SetBiomeMap(TArray<uint8> Map, int32 Size);
 		// The heights the ground is drawn with (the ponds' banks lifted): the blades stand on them
 		void SetDrawnHeights(const TArray<uint16>& Heights) { DrawnHeights = Heights; }
+		// The course's bridges (as the bridge designer has them): nothing grows under them, ends and all
+		// (grown again round them at once when they change)
+		void SetBridges(const FOTGBridgeDesign& Design);
 
 	private:
+		// (a copy, for the workers placing cells: the designer changes the course's own as they run)
+		FOTGBridgeDesign Bridges;
+		bool UnderBridge(double X, double Y) const;
 		struct FCellKey { int32 Kind, X, Y; bool operator==(const FCellKey& O) const { return Kind == O.Kind && X == O.X && Y == O.Y; } };
 		friend uint32 GetTypeHash(const FCellKey& K) { return HashCombine(HashCombine(::GetTypeHash(K.Kind), ::GetTypeHash(K.X)), ::GetTypeHash(K.Y)); }
 		struct FCell { TArray<UInstancedStaticMeshComponent*> Comps; bool bPending = false; };

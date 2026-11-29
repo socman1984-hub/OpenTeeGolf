@@ -59,6 +59,8 @@ void AOTGRuntimeCourse::BuildBridges()
 	for (UStaticMeshComponent* C : BridgeMeshes)
 		if (C) { Parts.Remove(C); C->DestroyComponent(); }
 	BridgeMeshes.Reset();
+	// (the grass kept off them - their ends sit on the ground: OTGGrass.h)
+	if (Data && Turf.Grass.IsValid()) Turf.Grass->SetBridges(Data->Bridges);
 	if (!Data || !Data->Bridges.Bridges.Num()) return;
 	UMaterialInterface* Mat = Load<UMaterialInterface>(TEXT("M_Prop_bridge"));
 	if (!Mat) Mat = Load<UMaterialInterface>(TEXT("M_Prop_building"));
