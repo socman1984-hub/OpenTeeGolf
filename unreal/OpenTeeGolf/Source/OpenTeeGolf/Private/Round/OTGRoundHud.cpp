@@ -69,6 +69,26 @@ void FOTGRoundHud::UpdatePinTag()
 	Round->Hud->SetPinTag(true, At, Round->OnGreen() ? Round->Putt(D) : Round->Len(D), Elev, C);
 }
 
+// The ball in the rough, deep rough or heather, waiting to be hit: the grass hides it, so a tag over it
+// says where it is (the HUD's, over everything - a marker in the scene would be hidden as the ball is)
+void FOTGRoundHud::UpdateBallTag()
+{
+	if (!Round->Hud) return;
+	const otg::Surface L = Round->Lie;
+	const bool bLong = L == otg::Surface::Rough || L == otg::Surface::DeepRough || L == otg::Surface::Native;
+	const bool bWant = bLong && !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting) && !Round->bPaused;
+	APlayerController* PC = bWant ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
+	FVector2D Px;
+	if (!PC || !PC->ProjectWorldLocationToScreen(Round->World(Round->Ball), Px, true)) { Round->Hud->SetBallTag(false, FVector2D::ZeroVector); return; }
+	FVector2D Vp(1, 1);
+	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Vp);
+	const FVector2D Local = Round->Hud->GetCachedGeometry().GetLocalSize();
+	const double K = Local.X > 1 && Vp.X > 1 ? Local.X / Vp.X : 1.0;
+	const FVector2D At = Px * K;
+	if (At.X < 0 || At.Y < 0 || At.X > Local.X || At.Y > Local.Y) { Round->Hud->SetBallTag(false, FVector2D::ZeroVector); return; }
+	Round->Hud->SetBallTag(true, At);
+}
+
 void FOTGRoundHud::UpdateMap()
 {
 	if (!Round->Hud || !Round->Hud->Minimap()) return;

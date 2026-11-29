@@ -29,8 +29,8 @@ export const SURFACES = {
   tee: OF.PRESETS.fairway,
   firstcut: OF.makeSurface(0.58, 0.12, 0.0038, 0.33, 0.68, { restitutionScale: 0.85, impactRetentionScale: 0.85, landingKeepScale: 0.9 }),
   rough: OF.makeSurface(0.66, 0.2, 0.007, 0.38, 0.5, { restitutionScale: 0.62, impactRetentionScale: 0.65, landingKeepScale: 0.75 }),
-  deeprough: OF.makeSurface(0.72, 0.55, 0.018, 0.42, 0.35, { restitutionScale: 0.38, impactRetentionScale: 0.4, landingKeepScale: 0.4 }),
-  native: OF.makeSurface(0.74, 0.65, 0.022, 0.44, 0.3, { restitutionScale: 0.33, impactRetentionScale: 0.35, landingKeepScale: 0.35 }),
+  deeprough: OF.makeSurface(0.72, 0.9, 0.03, 0.42, 0.35, { restitutionScale: 0.38, impactRetentionScale: 0.4, landingKeepScale: 0.4 }),
+  native: OF.makeSurface(0.74, 1.0, 0.035, 0.44, 0.3, { restitutionScale: 0.33, impactRetentionScale: 0.35, landingKeepScale: 0.35 }),
   path: OF.makeSurface(0.22, 0.028, 0.0002, 0.25, 0.2, {
     restitutionScale: 2.8, landingKeepScale: 1.7,
     bounce: { firstImpactMinimumSpeed: 0.5, laterImpactMinimumSpeed: 1.0, laterImpactScale: 0.85, minimumBounceHeight: 0.02 },

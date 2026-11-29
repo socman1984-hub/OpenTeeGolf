@@ -668,7 +668,10 @@ namespace otg
 		const double FW_SET = 0.1, FW_SPD = 2.0;
 		const double FC_SET = 0.08, FC_SPD = 1.0;
 		const double RO_SET = 0.12, RO_SPD = 1.0;
-		const double DR_SET = 0.2;
+		// (the deep rough and heather: the long grass grabs a rolling ball and wraps a slowing one - it rolls
+		// a foot or two, and stays put on a hillside. At 0.55 / 0.65 rolling and 0.2 settling from 1 m/s it
+		// ran on down any slope over about 27 degrees)
+		const double DR_SET = 0.4, DR_SPD = 2.5;
 		of::SurfaceParams SurfaceFor(Surface s)
 		{
 			auto with = [](of::SurfaceParams p, double restitution, double impactRetention, double landingKeep) {
@@ -682,8 +685,8 @@ namespace otg
 			case Surface::Fringe: return settle(with(of::Turf(of::MakeSurface(0.56, FR_ROLL, FR_VISC, 0.3, 0.85)), 0.92, 0.95, 1), FR_SET, FR_SPD);
 			case Surface::Fairway: case Surface::Tee: return settle(of::Preset("fairway"), FW_SET, FW_SPD);
 			case Surface::FirstCut: return settle(with(of::Turf(of::MakeSurface(0.58, 0.12, 0.0038, 0.33, 0.68)), 0.85, 0.85, 0.9), FC_SET, FC_SPD);
-			case Surface::DeepRough: return settle(with(of::Turf(of::MakeSurface(0.72, 0.55, 0.018, 0.42, 0.35)), 0.38, 0.4, 0.4), DR_SET, 1.0);
-			case Surface::Native: return settle(with(of::Turf(of::MakeSurface(0.74, 0.65, 0.022, 0.44, 0.3)), 0.33, 0.35, 0.35), DR_SET, 1.0);
+			case Surface::DeepRough: return settle(with(of::Turf(of::MakeSurface(0.72, 0.9, 0.03, 0.42, 0.35)), 0.38, 0.4, 0.4), DR_SET, DR_SPD);
+			case Surface::Native: return settle(with(of::Turf(of::MakeSurface(0.74, 1.0, 0.035, 0.44, 0.3)), 0.33, 0.35, 0.35), DR_SET, DR_SPD);
 			case Surface::Path:
 			{
 				of::SurfaceParams p = with(of::MakeSurface(0.22, 0.028, 0.0002, 0.25, 0.2), 2.8, 1, 1.7);

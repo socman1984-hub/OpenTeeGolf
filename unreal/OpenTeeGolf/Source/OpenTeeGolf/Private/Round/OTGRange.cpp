@@ -24,7 +24,7 @@ const TCHAR* const otg::range::Id = TEXT("OpenTeeGolf_Driving_Range");
 namespace OTGRangeGen
 {
 	// (written again when this changes: a new layout, or files the game reads differently)
-	constexpr int32 Version = 3;
+	constexpr int32 Version = 4;
 	constexpr double YD = 0.9144;
 	constexpr double Base = 2.0;      // the range's ground (metres)
 	constexpr double End = 330.0;     // the bank at the far end
@@ -168,8 +168,11 @@ namespace OTGRangeGen
 	{
 		const double D = FMath::Sqrt(X * X + Z * Z), Ahead = Z / FMath::Max(D, 1.0);
 		const double Sector = 0.3 + 0.7 * Smooth(-0.3, 0.75, Ahead);
-		const double Rise = Smooth(7000, 17000, D) * (1 - 0.3 * Smooth(26000, 39000, D));
-		const double Peaks = Rise > 0 ? Rise * Sector * (5400 * Ridged(X, Z) - 900) : 0;
+		// (foothills, not mountains: the mountains are Farcrest's, 15 km out with cloud round their feet -
+		// OTGCourseMountains.cpp. The land's own, 4 km high from 7 km out, stood in front of them as smooth
+		// grey shapes)
+		const double Rise = Smooth(5000, 11000, D);
+		const double Peaks = Rise > 0 ? Rise * Sector * (1100 * Ridged(X, Z) - 150) : 0;
 		const double Hills = Smooth(1500, 6500, D) * (110 + 30 * Sector) * (Noise(X / 2200, Z / 2200, 21) + 0.6 * Noise(X / 700 + 4, Z / 700, 22) + 1.2);
 		return FMath::Max(0.0, Peaks) + Hills;
 	}

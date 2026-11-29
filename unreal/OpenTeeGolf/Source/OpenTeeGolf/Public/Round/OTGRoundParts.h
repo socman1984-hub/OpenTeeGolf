@@ -36,6 +36,7 @@ class UMaterialParameterCollection;
 class ACameraActor;
 class APostProcessVolume;
 class AMeridianSkyActor;
+class AMistwrightVolume;
 class UExponentialHeightFogComponent;
 class UOTGWeatherSound;
 class UAudioComponent;
@@ -104,6 +105,7 @@ struct FOTGRoundHud
 
 	void UpdateHudInfo();
 	void UpdatePinTag();               // (the pin's yardage and height over the flag, each frame)
+	void UpdateBallTag();              // (where the ball is, when it lies in grass long enough to hide it)
 	void UpdateMap();
 	void UpdateWindBox();
 	void ShowShotData(bool bWithResult);
@@ -146,6 +148,13 @@ struct FOTGRoundScene
 	TObjectPtr<UAudioComponent> WxAudio;
 	float NextBolt = 5.f, BoltAge = 99.f, BoltNear = 0.f;
 	float SkyNow = -1.f;   // (the sky light as the weather set it: a flash lifts it for a moment)
+
+	// The ground mist (the Mistwright plugin - OTGMist.cpp): a layer over the hole at dawn and dusk, in
+	// fog and in rain, from ApplySky
+	void ApplyMist();
+	TWeakObjectPtr<AMistwrightVolume> MistVol;
+	int32 MistHole = -1;            // (the hole its ground was laid for)
+	const void* MistData = nullptr; // (and the course)
 };
 
 // Changing weather ("changing": showers come and go; live: fetched again every 15 minutes) - from one

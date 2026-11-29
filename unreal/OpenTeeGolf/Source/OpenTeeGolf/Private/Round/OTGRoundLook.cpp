@@ -84,6 +84,9 @@ uint32 FOTGRoundScene::LookStampNow() const
 	uint32 Stamp = 0;
 	for (const auto* V : { &CVarLookExposure, &CVarLookSaturation, &CVarLookContrast, &CVarLookTemp, &CVarLookSun, &CVarLookSunWarm, &CVarLookSunPitch, &CVarLookSunSide, &CVarLookHaze, &CVarLookFog, &CVarLookVignette, &CVarLookTreeLift, &CVarLookShadows, &CVarLookSky, &CVarLookSunSoft, &CVarLookSlopeBias, &CVarWxCover, &CVarWxDensity, &CVarWxGrey, &CVarWxSun, &CVarWxSoft, &CVarWxMaskAt, &CVarWxRainDark, &CVarWxCloudFill, &CVarWxSunOwn })
 		Stamp = HashCombine(Stamp, GetTypeHash(V->GetValueOnGameThread()));
+	// (and the ground mist's: OTGMist.cpp)
+	static const IConsoleVariable* const MistCv[] = { IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Amount")), IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Quality")) };
+	for (const IConsoleVariable* V : MistCv) if (V) Stamp = HashCombine(Stamp, GetTypeHash(V->GetFloat()));
 	return HashCombine(HashCombine(HashCombine(Stamp, GetTypeHash(CVarWxOwnClouds.GetValueOnGameThread())), GetTypeHash(Round->HoleIndex)), GetTypeHash(Round->SunHour));
 }
 

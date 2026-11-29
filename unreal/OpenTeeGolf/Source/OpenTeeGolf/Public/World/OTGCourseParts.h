@@ -29,6 +29,7 @@ class UStaticMesh;
 class UInstancedStaticMeshComponent;
 class UHierarchicalInstancedStaticMeshComponent;
 class AFarcrestBackdrop;
+class AActor;
 class ATidewrightWater;
 class ATidewrightRiver;
 namespace otg { struct FGlbMesh; }
@@ -201,11 +202,19 @@ struct FOTGCourseFarLand
 
 	void BuildFarLand();
 	bool BuildRealFarLand();   // (the export's farland.json: real heights and photos; false if it hasn't one)
-	// Distant mountains past it all, a Farcrest backdrop ring (OTGCourseMountains.cpp): CentreM the
-	// ring's middle (the export's frame, metres x / z), RingM its first row out, BaseM the ground's
-	// level it stands on, ReliefM how high the land round it rises over that (picks the mountains)
-	void BuildMountains(const FVector2D& CentreM, double RingM, double BaseM, double ReliefM);
-	TWeakObjectPtr<AFarcrestBackdrop> Mountains;
+	// Distant mountains past it all, Farcrest backdrop arcs (OTGCourseMountains.cpp), only where the real
+	// land has mountains: CentreM the arcs' middle (the export's frame, metres x / z), RingM their first
+	// row out, BaseM the ground's level they stand on, Peaks how high the real land rises over that in
+	// each of MountainSectors directions (0 east, going round through south), 12 to 40 km out. No
+	// peaks (no real heights): no mountains
+	static constexpr int32 MountainSectors = 72;
+	void BuildMountains(const FVector2D& CentreM, double RingM, double BaseM, const TArray<double>& Peaks);
+	TArray<TWeakObjectPtr<AFarcrestBackdrop>> Mountains;
+	// The driving range's own (OTGCourseMountains.cpp): a ring of Farcrest mountains RangeRingM out -
+	// snowy peaks down the range, wooded ranges round the rest - and Mistwright cloud banks lying along
+	// their feet. CentreM the tee (the export's frame, metres x / z), BaseM its ground's level
+	void BuildRangeMountains(const FVector2D& CentreM, double BaseM);
+	TArray<TWeakObjectPtr<AActor>> Clouds;
 };
 
 // The props: cart paths, bridges, buildings (Hearthline houses on their footprints: OTGHouses.cpp)

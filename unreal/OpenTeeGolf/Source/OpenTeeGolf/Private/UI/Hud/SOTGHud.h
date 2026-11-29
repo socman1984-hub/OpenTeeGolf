@@ -54,6 +54,8 @@ public:
 	// The pin's yardage and how far above or below it is, over the flag: Screen in the HUD's own units
 	// (bShow false: hidden - the flag off screen or behind the camera)
 	void SetPinTag(bool bShow, const FVector2D& Screen, const FString& Yards, const FString& Elevation, const FLinearColor& ElevColour);
+	// where the ball is when the grass hides it: a tag over it, a line down to it (Screen: the ball)
+	void SetBallTag(bool bShow, const FVector2D& Screen);
 	void SetShotData(const FString& Line1, const FString& Line2);
 
 	// The shot data, as tiles (a launch monitor's numbers: ball speed, club speed, launch, spin...):
@@ -110,7 +112,7 @@ private:
 	// the course's name, the lie, the pin's tag
 	TSharedPtr<STextBlock> CourseText, LieText, PinYards, PinElev;
 	TSharedPtr<SBorder> LieDot;
-	TSharedPtr<SBox> LieRow, PinTag;
+	TSharedPtr<SBox> LieRow, PinTag, BallTag;
 	// the shot data's tiles and their settings
 	TSharedPtr<SBox> TileSlot, ShotSettingsSlot, SideSlot;
 	SOverlay::FOverlaySlot* TilePlace = nullptr;

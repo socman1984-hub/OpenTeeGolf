@@ -272,6 +272,7 @@ void FOTGRoundScene::ApplySky()
 		LookVolume->Settings.AutoExposureBias = Cv(TEXT("OTG.Look.Exposure"), -0.45f) - (Mm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
 	}
 	SkyNow = Sky->SkyLightIntensity;
+	ApplyMist();   // (the ground mist: OTGMist.cpp)
 }
 
 void AOTGRound::OnSkyBolt(FVector Location, float DistanceMeters)

@@ -1,0 +1,25 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "Mistwright Fog and Mist",
+	"Description": "Placeable fog and mist: ray-marched fog volumes, true volumetric fog volumes and soft fog cards that share one animated world-space noise, with ground hugging, presets and wind.",
+	"Category": "Rendering",
+	"CreatedBy": "__PUBLISHER__",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EngineVersion": "5.8.0",
+	"CanContainContent": true,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "Mistwright",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "Linux" ]
+		}
+	]
+}

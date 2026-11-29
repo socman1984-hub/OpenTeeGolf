@@ -40,6 +40,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
+#include "Round/OTGRange.h"
 
 // The land beyond the course, out to the horizon: the course is a square a couple of km across,
 // and past its edge there was nothing - the sky's own blue showed below the horizon, a band of it
@@ -163,22 +164,32 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 	C->SetBoundsScale(1.f);
 	Course->Parts.Add(C);
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("The land round it: real heights and %d photos, %d km across"), NL, FMath::RoundToInt(Half * 2 / 1000));
-	// the mountains past it: a ring just beyond its corners (the land ends there, and its rim's hills
-	// hide their feet), on the course's own level, the tallest of the real land round it picking them
+	// the mountains past it, only where the real heights say there are mountains: how high the land
+	// rises over the course in each direction, 12 to 40 km out (OTGCourseMountains.cpp)
 	{
-		double Sum = 0, Top = -1e9;
+		double Sum = 0;
 		int32 Num = 0;
+		TArray<double> Peaks;
+		Peaks.Init(-1e9, MountainSectors);
 		for (int32 j = 0; j < Side; j++)
 			for (int32 i = 0; i < Side; i++)
 			{
-				const double Sx = S(double(i) / Grid), Sz = S(double(j) / Grid);
+				const double Dx = S(double(i) / Grid) * Half, Dz = S(double(j) / Grid) * Half;
 				const double H = Hts[j * Side + i];
-				if (FMath::Abs(Sx) * Half < 1500 && FMath::Abs(Sz) * Half < 1500) { Sum += H; Num++; }
-				if (FMath::Max(FMath::Abs(Sx), FMath::Abs(Sz)) < 0.8) Top = FMath::Max(Top, H);
+				if (FMath::Abs(Dx) < 1500 && FMath::Abs(Dz) < 1500) { Sum += H; Num++; }
+				const double D = FMath::Sqrt(Dx * Dx + Dz * Dz);
+				if (D < 12000 || D > Half) continue;
+				// (the export's frame: x east, z south - as the level's X, Y; 0 degrees east, 90 south)
+				const double Deg = FMath::Fmod(FMath::RadiansToDegrees(FMath::Atan2(Dz, Dx)) + 360.0, 360.0);
+				double& P = Peaks[FMath::Clamp(int32(Deg / (360.0 / MountainSectors)), 0, MountainSectors - 1)];
+				P = FMath::Max(P, H);
 			}
 		double Level = Num ? Sum / Num : 0;
 		if (Course->Water.bSea) Level = FMath::Max(Level, Course->Water.SeaLevelM);
-		BuildMountains(FVector2D(Cx, Cz), Half * UE_SQRT_2 * 1.03, Level, Top - Level);
+		for (double& P : Peaks) P = P > -1e8 ? P - Level : 0;
+		// (the driving range: its own mountains, close in, with clouds round them - its land is made up)
+		if (otg::range::IsRange(Course->Data)) BuildRangeMountains(FVector2D(Cx, Cz), Level);
+		else BuildMountains(FVector2D(Cx, Cz), Half * UE_SQRT_2 * 1.03, Level, Peaks);
 	}
 	return true;
 }
@@ -275,6 +286,7 @@ void FOTGCourseFarLand::BuildFarLand()
 	C->SetBoundsScale(1.f);
 	Course->Parts.Add(C);
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("The land round it: %d km out"), FMath::RoundToInt(Rings[NumRings - 1] / 1000));
-	// the mountains past its line of hills (OTGCourseMountains.cpp)
-	BuildMountains(Mid, SizeM / 2 + Rings[NumRings - 1] + 4000, MeanH, 0);
+	// (no mountains past it: with no real heights round the course there's nothing to say there are any -
+	// OTGCourseMountains.cpp)
+	BuildMountains(Mid, 0, MeanH, {});
 }

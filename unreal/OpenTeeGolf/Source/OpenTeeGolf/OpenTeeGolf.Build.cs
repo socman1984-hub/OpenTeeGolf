@@ -27,6 +27,8 @@ public class OpenTeeGolf : ModuleRules
 		// (the sky, the time of day and the weather's look: the Meridian Sky plugin - OTGSky.cpp. The
 		// Greensward plugin's grass mats need no code: OTGGrass loads them by path)
 		PrivateDependencyModuleNames.AddRange(new string[] { "MeridianSky" });
+		// (the ground mist at dawn, in fog and rain: the Mistwright plugin - OTGMist.cpp)
+		PrivateDependencyModuleNames.AddRange(new string[] { "Mistwright" });
 		// (the ponds, lakes, rivers and sea: the Tidewright Water plugin - OTGWater.cpp)
 		PrivateDependencyModuleNames.AddRange(new string[] { "Tidewright", "ProceduralMeshComponent" });
 		// (the houses round the course: the Hearthline Homes plugin - OTGHouses.cpp - its houses made static meshes here)

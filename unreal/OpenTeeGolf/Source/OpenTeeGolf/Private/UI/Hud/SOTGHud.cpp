@@ -70,6 +70,30 @@ void SOTGHud::Construct(const FArguments&)
 				]
 			]
 		]
+		// where the ball is, in long grass that hides it (placed each frame: SetBallTag)
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
+		[
+			SAssignNew(BallTag, SBox).Visibility(EVisibility::Collapsed)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.03f, 0.06f, 0.04f, 0.78f)).Padding(FMargin(8, 2))
+					[
+						SNew(STextBlock).Text(FText::FromString(TEXT("Ball"))).Font(Font(13, "Bold")).ColorAndOpacity(FLinearColor::White)
+					]
+				]
+				// (the line down to it, and a white dot over it)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(SBox).WidthOverride(2).HeightOverride(22)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.85f))]
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(SBox).WidthOverride(6).HeightOverride(6)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::White)]
+				]
+			]
+		]
 		// the shot data's tiles (where the player put them: TilePlace)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64).Expose(TilePlace)
 		[
@@ -202,6 +226,15 @@ void SOTGHud::SetPinTag(bool bShow, const FVector2D& Screen, const FString& Yard
 	// (centred over the point, its bottom just above it)
 	const FVector2D Sz = PinTag->GetDesiredSize();
 	PinTag->SetRenderTransform(FSlateRenderTransform(FVector2f(Screen.X - Sz.X / 2, Screen.Y - Sz.Y - 6)));
+}
+
+void SOTGHud::SetBallTag(bool bShow, const FVector2D& Screen)
+{
+	BallTag->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	if (!bShow) return;
+	// (its dot on the point: the bottom of the tag)
+	const FVector2D Sz = BallTag->GetDesiredSize();
+	BallTag->SetRenderTransform(FSlateRenderTransform(FVector2f(Screen.X - Sz.X / 2, Screen.Y - Sz.Y + 3)));
 }
 
 // ------------------------------------------------------------------ the shot data

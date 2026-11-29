@@ -132,10 +132,21 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		}
 		Far(TEXT("native_short"));
 		// (the wildflowers only near: out to 70-100 m their patches read from afar as yellow and white
-		// blotches across the tall grass)
-		Add(TEXT("flowers_yellow"), TEXT("Yellow wildflowers"), { TEXT("native") }, 70, 30, 45, 1.0f, 0.85f, 1.2f, 9, 0.43f, 0.48f, false);
-		Add(TEXT("flowers_white"), TEXT("White wildflowers"), { TEXT("native") }, 70, 30, 45, 1.0f, 0.85f, 1.2f, 11, 0.44f, 0.49f, false);
-		Add(TEXT("flowers_purple"), TEXT("Purple wildflowers"), { TEXT("native") }, 60, 30, 45, 1.0f, 0.85f, 1.2f, 7, 0.44f, 0.5f, false);
+		// blotches across the tall grass). KiteDemo's modelled flowers - buttercups, yarrow, field
+		// scabious (OTGKiteDemo.h); our own made ones were a flat card for each head, a scatter of yellow
+		// diamonds over the deep rough. Same names, so a course's saved grass still finds them
+		{
+			FGrassKind& G = Add(TEXT("flowers_yellow"), TEXT("Yellow wildflowers (buttercups)"), { TEXT("native") }, 50, 30, 45, 1.0f, 0.8f, 1.2f, 10, 0.42f, 0.48f, false);
+			G.Fab = { TEXT("kite_buttercup") };
+		}
+		{
+			FGrassKind& G = Add(TEXT("flowers_white"), TEXT("White wildflowers (yarrow)"), { TEXT("native") }, 60, 30, 45, 1.0f, 0.8f, 1.2f, 9, 0.42f, 0.48f, false);
+			G.Fab = { TEXT("kite_yarrow") };
+		}
+		{
+			FGrassKind& G = Add(TEXT("flowers_purple"), TEXT("Purple wildflowers (field scabious)"), { TEXT("native") }, 50, 30, 45, 1.0f, 0.8f, 1.2f, 9, 0.42f, 0.48f, false);
+			G.Fab = { TEXT("kite_scabious") };
+		}
 		// heather in its own patches through the tall grass, thinning out at their edges (KiteDemo's: knee
 		// high, its own colour; none where the pack isn't in the game). Off unless the grass designer
 		// turns it on: its pink and purple drifts under the trees looked out of place on most courses

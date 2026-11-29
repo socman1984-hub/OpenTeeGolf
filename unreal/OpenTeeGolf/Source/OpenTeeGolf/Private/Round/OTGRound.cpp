@@ -608,6 +608,7 @@ void AOTGRound::Tick(float Dt)
 	if (!Data) return;
 	RoundTime += Dt;
 	HudView.UpdatePinTag();
+	HudView.UpdateBallTag();
 	for (int32 i = 0; i < ExecAt.Num();)
 	{
 		if (RoundTime < ExecAt[i].Key) { i++; continue; }
