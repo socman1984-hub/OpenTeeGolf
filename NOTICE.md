@@ -86,7 +86,16 @@ are responsible for following these terms.
 | --- | --- | --- |
 | Course features, cart paths, roads, car parks, buildings, search | [OpenStreetMap](https://www.openstreetmap.org/copyright) via Overpass, Nominatim, Photon and the OSM API | © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/). Follow each service's usage policy. |
 | Elevation (US) | [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) | Public domain |
-| Elevation (elsewhere) | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen Terrarium) | Various open sources, see the registry page for attribution |
+| Elevation (Netherlands) | [AHN](https://www.ahn.nl) via [PDOK](https://www.pdok.nl) | CC0 |
+| Elevation (Flanders, Belgium) | [Digitaal Hoogtemodel Vlaanderen II](https://www.vlaanderen.be/digitaal-vlaanderen), Digitaal Vlaanderen | Modellicentie Gratis Hergebruik (free reuse with attribution) |
+| Elevation (North Rhine-Westphalia, Germany) | [DGM1](https://www.opengeodata.nrw.de), Geobasis NRW | [dl-de/zero-2-0](https://www.govdata.de/dl-de/zero-2-0) |
+| Elevation (England) | [Environment Agency LiDAR Composite DTM](https://environment.data.gov.uk/survey) | © Environment Agency, [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
+| Elevation (Scotland) | [Scottish Remote Sensing Portal](https://remotesensingdata.gov.scot) public sector lidar | [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
+| Elevation (France) | [IGN RGE ALTI®](https://geoservices.ign.fr/rgealti) via the Géoplateforme | [Licence Ouverte Etalab 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) |
+| Elevation (Norway) | [Kartverket Høydedata](https://hoydedata.no) (NHM DTM) | CC BY 4.0 |
+| Elevation (Canada) | [Natural Resources Canada HRDEM](https://datacube.services.geo.ca) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
+| Elevation (Japan) | [GSI Digital Elevation Model 5 m](https://maps.gsi.go.jp/development/ichiran.html), Geospatial Information Authority of Japan | GSI terms of use; source credited in-game |
+| Elevation (everywhere else) | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen Terrarium) | Various open sources, see the registry page for attribution |
 | Aerial photos (US) | USGS/USDA [NAIP](https://naip-usdaonline.hub.arcgis.com/) | Public domain |
 | Aerial photos (elsewhere) | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) | Esri, Maxar, Earthstar Geographics and the GIS User Community. Personal, non-commercial use; attribution shown in-game. |
 | Distant land's colours (beyond the course) | [Sentinel-2 cloudless 2020](https://s2maps.eu) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2020) | CC BY-NC-SA 4.0. Non-commercial; attribution shown in-game. |

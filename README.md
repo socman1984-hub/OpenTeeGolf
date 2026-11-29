@@ -86,8 +86,10 @@ http://localhost:8080/builder.html.
      the back.
    * Four pins (Thu–Sun) are spread over each mapped green.
    * Water becomes penalty areas, and the course boundary becomes out of bounds.
-   * Terrain is USGS 1 m lidar in the US. Elsewhere it uses global elevation tiles (~4 m) from
-     AWS Open Data.
+   * Terrain is 1 m lidar wherever a country publishes it openly: the US (USGS), the
+     Netherlands (AHN), England and Scotland, France (IGN), Flanders, North Rhine-Westphalia,
+     Norway and Canada, plus 5 m in Japan (GSI). Elsewhere, and in gaps in a survey, it uses
+     global elevation tiles (~30 m detail) from AWS Open Data.
    * If hole lines aren't mapped, holes are guessed by following each green's fairway back to
      the tee boxes behind it. Those courses are marked **needs review**.
 
@@ -439,7 +441,9 @@ OpenTeeGolf contains no map, photo or course data. Each copy downloads what it n
 player, from these free public services (details and terms in [NOTICE.md](NOTICE.md)):
 
 * Course shapes and buildings: © OpenStreetMap contributors (ODbL)
-* Elevation: USGS 3DEP (public domain) and AWS Terrain Tiles
+* Elevation: USGS 3DEP (public domain), national lidar from the Netherlands, England, Scotland,
+  France, Flanders, North Rhine-Westphalia, Norway, Canada and Japan (see NOTICE.md), and AWS
+  Terrain Tiles
 * Tree heights: Meta & World Resources Institute canopy height maps (CC BY 4.0)
 * Aerial photos: USGS/USDA NAIP (public domain) and Esri World Imagery
 * Weather: Open-Meteo (CC BY 4.0)
@@ -468,7 +472,8 @@ locally with `npm run package` (Windows; output in `dist/`).
 * `server.js`: web server, course list, OpenConnect listener (port 921), and live events to
   the browser
 * `lib/builder.js`: builds a playable course from OpenStreetMap
-* `lib/realdata.js`: OpenStreetMap search/download, elevation (USGS 3DEP or global tiles), terrain grid
+* `lib/realdata.js`: OpenStreetMap search/download, elevation (USGS 3DEP, national lidar or global tiles), terrain grid
+* `lib/lidar.js`: national lidar outside the US (WCS services, cloud GeoTIFFs and tiles, with the projections they need)
 * `lib/imagery.js`, `lib/buildings.js`, `lib/paths.js`, `lib/roads.js`, `lib/parking.js`: aerial
   imagery (NAIP / Esri), buildings, cart paths, roads and car parks, cached per course
 * `lib/coursephoto.js`: finds a picture for each course
