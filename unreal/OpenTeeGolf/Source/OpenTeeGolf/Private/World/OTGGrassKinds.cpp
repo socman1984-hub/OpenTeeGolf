@@ -141,6 +141,22 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			G.Margin = 0.6f;
 			G.bOn = false;
 		}
+		// shrubs under the trees, filling in the space between the trunks where trees stand together -
+		// a forest, a copse (the "woods" mask: OTGCourseTrees.cpp MakeWoods) - in patches, low shrubs and
+		// tall bushes (Greenleaf's Free Shrubs Pack, OTGKiteDemo.h: none where the pack isn't in the game).
+		// Kept well clear of the mown cuts (Margin)
+		{
+			FGrassKind& G = Add(TEXT("woods_shrubs"), TEXT("Shrubs under the trees (Greenleaf)"), { TEXT("woods") }, 18, 130, 180, 1.0f, 0.55f, 0.85f, 14, 0.29f, 0.40f, false);
+			G.Fab = { TEXT("gv_shrubs") };
+			G.Margin = 1.5f;
+			G.CellM = 32;
+		}
+		{
+			FGrassKind& G = Add(TEXT("woods_bushes"), TEXT("Tall bushes under the trees (Greenleaf)"), { TEXT("woods") }, 5, 190, 260, 1.0f, 0.35f, 0.55f, 20, 0.30f, 0.42f, false);
+			G.Fab = { TEXT("gv_bushes") };
+			G.Margin = 3.0f;
+			G.CellM = 48;
+		}
 		// the game's other tall grasses (TURF_GRASS: made, not grown unless the designer picks them)
 		Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false).bOn = false;
 		Far(TEXT("native"));
@@ -159,13 +175,14 @@ otg::FGrassKind otg::FGrass::PlantKind(const FString& Folder)
 	G.Name = TEXT("fab_") + Folder;
 	if (const otgkite::FPlant* P = otgkite::Plant(Folder))
 	{
-		// (a KiteDemo plant: its own numbers - they're real sizes, and some are thousands of triangles)
-		G.Label = FString(P->Label) + TEXT(" (KiteDemo)");
-		G.Masks = { TEXT("native") };
+		// (a KiteDemo or Greenleaf plant: its own numbers - they're real sizes, and some are thousands of triangles)
+		G.Label = FString::Printf(TEXT("%s (%s)"), P->Label, P->Pack);
+		G.Masks = { P->Mask };
 		G.Density = P->Density; G.DrawTo = P->DrawTo; G.DrawFrom = P->DrawTo * 0.7f;
 		G.ScaleLo = P->ScaleLo; G.ScaleHi = P->ScaleHi;
 		G.PatchM = P->PatchM; G.PatchLo = P->PatchLo; G.PatchHi = P->PatchHi;
-		G.Margin = 0.6f;
+		G.Margin = P->Margin;
+		G.CellM = P->CellM;
 		G.Fab = { Folder };
 		G.bAdded = true;
 		return G;

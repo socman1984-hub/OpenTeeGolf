@@ -107,8 +107,13 @@ def course_level():
 # spruce's and pine's SM_ meshes (the trees the game draws: OTGRuntimeCourse.cpp ConiferFolders) -
 # not its folders, whose skeletal trees and branches and procedural-vegetation sources are only for
 # editing, and were half its download.
-SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/Game/Megaplant_Library", 3), ("/Game/Fab", 4), ("/Game/KiteDemo", 5))
-NAMED_MESHES = {"/Game/Megaplant_Library": ("/Game/Megaplant_Library/Tree_Norway_Spruce", "/Game/Megaplant_Library/Tree_Baltic_Pine")}
+# Greenleaf's Free Shrubs Pack is chunk 6: only its nine whole shrubs (*_full_*, OTGKiteDemo.h gv_shrubs
+# and gv_bushes) - its leaf and branch parts, mannequin demo and overview map aren't drawn.
+SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/Game/Megaplant_Library", 3), ("/Game/Fab", 4), ("/Game/KiteDemo", 5),
+                  ("/Game/GV_FreeShrubsPack", 6))
+# (folder: the folders its meshes are named from, and which of their meshes by name)
+NAMED_MESHES = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norway_Spruce", "/Game/Megaplant_Library/Tree_Baltic_Pine"), lambda n: n.startswith("SM_")),
+                "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda n: "_full_" in n)}
 
 
 def always_cooked():
@@ -129,9 +134,10 @@ def named_assets(folder):
             for a in ar.get_assets_by_path(d, recursive=True):
                 if str(a.asset_class_path.asset_name) != "PrimaryAssetLabel":
                     out.append(str(a.package_name))
-    for f in NAMED_MESHES.get(folder, ()):
+    folders, wanted = NAMED_MESHES.get(folder, ((), None))
+    for f in folders:
         for a in ar.get_assets_by_path(f, recursive=True):
-            if str(a.asset_class_path.asset_name) == "StaticMesh" and str(a.asset_name).startswith("SM_"):
+            if str(a.asset_class_path.asset_name) == "StaticMesh" and wanted(str(a.asset_name)):
                 out.append(str(a.package_name))
     return [eal.load_asset(p) for p in sorted(set(out))]
 

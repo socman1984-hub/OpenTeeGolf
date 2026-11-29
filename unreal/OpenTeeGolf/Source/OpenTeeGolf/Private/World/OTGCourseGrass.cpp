@@ -61,7 +61,7 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 			// game's - AOTGRound::UpdateFlag)
 			for (const FString& Plant : K.Fab)
 			{
-				// (a KiteDemo plant: its meshes with their own materials - no tint to turn: its colour stays)
+				// (a KiteDemo or Greenleaf plant: its meshes with their own materials - no tint to turn: its colour stays)
 				if (const otgkite::FPlant* KP = otgkite::Plant(Plant))
 				{
 					for (const TCHAR* Path : KP->Meshes)
@@ -101,7 +101,7 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 					}
 				}
 			}
-			if (!V.Num()) UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("Grass %s: none of its plants are in the game (Content/Fab, Content/KiteDemo)"), *K.Name);
+			if (!V.Num()) UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("Grass %s: none of its plants are in the game (Content/Fab, Content/KiteDemo, Content/GV_FreeShrubsPack)"), *K.Name);
 		}
 		else if (K.IsGreensward())
 		{
@@ -435,7 +435,7 @@ TArray<FString> FOTGCourseTurf::GrassPlants() const
 	}
 	TArray<FString> Out = Folders.Array();
 	Out.Sort();
-	// (and KiteDemo's, where the pack is in the game)
+	// (and KiteDemo's and Greenleaf's, where the pack is in the game)
 	IAssetRegistry& AR = FAssetRegistryModule::GetRegistry();
 	for (const otgkite::FPlant& P : otgkite::Plants())
 		if (AR.GetAssetByObjectPath(FSoftObjectPath(P.Meshes[0])).IsValid()) Out.Add(P.Key);

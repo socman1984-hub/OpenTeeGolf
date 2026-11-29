@@ -520,7 +520,7 @@ TSharedRef<SWidget> SOTGStudio::KindRow(int32 I)
 	}
 	using G = otg::FGrassKind;
 	if (K.IsKite())
-		Add(Text(TEXT("Its colour: a KiteDemo plant keeps its own colours"), 11, Soft));
+		Add(Text(TEXT("Its colour: a modelled plant (KiteDemo, Greenleaf) keeps its own colours"), 11, Soft));
 	else
 	{
 		if (!K.Fab.Num())

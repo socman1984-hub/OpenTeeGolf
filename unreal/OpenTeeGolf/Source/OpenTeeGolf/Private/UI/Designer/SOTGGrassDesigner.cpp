@@ -231,7 +231,7 @@ TSharedRef<SWidget> SOTGGrassDesigner::KindRow(int32 I)
 	if (K.IsKite())
 	{
 		// (KiteDemo's materials have no tint to turn)
-		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[Text(TEXT("Its colour: a KiteDemo plant keeps its own colours"), 11, Soft)];
+		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[Text(TEXT("Its colour: a modelled plant (KiteDemo, Greenleaf) keeps its own colours"), 11, Soft)];
 		return V;
 	}
 	if (K.Fab.Num())

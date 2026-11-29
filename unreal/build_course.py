@@ -85,6 +85,11 @@ MUD_TINT = (0.95, 0.9, 0.85)
 BANK_M = 0.9
 BANK_DARK = 0.7
 BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAME_TEXTURES)), "unreal", "textures"))
+# The mown turf's ground (fairways, tees, greens) from Fab when it's in the project: Megascans Cut
+# Grass (Content/Fab, not in git - the public repo keeps the ambientCG turf above, used without it).
+# Its colour, normal and ORM maps (roughness in green); its average colour is measured each build
+# (fab_mean), since the ground divides each texture by its own average to keep only its detail.
+FAB_TURF = "/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/Medium/sfenffsa_tier_2/Textures/T_sfenffsa_2K_"
 # The game's turf colours (linear; scene.js terrain shader): the photo gives only light and shade on
 # the grass, the colour is the turf's own - deep, even greens rather than the photo's lime and grey.
 # The mown turf only a little brighter and greener than the rough (it was 60% brighter: lime fairways
@@ -318,6 +323,57 @@ def warn(msg):
     unreal.log_warning("[OpenTeeGolf] " + msg)
 
 
+def fab_mean(t):
+    """A texture's average colour (linear), from its source exported to a TGA (BGRA, plain or RLE):
+    every 7th pixel, sRGB undone. None if it can't be read."""
+    import struct, tempfile
+    path = os.path.join(tempfile.gettempdir(), "OTG_mean_%s.tga" % t.get_name())
+    try:
+        task = unreal.AssetExportTask()
+        task.object = t
+        task.filename = path
+        task.automated = True
+        task.replace_identical = True
+        task.prompt = False
+        if not unreal.Exporter.run_asset_export_task(task):
+            raise RuntimeError("export failed")
+        d = open(path, "rb").read()
+        idl, kind, w, h, bpp = d[0], d[2], struct.unpack("<H", d[12:14])[0], struct.unpack("<H", d[14:16])[0], d[16] // 8
+        if kind not in (2, 10) or bpp < 3:
+            raise RuntimeError("TGA type %d, %d bytes a pixel" % (kind, bpp))
+        px = d[18 + idl:]
+        if kind == 10:
+            out, i, need = bytearray(), 0, w * h * bpp
+            while len(out) < need:
+                c = px[i]
+                i += 1
+                n = (c & 0x7f) + 1
+                if c & 0x80:
+                    out += px[i:i + bpp] * n
+                    i += bpp
+                else:
+                    out += px[i:i + n * bpp]
+                    i += n * bpp
+            px = bytes(out)
+        lin = [((v / 255.0) / 12.92 if v <= 10 else ((v / 255.0 + 0.055) / 1.055) ** 2.4) for v in range(256)]
+        s = [0.0, 0.0, 0.0]
+        n = 0
+        for o in range(0, w * h * bpp, 7 * bpp):
+            s[0] += lin[px[o + 2]]
+            s[1] += lin[px[o + 1]]
+            s[2] += lin[px[o]]
+            n += 1
+        return tuple(round(v / n, 4) for v in s)
+    except Exception:
+        warn("Average colour of %s not read: %s" % (t.get_name(), traceback.format_exc().splitlines()[-1]))
+        return None
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def step(name, fn):
     """Run one part of the build; report and carry on if it fails."""
     try:
@@ -519,6 +575,15 @@ def build_ground(land):
         tex["lawn"] = import_texture(os.path.join(BED_TEXTURES, "turf_color.jpg"), "T_turf_color")
         tex["lawn_n"] = import_texture(os.path.join(BED_TEXTURES, "turf_normal.jpg"), "T_turf_normal", "normal")
         tex["lawn_r"] = import_texture(os.path.join(BED_TEXTURES, "turf_roughness.jpg"), "T_turf_roughness", "mask")
+    tex["lawn_r_ch"], tex["lawn_r_s"] = "R", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE
+    # (the Fab cut grass in their place when it's there: FAB_TURF)
+    if all(unreal.EditorAssetLibrary.does_asset_exist(FAB_TURF + s) for s in ("B", "N", "ORM")):
+        mean = fab_mean(unreal.load_asset(FAB_TURF + "B"))
+        if mean:
+            tex["lawn"], tex["lawn_n"], tex["lawn_r"] = (unreal.load_asset(FAB_TURF + s) for s in ("B", "N", "ORM"))
+            tex["lawn_r_ch"], tex["lawn_r_s"] = "G", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS
+            GROUND_MEAN["lawn"] = mean
+            log("Mown turf: Fab cut grass, average %.3f %.3f %.3f" % mean)
     # the rough: the game's own rough grass photographed from above (bake_turf.py), when it's there -
     # the ground under the blades and on past them the same grass, not the web version's texture
     if os.path.exists(os.path.join(BED_TEXTURES, "rough_baked_color.jpg")):
@@ -1062,11 +1127,11 @@ def build_ground(land):
     rough_out = const(0.88, -400, 400)
     if tex.get("lawn_r") is not None:
         try:
-            tr = sample(tex["lawn_r"], fine, -1800, 7600, S.SAMPLERTYPE_LINEAR_GRAYSCALE)
+            tr = sample(tex["lawn_r"], fine, -1800, 7600, tex.get("lawn_r_s", S.SAMPLERTYPE_LINEAR_GRAYSCALE))
             tv = E(unreal.MaterialExpressionLinearInterpolate, -600, 7600)
             mel.connect_material_expressions(const(0.68, -750, 7600), "", tv, "A")
             mel.connect_material_expressions(const(0.95, -750, 7650), "", tv, "B")
-            mel.connect_material_expressions(tr, "R", tv, "Alpha")
+            mel.connect_material_expressions(tr, tex.get("lawn_r_ch", "R"), tv, "Alpha")
             ro = E(unreal.MaterialExpressionLinearInterpolate, -450, 7600)
             mel.connect_material_expressions(rough_out, "", ro, "A")
             mel.connect_material_expressions(tv, "", ro, "B")

@@ -17,6 +17,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
 #include "ProceduralMeshComponent.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -46,8 +47,61 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 // at random; conifers the pine and spruce models (pines for the pines). As build_course.py does it.
 // Then as the course's tree designer has them (UOTGCourseData::ForEachDesignedTree, as the ball's
 // trees are): a species drawn with the model picked for it, larger or smaller, fewer or more.
+// The woods: where trees stand together - a forest, a copse, a thick line of them - as a mask the
+// grass reads ("woods": 1 among them, 0 in the open, OTGGrass Chance), so the shrubs under the trees
+// (OTGGrassKinds.cpp woods_shrubs, woods_bushes) fill in the space between the trunks. Made from
+// the trees as they're planted (Stands: land cm x, y and the tree's height), 2 m a pixel: a spot is
+// in the woods where WoodsCount trees or more stand within WoodsReachM, and near one of them (its
+// crown's reach and a little more) - so a lone tree, or a pair, gets none, and the shrubs stop just
+// past the woods' outer trees rather than spilling into the open rough.
+static void MakeWoods(TMap<FString, otg::FPicture>& Masks, double LandCm, const TArray<FVector3f>& Stands)
+{
+	Masks.Remove(TEXT("woods"));
+	if (Stands.Num() < 3 || LandCm <= 0) return;
+	constexpr double CellCm = 200, WoodsReachM = 12, WoodsCount = 3;
+	const int32 N = FMath::Clamp(FMath::CeilToInt32(LandCm / CellCm), 16, 4096);
+	const double Px = LandCm / N;
+	TArray<float> Count, Near;
+	Count.SetNumZeroed(N * N);
+	Near.SetNumZeroed(N * N);
+	for (const FVector3f& S : Stands)
+	{
+		const double CX = S.X / Px, CY = S.Y / Px;
+		// (how many trees reach here; and how near a crown - out to a fifth of its height, at least 4 m, then 2 m more fading)
+		const double RCount = WoodsReachM * 100.0 / Px;
+		const double RNear = FMath::Max(400.0, 0.2 * S.Z) / Px, Fade = 200.0 / Px;
+		const double R = FMath::Max(RCount, RNear + Fade);
+		const int32 X0 = FMath::Max(0, FMath::FloorToInt32(CX - R)), X1 = FMath::Min(N - 1, FMath::CeilToInt32(CX + R));
+		const int32 Y0 = FMath::Max(0, FMath::FloorToInt32(CY - R)), Y1 = FMath::Min(N - 1, FMath::CeilToInt32(CY + R));
+		for (int32 y = Y0; y <= Y1; y++)
+			for (int32 x = X0; x <= X1; x++)
+			{
+				const double D = FMath::Sqrt(FMath::Square(x + 0.5 - CX) + FMath::Square(y + 0.5 - CY));
+				const int32 I = y * N + x;
+				if (D <= RCount) Count[I] += 1.f;
+				Near[I] = FMath::Max(Near[I], float(FMath::Clamp((RNear + Fade - D) / Fade, 0.0, 1.0)));
+			}
+	}
+	otg::FPicture P;
+	P.W = P.H = N;
+	P.Channels = 1;
+	P.Pixels.SetNumUninitialized(N * N);
+	int32 In = 0;
+	for (int32 i = 0; i < N * N; i++)
+	{
+		const float W = FMath::SmoothStep(float(WoodsCount) - 1.5f, float(WoodsCount) + 1.f, Count[i]) * Near[i];
+		P.Pixels[i] = uint8(FMath::RoundToInt32(W * 255.f));
+		In += W > 0.5f;
+	}
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Woods (shrubs under the trees): %.1f ha, from %d trees"), In * Px * Px / 1e8, Stands.Num());
+	Masks.Add(TEXT("woods"), MoveTemp(P));
+}
+
 void FOTGCourseTrees::BuildTrees()
 {
+	// (where each tree stands, for the woods: MakeWoods)
+	TArray<FVector3f> Stands;
+	ON_SCOPE_EXIT { MakeWoods(Course->MaskPixels, Course->LandCm, Stands); };
 	if (!bTreesRead)
 	{
 		bTreesRead = true;
@@ -119,6 +173,7 @@ void FOTGCourseTrees::BuildTrees()
 		G.Tints.Add(T);
 		G.bTinted |= E && E->HasColour();
 		FOTGCourseTrees::FDrawn& D = DrawnTrees.AddDefaulted_GetRef();
+		Stands.Add(FVector3f(float(X), float(Y), float(M.Height * S)));
 		D.Base = Foot; D.H = M.Height * S; D.R = FMath::Max(150.0, D.H * 0.22); D.Kind = Kind; D.bAdded = E && E->bAdded; D.Mesh = M.Mesh; D.Instance = Instance;
 	};
 	if (TreeRecs.Num() == Course->Data->Trees.Num())

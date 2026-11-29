@@ -43,8 +43,8 @@ namespace otg
 		bool bInvert = false;
 		float MinDrawM = 0;            // (drawn only beyond this, m: the far kinds)
 		TArray<FString> Fab;           // Megascans plants (their folders under Content/Fab/Megascans/Plants), or none: our own patch;
-		                               // or a KiteDemo plant (kite_<name>: OTGKiteDemo.h)
-		bool IsKite() const { return Fab.Num() && Fab[0].StartsWith(TEXT("kite_")); }
+		                               // or a KiteDemo or Greenleaf plant (kite_<name>, gv_<name>: OTGKiteDemo.h)
+		bool IsKite() const { return Fab.Num() && (Fab[0].StartsWith(TEXT("kite_")) || Fab[0].StartsWith(TEXT("gv_"))); }
 		float Margin = 0;              // (m: kept this far inside its surface, clear of the mown ones - a clump is wide)
 		bool bMown = false;            // a mown cut's own blades (make_turf.py: green, collar, fairway): on its own surface, not kept off it
 		float BandM = 0;               // (the first cut: grows only this many metres out from a fairway's, tee's or collar's outline)
