@@ -357,6 +357,8 @@ void FOTGCourseTurf::TintGround()
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_rough"), otg::Palette::Factor(TEXT("rough")) * RoughLook);
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_fringe"), otg::Palette::Factor(TEXT("fringe")));
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_native"), otg::Palette::Factor(TEXT("native")));
+	// (the first cut's band, the mown turf's ground: as wide as the grass has it, 0 when it's off)
+	if (Grass.IsValid()) Course->GroundMat->SetScalarParameterValue(TEXT("FirstCutM"), otg::FGrass::FirstCutM(Grass->Kinds()));
 }
 
 // Each kind's materials tinted as its colour is: our turf by its Tint (a multiplier on the green it

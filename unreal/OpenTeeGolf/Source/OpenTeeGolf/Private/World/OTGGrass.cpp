@@ -347,6 +347,18 @@ void otg::FGrass::Update(const FVector& Camera)
 			ISM->bCastContactShadow = !K.bMown;
 			ISM->bAffectDistanceFieldLighting = false;
 			ISM->bVisibleInRayTracing = false;   // (rebuilt into the ray-tracing scene each frame, for nothing: ~1 ms)
+			// (the shrubs under the trees, though, are lit as the trees are: they cast shadows - each bush
+			// shading its own inner leaves and the ground - and are in the distance-field scene, so Lumen
+			// shades them under the canopy. Left out like the blades, they were lit full all through, a bright
+			// lime hedge under dark trees. And still: no wind - its world position offset off, which also
+			// keeps their Nanite shadows cached)
+			if (K.IsShrub())
+			{
+				ISM->SetCastShadow(true);
+				ISM->bCastDynamicShadow = true;
+				ISM->bAffectDistanceFieldLighting = true;
+				ISM->SetEvaluateWorldPositionOffset(false);
+			}
 			ISM->SetMobility(EComponentMobility::Movable);
 			ISM->InstanceStartCullDistance = int32(K.DrawFrom * 100);
 			ISM->InstanceEndCullDistance = int32(K.DrawTo * 100);
@@ -376,6 +388,7 @@ void otg::FGrass::Update(const FVector& Camera)
 	{
 		const FGrassKind& K = KindList[KindI]; const double Cell = CellFor(K);
 		if (K.MinDrawM > 0 && !CVarFarGrass.GetValueOnGameThread()) continue;
+		if (K.bNoBlades) continue;
 		const int32 Rad = FMath::CeilToInt(K.DrawTo / Cell);
 		const int32 CX0 = FMath::FloorToInt(C.X / (Cell * 100)), CY0 = FMath::FloorToInt(C.Y / (Cell * 100));
 		TArray<FIntPoint> Want;

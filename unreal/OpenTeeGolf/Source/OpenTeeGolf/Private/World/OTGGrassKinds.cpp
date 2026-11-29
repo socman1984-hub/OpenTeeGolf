@@ -64,8 +64,12 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		// a mown fairway reads as a smooth carpet, its separate blades as stubble)
 		Mown(TEXT("fairway"), TEXT("Fairways and tees (1.1 cm)"), { TEXT("fairway"), TEXT("tee") }, 2500, 24, 38).bOn = false;
 		{
-			FGrassKind& G = Add(TEXT("cut1"), TEXT("First cut (3 cm)"), { TEXT("rough") }, 2500, 40, 60, 1.0f, 0.9f, 1.1f);
+			// (no blades: the band keeps the rough back from the fairway's edge, and is the mown turf's
+			// ground - build_course.py's ground material, FirstCutM. Its 3 cm blades stood out close up as
+			// a speckled strip along every fairway)
+			FGrassKind& G = Add(TEXT("cut1"), TEXT("First cut (mown, no blades)"), { TEXT("rough") }, 2500, 40, 60, 1.0f, 0.9f, 1.1f);
 			G.BandM = 1.5f;
+			G.bNoBlades = true;
 		}
 		Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2400, 70, 100, 1.0f, 0.85f, 1.2f).bEven = true;
 		// (Greensward's mats grow only in the deep rough: the rough is our own blades, whose material

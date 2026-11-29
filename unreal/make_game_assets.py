@@ -278,6 +278,38 @@ def fab_tints():
                     unreal.log_warning("[OpenTeeGolf assets] %s not tinted: %s" % (path, e))
 
 
+# Greenleaf's shrubs (Content/GV_FreeShrubsPack, OTGKiteDemo.h gv_shrubs / gv_bushes) toned to the trees
+# over them: their leaves as made - "Color Intensity" 0.8 under a yellow "Color Tint", glowing through
+# at full strength - read as a bright lime hedge under the woods' dark green. (The game's own draw
+# settings for them - shadows, no wind - are OTGGrass.cpp's)
+GV_LEAF = {"Color Intensity": 0.5, "SSS Color Intensity": 0.55}
+GV_LEAF_TINT = (0.78, 0.9, 0.42)
+
+
+def gv_tints():
+    folder = "/Game/GV_FreeShrubsPack/Materials/Shrubs"
+    if not eal.does_directory_exist(folder):
+        return
+    mel = unreal.MaterialEditingLibrary
+    n = 0
+    for path in eal.list_assets(folder, recursive=True, include_folder=False):
+        if "MI_Shrub_Leaf_" not in path:
+            continue
+        mi = eal.load_asset(path)
+        if not isinstance(mi, unreal.MaterialInstanceConstant):
+            continue
+        try:
+            for k, v in GV_LEAF.items():
+                mel.set_material_instance_scalar_parameter_value(mi, k, v)
+            mel.set_material_instance_vector_parameter_value(mi, "Color Tint", unreal.LinearColor(GV_LEAF_TINT[0], GV_LEAF_TINT[1], GV_LEAF_TINT[2], 0.0))
+            mel.update_material_instance(mi)
+            eal.save_loaded_asset(mi)
+            n += 1
+        except Exception as e:
+            unreal.log_warning("[OpenTeeGolf assets] %s not toned: %s" % (path, e))
+    log("Greenleaf shrub leaves toned: %d" % n)
+
+
 def grass_icons():
     """The grass biome studio's pictures (unreal/grass_icons/<kind>.png, from grass_icons.ps1): UI
     textures, /Game/OpenTeeGolf/Game/Runtime/GrassIcons/T_GrassIcon_<kind>, which the studio shows beside
@@ -329,6 +361,7 @@ try:
 except Exception as e:
     unreal.log_warning("[OpenTeeGolf assets] Tidewright ray-tracing guard: %s" % e)
 fab_tints()
+gv_tints()
 kite_usage()
 rain()
 # the clouds: make_sky.py

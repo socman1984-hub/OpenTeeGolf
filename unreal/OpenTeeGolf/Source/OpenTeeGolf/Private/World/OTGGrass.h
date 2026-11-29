@@ -45,9 +45,11 @@ namespace otg
 		TArray<FString> Fab;           // Megascans plants (their folders under Content/Fab/Megascans/Plants), or none: our own patch;
 		                               // or a KiteDemo or Greenleaf plant (kite_<name>, gv_<name>: OTGKiteDemo.h)
 		bool IsKite() const { return Fab.Num() && (Fab[0].StartsWith(TEXT("kite_")) || Fab[0].StartsWith(TEXT("gv_"))); }
+		bool IsShrub() const { return Fab.Num() && Fab[0].StartsWith(TEXT("gv_")); }   // (Greenleaf's: drawn as the trees are, no wind)
 		float Margin = 0;              // (m: kept this far inside its surface, clear of the mown ones - a clump is wide)
 		bool bMown = false;            // a mown cut's own blades (make_turf.py: green, collar, fairway): on its own surface, not kept off it
 		float BandM = 0;               // (the first cut: grows only this many metres out from a fairway's, tee's or collar's outline)
+		bool bNoBlades = false;        // (no blades grown: only its band kept clear of the rough - the first cut, the mown turf's ground)
 		float CellM = 16;              // (its cells, m a side: bigger for the far-reaching kinds, fewer components)
 		// (a grass biome's kind - OTGBiomes.h: it grows only where the course's biome map has this biome,
 		// 0 the course's own tall grass; -1 anywhere its surface is. Its name then "<kind>@<biome>")

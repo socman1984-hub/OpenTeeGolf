@@ -697,7 +697,36 @@ def build_ground(land):
     # (the turf a second time, larger and shifted - 2.7 times the tile, no whole multiple of it - so
     # its 2.5 m repeat doesn't show as a grid across a fairway)
     fine2 = op(unreal.MaterialExpressionAdd, coords(DETAIL_TILE_M * 2.7 / meta["metresPerSample"], 1150), const3((0.37, 0.71, 0), -2200, 1250), -2100, 1150, "", "RG")
-    for i, (k, w, wout) in enumerate((("lawn", mown, ""), ("rough", m["rough"], ""), ("sand", m["bunker"], ""))):
+    # the first cut: a band FirstCutM wide round the fairways, tees and collars (the game sets it - 0
+    # when the first cut is off), on the rough - no blades grow on it (OTGGrassKinds.cpp cut1), so it's
+    # the mown turf's ground there, not the rough's (nor its thatch close by)
+    lawn_w, rough_w = mown, m["rough"]
+    try:
+        bm, bout = None, ""
+        for k in ("fairway", "tee", "fringe"):
+            if k in raw:
+                if bm is None:
+                    bm, bout = raw[k], "R"
+                else:
+                    bm, bout = op(unreal.MaterialExpressionMax, bm, raw[k], -1950, 2400, bout, "R"), ""
+        if bm is not None:
+            fc = E(unreal.MaterialExpressionScalarParameter, -2100, 2500)
+            fc.set_editor_property("parameter_name", "FirstCutM")
+            fc.set_editor_property("default_value", 1.5)
+            # (the band's outer edge, in the distance fields' units: 0.5 on the outline, 1/6 a metre a unit)
+            lo = op(unreal.MaterialExpressionSubtract, const(0.5, -1950, 2500), op(unreal.MaterialExpressionDivide, fc, const(6.0, -2050, 2560), -1950, 2550), -1850, 2500)
+            inner = E(unreal.MaterialExpressionSmoothStep, -1750, 2400)
+            mel.connect_material_expressions(op(unreal.MaterialExpressionSubtract, lo, const(half, -1850, 2600), -1800, 2550), "", inner, "Min")
+            mel.connect_material_expressions(op(unreal.MaterialExpressionAdd, lo, const(half, -1850, 2650), -1800, 2600), "", inner, "Max")
+            mel.connect_material_expressions(bm, bout, inner, "Value")
+            on = E(unreal.MaterialExpressionSaturate, -1800, 2700)
+            mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, fc, const(10.0, -1900, 2720), -1850, 2700), "", on, "")
+            band = op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, inner, on, -1650, 2450), m["rough"], -1550, 2450)
+            lawn_w = op(unreal.MaterialExpressionAdd, mown, band, -1450, 2400)
+            rough_w = op(unreal.MaterialExpressionSubtract, m["rough"], band, -1450, 2500)
+    except Exception:
+        warn("First cut's mown ground skipped:" + chr(10) + traceback.format_exc())
+    for i, (k, w, wout) in enumerate((("lawn", lawn_w, ""), ("rough", rough_w, ""), ("sand", m["bunker"], ""))):
         c = sample(tex[k], fine, -1800, 1600 + i * 500, S.SAMPLERTYPE_COLOR)
         n = sample(tex[k + "_n"], fine, -1800, 1850 + i * 500, S.SAMPLERTYPE_NORMAL)
         r = op(unreal.MaterialExpressionDivide, c, const3(GROUND_MEAN[k], -1600, 1700 + i * 500), -1400, 1600 + i * 500, "RGB")
