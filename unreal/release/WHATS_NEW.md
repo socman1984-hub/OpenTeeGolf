@@ -4,6 +4,22 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.33.0 - 28 November 2026
+- Bushes fill in under the trees wherever they stand together, in forests and copses, so the woods look full. They never grow on the fairways, greens, tees, sand, paths or water.
+- Course designer (R in a round): its tabs are now Grass, Trees, Rocks, Bushes and Bridges. On Bushes you can click a bush to make it bigger or smaller, draw it as another shrub or take it out, add bushes where you click, and turn them all on or off, pick their look, size and how many.
+- Pick each surface's grass texture: the grass designer's Grass textures has a dropdown for the fairways, tees, greens, collars, first cut, rough and tall grass, from the Fab grass surfaces in the game. You see it at once, and Save for this course keeps it.
+- The turf is sharper up close: one crisp grass texture near you, instead of two layered over each other.
+- The first cut is smooth mown turf, with no speckled strip of short blades along every fairway.
+- The fairways, tees and greens have a new cut-grass texture.
+- Ground mist: a thin layer over the hole at dawn, a little at dusk, more in still, damp air, in fog and in rain, torn up by the wind. The weather panel (L) has a Ground mist setting: none, light, as the weather has it, or heavy.
+- Mountains on the horizon only where the real land round a course rises into a range, about as high as it really is. Flat country has none. The driving range has its own mountains with clouds round them.
+- A tag shows where your ball is when it's hidden in the rough, deep rough or heather.
+- The ball stays put in the deep rough and heather on a slope, instead of rolling on down the hill.
+- Shot data (D): move each number Up or Down to show them in your own order.
+- Chips and pitches: the camera following the ball keeps the bottom of the flag in the picture.
+- The fairways and greens no longer glare with the sky when you look along them, and there's no pale ring round the greens.
+- Low and Medium shadow quality: no more patches of missing shadows on a wooded course in full sun.
+
 ## 0.32.0 - 28 November 2026
 - Playing with others: everyone's name is listed at the top left, in order of play, with their strokes on the hole. Whoever is up to hit is outlined in gold and marked UP.
 - The camera on a full shot: it stays where you hit from and tilts up to watch the ball climb, then, once the ball is on its way down, goes after it from behind along its flight.
