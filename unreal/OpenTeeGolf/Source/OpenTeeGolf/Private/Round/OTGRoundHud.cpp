@@ -131,6 +131,7 @@ void FOTGRoundHud::UpdateWindBox()
 
 void FOTGRoundHud::UpdateHudInfo()
 {
+	UnitsShown = otg::units::Metric() ? 1 : 0;
 	if (!Round->Hud || !Round->Data) return;
 	if (Round->bRange)
 	{

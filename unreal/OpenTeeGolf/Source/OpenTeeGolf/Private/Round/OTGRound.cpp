@@ -588,6 +588,8 @@ void AOTGRound::TellLaunchMonitor(bool bTurn)
 void AOTGRound::Tick(float Dt)
 {
 	SlopeGrid.UpdateSlopeGrid(Dt);
+	// (the units changed - Settings, mid-round: the hole box and wind box drawn again in them at once)
+	if (HudView.UnitsShown >= 0 && HudView.UnitsShown != (otg::units::Metric() ? 1 : 0)) HudView.UpdateHudInfo();
 	// the aim: a yardage stick standing on the spot - white, its top yellow - sized by how far it is
 	// from the camera so it reads the same on screen near or far (true size it'd vanish at 250 m)
 	{
