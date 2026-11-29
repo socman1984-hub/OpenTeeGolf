@@ -140,6 +140,8 @@ namespace otg
 		// (how likely a patch of the kind is at X, Y - the level's cm from the origin - before its random keep)
 		float Chance(const FGrassKind& K, double X, double Y) const;
 		float DeepRamp(float W, double X, double Y) const;
+		float MownEdge(const FGrassKind& K) const;
+		float RoughRamp(const FGrassKind& K, double X, double Y) const;
 		int32 BiomeAt(double X, double Y) const;
 		TArray<uint8> BiomeMap;
 		int32 BiomeSize = 0;

@@ -182,6 +182,28 @@ float otg::FGrass::DeepRamp(float W, double X, double Y) const
 	return FMath::SmoothStep(0.f, 1.f, In + (float(Noise(X / 100.0, Y / 100.0, 1.5, 611)) - 0.5f) * 0.9f);
 }
 
+// (the mown surfaces' mask value a kind is kept back from - the masks: 0.5 on the outline, 1/6 a
+// metre in or out. The rough: from the first cut's outer edge, when it grows. The tall grass: back from
+// the mown outlines, not up to them - where its area meets a tee (the course's outlines share an
+// edge) its clumps rooted on the outline itself, and a metre-wide clump spread over the tee box. The
+// Megascans plants, which no material cuts at the outline, further)
+float otg::FGrass::MownEdge(const FGrassKind& K) const
+{
+	if (K.Masks.Contains(TEXT("native"))) return 0.5f - (K.Fab.Num() ? 0.7f : 0.35f) / 6.f;
+	return 0.52f - (K.Masks.Contains(TEXT("rough")) ? FMath::Max(0.f, FirstCut - 0.25f) / 6.f : 0.f);
+}
+
+// (the rough's blades rising out of the first cut: 0 at its edge to 1 RoughRampM out, a little
+// ragged. At full height from the edge, the rough stood along every tee and fairway as a wall - seen
+// side-on, into a low sun, a hard wavy line)
+float otg::FGrass::RoughRamp(const FGrassKind& K, double X, double Y) const
+{
+	constexpr float RoughRampM = 1.5f;
+	const float Mown = FMath::Max(FMath::Max(Mask(TEXT("fairway"), X, Y), Mask(TEXT("tee"), X, Y)), FMath::Max(Mask(TEXT("fringe"), X, Y), Mask(TEXT("green"), X, Y)));
+	const float Out = (MownEdge(K) - Mown) * 6.f / RoughRampM;
+	return FMath::SmoothStep(0.f, 1.f, Out + (float(Noise(X / 100.0, Y / 100.0, 2.0, 733)) - 0.5f) * 0.5f);
+}
+
 // (Place's odds of a patch at a spot, before the random keep: the mask past its edge, not in the
 // water or on a path, a road or a mown surface, in its meadow patch)
 float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
@@ -228,8 +250,7 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// The tall grass: kept back from the mown outlines, not up to them - where its area meets a tee
 	// (the course's outlines share an edge) its clumps rooted on the outline itself, and a metre-wide
 	// clump spread over the tee box. The Megascans plants, which no material cuts at the outline, further
-	const float Edge = K.Masks.Contains(TEXT("native")) ? 0.5f - (K.Fab.Num() ? 0.7f : 0.35f) / 6.f
-		: 0.52f - (K.Masks.Contains(TEXT("rough")) ? FMath::Max(0.f, FirstCut - 0.25f) / 6.f : 0.f);
+	const float Edge = MownEdge(K);
 	P *= 1.f - FMath::Clamp((Mown - Edge + K.Margin / 6.f) * 12.f, 0.f, 1.f);
 	if (K.Margin > 0) P *= FMath::Clamp((W - 0.5f - K.Margin / 6.f) * 12.f + 1.f, 0.f, 1.f);
 	if (K.PatchM > 0)
@@ -319,6 +340,9 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 			// (and lower there: the deep rough rises out of the rough rather than starting as a step)
 			if (K.IsGreensward() && K.Masks.Contains(TEXT("native")))
 				Sc *= FMath::Lerp(0.8f, 1.f, DeepRamp(Mask(TEXT("native"), X, Y), X, Y));
+			// (and the rough out of the first cut: from a third of its height at the edge)
+			if (!bTiled && K.Masks.Contains(TEXT("rough")))
+				Sc *= FMath::Lerp(0.35f, 1.f, RoughRamp(K, X, Y));
 			if (K.Masks.Contains(TEXT("native")))
 			{
 				// (left to grow: taller here, lower there over a few metres, and each clump leaning its own way)
