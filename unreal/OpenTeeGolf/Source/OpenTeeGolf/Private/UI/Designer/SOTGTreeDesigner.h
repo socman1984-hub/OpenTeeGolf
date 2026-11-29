@@ -35,13 +35,15 @@ public:
 	// A click on the course: the camera's line through it (the level's cm), and the ground where it
 	// meets it (bGround false: none). True if the designer used it (otherwise it aims)
 	bool WorldClick(const FVector& Origin, const FVector& Dir, bool bGround, const FVector& Ground);
-	// (what a click does: 0 pick, 1 add a tree, 2 add a rock, 3 take out, 4 add a bush)
-	void SetTool(int32 InTool) { Tool = FMath::Clamp(InTool, 0, 4); Rebuild(); }
+	// (what a click does: 0 pick, 1 add a tree, 2 add a rock, 3 take out, 4 add a bush, 5 move the
+	// picked one there)
+	void SetTool(int32 InTool) { Tool = FMath::Clamp(InTool, 0, 5); if (Tool == 5 && !bPicked) Tool = 0; Rebuild(); }
 	// (which it shows: the trees, the rocks or the bushes)
 	enum EMode { ModeTrees, ModeRocks, ModeBushes };
 	void SetMode(EMode InMode) { Mode = InMode; if (Course.IsValid()) Open(Course.Get()); }
 	EMode GetMode() const { return Mode; }
-	// (testing: the picked one changed as its panel would - size|height|hue|bright|kind|model|out|reset <value>)
+	// (testing: the picked one changed as its panel would - size|height|hue|bright|kind|model|out|reset <value>,
+	// or move "<east> <south>": that many metres from where it stands)
 	void EditPicked(const FString& Field, const FString& Value);
 
 private:
@@ -49,6 +51,8 @@ private:
 	void Apply();
 	TSharedRef<SWidget> PickPanel();
 	void Reselect();                 // (the picked one found again, drawn anew)
+	void MoveTo(double NX, double NZ);   // (the picked one moved there: its own units - a tree course metres, a rock or bush the level's)
+	TSharedRef<SWidget> MoveButton();
 	TWeakObjectPtr<AOTGRuntimeCourse> Course;
 	FOTGTreeDesign Edit;
 	int32 Tool = 0;

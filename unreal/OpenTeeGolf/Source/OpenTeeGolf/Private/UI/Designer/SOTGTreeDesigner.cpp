@@ -96,6 +96,14 @@ bool SOTGTreeDesigner::WorldClick(const FVector& Origin, const FVector& Dir, boo
 		return true;
 	}
 	if (!bGround) return true;
+	if (Tool == 5)
+	{
+		if (!bPicked) { Tool = 0; Rebuild(); return true; }
+		// (a tree's place is in course metres, a rock's or a bush's the level's - as each is picked)
+		const FVector2D At = Picked.bRock || Picked.bBush ? Course->RockXY(Ground) : Course->CourseXZ(Ground);
+		MoveTo(At.X, At.Y);
+		return true;
+	}
 	if (Tool == 1)
 	{
 		if (!AddKind.IsValid()) return true;
@@ -130,6 +138,13 @@ void SOTGTreeDesigner::EditPicked(const FString& Field, const FString& Value)
 	if (!bPicked) { UE_LOG(LogTemp, Warning, TEXT("OTG.Trees.Edit: nothing picked")); return; }
 	const double X = Picked.X, Z = Picked.Z;
 	const float V = FCString::Atof(*Value);
+	if (Field == TEXT("move"))
+	{
+		TArray<FString> Parts;   // ("<east> <south>", or "<east>,<south>": the console passes one word)
+		Value.Replace(TEXT(","), TEXT(" ")).ParseIntoArrayWS(Parts);
+		if (Parts.Num() == 2) MoveTo(X + FCString::Atod(*Parts[0]), Z + FCString::Atod(*Parts[1]));
+		return;
+	}
 	if (Picked.bBush)
 	{
 		if (Field == TEXT("out")) { const FOTGBushEdit* E = Edit.BushEditAt(X, Z); if (E && E->bAdded) Edit.ClearBushEdit(X, Z); else Edit.BushEdit(X, Z).bRemoved = true; bPicked = false; }
@@ -159,6 +174,78 @@ void SOTGTreeDesigner::EditPicked(const FString& Field, const FString& Value)
 	Apply();
 	Reselect();
 	Rebuild();
+}
+
+// The picked one moved to NX, NZ. Edits are kept by where each one stands, so: one added here just
+// goes there; one the course had is taken out where it was and stands at the new spot as one added,
+// as it looked (its species, height, model and leaves; a rock's size and look; a bush's size and
+// shrub) - "As it was" on the course's own, or the designer's As mapped, puts it back
+void SOTGTreeDesigner::MoveTo(double NX, double NZ)
+{
+	if (!bPicked) return;
+	const double X = Picked.X, Z = Picked.Z;
+	if (FMath::Abs(NX - X) < 0.2 && FMath::Abs(NZ - Z) < 0.2) { Tool = 0; Rebuild(); return; }   // (where it is already)
+	const TCHAR* What;
+	if (Picked.bBush)
+	{
+		What = TEXT("Bush");
+		const FOTGBushEdit* Old = Edit.BushEditAt(X, Z);
+		FOTGBushEdit N = Old ? *Old : FOTGBushEdit();
+		if (Picked.bAdded) Edit.ClearBushEdit(X, Z);
+		else
+		{
+			// (the course's bushes are drawn at the designer's size times their own; one added, at its own)
+			N.Size = Edit.BushSize * (Old ? Old->Size : 1.f);
+			if (N.Model.IsEmpty() && FOTGTreeDesign::BushModels().Contains(Picked.Kind)) N.Model = Picked.Kind;
+			Edit.BushEdit(X, Z).bRemoved = true;
+		}
+		N.X = NX; N.Z = NZ; N.bAdded = true; N.bRemoved = false;
+		Edit.BushEdit(NX, NZ) = N;
+	}
+	else if (Picked.bRock)
+	{
+		What = TEXT("Rock");
+		const FOTGRockEdit* Old = Edit.RockEditAt(X, Z);
+		FOTGRockEdit N = Old ? *Old : FOTGRockEdit();
+		if (Picked.bAdded) Edit.ClearRockEdit(X, Z);
+		else
+		{
+			N.Size = float(Picked.HeightM);   // (one added: metres across)
+			Edit.RockEdit(X, Z).bRemoved = true;
+		}
+		N.X = NX; N.Z = NZ; N.bAdded = true; N.bRemoved = false;
+		Edit.RockEdit(NX, NZ) = N;
+	}
+	else
+	{
+		What = TEXT("Tree");
+		const FOTGTreeEdit* Old = Edit.TreeEditAt(X, Z);
+		FOTGTreeEdit N = Old ? *Old : FOTGTreeEdit();
+		if (Picked.bAdded) Edit.ClearTreeEdit(X, Z);
+		else
+		{
+			// (one added stands at its Height, its Size on top: the height it was drawn at, as it was)
+			N.Kind = Picked.Kind;
+			N.Height = FMath::Clamp(float(Picked.HeightM), FOTGTreeEdit::HeightLo, FOTGTreeEdit::HeightHi);
+			N.Size = 1.f;
+			Edit.TreeEdit(X, Z).bRemoved = true;
+		}
+		N.X = NX; N.Z = NZ; N.bAdded = true; N.bRemoved = false;
+		Edit.TreeEdit(NX, NZ) = N;
+	}
+	Picked.X = NX; Picked.Z = NZ;
+	Tool = 0;
+	Apply();
+	Reselect();
+	if (bPicked && !Picked.bRock && !Picked.bBush) PickedBaseM = Picked.HeightM;
+	Status = FString::Printf(TEXT("%s moved (not saved yet)"), What);
+	Rebuild();
+}
+
+// (on the picked one's panel: Move it, then a click on the ground; again to leave it where it is)
+TSharedRef<SWidget> SOTGTreeDesigner::MoveButton()
+{
+	return Button(Tool == 5 ? TEXT("Cancel move") : TEXT("Move it"), [this]() { Tool = Tool == 5 ? 0 : 5; Rebuild(); }, 11, Tool == 5);
 }
 
 TSharedRef<SWidget> SOTGTreeDesigner::PickPanel()
@@ -211,6 +298,7 @@ TSharedRef<SWidget> SOTGTreeDesigner::PickPanel()
 		V->AddSlot().AutoHeight().Padding(130, 6, 0, 0)
 		[
 			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[MoveButton()]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Take it out"), [this, X, Z]() {
 				const FOTGBushEdit* E = Edit.BushEditAt(X, Z);
 				if (E && E->bAdded) Edit.ClearBushEdit(X, Z); else Edit.BushEdit(X, Z).bRemoved = true;
@@ -250,6 +338,7 @@ TSharedRef<SWidget> SOTGTreeDesigner::PickPanel()
 		V->AddSlot().AutoHeight().Padding(130, 6, 0, 0)
 		[
 			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[MoveButton()]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Take it out"), [this, X, Z]() {
 				const FOTGRockEdit* E = Edit.RockEditAt(X, Z);
 				if (E && E->bAdded) Edit.ClearRockEdit(X, Z); else Edit.RockEdit(X, Z).bRemoved = true;
@@ -341,6 +430,7 @@ TSharedRef<SWidget> SOTGTreeDesigner::PickPanel()
 	V->AddSlot().AutoHeight().Padding(130, 6, 0, 0)
 	[
 		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[MoveButton()]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Take it out"), [this, X, Z]() {
 			const FOTGTreeEdit* E = Edit.TreeEditAt(X, Z);
 			if (E && E->bAdded) Edit.ClearTreeEdit(X, Z); else Edit.TreeEdit(X, Z).bRemoved = true;
@@ -499,7 +589,7 @@ void SOTGTreeDesigner::Rebuild()
 	{
 		// (pick, add this tab's kind, take out)
 		const int32 AddTool = Mode == ModeRocks ? 2 : Mode == ModeBushes ? 4 : 1;
-		if (Tool != 0 && Tool != 3 && Tool != AddTool) Tool = 0;
+		if (Tool != 0 && Tool != 3 && Tool != AddTool && !(Tool == 5 && bPicked)) Tool = 0;
 		TSharedRef<SHorizontalBox> Tools = SNew(SHorizontalBox);
 		const TPair<int32, const TCHAR*> Names[] = { { 0, TEXT("Pick one") },
 			{ AddTool, Mode == ModeRocks ? TEXT("Add a rock") : Mode == ModeBushes ? TEXT("Add a bush") : TEXT("Add a tree") }, { 3, TEXT("Take out") } };
@@ -548,6 +638,7 @@ void SOTGTreeDesigner::Rebuild()
 		: Tool == 1 ? FString(TEXT("Click the ground where it should stand (anywhere you like). The ball meets it too."))
 		: Tool == 2 ? FString(TEXT("Click the ground where it should lie."))
 		: Tool == 4 ? FString(TEXT("Click the ground where it should grow (anywhere you like)."))
+		: Tool == 5 ? FString::Printf(TEXT("Click the ground where it should %s now (Cancel move to leave it)."), Mode == ModeTrees ? TEXT("stand") : Mode == ModeRocks ? TEXT("lie") : TEXT("grow"))
 		: FString::Printf(TEXT("Click %s to take it out."), One)))];
 	if (bPicked) List->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[PickPanel()];
 
