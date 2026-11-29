@@ -45,7 +45,7 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, WhatsNew, Online };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online };
 	void Rebuild();
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)
 	TSharedRef<SWidget> WhatsNewPage();
@@ -83,6 +83,11 @@ private:
 	int32 OnlinePort = 7787;
 	FString HostProblem;
 	TSharedRef<SWidget> SettingsPage();
+	// The round's keys (OTGKeys.h): each action's two, a click on one then a key press to change it
+	// (SOTGMainMenuKeys.cpp)
+	TSharedRef<SWidget> KeysPage();
+	FString KeyAction;     // (the action waiting for a key press, and which of its keys: none "")
+	int32 KeySlot = 0;
 	TSharedRef<SWidget> UpdateBar();
 	TSharedRef<SWidget> StartupWindow();   // (on start: an update offered, and downloaded, before the game)
 	class UOTGUpdateSubsystem* Updater() const;

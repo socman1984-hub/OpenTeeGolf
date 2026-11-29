@@ -45,6 +45,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
 #include "UI/OTGUnits.h"
+#include "App/OTGPrefs.h"
 
 void FOTGRoundHud::UpdatePinTag()
 {
@@ -75,19 +76,30 @@ void FOTGRoundHud::UpdatePinTag()
 void FOTGRoundHud::UpdateBallTag()
 {
 	if (!Round->Hud) return;
+	// (as the player has it: a ring round the ball, the tag, or nothing - read each frame, it's cheap)
+	const FString Marker = otg::prefs::BallMarker();
+	auto Off = [this]() { Round->Hud->SetBallTag(false, FVector2D::ZeroVector); Round->Hud->SetBallRing(false, FVector2D::ZeroVector, 0); };
 	const otg::Surface L = Round->Lie;
 	const bool bLong = L == otg::Surface::Rough || L == otg::Surface::DeepRough || L == otg::Surface::Native;
-	const bool bWant = bLong && !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting) && !Round->bPaused;
+	const bool bWant = Marker != TEXT("none") && bLong && !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting) && !Round->bPaused;
 	APlayerController* PC = bWant ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
 	FVector2D Px;
-	if (!PC || !PC->ProjectWorldLocationToScreen(Round->World(Round->Ball), Px, true)) { Round->Hud->SetBallTag(false, FVector2D::ZeroVector); return; }
+	const FVector Ball = Round->World(Round->Ball);
+	if (!PC || !PC->ProjectWorldLocationToScreen(Ball, Px, true)) { Off(); return; }
 	FVector2D Vp(1, 1);
 	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Vp);
 	const FVector2D Local = Round->Hud->GetCachedGeometry().GetLocalSize();
 	const double K = Local.X > 1 && Vp.X > 1 ? Local.X / Vp.X : 1.0;
 	const FVector2D At = Px * K;
-	if (At.X < 0 || At.Y < 0 || At.X > Local.X || At.Y > Local.Y) { Round->Hud->SetBallTag(false, FVector2D::ZeroVector); return; }
-	Round->Hud->SetBallTag(true, At);
+	if (At.X < 0 || At.Y < 0 || At.X > Local.X || At.Y > Local.Y) { Off(); return; }
+	if (Marker == TEXT("tag")) { Round->Hud->SetBallRing(false, FVector2D::ZeroVector, 0); Round->Hud->SetBallTag(true, At); return; }
+	// (the ball's size on the screen: a point its radius off to the camera's side, projected too)
+	double R = 0;
+	FVector2D Side;
+	if (PC->PlayerCameraManager && PC->ProjectWorldLocationToScreen(Ball + PC->PlayerCameraManager->GetCameraRotation().Quaternion().GetRightVector() * 2.135, Side, true))
+		R = FVector2D::Distance(Side * K, At);
+	Round->Hud->SetBallTag(false, FVector2D::ZeroVector);
+	Round->Hud->SetBallRing(true, At, R);
 }
 
 void FOTGRoundHud::UpdateMap()

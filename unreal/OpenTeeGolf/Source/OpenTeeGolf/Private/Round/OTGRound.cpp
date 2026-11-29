@@ -9,6 +9,7 @@
 #include "Tracer/OTGShotTracerComponent.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGKeys.h"
 #include "Round/OTGMiniGolf.h"
 #include "App/OTGNetSubsystem.h"
 
@@ -296,7 +297,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		if (bRange)
 		{
 			RangeMode.RangePanel = SNew(SOTGRangePanel);
-			Hud->SetPractice(RangeMode.RangePanel.ToSharedRef(), TEXT("Click the ground to aim     Left / Right: aim     Up / Down: club     T: test shot panel     Space: quick test shot     Enter / Backspace: new ball     Tab: hide the numbers     D: shot data     F: free view     L: weather and time of day     P: frame rate     Esc: menu"));
+			Hud->SetPractice(RangeMode.RangePanel.ToSharedRef(), otg::keys::RangeLine());
 		}
 		// (the course's name over the hole's)
 		else Hud->SetCourseName(bMini ? FString(TEXT("Putt-putt")) : !Data->CourseName.IsEmpty() ? Data->CourseName : Data->CourseId.Replace(TEXT("_"), TEXT(" ")));

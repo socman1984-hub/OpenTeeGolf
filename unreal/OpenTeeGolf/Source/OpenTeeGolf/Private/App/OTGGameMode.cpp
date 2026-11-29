@@ -18,6 +18,7 @@
 #include "Engine/GameViewportClient.h"
 #include "UI/Menus/SOTGMainMenu.h"
 #include "UnrealClient.h"
+#include "App/OTGKeys.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGGame, Log, All);
 
@@ -141,28 +142,37 @@ AOTGRound* AOTGPlayerController::Round()
 void AOTGPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
-	// (in the free view W A S D, Q / E and Space fly the camera: the round's keys wait)
+	// (the player's keys for each: the Keys page, OTGKeys.h. In the free view W A S D, Q / E and Space
+	// fly the camera: the round's keys wait, but for the few that work there too)
 	auto Bind = [this](const FKey& Key, TFunction<void(AOTGRound*)> Fn, bool bInFreeView = false) {
 		FInputKeyBinding B(FInputChord(Key), IE_Pressed);
 		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, Fn, bInFreeView]() { if (AOTGRound* R = Round(); R && (bInFreeView || !R->IsFreeView())) Fn(R); });
 		InputComponent->KeyBindings.Add(B);
 	};
-	Bind(EKeys::Up, [](AOTGRound* R) { R->ChangeClub(1); });
-	Bind(EKeys::W, [](AOTGRound* R) { R->ChangeClub(1); });
-	Bind(EKeys::Down, [](AOTGRound* R) { R->ChangeClub(-1); });
-	Bind(EKeys::S, [](AOTGRound* R) { R->ChangeClub(-1); });
-	Bind(EKeys::SpaceBar, [](AOTGRound* R) { R->TestShot(); });
-	Bind(EKeys::Enter, [](AOTGRound* R) { R->Continue(); });
-	Bind(EKeys::Tab, [](AOTGRound* R) { R->ToggleScorecard(); });
-	Bind(EKeys::BackSpace, [](AOTGRound* R) { R->Mulligan(); });
-	Bind(EKeys::Escape, [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); }, true);
-	Bind(EKeys::T, [](AOTGRound* R) { R->ToggleShotPanel(); });
-	Bind(EKeys::F, [](AOTGRound* R) { R->ToggleFreeView(); }, true);
-	Bind(EKeys::G, [](AOTGRound* R) { R->ToggleSlopeGrid(); }, true);
-	Bind(EKeys::P, [](AOTGRound* R) { R->TogglePerf(); }, true);
-	Bind(EKeys::D, [](AOTGRound* R) { R->ToggleShotSettings(); });
-	Bind(EKeys::L, [](AOTGRound* R) { R->ToggleWeatherPanel(); }, true);
-	Bind(EKeys::R, [](AOTGRound* R) { R->ToggleGrassDesigner(); }, true);
+	auto Action = [&](const TCHAR* Id, TFunction<void(AOTGRound*)> Fn) {
+		const otg::keys::FAction* A = otg::keys::Find(Id);
+		for (const FKey& K : otg::keys::Get(Id)) Bind(K, Fn, A && A->bInFreeView);
+	};
+	Action(TEXT("club_up"), [](AOTGRound* R) { R->ChangeClub(1); });
+	Action(TEXT("club_down"), [](AOTGRound* R) { R->ChangeClub(-1); });
+	Action(TEXT("test_shot"), [](AOTGRound* R) { R->TestShot(); });
+	Action(TEXT("continue"), [](AOTGRound* R) { R->Continue(); });
+	Action(TEXT("scorecard"), [](AOTGRound* R) { R->ToggleScorecard(); });
+	Action(TEXT("mulligan"), [](AOTGRound* R) { R->Mulligan(); });
+	Action(TEXT("menu"), [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); });
+	Action(TEXT("shot_panel"), [](AOTGRound* R) { R->ToggleShotPanel(); });
+	Action(TEXT("free_view"), [](AOTGRound* R) { R->ToggleFreeView(); });
+	Action(TEXT("slope_grid"), [](AOTGRound* R) { R->ToggleSlopeGrid(); });
+	Action(TEXT("perf"), [](AOTGRound* R) { R->TogglePerf(); });
+	Action(TEXT("shot_data"), [](AOTGRound* R) { R->ToggleShotSettings(); });
+	Action(TEXT("weather"), [](AOTGRound* R) { R->ToggleWeatherPanel(); });
+	Action(TEXT("designer"), [](AOTGRound* R) { R->ToggleGrassDesigner(); });
+	// (Esc always leaves the free view and opens the menu, whatever the menu's key is: never stuck)
+	if (!otg::keys::Get(TEXT("menu")).Contains(EKeys::Escape))
+		Bind(EKeys::Escape, [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); }, true);
+	HeldAimLeft = otg::keys::Get(TEXT("aim_left"));
+	HeldAimRight = otg::keys::Get(TEXT("aim_right"));
+	HeldFast = otg::keys::Get(TEXT("aim_fast"));
 	// a click on the ground aims there - or, with the course designer open on its trees, picks or
 	// adds a tree or rock there (in the free view too)
 	Bind(EKeys::LeftMouseButton, [this](AOTGRound* R) {
@@ -196,13 +206,14 @@ void AOTGPlayerController::PlayerTick(float Dt)
 		R->FreeFly(Dt, Move.GetClampedToMaxSize(1.0), Look, IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
 		return;
 	}
-	// aiming: held keys turn it (faster with Shift)
-	const bool bLeft = IsInputKeyDown(EKeys::Left) || IsInputKeyDown(EKeys::A);
-	const bool bRight = IsInputKeyDown(EKeys::Right) || IsInputKeyDown(EKeys::D);
+	// aiming: held keys turn it (faster with Shift - the player's keys for each)
+	auto AnyDown = [this](const TArray<FKey>& Keys) { for (const FKey& K : Keys) if (IsInputKeyDown(K)) return true; return false; };
+	const bool bLeft = AnyDown(HeldAimLeft);
+	const bool bRight = AnyDown(HeldAimRight);
 	if (bLeft != bRight)
 		if (AOTGRound* R = Round())
 		{
-			const double Rate = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift) ? 30.0 : 8.0;
+			const double Rate = AnyDown(HeldFast) ? 30.0 : 8.0;
 			R->AimBy((bRight ? 1 : -1) * Rate * Dt);
 		}
 }

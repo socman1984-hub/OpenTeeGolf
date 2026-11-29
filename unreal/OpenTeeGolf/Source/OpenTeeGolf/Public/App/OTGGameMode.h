@@ -45,4 +45,5 @@ public:
 private:
 	AOTGRound* Round();
 	TWeakObjectPtr<AOTGRound> Cached;
+	TArray<FKey> HeldAimLeft, HeldAimRight, HeldFast;   // (the held keys, as the player has them: OTGKeys.h)
 };

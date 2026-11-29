@@ -246,6 +246,18 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("Tab shows the scorecard any time. Off: it shows after each hole, counting down to the next."), 12, Soft)];
 		Row2(TEXT("Between holes"), W);
 	}
+	// the ball when the grass hides it: a ring round it, a tag over it, or nothing
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
+		[
+			otg::ui::Dropdown({ TEXT("outline"), TEXT("tag"), TEXT("none") }, otg::prefs::BallMarker(),
+				[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag over it")) : M == TEXT("none") ? FString(TEXT("Nothing (find it yourself)")) : FString(TEXT("An outline round the ball")); },
+				[this](const FString& M) { otg::prefs::SetBallMarker(M); Rebuild(); }, 14)
+		];
+		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("When your ball sits in the rough or long grass, deep enough to be hidden."), 12, Soft)];
+		Row2(TEXT("Ball in long grass"), W);
+	}
 	V->AddSlot().AutoHeight().Padding(0, 8)
 	[
 		SNew(SCheckBox).IsChecked_Lambda([GS]() { return GS->IsVSyncEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })

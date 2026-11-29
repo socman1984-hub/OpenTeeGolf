@@ -21,4 +21,19 @@ namespace otg::prefs
 		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("SkipScorecard"), b, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+
+	// How the ball shows when it lies in grass long enough to hide it: "outline" (a ring round it, its
+	// own size on the screen), "tag" (a "Ball" label over it) or "none"
+	inline FString BallMarker()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("BallMarker"), S, GGameUserSettingsIni);
+		return S == TEXT("tag") || S == TEXT("none") ? S : FString(TEXT("outline"));
+	}
+	inline void SetBallMarker(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("BallMarker"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 }

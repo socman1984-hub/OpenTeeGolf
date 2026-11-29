@@ -25,6 +25,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGKeys.h"
 
 using namespace otg::ui;
 
@@ -95,6 +96,17 @@ void SOTGHud::Construct(const FArguments&)
 				]
 			]
 		]
+		// or a ring round it, its own size on the screen (the player's choice: OTGPrefs.h BallMarker) -
+		// white, edged dark so it shows on pale grass and dark alike
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
+		[
+			SAssignNew(BallRing, SBox).Visibility(EVisibility::Collapsed)
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()[SNew(SImage).Image_Lambda([]() { static const FSlateRoundedBoxBrush B(FLinearColor::Transparent, FLinearColor(0, 0, 0, 0.55f), 4.f); return &B; })]
+				+ SOverlay::Slot().Padding(1)[SNew(SImage).Image_Lambda([]() { static const FSlateRoundedBoxBrush B(FLinearColor::Transparent, FLinearColor(1, 1, 1, 0.95f), 2.f); return &B; })]
+			]
+		]
 		// the shot data's tiles (where the player put them: TilePlace)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64).Expose(TilePlace)
 		[
@@ -163,7 +175,7 @@ void SOTGHud::Construct(const FArguments&)
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Bottom).Padding(0, 0, 16, 0)
 			[
 				SAssignNew(Keys, STextBlock).Font(Font(12)).ColorAndOpacity(FLinearColor(1, 1, 1, 0.7f)).ShadowOffset(FVector2D(1, 1)).AutoWrapText(true)
-				.Text(FText::FromString(TEXT("Click the ground or the map to aim     Left / Right: fine aim     Up / Down: club     T: test shot panel     Space: quick test shot     Enter: skip / continue     Tab: scorecard     Backspace: mulligan     F: free view     G: slope grid     L: weather     R: designer     D: shot data     P: frame rate     Esc: menu")))
+				.Text(FText::FromString(otg::keys::HudLine()))   // (the player's keys: OTGKeys.h)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
 			[
@@ -236,6 +248,17 @@ void SOTGHud::SetBallTag(bool bShow, const FVector2D& Screen)
 	// (its dot on the point: the bottom of the tag)
 	const FVector2D Sz = BallTag->GetDesiredSize();
 	BallTag->SetRenderTransform(FSlateRenderTransform(FVector2f(Screen.X - Sz.X / 2, Screen.Y - Sz.Y + 3)));
+}
+
+void SOTGHud::SetBallRing(bool bShow, const FVector2D& Screen, double RadiusPx)
+{
+	BallRing->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	if (!bShow) return;
+	// (a little clear of the ball, and never so small it's lost far off)
+	const double D = FMath::Max(22.0, 2 * RadiusPx + 10);
+	BallRing->SetWidthOverride(D);
+	BallRing->SetHeightOverride(D);
+	BallRing->SetRenderTransform(FSlateRenderTransform(FVector2f(Screen.X - D / 2, Screen.Y - D / 2)));
 }
 
 // ------------------------------------------------------------------ the shot data
