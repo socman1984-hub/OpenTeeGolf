@@ -246,6 +246,11 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
   // outlines one shape - and blurred by FIELD_BLUR_M; for a straight edge a Gaussian blur gives
   // Phi(distance / sigma), so the distance from the edge is sigma * probit(value). Distances taken
   // to every edge of every outline instead came out in notches wherever outlines overlap.)
+  // grow: the shape itself grown outward by that many metres (its outline stroked that wide, round
+  // at the corners) before the blur. Shifting the blurred field instead left it a floor where the
+  // blur ran out: 0.5 + (sigma * -2.7 + grow) / 6, 0.31 for the greens' 1.5 m collar ring, then 0 a
+  // pixel further - and the rough starts at 0.31 (OTGGrass.cpp MownEdge), so round every green it
+  // followed that cliff in half-metre pixel steps.
   const field = (surfaces, grow = 0) => {
     const c = document.createElement('canvas');
     c.width = c.height = M;
@@ -254,19 +259,25 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     const polys = feats.filter((f) => surfaces.includes(f.surface) && f.poly?.length > 2)
       .map((f) => ({ inner: f.inner, poly: smoothOutline(f.poly, f.surface === 'water' ? WATER_SMOOTH_M : EDGE_SMOOTH_M) }));
     g.fillStyle = '#000'; g.fillRect(0, 0, M, M);
+    const path = (f) => {
+      g.beginPath();
+      f.poly.forEach(([x, z], k) => (k ? g.lineTo(px(x), py(z)) : g.moveTo(px(x), py(z))));
+      g.closePath();
+    };
     for (const inner of [false, true]) {
       g.fillStyle = inner ? '#000' : '#fff';
-      for (const f of polys) if (!!f.inner === inner) {
-        g.beginPath();
-        f.poly.forEach(([x, z], k) => (k ? g.lineTo(px(x), py(z)) : g.moveTo(px(x), py(z))));
-        g.closePath(); g.fill();
-      }
+      for (const f of polys) if (!!f.inner === inner) { path(f); g.fill(); }
     }
-    return blurredField(c, FIELD_BLUR_M, grow);
+    if (grow > 0) {
+      // (every outline - the holes' too, which shrink by as much - stroked grow wide either side)
+      g.strokeStyle = '#fff'; g.lineWidth = (2 * grow) / ms; g.lineJoin = g.lineCap = 'round';
+      for (const f of polys) { path(f); g.stroke(); }
+    }
+    return blurredField(c, FIELD_BLUR_M);
   };
   // A filled shape (white on black, M x M) as a distance field: blurred by sigma metres, the
-  // distance read back from the blur (see field), grown outward by grow metres
-  function blurredField(src, sigma, grow = 0) {
+  // distance read back from the blur (see field)
+  function blurredField(src, sigma) {
     const c = document.createElement('canvas');
     c.width = c.height = M;
     const g = c.getContext('2d', { willReadFrequently: true });
@@ -276,14 +287,13 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     const d = g.getImageData(0, 0, M, M).data, out = new Float32Array(M * M);
     for (let q = 0; q < out.length; q++) {
       // (nothing of the shape within the blur's reach: 0 - and all of it: 1. Read through the probit
-      // they came out at a floor of 0.5 + (sigma * -3.29 + grow) / 6: 0.2 for the greens' 1.5 m collar
-      // ring, which went into the fairway map everywhere - just under the first cut's 0.25, so the
-      // rough came and went in patches, bare holes in it)
+      // they'd come out at a floor of 0.5 + sigma * -3.29 / 6, under 0.06 at a 1 m blur: below any
+      // edge the game cuts at)
       const v = d[q * 4];
       if (v === 0) { out[q] = 0; continue; }
       if (v === 255) { out[q] = 1; continue; }
       const b = Math.min(0.9995, Math.max(0.0005, v / 255));
-      out[q] = Math.max(0, Math.min(1, 0.5 + (sigma * probit(b) + grow) / (2 * SDF_M)));
+      out[q] = Math.max(0, Math.min(1, 0.5 + (sigma * probit(b)) / (2 * SDF_M)));
     }
     return out;
   }
