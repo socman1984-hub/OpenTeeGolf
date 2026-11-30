@@ -321,7 +321,6 @@ void FOTGRoundFlag::UpdateFlag(float Dt)
 	const double F = FMath::DegreesToRadians(FromDeg);
 	// downwind, in the level (course (-sin, -cos) is world (-sin, +cos)); in calm air any way
 	const FVector Down = Mps > 0.05 ? FVector(-FMath::Sin(F), FMath::Cos(F), 0) : FVector(1, 0, 0);
-	const FVector Side = FVector::CrossProduct(FVector::UpVector, Down);
 	// (and the same wind for the trees and grass: their materials read it from MPC_Wind - which way,
 	// m/s with the gusts)
 	if (!Round->WindMPC) Round->WindMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/OpenTeeGolf/Game/MPC_Wind.MPC_Wind"));
@@ -335,69 +334,12 @@ void FOTGRoundFlag::UpdateFlag(float Dt)
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->FabWindMPC, TEXT("Wind Direction"), float(FMath::RadiansToDegrees(FMath::Atan2(Down.Y, Down.X))));
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->FabWindMPC, TEXT("Wind Strength Plants"), FMath::Lerp(0.25f, 3.0f, K));
 	}
-	const double Droop = FMath::DegreesToRadians(FMath::Lerp(82.0, 12.0, S));
-	const FVector Along = Down * FMath::Cos(Droop) - FVector::UpVector * FMath::Sin(Droop);
-	const FVector Hang = FVector::CrossProduct(Side, Along).GetSafeNormal(); // (the flag's own "down": along the pole when it flies)
-	const FVector Top = Round->World(Round->Pin()) + FVector(0, 0, Round->FlagTopCm);
-	const double L = Round->bMini ? 34 : 55, H = Round->bMini ? 22 : 36;   // cm
-	const int32 NU = 12, NV = 6;
-	const double Amp = FMath::Lerp(1.5, 9.0, S), Freq = FMath::Lerp(2.0, 7.5, S);
-	// (the ripples' progress, added up a frame at a time: time x a pace that follows the gusts
-	// jumped whenever a gust changed it - the cloth leapt to a new shape every frame and smeared)
-	FlagPhase += Dt * Freq;
-	TArray<FVector> V;
+	FlagPhase += Dt * FMath::Lerp(1.2, 7.5, S);
+	// (this hole's flag, and every other hole's - their own way downwind, as hard - each a cloth)
+	TArray<FVector> V, N;
 	TArray<FVector2D> UV;
-	V.Reserve((NU + 1) * (NV + 1));
-	for (int32 j = 0; j <= NV; j++)
-		for (int32 i = 0; i <= NU; i++)
-		{
-			const double U = double(i) / NU, W = double(j) / NV;
-			// ripples travelling out from the pole, growing toward the free end
-			// (and the free end flutters: a quicker, smaller ripple near it)
-			const double Wave = FMath::Sin(U * 7.0 - FlagPhase + W * 0.8) * Amp * U + FMath::Sin(U * 13.0 - FlagPhase * 1.7) * Amp * 0.3 * U
-				+ FMath::Sin(U * 17.0 - FlagPhase * 2.1 + W * 2.0) * Amp * 0.15 * U * U * S;
-			// (the free end sags a little when it's slack)
-			const double Sag = (1 - S) * 6.0 * U * U;
-			V.Add(Top + Along * (U * L) + Hang * (W * H + Sag) + Side * Wave);
-			UV.Add(FVector2D(U, W));
-		}
 	TArray<int32> Tri;
-	for (int32 j = 0; j < NV; j++)
-		for (int32 i = 0; i < NU; i++)
-		{
-			const int32 A = j * (NU + 1) + i, B = A + 1, C = A + NU + 1, D = C + 1;
-			Tri.Append({ A, C, B, B, C, D });
-		}
-	// normals from the grid
-	TArray<FVector> N;
-	N.SetNum(V.Num());
-	for (int32 j = 0; j <= NV; j++)
-		for (int32 i = 0; i <= NU; i++)
-		{
-			const FVector& P0 = V[j * (NU + 1) + FMath::Max(i - 1, 0)];
-			const FVector& P1 = V[j * (NU + 1) + FMath::Min(i + 1, NU)];
-			const FVector& Q0 = V[FMath::Max(j - 1, 0) * (NU + 1) + i];
-			const FVector& Q1 = V[FMath::Min(j + 1, NV) * (NU + 1) + i];
-			N[j * (NU + 1) + i] = FVector::CrossProduct(P1 - P0, Q1 - Q0).GetSafeNormal();
-		}
-	// the back: its own copy of the cloth, facing the other way and a hair behind (one surface shared
-	// by both sides was lit as the front from behind, and the two fought in the shadows: a flicker)
-	{
-		const int32 Nv = V.Num(), Nt = Tri.Num();
-		V.Reserve(Nv * 2); N.Reserve(Nv * 2); UV.Reserve(Nv * 2);
-		for (int32 i = 0; i < Nv; i++)
-		{
-			const FVector P = V[i], Nn = N[i];
-			const FVector2D T = UV[i];
-			V.Add(P - Nn * 0.12); N.Add(-Nn); UV.Add(T);
-		}
-		Tri.Reserve(Nt * 2);
-		for (int32 t = 0; t < Nt; t += 3)
-		{
-			const int32 A = Tri[t] + Nv, B = Tri[t + 1] + Nv, C = Tri[t + 2] + Nv;
-			Tri.Add(A); Tri.Add(C); Tri.Add(B);
-		}
-	}
+	AddCloth(Round->World(Round->Pin()) + FVector(0, 0, Round->FlagTopCm), Mps > 0.05 ? Down : FVector(1, 0, 0), S, 0.0, V, N, UV, Tri);
 	if (!bFlagMade)
 	{
 		FlagCloth->CreateMeshSection_LinearColor(0, V, Tri, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
@@ -405,6 +347,85 @@ void FOTGRoundFlag::UpdateFlag(float Dt)
 		bFlagMade = true;
 	}
 	else FlagCloth->UpdateMeshSection_LinearColor(0, V, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>());
+	if (!OtherCloth) return;
+	V.Reset(); N.Reset(); UV.Reset(); Tri.Reset();
+	for (int32 k = 0; k < Others.Num(); k++)
+	{
+		const double Fo = FMath::DegreesToRadians(Others[k].W);
+		const FVector D = Mps > 0.05 ? FVector(-FMath::Sin(Fo), FMath::Cos(Fo), 0) : FVector(1, 0, 0);
+		AddCloth(FVector(Others[k]), D, S, k * 1.7, V, N, UV, Tri);
+	}
+	if (!V.Num()) { if (OthersMade) { OtherCloth->ClearMeshSection(0); OthersMade = 0; } return; }
+	if (OthersMade != Others.Num())
+	{
+		OtherCloth->CreateMeshSection_LinearColor(0, V, Tri, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+		OtherCloth->SetMaterial(0, Round->FlagMat);
+		OthersMade = Others.Num();
+	}
+	else OtherCloth->UpdateMeshSection_LinearColor(0, V, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>());
+}
+
+// One flag's cloth (front and back), added to the mesh: Top the top of its pole, Down the way the wind
+// blows it (level), S how hard (0 calm, 1 flying straight out). The edge on the pole stays down the
+// pole, as a flag's does, whatever the wind: in calm air the cloth hangs beside the pole in soft folds,
+// its free end lower; as the wind rises it reaches out downwind, flattens and ripples, until in a
+// strong wind it flies almost level. (Before, a calm flag was the flying one tipped down whole - the
+// edge on the pole turned out sideways, the cloth standing off the pole like a board.)
+void FOTGRoundFlag::AddCloth(const FVector& Top, const FVector& Down, double S, double PhaseOff, TArray<FVector>& V, TArray<FVector>& N, TArray<FVector2D>& UV, TArray<int32>& Tri) const
+{
+	const FVector Up = FVector::UpVector, Side = FVector::CrossProduct(Up, Down);
+	const double L = Round->bMini ? 34 : 55, H = Round->bMini ? 22 : 36;   // cm
+	const int32 NU = 12, NV = 6, First = V.Num();
+	const double Lift = FMath::Pow(S, 0.8);
+	const double Reach = FMath::Lerp(0.3, 0.98, Lift);                    // (how far out the free end is, of its length)
+	const double Drop = L * FMath::Lerp(0.42, 0.14, Lift);                 // (and how much lower)
+	const double Fold = 6.5 * FMath::Pow(1.0 - S, 1.5);                     // cm: the folds of a hanging flag
+	const double Amp = FMath::Lerp(0.5, 9.0, S);
+	const double Ph = FlagPhase + PhaseOff;
+	for (int32 j = 0; j <= NV; j++)
+		for (int32 i = 0; i <= NU; i++)
+		{
+			const double U = double(i) / NU, W = double(j) / NV;
+			// ripples travelling out from the pole, growing toward the free end (and a quicker, smaller
+			// flutter near it); barely a stir in calm air
+			const double Wave = FMath::Sin(U * 7.0 - Ph + W * 0.8) * Amp * U + FMath::Sin(U * 13.0 - Ph * 1.7) * Amp * 0.3 * U
+				+ FMath::Sin(U * 17.0 - Ph * 2.1 + W * 2.0) * Amp * 0.15 * U * U * S;
+			// (hanging: gathered into folds across it, none at the pole, the lower part hanging a little closer in)
+			const double Folds = Fold * FMath::Sin(U * PI * 4.0 + 0.6) * FMath::Sqrt(U);
+			const double Out = U * L * Reach * (1.0 - (1.0 - Lift) * 0.25 * W);
+			V.Add(Top + Down * Out + Side * (Wave + Folds) - Up * (W * H + FMath::Pow(U, 1.3) * Drop));
+			UV.Add(FVector2D(U, W));
+		}
+	for (int32 j = 0; j < NV; j++)
+		for (int32 i = 0; i < NU; i++)
+		{
+			const int32 A = First + j * (NU + 1) + i, B = A + 1, C = A + NU + 1, D = C + 1;
+			Tri.Append({ A, C, B, B, C, D });
+		}
+	// normals from the grid
+	N.SetNum(V.Num());
+	for (int32 j = 0; j <= NV; j++)
+		for (int32 i = 0; i <= NU; i++)
+		{
+			const FVector& P0 = V[First + j * (NU + 1) + FMath::Max(i - 1, 0)];
+			const FVector& P1 = V[First + j * (NU + 1) + FMath::Min(i + 1, NU)];
+			const FVector& Q0 = V[First + FMath::Max(j - 1, 0) * (NU + 1) + i];
+			const FVector& Q1 = V[First + FMath::Min(j + 1, NV) * (NU + 1) + i];
+			N[First + j * (NU + 1) + i] = FVector::CrossProduct(P1 - P0, Q1 - Q0).GetSafeNormal();
+		}
+	// the back: its own copy of the cloth, facing the other way and a hair behind (one surface shared
+	// by both sides was lit as the front from behind, and the two fought in the shadows: a flicker)
+	const int32 Nv = V.Num() - First, Ti = Tri.Num() - NU * NV * 6;
+	for (int32 i = 0; i < Nv; i++)
+	{
+		const FVector P = V[First + i], Nn = N[First + i];
+		const FVector2D T = UV[First + i];
+		V.Add(P - Nn * 0.12); N.Add(-Nn); UV.Add(T);
+	}
+	for (int32 t = Ti; t < Ti + NU * NV * 6; t += 3)
+	{
+		Tri.Add(Tri[t] + Nv); Tri.Add(Tri[t + 2] + Nv); Tri.Add(Tri[t + 1] + Nv);
+	}
 }
 
 // ------------------------------------------------------------------ the weather, changed in the round
@@ -546,6 +567,7 @@ void AOTGRound::AddBridgeAt(double AX, double AZ, double BX, double BZ)
 void AOTGRound::WeatherChanged()
 {
 	Changing.WxBlend = 1.f;   // (the player's change: any change under way stops)
+	PlaceCourseMarks();       // (the other holes' flags turned to the new wind)
 	Scene.ApplyWeatherToScene();
 	HudView.UpdateHudInfo();
 	HudView.UpdateWindBox();

@@ -226,6 +226,12 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> AimStickTop;  // (...its coloured top)
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> PinMesh;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> FlagMesh;
+	// (every other hole's flagstick and cup - their flags are Flag.OtherCloth - and every hole's tee
+	// markers in their tees' colours: PlaceCourseMarks)
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> MarkSticks;
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> MarkCups;
+	UPROPERTY() TMap<FString, TObjectPtr<class UInstancedStaticMeshComponent>> TeeMarks;
+	void PlaceCourseMarks();
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttCircle;   // (auto-putt: the circle round the hole, painted on the green)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WindMPC;   // (the wind for the trees and grass)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> FabWindMPC;   // (the Megascans plants' wind)

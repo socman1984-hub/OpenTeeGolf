@@ -241,8 +241,12 @@ struct FOTGRoundFlag
 
 	void UpdateFlag(float Dt);
 	void AddReferencedObjects(FReferenceCollector& Collector);
+	void AddCloth(const FVector& Top, const FVector& Down, double S, double PhaseOff, TArray<FVector>& V, TArray<FVector>& N, TArray<FVector2D>& UV, TArray<int32>& Tri) const;
 
 	TObjectPtr<UProceduralMeshComponent> FlagCloth;
+	TObjectPtr<UProceduralMeshComponent> OtherCloth;   // (every other hole's flag: AOTGRound::PlaceCourseMarks)
+	TArray<FVector4> Others;                           // (their poles' tops, the level's cm, and W the wind's from, degrees)
+	int32 OthersMade = 0;
 	double FlagTime = 0;
 	double FlagPhase = 0;   // (the flag's ripples, radians: added up a frame at a time)
 	bool bFlagMade = false;

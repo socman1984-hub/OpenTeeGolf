@@ -112,6 +112,9 @@ AOTGRound::AOTGRound()
 	Flag.FlagCloth = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("FlagCloth"));
 	Flag.FlagCloth->SetupAttachment(RootComponent);
 	Flag.FlagCloth->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Flag.OtherCloth = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("OtherFlags"));
+	Flag.OtherCloth->SetupAttachment(RootComponent);
+	Flag.OtherCloth->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	RainFx.RainMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Rain"));
 	RainFx.RainMesh->SetupAttachment(RootComponent);
 	RainFx.RainMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -137,7 +140,7 @@ void FOTGRoundTurns::AddReferencedObjects(FReferenceCollector& Collector) { Coll
 void FOTGRoundCamera::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(Cam); }
 void FOTGRoundRain::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RainMesh); Collector.AddReferencedObject(RainMat); }
 void FOTGRoundWaterFx::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RainRingMat); Collector.AddReferencedObject(RippleMesh); Collector.AddReferencedObject(RippleMat); }
-void FOTGRoundFlag::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(FlagCloth); }
+void FOTGRoundFlag::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(FlagCloth); Collector.AddReferencedObject(OtherCloth); }
 void FOTGRoundSlopeGrid::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(GridMesh); Collector.AddReferencedObject(GridDots); Collector.AddReferencedObjects(GridMats); }
 void FOTGRoundRangeMode::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RangeProps); Collector.AddReferencedObject(RangeDots); Collector.AddReferencedObject(RangeDotMat); }
 
@@ -449,6 +452,91 @@ FString AOTGRound::Putt(double M) const { return otg::units::Short(M); }
 
 // ------------------------------------------------------------------ the hole
 
+// The other holes as they stand on the course, seen from this one: each one's flagstick, cup and flag
+// (Flag.OtherCloth, blowing its own way downwind) at the round's pin, and every hole's tee markers - a
+// pair either side of each tee, in its colour, a little in front of it, square to the hole. Not on the
+// putt-putt or the range.
+void AOTGRound::PlaceCourseMarks()
+{
+	static const TCHAR* const ShapeCyl = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
+	static const TCHAR* const ShapeSphere = TEXT("/Engine/BasicShapes/Sphere.Sphere");
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	auto Make = [&](const TCHAR* Shape, const FLinearColor& Colour, bool bShadow) {
+		UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
+		C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetCastShadow(bShadow);
+		C->SetupAttachment(RootComponent);
+		C->RegisterComponent();
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
+		M->SetVectorParameterValue(TEXT("Color"), Colour);
+		C->SetMaterial(0, M);
+		return C;
+	};
+	// (the colours the menus give the tees)
+	auto TeeColour = [](const FString& T) {
+		if (T == TEXT("Black")) return FLinearColor(0.02f, 0.02f, 0.02f);
+		if (T == TEXT("Blue")) return FLinearColor(0.1f, 0.25f, 0.9f);
+		if (T == TEXT("White")) return FLinearColor(0.9f, 0.9f, 0.9f);
+		if (T == TEXT("Gold") || T == TEXT("Yellow")) return FLinearColor(1.f, 0.72f, 0.1f);
+		if (T == TEXT("Green")) return FLinearColor(0.12f, 0.55f, 0.2f);
+		if (T == TEXT("Red")) return FLinearColor(0.85f, 0.08f, 0.06f);
+		if (T == TEXT("Junior")) return FLinearColor(1.f, 0.45f, 0.1f);
+		return FLinearColor(0.6f, 0.6f, 0.6f);
+	};
+	if (!MarkSticks) MarkSticks = Make(ShapeCyl, FLinearColor(0.9f, 0.9f, 0.85f), true);
+	if (!MarkCups) MarkCups = Make(ShapeCyl, FLinearColor(0.01f, 0.012f, 0.01f), false);
+	MarkSticks->ClearInstances();
+	MarkCups->ClearInstances();
+	for (auto& T : TeeMarks) if (T.Value) T.Value->ClearInstances();
+	Flag.Others.Reset();
+	if (!Data || bMini || bRange) return;
+	TArray<FTransform> Sticks, Cups;
+	TMap<FString, TArray<FTransform>> Tees;
+	for (int32 i = 0; i < Data->Holes.Num(); i++)
+	{
+		const FOTGHole& H = Data->Holes[i];
+		const FVector* PP = H.Pins.Find(PinName);
+		if (!PP && H.Pins.Num()) PP = &H.Pins.CreateConstIterator()->Value;
+		const FVector Q = PP ? *PP : H.GreenCenter;
+		const otg::V3 P = OnGround(Q.X, Q.Z);
+		const otg::V3 T0 = TeeOf(H, TeeName);
+		const double HoleHd = HeadingTo(T0, H.GreenCenter.X, H.GreenCenter.Z);
+		if (i != HoleIndex)
+		{
+			// (as this hole's: StartHole)
+			Sticks.Add(FTransform(FQuat::Identity, World(P) + FVector(0, 0, 115), FVector(0.02, 0.02, 2.3)));
+			Cups.Add(FTransform(FQuat::Identity, World(P) + FVector(0, 0, 0.3), FVector(0.108, 0.108, 0.002)));
+			// (the wind there, as HoleWind has it for that hole)
+			double FromDeg = Weather.WindFromMet;
+			if (Weather.bRelative) FromDeg = FMath::RadiansToDegrees(HoleHd) + (WindRel.IsValidIndex(i) ? WindRel[i] : 0);
+			const FVector Top = World(P) + FVector(0, 0, FlagTopCm);
+			Flag.Others.Add(FVector4(Top.X, Top.Y, Top.Z, FromDeg));
+		}
+		// the tee markers: 2.5 m either side of each tee, half a metre in front of it, 12 cm balls
+		for (const auto& TT : H.Tees)
+		{
+			const otg::V3 At = OnGround(TT.Value.X, TT.Value.Z);
+			const double Hd = HeadingTo(At, H.GreenCenter.X, H.GreenCenter.Z);
+			const double FX = FMath::Sin(Hd), FZ = FMath::Cos(Hd);   // (towards the green, course x / z)
+			for (const double Sd : { -2.5, 2.5 })
+			{
+				const otg::V3 M = OnGround(At.x + FX * 0.5 - FZ * Sd, At.z + FZ * 0.5 + FX * Sd);
+				Tees.FindOrAdd(TT.Key).Add(FTransform(FQuat::Identity, World(M) + FVector(0, 0, 5), FVector(0.12)));
+			}
+		}
+	}
+	MarkSticks->AddInstances(Sticks, false, true);
+	MarkCups->AddInstances(Cups, false, true);
+	for (auto& T : Tees)
+	{
+		TObjectPtr<UInstancedStaticMeshComponent>& C = TeeMarks.FindOrAdd(T.Key);
+		if (!C) C = Make(ShapeSphere, TeeColour(T.Key), true);
+		C->AddInstances(T.Value, false, true);
+	}
+}
+
 void AOTGRound::StartHole(int32 Index)
 {
 	HoleIndex = Index;
@@ -475,6 +563,7 @@ void AOTGRound::StartHole(int32 Index)
 	// (the cup: a dark disc 10.8 cm across, just above the green)
 	CupMesh->SetWorldLocation(World(P) + FVector(0, 0, 0.3));
 	CupMesh->SetWorldScale3D(FVector(0.108, 0.108, 0.002));
+	PlaceCourseMarks();   // (and every other hole's, and the tee markers)
 	// (the engine's cylinder and cone are a metre across and tall, centred: a peg 6 mm thick showing
 	// 3 cm, a cup 1.5 cm across turned wide side up, the ball resting in it TeeLiftCm up)
 	const FVector TeeAt = World(TeeOf(H, TeeName));
