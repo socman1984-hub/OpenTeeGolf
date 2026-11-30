@@ -4,6 +4,7 @@
 // OTGCourseGrass.cpp.
 
 #include "World/OTGRuntimeCourse.h"
+#include "App/OTGCartoon.h"
 
 #include "Course/OTGCourseData.h"
 #include "Glb/OTGGlb.h"
@@ -64,6 +65,7 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 {
 	Data = D;
 	if (!D) return;
+	otg::cartoon::ApplyRendering();   // (the Simple (cartoon) quality's, or back as they were)
 	const double T0 = FPlatformTime::Seconds();
 	LandCm = (D->HeightSamples - 1) * D->MetresPerSample * 100.0;
 	if (Progress) Progress(0.02f, TEXT("The course's pictures"));
@@ -87,6 +89,7 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 {
 	Data = D;
 	if (!D) { if (Done) Done(); return; }
+	otg::cartoon::ApplyRendering();   // (the Simple (cartoon) quality's, or back as they were)
 	LandCm = (D->HeightSamples - 1) * D->MetresPerSample * 100.0;
 	StepProgress = Progress;
 	StepsDone = Done;

@@ -3739,19 +3739,102 @@ def build_toon_water():
     log("Cartoon water material made")
 
 
+def build_toon_solid():
+    """The Simple (cartoon) quality's trees, bushes and rocks (OTGCourseToon.cpp): one flat colour, each
+    instance's own (its custom data 0-2), dull, no textures"""
+    mat = new_material("M_Toon_Solid")
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    ch = []
+    for i in range(3):
+        d = E(unreal.MaterialExpressionPerInstanceCustomData, -900, i * 120)
+        d.set_editor_property("data_index", i)
+        ch.append(d)
+    rg = E(unreal.MaterialExpressionAppendVector, -700, 0)
+    mel.connect_material_expressions(ch[0], "", rg, "A")
+    mel.connect_material_expressions(ch[1], "", rg, "B")
+    rgb = E(unreal.MaterialExpressionAppendVector, -550, 0)
+    mel.connect_material_expressions(rg, "", rgb, "A")
+    mel.connect_material_expressions(ch[2], "", rgb, "B")
+    mel.connect_material_property(rgb, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    for prop, v, y in ((unreal.MaterialProperty.MP_ROUGHNESS, 0.9, 400), (unreal.MaterialProperty.MP_SPECULAR, 0.2, 480)):
+        c = E(unreal.MaterialExpressionConstant, -400, y)
+        c.set_editor_property("r", v)
+        mel.connect_material_property(c, "", prop)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    log("Cartoon shapes material made")
+
+
+# The outline round things (AOTGRound's look volume, in the Simple (cartoon) quality): a post process
+# that darkens the picture where the depth jumps - the edge of a tree, the ball, the flag against what's
+# behind - but not along a slope, whose depth changes evenly (the second difference, against the depth)
+TOON_OUTLINE_EDGE = 0.04     # (how big a jump, as a share of the depth, makes a line)
+TOON_OUTLINE_DARK = 0.75     # (how dark the line is)
+TOON_OUTLINE_FAR_CM = 30000  # (fading out by here: the far woods would be all line)
+
+
+def build_toon_outline():
+    mat = new_material("M_Toon_Outline")
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_POST_PROCESS)
+    try:
+        mat.set_editor_property("blendable_location", unreal.BlendableLocation.BL_SCENE_COLOR_AFTER_TONEMAPPING)
+    except Exception:
+        warn("Outline: blendable location left as it is: " + traceback.format_exc().splitlines()[-1])
+    # (the picture, and the depth - a scene texture node in the graph lets the code below read it)
+    scene = E(unreal.MaterialExpressionSceneTexture, -900, 0)
+    scene.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_POST_PROCESS_INPUT0)
+    depth = E(unreal.MaterialExpressionSceneTexture, -900, 200)
+    depth.set_editor_property("scene_texture_id", unreal.SceneTextureId.PPI_SCENE_DEPTH)
+    c = E(unreal.MaterialExpressionCustom, -600, 0)
+    c.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    c.set_editor_property("code", """
+float2 uv = GetDefaultSceneTextureUV(Parameters, 1);
+float2 t = View.BufferSizeAndInvSize.zw;
+float d = SceneTextureLookup(uv, 1, false).r;
+float dl = SceneTextureLookup(uv + float2(-t.x, 0), 1, false).r;
+float dr = SceneTextureLookup(uv + float2(t.x, 0), 1, false).r;
+float du = SceneTextureLookup(uv + float2(0, -t.y), 1, false).r;
+float dd = SceneTextureLookup(uv + float2(0, t.y), 1, false).r;
+float lap = max(abs(dl + dr - 2 * d), abs(du + dd - 2 * d)) / max(d, 1);
+float edge = saturate((lap - Edge) / Edge) * (1 - saturate(d / Far));
+return Colour * (1 - Dark * edge);
+""")
+    ins = []
+    for n_ in ("Colour", "Edge", "Dark", "Far"):
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", n_)
+        ins.append(ci)
+    c.set_editor_property("inputs", ins)
+    mel.connect_material_expressions(scene, "Color", c, "Colour")
+    for n_, v, y in (("Edge", TOON_OUTLINE_EDGE, 300), ("Dark", TOON_OUTLINE_DARK, 380), ("Far", float(TOON_OUTLINE_FAR_CM), 460)):
+        k = E(unreal.MaterialExpressionConstant, -800, y)
+        k.set_editor_property("r", v)
+        mel.connect_material_expressions(k, "", c, n_)
+    mel.connect_material_expressions(depth, "Color", E(unreal.MaterialExpressionComponentMask, -700, 600), "")   # (kept in the graph)
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    log("Cartoon outline material made")
+
+
+TOON_STEPS = (("Cartoon ground material", lambda: build_toon_ground()), ("Cartoon water material", lambda: build_toon_water()),
+              ("Cartoon shapes material", lambda: build_toon_solid()), ("Cartoon outline material", lambda: build_toon_outline()))
+
+
 def build_runtime_assets():
     """Game-assets mode: everything an exported course is built from at run time."""
     import time
     t0 = time.time()
     # (OTG_ONLY=toon: just the cartoon quality's pieces, for trying them out)
     if os.environ.get("OTG_ONLY") == "toon":
-        step("Cartoon ground material", build_toon_ground)
-        step("Cartoon water material", build_toon_water)
+        for name, fn in TOON_STEPS:
+            step(name, fn)
         unreal.EditorAssetLibrary.save_directory(CONTENT)
         return
     step("Ground material", lambda: build_ground(None))
-    step("Cartoon ground material", build_toon_ground)
-    step("Cartoon water material", build_toon_water)
+    for name, fn in TOON_STEPS:
+        step(name, fn)
     for kind in TURF_GRASS:
         step("Turf " + kind, lambda kind=kind: make_turf_type(kind))
     def trees():

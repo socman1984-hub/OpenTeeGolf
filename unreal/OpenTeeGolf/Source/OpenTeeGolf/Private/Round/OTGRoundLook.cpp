@@ -31,6 +31,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "App/OTGPrefs.h"
 #include "Course/OTGCourseData.h"
 #include "OTGLaunchMonitorSubsystem.h"
 #include "ProceduralMeshComponent.h"
@@ -109,6 +110,10 @@ void FOTGRoundScene::ApplyLook()
 		LookVolume = Round->GetWorld()->SpawnActor<APostProcessVolume>();
 		LookVolume->bUnbound = true;
 		LookVolume->Priority = 10;
+		// (the Simple (cartoon) quality: a dark line round things - build_course.py build_toon_outline)
+		if (otg::prefs::Cartoon())
+			if (UMaterialInterface* Outline = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/Runtime/M_Toon_Outline.M_Toon_Outline")))
+				LookVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Outline));
 	}
 	FPostProcessSettings& P = LookVolume->Settings;
 	P.bOverride_AutoExposureBias = true;

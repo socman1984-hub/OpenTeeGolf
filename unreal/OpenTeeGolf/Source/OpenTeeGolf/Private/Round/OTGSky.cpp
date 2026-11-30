@@ -31,6 +31,7 @@
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "App/OTGPrefs.h"
 #include "MeridianAstronomy.h"
 #include "MeridianSkyActor.h"
 #include "Misc/CommandLine.h"
@@ -46,6 +47,9 @@ static TAutoConsoleVariable<float> CVarSkyBoost(TEXT("OTG.Sky.CloudBoost"), 1.5f
 
 namespace
 {
+	// (the Simple (cartoon) quality's picture a little brighter: its flat colours, unlit by Lumen)
+	float ToonLift() { return otg::prefs::Cartoon() ? 0.6f : 0.f; }
+
 	// (the round's look and weather settings: OTGRound.cpp's console variables)
 	float Cv(const TCHAR* Name, float Default)
 	{
@@ -117,7 +121,9 @@ bool FOTGRoundScene::EnsureSky()
 	LevelShadowDist = ShadowDist; LevelDfDist = DfDist; LevelCascades = Cascades;
 
 	// (Ultra Dynamic Sky when it's there and -meridian isn't asked for: OTGSkyUds.cpp)
-	if (!FParse::Param(FCommandLine::Get(), TEXT("meridian")) && EnsureUds()) return true;
+	// (not in the Simple (cartoon) quality: Meridian, with no 3D clouds - below)
+	const bool bCartoon = otg::prefs::Cartoon();
+	if (!bCartoon && !FParse::Param(FCommandLine::Get(), TEXT("meridian")) && EnsureUds()) return true;
 
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -180,7 +186,20 @@ bool FOTGRoundScene::EnsureSky()
 	{
 		VC->SetLayerBottomAltitude(1.5f);
 		VC->SetLayerHeight(3.f);
+		// (the Simple (cartoon) quality: none - the clouds are most of what a sky costs; a clear blue sky)
+		if (bCartoon) VC->SetVisibility(false);
 	}
+	if (bCartoon)
+		if (UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(Sky, TEXT("SunLight")))
+		{
+			// (plain shadow maps, near only: no cloud shadows, distance field shadows or contact shadows)
+			Sun->bCastCloudShadows = false;
+			Sun->bUseRayTracedDistanceFieldShadows = false;
+			Sun->ContactShadowLength = 0.f;
+			Sun->DynamicShadowDistanceMovableLight = 8000.f;
+			Sun->DynamicShadowCascades = 2;
+			Sun->MarkRenderStateDirty();
+		}
 	UE_LOG(LogOTGSky, Display, TEXT("Sky: Meridian Sky at %.3f, %.3f (the level's sun %.1f lux, distance field shadows %d, sky light %.2f %s, fog %.3f)"),
 		Sky->Latitude, Sky->Longitude, OrigSun, bDfShadows ? 1 : 0, OrigSky, bRealTime ? TEXT("real time") : TEXT("captured"), OrigFog);
 	return true;
@@ -247,7 +266,7 @@ void FOTGRoundScene::ApplySky()
 
 	// ---- the light: the look's strengths on the level's, dimmed under cloud as before
 	Sky->SunIntensity = OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * FMath::Lerp(1.f, Cv(TEXT("OTG.Weather.SunOwn"), 0.4f), Dim);
-	Sky->SkyLightIntensity = OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * FMath::Lerp(1.f, 0.85f, Over);
+	Sky->SkyLightIntensity = OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * FMath::Lerp(1.f, 0.85f, Over) * (otg::prefs::Cartoon() ? 2.5f : 1.f);   // (the Simple (cartoon) quality: no Lumen - the sky light is all the shade has)
 	Sky->FogDensityRange.X = OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f) * CVarSkyFog.GetValueOnGameThread();
 	Sky->CloudySkyLightBoost = CVarSkyBoost.GetValueOnGameThread();
 	if (UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(Sky, TEXT("SunLight")))
@@ -269,7 +288,7 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	// look's grade stays, without our darkening for the weather on top)
 	if (Uds)
 	{
-		if (LookVolume) LookVolume->Settings.AutoExposureBias = Cv(TEXT("OTG.Look.Exposure"), -0.45f);
+		if (LookVolume) LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.45f) + ToonLift());
 		ApplyMist();
 		return;
 	}
@@ -291,7 +310,7 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	if (LookVolume)
 	{
 		const float Gloom = float(FMath::Clamp((Mm - 0.05) / 7.0, 0.0, 1.0));
-		LookVolume->Settings.AutoExposureBias = Cv(TEXT("OTG.Look.Exposure"), -0.45f) - (Mm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
+		LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.45f) + ToonLift()) - (Mm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
 	}
 	ApplyMist();   // (the ground mist: OTGMist.cpp)
 }

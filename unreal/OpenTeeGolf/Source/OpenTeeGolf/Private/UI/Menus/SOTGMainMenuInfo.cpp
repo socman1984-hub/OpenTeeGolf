@@ -174,7 +174,16 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			}, 14, !bCartoon && Level == i)];
 		// (the parts set to different levels - by Pick for this PC, or by hand: no one level, shown as such)
 		if (Level < 0) W->AddSlot().Padding(0, 0, 6, 6)[Button(TEXT("Custom (mixed)"), []() {}, 14, true)];
-		W->AddSlot().Padding(8, 0, 6, 6)[Button(TEXT("Pick for this PC"), [GS, Apply]() { GS->RunHardwareBenchmark(); GS->ApplyHardwareBenchmarkResults(); Apply(); }, 13)];
+		W->AddSlot().Padding(8, 0, 6, 6)[Button(TEXT("Pick for this PC"), [GS, Apply]() {
+			GS->RunHardwareBenchmark();
+			GS->ApplyHardwareBenchmarkResults();
+			// (a slow graphics card - Unreal's score under 25, where an average one is 100, and Low for
+			// everything: Simple (cartoon))
+			const float Gpu = GS->GetLastGPUBenchmarkResult();
+			otg::prefs::SetCartoon(Gpu > 0 && (Gpu < 25.f || GS->GetOverallScalabilityLevel() == 0));
+			UE_LOG(LogTemp, Display, TEXT("Pick for this PC: graphics card score %.0f, CPU %.0f: %s"), Gpu, GS->GetLastCPUBenchmarkResult(), otg::prefs::Cartoon() ? TEXT("Simple (cartoon)") : TEXT("as Unreal picked"));
+			Apply();
+		}, 13)];
 		Row2(TEXT("Graphics quality"), W);
 		if (Level < 0)
 			V->AddSlot().AutoHeight().Padding(0, 2)[Text(TEXT("Custom: shadows, effects, foliage and view distance are at different levels. Pick one above to set them all the same."), 12, Soft)];

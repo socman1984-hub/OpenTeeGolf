@@ -173,6 +173,13 @@ struct FOTGCourseTrees
 	void BuildTrees();
 	void BuildBoulders();
 	void BuildBushes();
+	// The Simple (cartoon) quality's trees, bushes and rocks (OTGCourseToon.cpp): plain shapes - a trunk
+	// and round blobs, stacked cones for conifers - from the ball's own trunks and crowns, each in one
+	// flat colour (M_Toon_Solid, its colour per instance)
+	void BuildToonTrees();
+	void BuildToonBushes();
+	TArray<FLinearColor> ToonRockColours(const TArray<FTransform>& Xfs);
+	UHierarchicalInstancedStaticMeshComponent* ToonShapes(class UStaticMesh* Shape, const TArray<FTransform>& Xfs, const TArray<FLinearColor>& Colours, int32 CullFrom, int32 CullTo, bool bShadow = true);
 	const FOTGTreeDesign& TreeDesign() const;
 	void SetTreeDesign(const FOTGTreeDesign& Design);
 	bool SaveTreeDesign(FString* Where = nullptr) const;

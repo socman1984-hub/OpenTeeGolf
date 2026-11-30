@@ -203,6 +203,8 @@ void FOTGCourseTrees::BuildTrees()
 		for (const FOTGCourseTrees::FTreeRec& R : TreeRecs) Place(R.Kind, R.X, R.Y, R.Z, R.H, 1.0, nullptr);
 		DrawnTrees.Reset();   // (no designing them one at a time: they aren't the ball's trees)
 	}
+	// (the Simple (cartoon) quality: plain shapes from the ball's trees - OTGCourseToon.cpp)
+	if (otg::prefs::Cartoon()) { BuildToonTrees(); return; }
 	int32 Standins = 0;
 	TSet<UStaticMesh*> Colourable;
 	for (auto& P : ByMesh)
@@ -332,7 +334,13 @@ void FOTGCourseTrees::BuildBoulders()
 		R.Kind = int32(FOTGTreeDesign::Hash01(E.X, E.Z, 13) * BoulderKinds) % BoulderKinds;
 		Put(R, E.Size, true, E.Model.IsEmpty() ? Design.RockModel : E.Model);
 	}
-	for (auto& P : ByMesh) { RockComps.Add(Course->Instances(P.Key, P.Value, BoulderCull[0], BoulderCull[1])); RockCount += P.Value.Num(); }
+	for (auto& P : ByMesh)
+	{
+		// (the Simple (cartoon) quality: each a flat grey - OTGCourseToon.cpp)
+		if (otg::prefs::Cartoon()) { if (UHierarchicalInstancedStaticMeshComponent* C = ToonShapes(P.Key, P.Value, ToonRockColours(P.Value), BoulderCull[0], BoulderCull[1])) RockComps.Add(C); }
+		else RockComps.Add(Course->Instances(P.Key, P.Value, BoulderCull[0], BoulderCull[1]));
+		RockCount += P.Value.Num();
+	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Boulders: %d"), RockCount);
 	// (and the bushes under the woods' trees: the woods are the trees' - BuildTrees made them just now)
 	BuildBushes();
@@ -468,6 +476,7 @@ void FOTGCourseTrees::BuildBushes()
 	// (seen as far as the trees, but their shadows only near: drawn out to 1.3 km with no shadow, and
 	// the shadows cast by a hidden copy out to BushCull - their shadows were most of their cost, and at
 	// 260 m they ended while the trees round them went on to the horizon, the woods thinning out bare)
+	if (otg::prefs::Cartoon()) { BuildToonBushes(); return; }   // (the Simple (cartoon) quality: blobs - OTGCourseToon.cpp)
 	const int32 FarCm = int32(FMath::Max(0.f, CVarBushFarM.GetValueOnGameThread()) * 100.f);
 	for (auto& P : ByMesh)
 	{
