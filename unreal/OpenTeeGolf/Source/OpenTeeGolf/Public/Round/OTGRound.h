@@ -95,6 +95,7 @@ public:
 	void SetBridgeTool(int32 Tool);
 	void EditBridge(const FString& Field, const FString& Value);
 	void AddBridgeAt(double AX, double AZ, double BX, double BZ);
+	void AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look);   // (testing: a wall along a pond's edge)
 	void EditPicked(const FString& Field, const FString& Value);   // (testing: OTG.Trees.Edit)   // (testing: the trees tab's click tool, 0 pick .. 3 take out)
 	// Where a line from the camera meets the course's ground (its own heights: no collision needed)
 	bool GroundAlongRay(const FVector& Origin, const FVector& Dir, FVector& Out) const;
@@ -183,6 +184,7 @@ private:
 	void AutoPutt();
 	void ShowPuttCircle();
 	void SetPuttCircleIn(bool bIn);
+	bool bPuttCircleIn = false;          // (the circle shown green: the ball inside it)
 	bool bAutoPuttDue = false;
 	void NextHole();
 	bool WaterDrop(otg::V3& Out) const;

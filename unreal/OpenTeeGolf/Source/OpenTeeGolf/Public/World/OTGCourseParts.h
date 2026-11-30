@@ -65,6 +65,14 @@ struct FOTGTurfLook
 // The ground: the heightmap as tiles of mesh made here (four levels of detail each), with the game's
 // ground material reading the course's photo, masks and mowing directions; the ponds' banks lifted
 // clear of the water and held where a creek leaves a pond
+// A wall at the water's edge, as the runtime course has it (FOTGCourseGround::PlanWaterWalls, ApplyWalls)
+struct FOTGWaterWall
+{
+	TArray<FVector> Pts; TArray<FVector2D> In; double Level = 0;   // (land cm, z the top; In: inland; Level: the water's, cm)
+	FString Look = TEXT("stone");                                   // (stone, wood, none)
+	int32 Auto = -1, Added = -1, Edit = -1;                          // (which found wall; which added; its edit)
+};
+
 struct FOTGCourseGround
 {
 	AOTGRuntimeCourse* Course = nullptr;
@@ -75,6 +83,18 @@ struct FOTGCourseGround
 	void LiftPondBanks();
 	void SettleWater();
 	void HoldPonds();
+	// The walls at the water's edge (FOTGBridgeDesign::Walls): where a green, collar or tee comes within 7 m of
+	// a pond, or a fairway within 1.5 m - found along each pond's outline, their tops at the turf's height,
+	// and the ground behind them raised to it (Water.Walls; drawn by AOTGRuntimeCourse::BuildBridges)
+	void PlanWaterWalls();
+	// (the walls as the bridge design has them now - the found ones, edited, and the added - the ground
+	// shaped round them, its tiles there drawn again if bRedraw)
+	void ApplyWalls(bool bRedraw);
+	bool WallAlong(int32 Pond, int32 First, int32 Count, FOTGWaterWall& Out) const;
+	bool WallBetween(const FVector2D& A, const FVector2D& B, FOTGWaterWall& Out) const;   // (land cm)
+	double CourseCmAt(double X, double Y) const;   // (the course's own ground before the walls, cm, at land cm)
+	TArray<uint16> HeightsBeforeWalls, DataHeightsBeforeWalls;   // (the drawn ground's and the ball's, before any wall)
+	TMap<int32, TObjectPtr<UStaticMeshComponent>> TileAt;        // (each drawn tile by its number: Tiles holds them)
 	double GroundAt(double X, double Y) const;
 	// (the ground's tiles near the course - its surfaces or trees in them or the next ones - drawn;
 	// the rest left out, the land round it showing there: PlanGroundTiles. Empty: all drawn)
@@ -132,6 +152,10 @@ struct FOTGCourseWater
 	TArray<double> PondLevels;   // (each lake's water level, cm, in water_bodies.json's order: LiftPondBanks)
 	struct FCreek { TArray<FVector> Pts; TArray<double> W; bool bLink = false; };   // (bLink: laid between two ponds, PlanCreeks - the stream mask drawn for it, RedrawPondMasks)
 	TArray<FCreek> Creeks;
+	using FWall = FOTGWaterWall;
+	TArray<FWall> Walls;          // (as they stand: ApplyWalls)
+	TArray<FWall> AutoWalls;      // (found on the course: PlanWaterWalls)
+	TArray<TArray<FVector2D>> PondEdge, PondEdgeIn;   // (each pond's edge every 30 cm, land cm, and the way inland there)
 	bool bCreeksPlanned = false;
 	double TidewrightCheckAt = 0;
 	// (the sea's level, metres in the export's frame: BuildSea. bSea false: no sea)

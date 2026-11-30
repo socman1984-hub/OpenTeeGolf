@@ -192,6 +192,10 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 4) R->AddBridgeAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]));
 		}));
+	FAutoConsoleCommandWithWorldAndArgs WallAddCmd(TEXT("OTG.Bridges.Wall"), TEXT("OTG.Bridges.Wall <x> <z> <x> <z> [stone|wood]: (testing) a wall along a pond's edge between two points (course metres), as two clicks would make it"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 4) R->AddWallAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]), A.Num() > 4 ? A[4] : FString(TEXT("stone")));
+		}));
 	FAutoConsoleCommandWithWorldAndArgs BridgeShowCmd(TEXT("OTG.Bridges.Show"), TEXT("OTG.Bridges.Show [which, 1..; last] [distance m] [height m] [yaw]: (testing) the free view looking at a bridge, from its side"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			AOTGRuntimeCourse* C = CourseOf(W);

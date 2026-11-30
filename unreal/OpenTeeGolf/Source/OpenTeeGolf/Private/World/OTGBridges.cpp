@@ -345,6 +345,29 @@ FOTGBridgeDesign FOTGBridgeDesign::Load(const FString& Dir)
 	FString Text;
 	TSharedPtr<FJsonObject> J;
 	if (Dir.IsEmpty() || !FFileHelper::LoadFileToString(Text, *FPaths::Combine(Dir, File)) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid()) return D;
+	FString Walls;
+	if (J->TryGetStringField(TEXT("walls"), Walls) && WallLooks().Contains(Walls)) D.Walls = Walls;
+	const TArray<TSharedPtr<FJsonValue>>* WL = nullptr;
+	if (J->TryGetArrayField(TEXT("wallEdits"), WL))
+		for (const TSharedPtr<FJsonValue>& V : *WL)
+			if (const TSharedPtr<FJsonObject> O = V->AsObject())
+			{
+				FOTGWallEdit E;
+				E.X = O->GetNumberField(TEXT("x")); E.Z = O->GetNumberField(TEXT("z"));
+				O->TryGetBoolField(TEXT("removed"), E.bRemoved);
+				if (O->TryGetStringField(TEXT("look"), E.Look) && E.Look != TEXT("stone") && E.Look != TEXT("wood")) E.Look.Empty();
+				D.WallEdits.Add(E);
+			}
+	if (J->TryGetArrayField(TEXT("wallsAdded"), WL))
+		for (const TSharedPtr<FJsonValue>& V : *WL)
+			if (const TSharedPtr<FJsonObject> O = V->AsObject())
+			{
+				FOTGAddedWall A;
+				A.AX = O->GetNumberField(TEXT("ax")); A.AZ = O->GetNumberField(TEXT("az"));
+				A.BX = O->GetNumberField(TEXT("bx")); A.BZ = O->GetNumberField(TEXT("bz"));
+				if (O->TryGetStringField(TEXT("look"), A.Look) && A.Look != TEXT("stone") && A.Look != TEXT("wood")) A.Look = TEXT("stone");
+				D.AddedWalls.Add(A);
+			}
 	const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
 	if (J->TryGetArrayField(TEXT("bridges"), L))
 		for (const TSharedPtr<FJsonValue>& V : *L)
@@ -359,9 +382,32 @@ bool FOTGBridgeDesign::Save(const FString& Dir) const
 {
 	if (Dir.IsEmpty()) return false;
 	const FString Path = FPaths::Combine(Dir, File);
-	if (!Bridges.Num()) return !IFileManager::Get().FileExists(*Path) || IFileManager::Get().Delete(*Path);
+	if (!Bridges.Num() && Walls == TEXT("stone") && !WallEdits.Num() && !AddedWalls.Num()) return !IFileManager::Get().FileExists(*Path) || IFileManager::Get().Delete(*Path);
 	const TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
 	J->SetNumberField(TEXT("version"), 1);
+	J->SetStringField(TEXT("walls"), Walls);
+	{
+		TArray<TSharedPtr<FJsonValue>> WL;
+		for (const FOTGWallEdit& E : WallEdits)
+		{
+			const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+			O->SetNumberField(TEXT("x"), E.X); O->SetNumberField(TEXT("z"), E.Z);
+			if (E.bRemoved) O->SetBoolField(TEXT("removed"), true);
+			if (!E.Look.IsEmpty()) O->SetStringField(TEXT("look"), E.Look);
+			WL.Add(MakeShared<FJsonValueObject>(O));
+		}
+		if (WL.Num()) J->SetArrayField(TEXT("wallEdits"), WL);
+		WL.Reset();
+		for (const FOTGAddedWall& A : AddedWalls)
+		{
+			const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+			O->SetNumberField(TEXT("ax"), A.AX); O->SetNumberField(TEXT("az"), A.AZ);
+			O->SetNumberField(TEXT("bx"), A.BX); O->SetNumberField(TEXT("bz"), A.BZ);
+			O->SetStringField(TEXT("look"), A.Look);
+			WL.Add(MakeShared<FJsonValueObject>(O));
+		}
+		if (WL.Num()) J->SetArrayField(TEXT("wallsAdded"), WL);
+	}
 	TArray<TSharedPtr<FJsonValue>> L;
 	for (const FOTGBridge& B : Bridges) L.Add(MakeShared<FJsonValueObject>(B.ToJson()));
 	J->SetArrayField(TEXT("bridges"), L);
@@ -369,6 +415,106 @@ bool FOTGBridgeDesign::Save(const FString& Dir) const
 	const TSharedRef<TJsonWriter<>> Wr = TJsonWriterFactory<>::Create(&Out);
 	FJsonSerializer::Serialize(J, Wr);
 	return FFileHelper::SaveStringToFile(Out, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+bool FOTGBridgeDesign::SameWalls(const FOTGBridgeDesign& O) const
+{
+	if (Walls != O.Walls || WallEdits.Num() != O.WallEdits.Num() || AddedWalls.Num() != O.AddedWalls.Num()) return false;
+	for (int32 i = 0; i < WallEdits.Num(); i++)
+	{
+		const FOTGWallEdit& A = WallEdits[i], & B = O.WallEdits[i];
+		if (A.X != B.X || A.Z != B.Z || A.bRemoved != B.bRemoved || A.Look != B.Look) return false;
+	}
+	for (int32 i = 0; i < AddedWalls.Num(); i++)
+	{
+		const FOTGAddedWall& A = AddedWalls[i], & B = O.AddedWalls[i];
+		if (A.AX != B.AX || A.AZ != B.AZ || A.BX != B.BX || A.BZ != B.BZ || A.Look != B.Look) return false;
+	}
+	return true;
+}
+
+const TArray<FString>& FOTGBridgeDesign::WallLooks()
+{
+	static const TArray<FString> L = { TEXT("stone"), TEXT("wood"), TEXT("none") };
+	return L;
+}
+
+FString FOTGBridgeDesign::WallLabel(const FString& Look)
+{
+	if (Look == TEXT("wood")) return TEXT("Wood");
+	if (Look == TEXT("none")) return TEXT("None (natural banks)");
+	return TEXT("Stone");
+}
+
+// A wall along the water's edge (see OTGBridges.h): Line its top's line, the level's cm (z the top),
+// In each point's way inland (level, unit), Bottom the foot's height (under the water). Its face stands
+// half a metre out into the water and its top reaches back over the bank behind it, covering the
+// ground's last slope down to the water (the ground's drawn a sample a metre: a strip of sloping turf
+// showed in front of a thin wall). Wood: boards from the foot to the top, posts every 2.4 m, a cap
+// board over them; stone (where the game has no rock meshes): blocks in courses, each its own shade
+void otg::WaterWallMesh(FMeshDescription& MD, const TArray<FVector>& Line, const TArray<FVector>& In, double Bottom, const FVector& Origin, bool bWood)
+{
+	if (Line.Num() < 2 || In.Num() != Line.Num()) return;
+	FBoxWriter W(MD);
+	const FLinearColor Wood(0.16f, 0.1f, 0.055f), Post(0.1f, 0.065f, 0.035f), Stone(0.36f, 0.34f, 0.31f);
+	const double Face = 45.0;   // cm out into the water from the line
+	// (a piece of wall between two of the line's points: a box from Off0 to Off1 across it - out into the
+	// water negative - and from Z0 to Z1, its ends a little past the points so the pieces meet on a curve)
+	auto Piece = [&](int32 a, int32 b, double Off0, double Off1, double Z0a, double Z1a, double Z0b, double Z1b, const FLinearColor& Col, double Over = 2.0) {
+		const FVector A = Line[a], B = Line[b];
+		const FVector D = (B - A).GetSafeNormal2D() * Over;
+		const FVector Ia = In[a], Ib = In[b];
+		const FVector A0 = FVector(A.X, A.Y, 0) - D, B0 = FVector(B.X, B.Y, 0) + D;
+		const FVector C[8] = {
+			A0 + Ia * Off0 + FVector(0, 0, Z0a), A0 + Ia * Off0 + FVector(0, 0, Z1a), A0 + Ia * Off1 + FVector(0, 0, Z1a), A0 + Ia * Off1 + FVector(0, 0, Z0a),
+			B0 + Ib * Off0 + FVector(0, 0, Z0b), B0 + Ib * Off0 + FVector(0, 0, Z1b), B0 + Ib * Off1 + FVector(0, 0, Z1b), B0 + Ib * Off1 + FVector(0, 0, Z0b) };
+		FVector Cs[8];
+		for (int32 k = 0; k < 8; k++) Cs[k] = C[k] - Origin;
+		W.Box(Cs, Col);
+	};
+	if (bWood)
+	{
+		double Run = 0;
+		for (int32 i = 0; i + 1 < Line.Num(); i++)
+		{
+			const double Za = Line[i].Z, Zb = Line[i + 1].Z;
+			// the boards, standing: each piece of the line its own board's shade
+			Piece(i, i + 1, -Face, -Face + 9, Bottom, Za - 4, Bottom, Zb - 4, Shade(Wood, 0.8 + 0.35 * Hash01(Line[i].X, Line[i].Y, 3)), 1.0);
+			// the cap board over them, back over the bank
+			Piece(i, i + 1, -Face - 4, 25, Za - 6, Za + 3, Zb - 6, Zb + 3, Shade(Wood, 1.05), 2.0);
+			// a post every 2.4 m, in front of the boards
+			const double Len = FVector::Dist2D(Line[i], Line[i + 1]);
+			if (FMath::FloorToInt((Run + Len) / 240.0) != FMath::FloorToInt(Run / 240.0))
+			{
+				const FVector P = Line[i], Ia = In[i];
+				const FVector T = (Line[i + 1] - Line[i]).GetSafeNormal2D();
+				FVector C[8];
+				const double H0 = Bottom, H1 = P.Z + 6;
+				const FVector Base = FVector(P.X, P.Y, 0) - Ia * (Face + 14);
+				const FVector S[4] = { -T * 7 - Ia * 7, -T * 7 + Ia * 7, T * 7 + Ia * 7, T * 7 - Ia * 7 };
+				// (its foot's four corners round, then its top's the same way round: the box's two ends)
+				for (int32 k = 0; k < 4; k++) { C[k] = Base + S[k] + FVector(0, 0, H0) - Origin; C[k + 4] = Base + S[k] + FVector(0, 0, H1) - Origin; }
+				W.Box(C, Post);
+			}
+			Run += Len;
+		}
+		return;
+	}
+	// stone blocks: courses 30 cm high from the foot up, each block about 55 cm along, staggered, the
+	// wall leaning back a little as it rises; the top course flatter, reaching back over the bank
+	for (int32 i = 0; i + 1 < Line.Num(); i++)
+	{
+		const double Za = Line[i].Z, Zb = Line[i + 1].Z;
+		const double Top = FMath::Min(Za, Zb);
+		int32 Row = 0;
+		for (double Z0 = Bottom; Z0 < Top - 1; Z0 += 30, Row++)
+		{
+			const double Z1 = FMath::Min(Z0 + 30, Top + 4);
+			const double Back = Row * 3.0;
+			const bool bCap = Z1 >= Top;
+			Piece(i, i + 1, -Face + Back + (bCap ? -3 : 0), bCap ? 30.0 : -Face + Back + 70, Z0, Z1, Z0, Z1, Shade(Stone, 0.72 + 0.5 * Hash01(Line[i].X + Row, Line[i].Y, 7)), 0.0);
+		}
+	}
 }
 
 int32 FOTGBridgeDesign::At(double X, double Z, double* OutTop) const

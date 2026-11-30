@@ -139,6 +139,12 @@ public:
 
 	// The course's bridges, as its course designer left them (bridges.json; changed live by it)
 	FOTGBridgeDesign Bridges;
+	// The walls at the water's edge as the ball meets them (course metres: x east, z north; Top and
+	// Bottom up): each point on the line the wall's face stands in front of, the way inland there. Found
+	// by the runtime course (FOTGCourseGround::PlanWaterWalls), which also raises the ground behind them
+	// in Heights so the ball rolls off the turf over the top
+	struct FWaterWall { TArray<FVector2D> Pts, In; TArray<double> Top; double Bottom = 0; };
+	TArray<FWaterWall> WaterWalls;
 
 	// The course's trees and rocks as its tree designer left them (trees_design.json; changed live by
 	// the designer), and the trees as they stand with it: each play tree (Trees, the same order as

@@ -564,6 +564,11 @@ void AOTGRound::AddBridgeAt(double AX, double AZ, double BX, double BZ)
 	if (Hud && Hud->Designer()) Hud->Designer()->BridgeTab()->AddAt(AX, AZ, BX, BZ);
 }
 
+void AOTGRound::AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look)
+{
+	if (Hud && Hud->Designer()) Hud->Designer()->BridgeTab()->AddWallAt(AX, AZ, BX, BZ, Look);
+}
+
 void AOTGRound::WeatherChanged()
 {
 	Changing.WxBlend = 1.f;   // (the player's change: any change under way stops)

@@ -52,9 +52,35 @@ struct FOTGBridge
 	static bool FromJson(const TSharedPtr<class FJsonObject>& O, FOTGBridge& Out);
 };
 
+// A wall the course found, changed in the designer: a point on it (course metres) - taken out, or its
+// own look (stone, wood; empty: the course's)
+struct FOTGWallEdit
+{
+	double X = 0, Z = 0;
+	bool bRemoved = false;
+	FString Look;
+};
+
+// A wall added in the designer: along a pond's edge from the point nearest A to the one nearest B
+// (course metres), the shorter way round
+struct FOTGAddedWall
+{
+	double AX = 0, AZ = 0, BX = 0, BZ = 0;
+	FString Look = TEXT("stone");
+};
+
 struct OPENTEEGOLF_API FOTGBridgeDesign
 {
 	TArray<FOTGBridge> Bridges;
+	TArray<FOTGWallEdit> WallEdits;
+	TArray<FOTGAddedWall> AddedWalls;
+	// (the walls' part the same: the found walls' look, their edits and the added ones)
+	bool SameWalls(const FOTGBridgeDesign& O) const;
+	// The walls at the water's edge where a green, tee or fairway comes right up to a pond (found by the
+	// runtime course: FOTGCourseGround::PlanWaterWalls): stone (the default), wood or none
+	FString Walls = TEXT("stone");
+	static const TArray<FString>& WallLooks();
+	static FString WallLabel(const FString& Look);
 	static FOTGBridgeDesign Load(const FString& Dir);
 	bool Save(const FString& Dir) const;   // (none: the file goes)
 	// The bridge whose deck is over (X, Z) and the highest there, if any (-1)
@@ -65,4 +91,7 @@ namespace otg
 {
 	// A marker post (the level's cm, from Base up Height cm, gold): where a bridge's first end is
 	OPENTEEGOLF_API void BridgeMarkerMesh(FMeshDescription& MD, double HeightCm);
+	// A wall at the water's edge (FOTGBridgeDesign::Walls): Line its top's line (the level's cm, z the
+	// top), In each point's way inland, Bottom its foot's height; relative to Origin. Wood, or stone blocks
+	OPENTEEGOLF_API void WaterWallMesh(FMeshDescription& MD, const TArray<FVector>& Line, const TArray<FVector>& In, double Bottom, const FVector& Origin, bool bWood);
 }

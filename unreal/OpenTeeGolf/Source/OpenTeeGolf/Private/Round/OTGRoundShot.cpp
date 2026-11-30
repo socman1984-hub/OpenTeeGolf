@@ -509,9 +509,10 @@ void AOTGRound::ShowPuttCircle()
 	SetPuttCircleIn(false);
 }
 
-// The circle's colour: white, or bright green with the ball stopped inside it (a one-putt)
+// The circle's colour: white, or bright green with the ball inside it (as it rolls, and stopped: a one-putt)
 void AOTGRound::SetPuttCircleIn(bool bIn)
 {
+	bPuttCircleIn = bIn;
 	if (!PuttCircle) return;
 	if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(PuttCircle->GetMaterial(0)))
 		M->SetVectorParameterValue(TEXT("Color"), bIn ? FLinearColor(0.15f, 1.f, 0.25f) : FLinearColor(0.9f, 0.9f, 0.9f));

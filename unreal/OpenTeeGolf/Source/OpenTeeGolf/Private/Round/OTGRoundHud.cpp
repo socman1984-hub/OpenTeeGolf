@@ -134,11 +134,33 @@ void FOTGRoundHud::UpdateWindBox()
 		Round->Hud->Wind()->Set(0, true, TEXT("Calm"), Line2);
 		return;
 	}
+	// (how it plays: against the aim; the arrow: against the way you're looking, so it stays true in the
+	// free view and as the camera turns - FollowViewForWind)
 	const double BlowRel = FromDeg + 180 - FMath::RadiansToDegrees(Round->Heading);
+	WindDrawnFor = ViewHeading();
+	const double ArrowRel = FromDeg + 180 - FMath::RadiansToDegrees(WindDrawnFor);
 	const double Along = FMath::Cos(FMath::DegreesToRadians(BlowRel));
 	const FString Feel = FMath::Abs(Along) < 0.4 ? TEXT("cross") : Along > 0 ? TEXT("helping") : TEXT("into you");
 	const FString Gust = Round->Weather.GustMph > Round->Weather.WindMph + 3 ? FString::Printf(TEXT(", gusts %d"), FMath::RoundToInt(otg::units::SpeedValue(Round->Weather.GustMph))) : FString();
-	Round->Hud->Wind()->Set(BlowRel, false, FString::Printf(TEXT("%s%s  ·  %s"), *otg::units::Speed(Round->Weather.WindMph), *Gust, *Feel), Line2);
+	Round->Hud->Wind()->Set(ArrowRel, false, FString::Printf(TEXT("%s%s  ·  %s"), *otg::units::Speed(Round->Weather.WindMph), *Gust, *Feel), Line2);
+}
+
+double FOTGRoundHud::ViewHeading() const
+{
+	// (the level's X is the course's east, its Y the course's south)
+	if (const APlayerController* PC = Round->GetWorld() ? Round->GetWorld()->GetFirstPlayerController() : nullptr)
+		if (PC->PlayerCameraManager)
+		{
+			const FVector F = PC->PlayerCameraManager->GetCameraRotation().Vector();
+			if (FMath::Abs(F.X) + FMath::Abs(F.Y) > 1e-3) return FMath::Atan2(F.X, -F.Y);
+		}
+	return Round->Heading;
+}
+
+void FOTGRoundHud::FollowViewForWind()
+{
+	if (!Round->Hud || !Round->Hud->Wind()) return;
+	if (FMath::Abs(FMath::RadiansToDegrees(FMath::FindDeltaAngleRadians(ViewHeading(), WindDrawnFor))) > 1.0) UpdateWindBox();
 }
 
 void FOTGRoundHud::UpdateHudInfo()

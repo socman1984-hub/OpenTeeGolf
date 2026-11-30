@@ -702,6 +702,7 @@ void AOTGRound::Tick(float Dt)
 	RoundTime += Dt;
 	HudView.UpdatePinTag();
 	HudView.UpdateBallTag();
+	HudView.FollowViewForWind();
 	for (int32 i = 0; i < ExecAt.Num();)
 	{
 		if (RoundTime < ExecAt[i].Key) { i++; continue; }
@@ -753,6 +754,13 @@ void AOTGRound::Tick(float Dt)
 			else BlendT0 = -1;
 		}
 		PlaceBall(P);
+		// (auto-putt: the circle green the moment the ball rolls inside it, white again if it rolls out -
+		// on the ground only, not a ball flying over it)
+		if (AutoPutting() && PuttCircle && PuttCircle->IsVisible())
+		{
+			const bool bIn = Dist(P, Pin()) <= AutoPuttRadiusM() && P.y - OnGround(P.x, P.z).y < 0.1;
+			if (bIn != bPuttCircleIn) { bPuttCircleIn = bIn; SetPuttCircleIn(bIn); }
+		}
 		UpdateTracer(N, World(P));
 		if (Res.hasCarryPoint && AnimT >= Res.carryPoint.t && !bCarryShown)
 		{
@@ -992,13 +1000,33 @@ void AOTGRound::BuildCollider()
 			Solids.push_back(O);
 		}
 	}
+	// the walls at the water's edge (PlanWaterWalls), a piece a metre or so long each: from their face
+	// half a metre out in the water to 10 cm short of the turf behind, from under the water to a few cm
+	// under the turf's top - a ball rolling across the turf goes over and in, one coming from the water
+	// or flying in low hits the wall and bounces off
+	if (Data->Bridges.Walls != TEXT("none"))
+		for (const UOTGCourseData::FWaterWall& W : Data->WaterWalls)
+			for (int32 k = 0; k + 1 < W.Pts.Num(); k += 3)
+			{
+				const int32 e = FMath::Min(k + 3, W.Pts.Num() - 1);
+				const FVector2D Quad[4] = { W.Pts[k] - W.In[k] * 0.5, W.Pts[e] - W.In[e] * 0.5, W.Pts[e] - W.In[e] * 0.1, W.Pts[k] - W.In[k] * 0.1 };
+				double Low = 1e300;
+				for (const FVector2D& Q : Quad) Low = FMath::Min(Low, Course.GroundAt(Q.X, Q.Y));
+				const double Top = FMath::Min(W.Top[k], W.Top[e]) - 0.08;
+				if (Low > 1e299 || Top <= Low) continue;
+				otg::Solid O;
+				O.h = Top - Low + 0.5;   // (the collider stands it from half a metre under the lowest ground beneath it)
+				O.kind = "rail";
+				for (const FVector2D& Q : Quad) O.pts.emplace_back(Q.X, Q.Y);
+				Solids.push_back(O);
+			}
 	Collider.Build(Course, Trees.all, Solids);
 }
 
 void AOTGRound::RefreshBridges()
 {
 	if (!Data) return;
-	Data->FillBridges(Course);
+	Data->FillPlayCourse(Course);   // (the decks, and the ground: walls at the water's edge reshape it)
 	BuildCollider();
 	UE_LOG(LogOTGRound, Display, TEXT("The ball's bridges: %d (%d things to hit)"), Data->Bridges.Bridges.Num(), int32(Collider.Count()));
 	for (const FOTGBridge& B : Data->Bridges.Bridges)

@@ -122,7 +122,7 @@ namespace otg
 		// their own; none set: every kind everywhere its surface is
 		void SetBiomeMap(TArray<uint8> Map, int32 Size);
 		// The heights the ground is drawn with (the ponds' banks lifted): the blades stand on them
-		void SetDrawnHeights(const TArray<uint16>& Heights) { DrawnHeights = Heights; }
+		void SetDrawnHeights(const TArray<uint16>& Heights, bool bRegrow = false) { DrawnHeights = Heights; if (bRegrow) Clear(); }   // (bRegrow: grown again on them - the ground reshaped)
 		// The course's bridges (as the bridge designer has them): nothing grows under them, ends and all
 		// (grown again round them at once when they change)
 		void SetBridges(const FOTGBridgeDesign& Design);

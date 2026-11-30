@@ -202,6 +202,28 @@ void AOTGRound::CastTest()
 		const double G = Course.HeightAt(Near->x, Near->z);
 		Report(TEXT("trunk"), otg::V3{ Near->x - 5, G + 1, Near->z }, otg::V3{ Near->x + 5, G + 1, Near->z });
 	}
+	// at the nearest wall at the water's edge: from 3 m out over the water, level, halfway up its face; and
+	// along the turf behind it, out over its top (a rolling ball's centre: 3 cm up)
+	{
+		const UOTGCourseData::FWaterWall* NW = nullptr;
+		int32 NK = 0;
+		double WB = 1e18;
+		for (const UOTGCourseData::FWaterWall& W : Data->WaterWalls)
+			for (int32 k = 0; k < W.Pts.Num(); k++)
+			{
+				const double DD = (W.Pts[k] - FVector2D(P.x, P.z)).SizeSquared();
+				if (DD < WB) { WB = DD; NW = &W; NK = k; }
+			}
+		if (NW)
+		{
+			const FVector2D At = NW->Pts[NK], In = NW->In[NK];
+			const double Mid = (NW->Top[NK] + NW->Bottom) / 2 + 0.2;
+			Report(TEXT("wall from the water"), otg::V3{ At.X - In.X * 3, Mid, At.Y - In.Y * 3 }, otg::V3{ At.X + In.X * 1, Mid, At.Y + In.Y * 1 });
+			const double Turf = Course.HeightAt(At.X + In.X * 1.5, At.Y + In.Y * 1.5) + 0.03;
+			Report(TEXT("over the wall from the turf"), otg::V3{ At.X + In.X * 1.5, Turf, At.Y + In.Y * 1.5 }, otg::V3{ At.X - In.X * 1.5, Turf, At.Y - In.Y * 1.5 });
+		}
+		else UE_LOG(LogOTGRound, Display, TEXT("CastTest: no walls at the water's edge"));
+	}
 	// straight down onto the ground at the ball
 	Report(TEXT("ground"), otg::V3{ Ball.x, Ball.y + 10, Ball.z }, otg::V3{ Ball.x, Ball.y - 10, Ball.z });
 	UE_LOG(LogOTGRound, Display, TEXT("CastTest: ground at the ball %.3f"), Course.HeightAt(Ball.x, Ball.z));

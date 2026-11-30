@@ -30,6 +30,16 @@ class UMaterialInterface;
 class UStaticMesh;
 class UTexture2D;
 
+// A wall at the water's edge, as the designer shows it (AOTGRuntimeCourse::WaterWallInfo)
+struct FOTGWallInfo
+{
+	int32 Added = -1;        // (added in the designer: its number; -1 found on the course)
+	int32 Edit = -1;         // (a found one's edit, if any)
+	FString Look;            // (as it stands: stone, wood)
+	double LengthM = 0;
+	FVector2D Mid;           // (course metres: a point halfway along it)
+};
+
 UCLASS()
 class OPENTEEGOLF_API AOTGRuntimeCourse : public AActor
 {
@@ -38,6 +48,7 @@ class OPENTEEGOLF_API AOTGRuntimeCourse : public AActor
 public:
 	// (the highest water surface over a point, world cm, or a huge negative: none - OTGWater.cpp)
 	double WaterTopAt(const FVector& P) const { return Water.WaterTopAt(P); }
+	int32 WaterWallCount() const { return Water.Walls.Num(); }   // (the walls found at the water's edge: PlanWaterWalls)
 	// (the same, but only where the water stands over the ground there - not a still pond's sheet
 	// running on under its banks: where rain's rings go)
 	double OpenWaterAt(const FVector& P) const { return Water.OpenWaterAt(P); }
@@ -122,6 +133,14 @@ public:
 	bool SaveBridges(FString* Where = nullptr) const;
 	FOTGBridgeDesign SavedBridges() const;
 	int32 PickBridge(const FVector& Origin, const FVector& Dir, double MaxT) const;
+	// The walls at the water's edge (OTGCourseGround.cpp PlanWaterWalls, ApplyWalls): the one nearest a
+	// point on the ground (the level's cm; -1 none within 3 m), about one, the one standing now that's an
+	// added one (Added) or the found one near Mid (course metres), and whether two points (course metres)
+	// are on the same pond's edge to put a wall between
+	int32 PickWaterWall(const FVector& At) const;
+	bool WaterWallInfo(int32 I, struct FOTGWallInfo& Out) const;
+	int32 FindWaterWall(int32 Added, const FVector2D& Mid) const;
+	bool CanWallBetween(const FVector2D& A, const FVector2D& B) const;
 	void MarkPoints(const TArray<FVector>& Points);
 	double GroundHeightAt(double X, double Z) const;   // (course metres: the ground's height there, metres)
 	FVector CourseToWorldAt(double X, double Y, double Z) const;   // (course metres to the level's cm)
@@ -156,8 +175,10 @@ private:
 
 	void LoadPictures();
 	void BuildBridges();
+	void BuildWaterWalls();   // (the walls at the water's edge, as Water.Walls found them and the bridge design has them: stone, wood or none)
 	void UpdateMarkPoints();
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> BridgeMeshes;
+	UPROPERTY() TArray<TObjectPtr<UActorComponent>> WallParts;
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> PointMarks;
 	UPROPERTY() TObjectPtr<class UStaticMesh> PointMarkMesh;
 	double PointMarksAt = 0;   // (when last asked for)

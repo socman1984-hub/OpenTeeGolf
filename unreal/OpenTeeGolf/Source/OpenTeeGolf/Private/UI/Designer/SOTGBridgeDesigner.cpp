@@ -49,7 +49,7 @@ void SOTGBridgeDesigner::Open(AOTGRuntimeCourse* InCourse)
 
 void SOTGBridgeDesigner::SetTool(int32 InTool)
 {
-	Tool = FMath::Clamp(InTool, 0, 1);
+	Tool = FMath::Clamp(InTool, 0, 2);
 	bFirst = false;
 	Rebuild();
 }
@@ -114,16 +114,64 @@ bool SOTGBridgeDesigner::WorldClick(const FVector& Origin, const FVector& Dir, b
 		if (bNew && I != Sel && Edit.Bridges.IsValidIndex(Sel)) { Edit.Bridges.RemoveAt(Sel); Apply(); }   // (one not built: let go)
 		bNew = false;
 		Sel = Edit.Bridges.IsValidIndex(I) ? I : -1;
-		Status = Sel >= 0 ? FString() : FString(TEXT("Nothing there: click a bridge"));
+		// (no bridge there: a wall at the water's edge near where the ground was clicked)
+		bWallPicked = false;
+		if (Sel < 0 && bGround) PickWallNumber(Course->PickWaterWall(Ground));
+		Status = Sel >= 0 || bWallPicked ? FString() : FString(TEXT("Nothing there: click a bridge, or a wall at the water's edge"));
 		Rebuild();
 		return true;
 	}
 	if (!bGround) return true;
 	const FVector2D At = Course->CourseXZ(Ground);
+	if (Tool == 2)
+	{
+		// a wall: one end on a pond's edge, then the other; it follows the edge between them
+		if (!bFirst) { bFirst = true; FirstX = At.X; FirstZ = At.Y; bWallPicked = false; Sel = -1; Status = TEXT("One end set: now click where the wall ends, along the same pond's edge"); }
+		else AddWallAt(FirstX, FirstZ, At.X, At.Y, NewWallLook);
+		Rebuild();
+		return true;
+	}
 	if (!bFirst) Begin(At.X, At.Y);
 	else Finish(At.X, At.Y);
 	Rebuild();
 	return true;
+}
+
+void SOTGBridgeDesigner::AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look)
+{
+	bFirst = false;
+	if (!Course.IsValid()) return;
+	if (!Course->CanWallBetween(FVector2D(AX, AZ), FVector2D(BX, BZ)))
+	{
+		Status = TEXT("No wall there: click both ends on the same pond's edge (within 15 m of the water), apart from each other");
+		Rebuild();
+		return;
+	}
+	FOTGAddedWall W;
+	W.AX = AX; W.AZ = AZ; W.BX = BX; W.BZ = BZ;
+	W.Look = Look == TEXT("wood") ? TEXT("wood") : TEXT("stone");
+	Edit.AddedWalls.Add(W);
+	Apply();
+	Tool = 0;
+	PickWallNumber(Course->FindWaterWall(Edit.AddedWalls.Num() - 1, FVector2D::ZeroVector));
+	Status = TEXT("Wall added (not saved yet)");
+	UE_LOG(LogTemp, Display, TEXT("Wall added from %.1f %.1f to %.1f %.1f (course m), %s"), AX, AZ, BX, BZ, *W.Look);
+	Rebuild();
+}
+
+void SOTGBridgeDesigner::PickWallNumber(int32 I)
+{
+	FOTGWallInfo Info;
+	bWallPicked = Course.IsValid() && Course->WaterWallInfo(I, Info);
+	if (!bWallPicked) return;
+	SelWallAdded = Info.Added;
+	SelWallMid = Info.Mid;
+	Sel = -1;
+}
+
+int32 SOTGBridgeDesigner::PickedWall() const
+{
+	return bWallPicked && Course.IsValid() ? Course->FindWaterWall(SelWallAdded, SelWallMid) : -1;
 }
 
 void SOTGBridgeDesigner::EditPicked(const FString& Field, const FString& Value)
@@ -235,6 +283,60 @@ TSharedRef<SWidget> SOTGBridgeDesigner::PickPanel()
 	return V;
 }
 
+// The picked wall at the water's edge: how long, found or added, what it's made of (a found one: as the
+// course's found walls, or its own), taken out, or (a found one) back as it was
+TSharedRef<SWidget> SOTGBridgeDesigner::WallPanel()
+{
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	FOTGWallInfo Info;
+	if (!Course.IsValid() || !Course->WaterWallInfo(PickedWall(), Info)) return V;
+	const bool bAdded = Info.Added >= 0 && Edit.AddedWalls.IsValidIndex(Info.Added);
+	V->AddSlot().AutoHeight().Padding(0, 8, 0, 2)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[Text(bAdded ? TEXT("A wall you added") : TEXT("A wall the course found"), 15, Gold, "Bold")]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(8, 0, 0, 2)[Text(FString::Printf(TEXT("%d m along the water's edge"), FMath::RoundToInt(Info.LengthM)), 12, Soft)]
+	];
+	// (a found one's edit: the one it has, or a new one at its middle)
+	auto EditOf = [this, Info]() -> FOTGWallEdit& {
+		if (Edit.WallEdits.IsValidIndex(Info.Edit)) return Edit.WallEdits[Info.Edit];
+		FOTGWallEdit& E = Edit.WallEdits.AddDefaulted_GetRef();
+		E.X = Info.Mid.X; E.Z = Info.Mid.Y;
+		return E;
+	};
+	const FString Own = bAdded ? Edit.AddedWalls[Info.Added].Look : Edit.WallEdits.IsValidIndex(Info.Edit) ? Edit.WallEdits[Info.Edit].Look : FString();
+	const TArray<FString> Looks = bAdded ? TArray<FString>{ TEXT("stone"), TEXT("wood") } : TArray<FString>{ FString(), TEXT("stone"), TEXT("wood") };
+	const FString CourseLook = FOTGBridgeDesign::WallLabel(Edit.Walls);
+	V->AddSlot().AutoHeight().Padding(18, 3, 0, 0)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(90)[Text(TEXT("Made of"), 12, Soft)]]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(240)[Dropdown(Looks, Own,
+			[CourseLook](const FString& K) { return K.IsEmpty() ? FString::Printf(TEXT("As the found walls (%s)"), *CourseLook) : FOTGBridgeDesign::WallLabel(K); },
+			[this, bAdded, Info, EditOf](const FString& K) {
+				if (bAdded) Edit.AddedWalls[Info.Added].Look = K;
+				else EditOf().Look = K;
+				if (bAdded) NewWallLook = K;
+				Apply(); Status = TEXT("Wall changed (not saved yet)"); Rebuild();
+			})]]
+	];
+	V->AddSlot().AutoHeight().Padding(108, 6, 0, 0)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Take it out"), [this, bAdded, Info, EditOf]() {
+			if (bAdded) Edit.AddedWalls.RemoveAt(Info.Added);
+			else EditOf().bRemoved = true;
+			bWallPicked = false;
+			Apply(); Status = TEXT("Wall taken out (not saved yet)"); Rebuild();
+		}, 11)]
+		+ SHorizontalBox::Slot().AutoWidth()[bAdded || !Edit.WallEdits.IsValidIndex(Info.Edit) ? SNullWidget::NullWidget : StaticCastSharedRef<SWidget>(Button(TEXT("As it was"), [this, Info]() {
+			Edit.WallEdits.RemoveAt(Info.Edit);
+			Apply(); Status = TEXT("Wall as the course found it"); Rebuild();
+		}, 11))]
+	];
+	return V;
+}
+
 void SOTGBridgeDesigner::Rebuild()
 {
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
@@ -255,13 +357,26 @@ void SOTGBridgeDesigner::Rebuild()
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Pick one"), [this]() { SetTool(0); }, 12, Tool == 0)]
-		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Add a bridge"), [this]() { SetTool(1); }, 12, Tool == 1)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Add a bridge"), [this]() { SetTool(1); }, 12, Tool == 1)]
+		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Add a wall"), [this]() { SetTool(2); }, 12, Tool == 2)]
 	];
 	V->AddSlot().AutoHeight().Padding(18, 4, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(450).Text(FText::FromString(
-		Tool == 0 ? TEXT("Click a bridge to change its style or take it out. Fly with F (W A S D, right mouse to look) to get close.")
+		Tool == 0 ? TEXT("Click a bridge, or a wall at the water's edge, to change its style or take it out. Fly with F (W A S D, right mouse to look) to get close.")
+		: Tool == 2 ? (bFirst ? TEXT("Now click where the wall ends, along the same pond's edge.")
+			: TEXT("Click on a pond's edge where the wall starts, then where it ends: it follows the water's edge between them, the shorter way round, the turf behind it raised to its top. The ball bounces off it."))
 		: bFirst ? TEXT("Now click where it ends - across the water, say. Its deck sits on the ground at both ends.")
 		: TEXT("Click where the bridge starts - say a cart path's end on one bank - then where it ends. The ball rolls over it too.")))];
+	if (Tool == 2)
+		V->AddSlot().AutoHeight().Padding(18, 4, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Made of"), 12, Soft)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(220)[Dropdown({ TEXT("stone"), TEXT("wood") }, NewWallLook,
+				[](const FString& K) { return FOTGBridgeDesign::WallLabel(K); },
+				[this](const FString& K) { NewWallLook = K; Rebuild(); })]]
+		];
 	if (Edit.Bridges.IsValidIndex(Sel)) V->AddSlot().AutoHeight()[PickPanel()];
+	else if (PickedWall() >= 0) V->AddSlot().AutoHeight()[WallPanel()];
 
 	// the course's bridges, each to pick
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("On this course"), 15, Gold, "Bold")];
@@ -279,6 +394,23 @@ void SOTGBridgeDesigner::Rebuild()
 				Rebuild();
 			}, 12, i == Sel)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(Describe(Edit.Bridges[i]), 12, Soft)]
+		];
+	}
+
+	// the walls where a green, tee or fairway meets a pond (the course finds them: FOTGCourseGround::PlanWaterWalls)
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Walls at the water's edge"), 15, Gold, "Bold")];
+	{
+		const int32 Found = Course.IsValid() ? Course->WaterWallCount() : 0;
+		V->AddSlot().AutoHeight().Padding(18, 0, 0, 2)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(450).Text(FText::FromString(
+			Found ? FString::Printf(TEXT("Where a green, tee or fairway comes right up to a pond, or an island green, a wall holds its edge: %d on this course. Below: what the ones the course found are made of (each can have its own: click it). Add your own with Add a wall."), Found)
+			: FString(TEXT("None found on this course (no green, tee or fairway comes right up to a pond). Add your own with Add a wall."))))];
+		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Found walls"), 12, Soft)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(220)[Dropdown(FOTGBridgeDesign::WallLooks(), Edit.Walls,
+				[](const FString& K) { return FOTGBridgeDesign::WallLabel(K); },
+				[this](const FString& K) { Edit.Walls = K; Apply(); Status = TEXT("Walls changed (not saved yet)"); Rebuild(); })]]
 		];
 	}
 

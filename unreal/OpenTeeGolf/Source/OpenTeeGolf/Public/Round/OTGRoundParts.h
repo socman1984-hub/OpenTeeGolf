@@ -109,6 +109,9 @@ struct FOTGRoundHud
 	void UpdateBallTag();              // (where the ball is, when it lies in grass long enough to hide it)
 	void UpdateMap();
 	void UpdateWindBox();
+	void FollowViewForWind();          // (each frame: the wind box's arrow turned again when the view turns)
+	double ViewHeading() const;        // (the way the camera looks, as a course heading: radians, 0 north, + east)
+	double WindDrawnFor = 1e9;         // (the view heading the arrow was last turned for)
 	void ShowShotData(bool bWithResult);
 	void Banner(const FString& Title, const FString& Small, float Seconds = 3.f);
 	void Toast(const FString& Text, float Seconds = 2.5f);

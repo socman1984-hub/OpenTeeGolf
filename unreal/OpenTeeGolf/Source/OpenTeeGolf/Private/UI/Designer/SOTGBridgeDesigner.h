@@ -24,13 +24,15 @@ public:
 	TFunction<void()> OnChanged;   // (the bridges changed: the ball's too)
 	// A click on the course (as SOTGTreeDesigner::WorldClick): true if the designer used it
 	bool WorldClick(const FVector& Origin, const FVector& Dir, bool bGround, const FVector& Ground);
-	// (what a click does: 0 pick a bridge, 1 add one)
+	// (what a click does: 0 pick a bridge or a wall at the water's edge, 1 add a bridge, 2 add a wall)
 	void SetTool(int32 InTool);
 	// (testing: the picked or new bridge changed as its panel would - shape flat|arch, rails on|off,
 	// look wood|stone|white, width <m>, rise <m>, build, cancel, out)
 	void EditPicked(const FString& Field, const FString& Value);
 	// (testing: a new bridge from one point to another, course metres, as two clicks would make it)
 	void AddAt(double AX, double AZ, double BX, double BZ);
+	// (testing: a wall along a pond's edge from one point to another, course metres, as two clicks would make it)
+	void AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look);
 
 private:
 	void Rebuild();
@@ -47,6 +49,15 @@ private:
 	int32 Sel = -1;                  // (the picked bridge, or the one just made)
 	bool bNew = false;               // (just made: Build or Cancel)
 	FOTGBridge Style;                // (the style a new one takes: the last chosen)
+	// (the picked wall at the water's edge, by what it is - the walls are put up again after each change:
+	// an added one's number, or a point on a found one)
+	bool bWallPicked = false;
+	int32 SelWallAdded = -1;
+	FVector2D SelWallMid = FVector2D::ZeroVector;
+	FString NewWallLook = TEXT("stone");   // (the look a new wall takes: the last chosen)
+	int32 PickedWall() const;              // (its number among the walls standing now, or -1)
+	TSharedRef<SWidget> WallPanel();
+	void PickWallNumber(int32 I);
 	TSharedPtr<SBox> Body;
 	FString Status;
 };

@@ -66,6 +66,7 @@ void FOTGCourseGround::PrepareGround()
 	LiftPondBanks();
 	SettleWater();
 	Course->Water.PlanCreeks();   // (and HoldPonds, where a creek leaves a pond over it)
+	PlanWaterWalls();
 	const int32 N = Course->Data->HeightSamples;
 	TileQuads = N > 2049 ? 128 : 64;   // (a tile's samples a side: bigger tiles on a big course)
 	TileCount = FMath::DivideAndRoundUp(N - 1, TileQuads);
@@ -302,6 +303,341 @@ void FOTGCourseGround::LiftPondBanks()
 			}
 	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Pond banks: %d samples shaped round the rounded outlines"), Lifted);
+}
+
+// The walls at the water's edge. A green or tee built out into a pond - an island green, a peninsula -
+// is held up by a wall of stone or timber where its turf meets the water; maps don't draw them, so
+// they're found from the course itself: along each pond's (rounded) outline, every 30 cm, the mown
+// surfaces just inland - a green's, collar's or tee's outline within 4 m of the water, or a fairway's
+// within 1.5 m (most fairways by a pond end at a natural bank, a strip of rough before it) - and the
+// shores of an island or peninsula with a green or tee on it, all round. Those stretches, gaps of up to
+// 4 m closed, 6 m or longer, run on 1.5 m past each end, are the found walls (Water.AutoWalls). The
+// course designer's own (FOTGBridgeDesign: found ones taken out or given their own look, others added)
+// are put with them by ApplyWalls. -nowalls: none found
+namespace
+{
+	constexpr double WallSpacing = 30.0;   // cm between a wall's points (and the ponds' edges')
+}
+
+double FOTGCourseGround::CourseCmAt(double X, double Y) const
+{
+	const int32 N = Course->Data->HeightSamples;
+	const double Step = Course->Data->MetresPerSample * 100.0, ZScale = Course->Data->HeightRange * 100.0 / 65535.0;
+	const TArray<uint16>& H = DataHeightsBeforeWalls.Num() == N * N ? DataHeightsBeforeWalls : Course->Data->Heights;
+	const double U = FMath::Clamp(X / Step, 0.0, N - 1.001), V = FMath::Clamp(Y / Step, 0.0, N - 1.001);
+	const int32 I = FMath::FloorToInt32(U), J = FMath::FloorToInt32(V);
+	const double Fu = U - I, Fv = V - J;
+	return (FMath::Lerp(FMath::Lerp(double(H[J * N + I]), double(H[J * N + I + 1]), Fu), FMath::Lerp(double(H[(J + 1) * N + I]), double(H[(J + 1) * N + I + 1]), Fu), Fv)) * ZScale;
+}
+
+// A wall along pond Pond's edge from point First, Count points on (round the loop)
+bool FOTGCourseGround::WallAlong(int32 Pond, int32 First, int32 Count, FOTGCourseWater::FWall& Out) const
+{
+	const FOTGCourseWater& Wt = Course->Water;
+	if (!Wt.PondEdge.IsValidIndex(Pond) || Count < 2) return false;
+	const TArray<FVector2D>& S = Wt.PondEdge[Pond];
+	const TArray<FVector2D>& In = Wt.PondEdgeIn[Pond];
+	const int32 M = S.Num();
+	if (M < 3) return false;
+	Out = FOTGCourseWater::FWall();
+	Out.Level = Wt.PondLevels[Pond];
+	TArray<double> Tops;
+	for (int32 k = 0; k < Count; k++)
+	{
+		const int32 i = ((First + k) % M + M) % M;
+		const FVector2D Q = S[i] + In[i] * 250.0;
+		// (a wall shows at least 45 cm over the water: the turf behind raised to it)
+		Tops.Add(FMath::Clamp(CourseCmAt(Q.X, Q.Y), Out.Level + 45.0, Out.Level + 250.0));
+		Out.Pts.Add(FVector(S[i].X, S[i].Y, 0));
+		Out.In.Add(In[i]);
+	}
+	// (the top smoothed along it, over 3 m: the turf's height steps from sample to sample)
+	for (int32 k = 0; k < Out.Pts.Num(); k++)
+	{
+		double Sum = 0; int32 C = 0;
+		for (int32 j = FMath::Max(0, k - 5); j <= FMath::Min(Out.Pts.Num() - 1, k + 5); j++) { Sum += Tops[j]; C++; }
+		Out.Pts[k].Z = Sum / C;
+	}
+	return true;
+}
+
+// A wall from the pond's edge nearest A to the one nearest B (land cm), the shorter way round: both
+// within 15 m of the same pond's edge
+bool FOTGCourseGround::WallBetween(const FVector2D& A, const FVector2D& B, FOTGCourseWater::FWall& Out) const
+{
+	const FOTGCourseWater& Wt = Course->Water;
+	int32 Pond = -1, Ia = -1;
+	double Best = 1500.0 * 1500.0;
+	for (int32 p = 0; p < Wt.PondEdge.Num(); p++)
+		for (int32 i = 0; i < Wt.PondEdge[p].Num(); i++)
+		{
+			const double D2 = FVector2D::DistSquared(Wt.PondEdge[p][i], A);
+			if (D2 < Best) { Best = D2; Pond = p; Ia = i; }
+		}
+	if (Pond < 0) return false;
+	const TArray<FVector2D>& S = Wt.PondEdge[Pond];
+	int32 Ib = -1;
+	Best = 1500.0 * 1500.0;
+	for (int32 i = 0; i < S.Num(); i++)
+	{
+		const double D2 = FVector2D::DistSquared(S[i], B);
+		if (D2 < Best) { Best = D2; Ib = i; }
+	}
+	if (Ib < 0 || Ib == Ia) return false;
+	const int32 M = S.Num();
+	const int32 Fwd = ((Ib - Ia) % M + M) % M, Back = M - Fwd;
+	return Fwd <= Back ? WallAlong(Pond, Ia, Fwd + 1, Out) : WallAlong(Pond, Ib, Back + 1, Out);
+}
+
+void FOTGCourseGround::PlanWaterWalls()
+{
+	FOTGCourseWater& Wt = Course->Water;
+	Wt.Walls.Reset(); Wt.AutoWalls.Reset(); Wt.PondEdge.Reset(); Wt.PondEdgeIn.Reset();
+	const int32 N = Course->Data->HeightSamples;
+	if (GroundHeights.Num() != N * N || Wt.PondOutlines.Num() != Wt.PondLevels.Num()) return;
+	// (the ground as it is before any wall: walls changed later start again from it - ApplyWalls)
+	HeightsBeforeWalls = GroundHeights;
+	DataHeightsBeforeWalls = Course->Data->Heights;
+	const double Land = Course->LandCm;
+	auto MaskAt = [&](const TCHAR* K, double X, double Y) -> float {
+		const otg::FPicture* P = Course->MaskPixels.Find(K);
+		if (!P || !P->W || !P->H || Land <= 0) return 0.f;
+		const int32 I = FMath::Clamp(FMath::FloorToInt32(X / Land * P->W), 0, P->W - 1), J = FMath::Clamp(FMath::FloorToInt32(Y / Land * P->H), 0, P->H - 1);
+		return P->Pixels[(J * P->W + I) * FMath::Max(1, P->Channels)] / 255.f;
+	};
+	auto Inside = [](const TArray<FVector2D>& Poly, const FVector2D& S) {
+		bool bIn = false;
+		for (int32 a = 0, b = Poly.Num() - 1; a < Poly.Num(); b = a++)
+			if ((Poly[a].Y > S.Y) != (Poly[b].Y > S.Y) && S.X < (Poly[b].X - Poly[a].X) * (S.Y - Poly[a].Y) / (Poly[b].Y - Poly[a].Y) + Poly[a].X) bIn = !bIn;
+		return bIn;
+	};
+	const bool bFind = !FParse::Param(FCommandLine::Get(), TEXT("nowalls"));
+	for (int32 p = 0; p < Wt.PondOutlines.Num(); p++)
+	{
+		const TArray<FVector2D>& O = Wt.PondOutlines[p];
+		TArray<FVector2D>& S = Wt.PondEdge.AddDefaulted_GetRef();
+		TArray<FVector2D>& In = Wt.PondEdgeIn.AddDefaulted_GetRef();
+		if (O.Num() < 3) continue;
+		// the outline every 30 cm, round the loop, and the way inland at each point
+		double Carry = 0;
+		for (int32 i = 0; i < O.Num(); i++)
+		{
+			const FVector2D A = O[i], B = O[(i + 1) % O.Num()];
+			const double L = FVector2D::Distance(A, B);
+			for (double T = Carry; T < L; T += WallSpacing) S.Add(A + (B - A) * (T / FMath::Max(L, 1e-6)));
+			Carry = FMath::Fmod(Carry - L, WallSpacing);
+			if (Carry < 0) Carry += WallSpacing;
+		}
+		const int32 M = S.Num();
+		In.SetNum(M);
+		for (int32 i = 0; i < M; i++)
+		{
+			const FVector2D T = (S[(i + 1) % M] - S[(i + M - 1) % M]).GetSafeNormal();
+			FVector2D Nrm(T.Y, -T.X);
+			if (Inside(O, S[i] + Nrm * 60.0)) Nrm = -Nrm;   // (inland: away from the water)
+			In[i] = Nrm;
+		}
+		if (M < 20 || !bFind) continue;
+		TArray<bool> Want;
+		Want.Init(false, M);
+		int32 Any = 0;
+		for (int32 i = 0; i < M; i++)
+		{
+			const FVector2D Nrm = In[i];
+			for (const double D : { 60.0, 120.0, 200.0, 300.0, 400.0 })
+			{
+				const FVector2D Q = S[i] + Nrm * D;
+				const float Cut = FMath::Max3(MaskAt(TEXT("green"), Q.X, Q.Y), MaskAt(TEXT("fringe"), Q.X, Q.Y), MaskAt(TEXT("tee"), Q.X, Q.Y));
+				if (Cut >= 0.5f || (D <= 150.0 && MaskAt(TEXT("fairway"), Q.X, Q.Y) >= 0.5f)) { Want[i] = true; break; }
+			}
+			// (an island or a peninsula with a green or tee on it: water again across the land - straight
+			// in, or 50 degrees either side, within 70 m - for two of the three, and a green or tee on the
+			// way. Walled all round, as island greens are; a pond's outer bank looks inland at dry land)
+			if (!Want[i])
+			{
+				int32 Across = 0;
+				bool bTurf = false;
+				for (const double A : { -50.0, 0.0, 50.0 })
+				{
+					const FVector2D R = Nrm.GetRotated(A);
+					for (double D = 150.0; D <= 7000.0; D += 100.0)
+					{
+						const FVector2D Q = S[i] + R * D;
+						if (MaskAt(TEXT("water"), Q.X, Q.Y) >= 0.5f) { if (D >= 300.0) Across++; break; }
+						if (!bTurf && FMath::Max(MaskAt(TEXT("green"), Q.X, Q.Y), MaskAt(TEXT("tee"), Q.X, Q.Y)) >= 0.5f) bTurf = true;
+					}
+				}
+				Want[i] = Across >= 2 && bTurf;
+			}
+			if (Want[i]) Any++;
+		}
+		if (!Any) continue;
+		// (gaps of up to 4 m closed, round the loop)
+		{
+			const int32 Gap = FMath::RoundToInt32(400.0 / WallSpacing);
+			TArray<bool> Closed = Want;
+			for (int32 i = 0; i < M; i++)
+			{
+				if (!Want[i] || Want[(i + 1) % M]) continue;
+				for (int32 k = 2; k <= Gap + 1; k++)
+					if (Want[(i + k) % M]) { for (int32 j = 1; j < k; j++) Closed[(i + j) % M] = true; break; }
+			}
+			Want = MoveTemp(Closed);
+		}
+		// the runs (a whole loop: the pond walled all round)
+		const int32 MinRun = FMath::RoundToInt32(600.0 / WallSpacing), Extend = FMath::RoundToInt32(150.0 / WallSpacing);
+		int32 Start = -1;
+		for (int32 i = 0; i < M; i++) if (!Want[i]) { Start = i; break; }
+		TArray<TPair<int32, int32>> Runs;   // (first, count)
+		if (Start < 0) Runs.Add({ 0, M });
+		else
+			for (int32 k = 1; k <= M; k++)
+			{
+				const int32 i = (Start + k) % M;
+				if (!Want[i]) continue;
+				int32 n = 0;
+				while (n < M && Want[(i + n) % M]) n++;
+				Runs.Add({ i, n });
+				k += n;
+			}
+		for (const TPair<int32, int32>& R : Runs)
+		{
+			if (R.Value < MinRun) continue;
+			const bool bLoop = R.Value >= M;
+			FOTGCourseWater::FWall W;
+			if (WallAlong(p, bLoop ? 0 : R.Key - Extend, bLoop ? M + 1 : FMath::Min(M, R.Value + 2 * Extend), W)) Wt.AutoWalls.Add(MoveTemp(W));
+		}
+	}
+	ApplyWalls(false);
+}
+
+// The walls as the course's bridge design has them: the found ones (taken out, or their own look, by an
+// edit within 2 m of one of their points; the rest the design's Walls look) and the ones added. The
+// ground started again from as it was before any wall, then raised behind each wall to its top (a
+// little under it) for 2 m, easing back to its own by 3.5 m, and dropped well under the water for the
+// metre and a half in front - the ground's drawing and the ball's alike, so a ball on the turf rolls
+// over the top and in. bRedraw: the ground's tiles round the walls, as they were and as they are now,
+// drawn again (a change in the designer)
+void FOTGCourseGround::ApplyWalls(bool bRedraw)
+{
+	FOTGCourseWater& Wt = Course->Water;
+	UOTGCourseData* D = Course->Data;
+	const int32 N = D->HeightSamples;
+	if (HeightsBeforeWalls.Num() != N * N || DataHeightsBeforeWalls.Num() != N * N) return;
+	const double Step = D->MetresPerSample * 100.0;
+	const double ZScale = D->HeightRange * 100.0 / 65535.0;
+	auto BoxOf = [](const FOTGCourseWater::FWall& W) { FBox2D B(ForceInit); for (const FVector& P : W.Pts) B += FVector2D(P.X, P.Y); return B.ExpandBy(450.0); };
+	TArray<FBox2D> Touched;
+	for (const FOTGCourseWater::FWall& W : Wt.Walls) if (W.Look != TEXT("none")) Touched.Add(BoxOf(W));
+	auto ToLand = [&](double X, double Z) { return FVector2D((X - D->HeightX0) * 100.0, (D->HeightZ1 - Z) * 100.0); };
+	Wt.Walls.Reset();
+	for (int32 a = 0; a < Wt.AutoWalls.Num(); a++)
+	{
+		FOTGCourseWater::FWall W = Wt.AutoWalls[a];
+		W.Look = D->Bridges.Walls;
+		W.Edit = -1;
+		for (int32 e = 0; e < D->Bridges.WallEdits.Num() && W.Edit < 0; e++)
+		{
+			const FVector2D At = ToLand(D->Bridges.WallEdits[e].X, D->Bridges.WallEdits[e].Z);
+			for (const FVector& P : W.Pts) if (FVector2D::DistSquared(FVector2D(P.X, P.Y), At) < 200.0 * 200.0) { W.Edit = e; break; }
+		}
+		if (W.Edit >= 0)
+		{
+			const FOTGWallEdit& E = D->Bridges.WallEdits[W.Edit];
+			if (E.bRemoved) continue;
+			if (!E.Look.IsEmpty()) W.Look = E.Look;
+		}
+		W.Auto = a;
+		Wt.Walls.Add(MoveTemp(W));
+	}
+	for (int32 a = 0; a < D->Bridges.AddedWalls.Num(); a++)
+	{
+		const FOTGAddedWall& A = D->Bridges.AddedWalls[a];
+		FOTGCourseWater::FWall W;
+		if (!WallBetween(ToLand(A.AX, A.AZ), ToLand(A.BX, A.BZ), W)) continue;
+		W.Look = A.Look;
+		W.Added = a;
+		Wt.Walls.Add(MoveTemp(W));
+	}
+	// the ground started again, then shaped round the walls that stand
+	GroundHeights = HeightsBeforeWalls;
+	D->Heights = DataHeightsBeforeWalls;
+	int32 Shaped = 0;
+	for (const FOTGCourseWater::FWall& Wall : Wt.Walls)
+	{
+		if (Wall.Look == TEXT("none")) continue;
+		const FBox2D Box = BoxOf(Wall);
+		Touched.Add(Box);
+		const int32 X0 = FMath::Max(0, FMath::FloorToInt32(Box.Min.X / Step)), Y0 = FMath::Max(0, FMath::FloorToInt32(Box.Min.Y / Step));
+		const int32 X1 = FMath::Min(N - 1, FMath::CeilToInt32(Box.Max.X / Step)), Y1 = FMath::Min(N - 1, FMath::CeilToInt32(Box.Max.Y / Step));
+		for (int32 y = Y0; y <= Y1; y++)
+			for (int32 x = X0; x <= X1; x++)
+			{
+				const FVector2D Sp(x * Step, y * Step);
+				int32 Best = -1;
+				double Bd = 1e300;
+				for (int32 k = 0; k < Wall.Pts.Num(); k++)
+				{
+					const double D2 = FVector2D::DistSquared(Sp, FVector2D(Wall.Pts[k].X, Wall.Pts[k].Y));
+					if (D2 < Bd) { Bd = D2; Best = k; }
+				}
+				if (Best < 0 || Bd > 400.0 * 400.0) continue;
+				// (at the run's ends, only what's beside it: not the ground beyond its last point)
+				if ((Best == 0 || Best == Wall.Pts.Num() - 1) && Wall.Pts.Num() > 2)
+				{
+					const FVector2D Along = (FVector2D(Wall.Pts[Best == 0 ? 1 : Best - 1]) - FVector2D(Wall.Pts[Best])).GetSafeNormal();
+					if (FVector2D::DotProduct(Sp - FVector2D(Wall.Pts[Best]), Along) < -20.0) continue;
+				}
+				const double Dn = FVector2D::DotProduct(Sp - FVector2D(Wall.Pts[Best]), Wall.In[Best]);   // (cm inland)
+				uint16& Hv = GroundHeights[y * N + x];
+				const double Z = Hv * ZScale;
+				double Z2 = Z;
+				const double Want = Wall.Pts[Best].Z - 3.0, K = 1.0 - FMath::SmoothStep(200.0, 350.0, Dn);
+				if (Dn >= -20.0 && Dn <= 350.0) { if (Want > Z2) Z2 += (Want - Z2) * K; }
+				else if (Dn < -20.0 && Dn > -150.0) Z2 = FMath::Min(Z2, Wall.Level - 40.0);
+				if (FMath::Abs(Z2 - Z) > 0.5) { Hv = uint16(FMath::Clamp(FMath::RoundToDouble(Z2 / ZScale), 0.0, 65535.0)); BankShaped[y * N + x] = true; Shaped++; }
+				// (and the ball's ground behind it the same)
+				if (Dn >= -20.0 && Dn <= 350.0)
+				{
+					uint16& Bv = D->Heights[y * N + x];
+					const double Wv = Want / ZScale;
+					if (Wv > Bv) Bv = uint16(FMath::Clamp(FMath::RoundToDouble(Bv + (Wv - Bv) * K), 0.0, 65535.0));
+				}
+			}
+	}
+	// (as the ball meets them: course metres - AOTGRound::BuildCollider)
+	D->WaterWalls.Reset();
+	for (const FOTGCourseWater::FWall& Wall : Wt.Walls)
+	{
+		if (Wall.Look == TEXT("none")) continue;
+		UOTGCourseData::FWaterWall& B = D->WaterWalls.AddDefaulted_GetRef();
+		B.Bottom = D->HeightBase + (Wall.Level - 35.0) / 100.0;
+		for (int32 k = 0; k < Wall.Pts.Num(); k++)
+		{
+			B.Pts.Add(FVector2D(D->HeightX0 + Wall.Pts[k].X / 100.0, D->HeightZ1 - Wall.Pts[k].Y / 100.0));
+			B.In.Add(FVector2D(Wall.In[k].X, -Wall.In[k].Y));
+			B.Top.Add(D->HeightBase + Wall.Pts[k].Z / 100.0);
+		}
+	}
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Water walls: %d found, %d standing (%d added), %d ground samples shaped round them"), Wt.AutoWalls.Num(), D->WaterWalls.Num(), D->Bridges.AddedWalls.Num(), Shaped);
+	if (!bRedraw || !Touched.Num() || TileCount <= 0) return;
+	// the ground's tiles round the walls drawn again
+	const double TileCm = TileQuads * D->MetresPerSample * 100.0;
+	TSet<int32> Redo;
+	for (const FBox2D& B : Touched)
+		for (int32 ty = FMath::Max(0, FMath::FloorToInt32(B.Min.Y / TileCm)); ty <= FMath::Min(TileCount - 1, FMath::FloorToInt32(B.Max.Y / TileCm)); ty++)
+			for (int32 tx = FMath::Max(0, FMath::FloorToInt32(B.Min.X / TileCm)); tx <= FMath::Min(TileCount - 1, FMath::FloorToInt32(B.Max.X / TileCm)); tx++)
+				Redo.Add(ty * TileCount + tx);
+	for (const int32 Idx : Redo)
+	{
+		if (TObjectPtr<UStaticMeshComponent>* C = TileAt.Find(Idx))
+		{
+			if (*C) { Tiles.Remove(*C); (*C)->DestroyComponent(); }
+			TileAt.Remove(Idx);
+		}
+		BuildGroundTiles(Idx, Idx + 1);
+	}
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Water walls: %d ground tiles drawn again"), Redo.Num());
 }
 
 // A pond held by its bank where a creek leaves it from below (PondHolds: PlanCreeks). There the ground
@@ -568,6 +904,7 @@ void FOTGCourseGround::BuildGroundTiles(int32 From, int32 To)
 			C->SetupAttachment(Course->RootComponent);
 			C->RegisterComponent();
 			Tiles.Add(C);
+			TileAt.Add(Idx, C);
 		}
 }
 
