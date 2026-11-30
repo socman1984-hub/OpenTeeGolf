@@ -4,6 +4,12 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.37.0 - 30 November 2026
+- How to: a new menu tab that walks you through building a course and changing it later, in four short lessons: build a course on the Course builder page, look it over in the editor (holes, tees, pins and shapes), set its trees, tall grass and looks, and change it during a round with the course designer (R). Each step shows a sketch of the screen with the part to look at lit up, and buttons open the real page, so you can try each step as you read it.
+- Try it on a course: pick one of your courses and open it in the editor, or start a round on it. A few seconds into that round a message reminds you to press R for the course designer.
+- The Course builder's Find a course box has a How to build one button that opens the first lesson.
+- The website has a new course guide with the same lessons in more detail, with pictures of each screen.
+
 ## 0.36.0 - 30 November 2026
 - Simple (cartoon) graphics, a new graphics quality for slow PCs and laptops: the course in flat, bright colours with a thin dark outline, keeping the mowing stripes, round cartoon trees and pines made of cones, bushes as blobs, grey rocks, still blue water and a clear sky. It needs a quarter or less of the graphics card's work of the usual look and runs in DirectX 11. The trees are exactly the ones the ball hits. Pick it in Settings, or let Pick for this PC choose it on a slow graphics card.
 - The ball meets bushes and rocks: thick bushes catch it and slow it hard, a rolling ball stops within a metre or so of one, and rocks are hard and lively, so a ball landing on one kicks off.
