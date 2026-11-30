@@ -36,4 +36,21 @@ namespace otg::prefs
 		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("BallMarker"), *S, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+
+	// The Simple (cartoon) graphics quality, for slow PCs: the course drawn in flat colours - no photo,
+	// turf textures, grass blades or ground mist, the water a flat colour with no waves - the next time
+	// a course is built (-cartoon on the command line: on, for testing)
+	inline bool Cartoon()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("cartoon"))) return true;
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("Cartoon"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetCartoon(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("Cartoon"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 }

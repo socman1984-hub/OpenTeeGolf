@@ -46,6 +46,7 @@
 #include "World/OTGGrassFwd.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "HAL/IConsoleManager.h"
+#include "App/OTGPrefs.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGWater, Log, All);
 
@@ -663,6 +664,29 @@ void FOTGCourseWater::UpdateTidewright()
 	for (ATidewrightWater* W : Lakes) NoRayTracing(W);
 	for (ATidewrightRiver* R : Rivers) NoRayTracing(R);
 	NoRayTracing(Sea);
+	// The Simple (cartoon) quality: every water's surface flat, in one plain colour (M_Water_Toon,
+	// build_course.py build_toon_water) - the ponds stop simulating once they've made their surface. The
+	// water is still all there for the ball, the camera and the rain to ask
+	if (otg::prefs::Cartoon())
+	{
+		static TWeakObjectPtr<UMaterialInterface> Toon;
+		if (!Toon.IsValid()) Toon = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/Runtime/M_Water_Toon.M_Water_Toon"));
+		if (Toon.IsValid())
+		{
+			auto Flat = [&](AActor* A)
+			{
+				if (!A) return;
+				TInlineComponentArray<UProceduralMeshComponent*> Meshes(A);
+				for (UProceduralMeshComponent* M : Meshes)
+					for (int32 s = 0; s < FMath::Max(1, M->GetNumSections()); s++)
+						if (M->GetMaterial(s) != Toon.Get()) M->SetMaterial(s, Toon.Get());
+			};
+			for (ATidewrightWater* W : Lakes) { Flat(W); if (W) W->SetActorTickEnabled(W->GetWaveTime() < 1.f); }
+			for (ATidewrightRiver* R : Rivers) Flat(R);
+			Flat(Sea);
+			return;
+		}
+	}
 	if (!Lakes.Num()) return;
 	const APlayerController* PC = Course->GetWorld() ? Course->GetWorld()->GetFirstPlayerController() : nullptr;
 	if (!PC || !PC->PlayerCameraManager) return;

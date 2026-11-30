@@ -14,6 +14,7 @@
 
 #include "Round/OTGRound.h"
 
+#include "App/OTGPrefs.h"
 #include "Course/OTGCourseData.h"
 #include "HAL/IConsoleManager.h"
 #include "MistwrightSubsystem.h"
@@ -51,7 +52,8 @@ void FOTGRoundScene::ApplyMist()
 	const double TimeMist = FMath::Max(Dawn, Dusk) * Still * Damp * Clear;
 	const double FogMist = FMath::Clamp(Wx.Fog, 0.0, 1.0) * FMath::Lerp(1.0, 0.6, 1.0 - Still);
 	const double RainMist = 0.6 * FMath::Clamp(Wx.RainMist() / 0.4, 0.0, 1.0);
-	const double Amount = (1.0 - (1.0 - TimeMist) * (1.0 - FogMist) * (1.0 - RainMist)) * FMath::Max(0.f, CVarMistAmount.GetValueOnGameThread());
+	// (none in the Simple (cartoon) quality: otg::prefs::Cartoon)
+	const double Amount = otg::prefs::Cartoon() ? 0.0 : (1.0 - (1.0 - TimeMist) * (1.0 - FogMist) * (1.0 - RainMist)) * FMath::Max(0.f, CVarMistAmount.GetValueOnGameThread());
 
 	AMistwrightVolume* V = MistVol.Get();
 	if (Amount < 0.01)

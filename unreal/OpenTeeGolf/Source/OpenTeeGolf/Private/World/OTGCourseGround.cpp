@@ -57,7 +57,10 @@ void FOTGCourseGround::BuildGround(TFunction<void(float, const FString&)> Progre
 
 void FOTGCourseGround::PrepareGround()
 {
-	UMaterialInterface* Base = Load<UMaterialInterface>(TEXT("M_CourseGround_Runtime"));
+	// (the Simple (cartoon) quality: the flat colours by the masks, build_course.py build_toon_ground)
+	UMaterialInterface* Base = otg::prefs::Cartoon() ? Load<UMaterialInterface>(TEXT("M_CourseGround_Toon")) : nullptr;
+	if (otg::prefs::Cartoon()) UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: Simple (cartoon) quality%s"), Base ? TEXT("") : TEXT(" - no M_CourseGround_Toon in the game's content, the usual ground"));
+	if (!Base) Base = Load<UMaterialInterface>(TEXT("M_CourseGround_Runtime"));
 	if (!Base) { UE_LOG(LogOTGRuntimeCourse, Error, TEXT("No M_CourseGround_Runtime in the game's content (unreal/make_assets.ps1)")); return; }
 	Course->GroundMat = UMaterialInstanceDynamic::Create(Base, Course);
 	Course->SetPictures(Course->GroundMat);

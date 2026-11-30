@@ -3614,11 +3614,144 @@ def far_land_material():
     return mat
 
 
+# The Simple (cartoon) quality's ground (FOTGCourseGround::PrepareGround picks it): each surface a flat
+# colour by its mask, no photo or textures, a thin dark line round the mown grass, sand, water and paths,
+# the mowing stripes kept - a dozen texture reads a pixel, and nothing else
+TOON_COLOURS = {
+    "rough": (0.07, 0.18, 0.03), "native": (0.15, 0.19, 0.045), "fairway": (0.12, 0.31, 0.04),
+    "fringe": (0.13, 0.34, 0.042), "tee": (0.13, 0.34, 0.045), "green": (0.15, 0.40, 0.05),
+    "bunker": (0.80, 0.64, 0.34), "path": (0.40, 0.38, 0.34), "road": (0.11, 0.11, 0.12),
+    "water": (0.04, 0.17, 0.30), "stream": (0.04, 0.17, 0.30),
+}
+TOON_ORDER = ("native", "fairway", "fringe", "tee", "green", "bunker", "path", "road", "stream", "water")   # (each over the ones before)
+TOON_LINED = ("fairway", "green", "tee", "bunker", "water", "stream", "path")
+TOON_LINE_M = 0.22      # (the outline's width either side of the edge)
+TOON_LINE_DARK = 0.45   # (how much darker the ground is on it)
+
+
+def build_toon_ground():
+    mat = new_material("M_CourseGround_Toon")
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+
+    def const(v, x, y):
+        c = E(unreal.MaterialExpressionConstant, x, y)
+        c.set_editor_property("r", v)
+        return c
+
+    def const3(rgb, x, y):
+        c = E(unreal.MaterialExpressionConstant3Vector, x, y)
+        c.set_editor_property("constant", unreal.LinearColor(rgb[0], rgb[1], rgb[2], 1))
+        return c
+
+    def op(cls, a, b, x, y, a_out="", b_out=""):
+        n = E(cls, x, y)
+        mel.connect_material_expressions(a, a_out, n, "A")
+        mel.connect_material_expressions(b, b_out, n, "B")
+        return n
+
+    def lerp(a, b, t, x, y, t_out=""):
+        n = E(unreal.MaterialExpressionLinearInterpolate, x, y)
+        mel.connect_material_expressions(a, "", n, "A")
+        mel.connect_material_expressions(b, "", n, "B")
+        mel.connect_material_expressions(t, t_out, n, "Alpha")
+        return n
+
+    # 0..1 over the whole land (as build_ground's: the level's origin its north-west corner)
+    wp = E(unreal.MaterialExpressionWorldPosition, -2400, 0)
+    xy = E(unreal.MaterialExpressionComponentMask, -2300, 0)
+    for ch in "rgba":
+        xy.set_editor_property(ch, ch in "rg")
+    mel.connect_material_expressions(wp, "", xy, "")
+    size = E(unreal.MaterialExpressionScalarParameter, -2400, 60)
+    size.set_editor_property("parameter_name", "LandSizeM")
+    size.set_editor_property("default_value", float(meta["sizeMetres"]))
+    big = op(unreal.MaterialExpressionDivide, xy, op(unreal.MaterialExpressionMultiply, size, const(100.0, -2400, 120), -2300, 60), -2200, 0)
+    S = unreal.MaterialSamplerType
+    half = EDGE_SOFT_M / (4.0 * 3.0)
+    line = TOON_LINE_M / 6.0   # (the masks: 1/6 of a unit a metre, 0.5 on the outline)
+    col = const3(TOON_COLOURS["rough"], -1000, -200)
+    edges = None
+    for i, k in enumerate(TOON_ORDER):
+        y = 200 + i * 260
+        raw = param_sample(mat, "Mask_" + k, big, -2000, y, S.SAMPLERTYPE_LINEAR_GRAYSCALE)
+        ss = E(unreal.MaterialExpressionSmoothStep, -1800, y)
+        mel.connect_material_expressions(const(0.5 - half, -1950, y - 50), "", ss, "Min")
+        mel.connect_material_expressions(const(0.5 + half, -1950, y + 50), "", ss, "Max")
+        mel.connect_material_expressions(raw, "R", ss, "Value")
+        col = lerp(col, const3(TOON_COLOURS[k], -1300, y), ss, -1100, y)
+        if k in TOON_LINED:
+            # (near the outline: 1 on it, 0 a line's width off either side)
+            d = E(unreal.MaterialExpressionAbs, -1700, y + 120)
+            mel.connect_material_expressions(op(unreal.MaterialExpressionSubtract, raw, const(0.5, -1850, y + 150), -1750, y + 120, "R"), "", d, "")
+            near = E(unreal.MaterialExpressionSmoothStep, -1600, y + 120)
+            mel.connect_material_expressions(const(line, -1700, y + 180), "", near, "Min")
+            mel.connect_material_expressions(const(line * 0.4, -1700, y + 220), "", near, "Max")
+            mel.connect_material_expressions(d, "", near, "Value")
+            edges = near if edges is None else op(unreal.MaterialExpressionMax, edges, near, -1450, y + 120)
+        if k == "green":
+            green_w = ss
+        if k in ("fairway", "tee", "green"):
+            mown = ss if k == "fairway" else op(unreal.MaterialExpressionMax, mown, ss, -1450, y + 60)
+    # mowing stripes on the fairways, tees and greens
+    try:
+        mow = param_sample(mat, "Mow", big, -1800, 3200, S.SAMPLERTYPE_LINEAR_COLOR)
+        f = mow_shade(mat, mow, green_w)
+        col = op(unreal.MaterialExpressionMultiply, col, lerp(const(1.0, -900, 3200), f, mown, -800, 3200), -700, 0)
+    except Exception:
+        warn("Cartoon ground: no mowing stripes:\n" + traceback.format_exc())
+    if edges is not None:
+        dark = lerp(const(1.0, -900, 3400), const(1.0 - TOON_LINE_DARK, -900, 3450), edges, -800, 3400)
+        col = op(unreal.MaterialExpressionMultiply, col, dark, -600, 0)
+    mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(const(0.95, -400, 400), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(const(0.2, -400, 500), "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    log("Cartoon ground material made")
+
+
+TOON_WATER = (0.02, 0.11, 0.22)        # (looking down into it)
+TOON_WATER_EDGE = (0.07, 0.24, 0.40)   # (and towards the far bank: a little lighter, the sky in it)
+
+
+def build_toon_water():
+    """The Simple (cartoon) quality's water (FOTGCourseWater::UpdateTidewright puts it on every pond,
+    creek and sea): opaque, one colour, lighter at a glancing look - no waves, reflections or depth"""
+    mat = new_material("M_Water_Toon")
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    deep = E(unreal.MaterialExpressionConstant3Vector, -700, 0)
+    deep.set_editor_property("constant", unreal.LinearColor(TOON_WATER[0], TOON_WATER[1], TOON_WATER[2], 1))
+    edge = E(unreal.MaterialExpressionConstant3Vector, -700, 120)
+    edge.set_editor_property("constant", unreal.LinearColor(TOON_WATER_EDGE[0], TOON_WATER_EDGE[1], TOON_WATER_EDGE[2], 1))
+    fr = E(unreal.MaterialExpressionFresnel, -700, 240)
+    fr.set_editor_property("exponent", 3.0)
+    col = E(unreal.MaterialExpressionLinearInterpolate, -450, 0)
+    mel.connect_material_expressions(deep, "", col, "A")
+    mel.connect_material_expressions(edge, "", col, "B")
+    mel.connect_material_expressions(fr, "", col, "Alpha")
+    mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    for prop, v, y in ((unreal.MaterialProperty.MP_ROUGHNESS, 0.35, 400), (unreal.MaterialProperty.MP_SPECULAR, 0.4, 480)):
+        c = E(unreal.MaterialExpressionConstant, -400, y)
+        c.set_editor_property("r", v)
+        mel.connect_material_property(c, "", prop)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    log("Cartoon water material made")
+
+
 def build_runtime_assets():
     """Game-assets mode: everything an exported course is built from at run time."""
     import time
     t0 = time.time()
+    # (OTG_ONLY=toon: just the cartoon quality's pieces, for trying them out)
+    if os.environ.get("OTG_ONLY") == "toon":
+        step("Cartoon ground material", build_toon_ground)
+        step("Cartoon water material", build_toon_water)
+        unreal.EditorAssetLibrary.save_directory(CONTENT)
+        return
     step("Ground material", lambda: build_ground(None))
+    step("Cartoon ground material", build_toon_ground)
+    step("Cartoon water material", build_toon_water)
     for kind in TURF_GRASS:
         step("Turf " + kind, lambda kind=kind: make_turf_type(kind))
     def trees():

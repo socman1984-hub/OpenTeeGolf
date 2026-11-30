@@ -151,6 +151,17 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
 		const FString Names[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
 		const int32 Level = GS->GetOverallScalabilityLevel();
+		const bool bCartoon = otg::prefs::Cartoon();
+		// Simple (cartoon), for slow PCs: Low, and the course in flat colours with no grass blades
+		// (otg::prefs::Cartoon) - taking effect the next time a course is built
+		W->AddSlot().Padding(0, 0, 6, 6)[Button(TEXT("Simple (cartoon)"), [GS, Apply]() {
+			float N, Keep, Lo, Hi;
+			GS->GetResolutionScaleInformationEx(N, Keep, Lo, Hi);
+			GS->SetOverallScalabilityLevel(0);
+			GS->SetResolutionScaleValueEx(Keep);
+			otg::prefs::SetCartoon(true);
+			Apply();
+		}, 14, bCartoon)];
 		for (int32 i = 0; i < 4; i++)
 			W->AddSlot().Padding(0, 0, 6, 6)[Button(Names[i], [GS, i, Apply]() {
 				// (a quality level sets the render resolution to 100% too: kept as chosen)
@@ -158,8 +169,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 				GS->GetResolutionScaleInformationEx(N, Keep, Lo, Hi);
 				GS->SetOverallScalabilityLevel(i);
 				GS->SetResolutionScaleValueEx(Keep);
+				otg::prefs::SetCartoon(false);
 				Apply();
-			}, 14, Level == i)];
+			}, 14, !bCartoon && Level == i)];
 		// (the parts set to different levels - by Pick for this PC, or by hand: no one level, shown as such)
 		if (Level < 0) W->AddSlot().Padding(0, 0, 6, 6)[Button(TEXT("Custom (mixed)"), []() {}, 14, true)];
 		W->AddSlot().Padding(8, 0, 6, 6)[Button(TEXT("Pick for this PC"), [GS, Apply]() { GS->RunHardwareBenchmark(); GS->ApplyHardwareBenchmarkResults(); Apply(); }, 13)];
@@ -167,6 +179,8 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		if (Level < 0)
 			V->AddSlot().AutoHeight().Padding(0, 2)[Text(TEXT("Custom: shadows, effects, foliage and view distance are at different levels. Pick one above to set them all the same."), 12, Soft)];
 		V->AddSlot().AutoHeight().Padding(0, 2)[Text(TEXT("Lower it if the game runs slowly: the grass, trees and shadows cost the most."), 12, Soft)];
+		V->AddSlot().AutoHeight().Padding(0, 2)[Text(bCartoon ? TEXT("Simple (cartoon): the course in flat colours, no grass blades or ground mist, still water. For slow PCs; it shows from the next course you open.")
+			: TEXT("Simple (cartoon) draws the course in flat colours with no grass blades: for slow PCs."), 12, Soft)];
 	}
 	// render resolution: the picture drawn smaller and sharpened up to the screen (TSR) - the
 	// biggest single saving, most of the cost is per pixel

@@ -183,7 +183,10 @@ void FOTGCourseTurf::BuildGrass()
 	Own() = otg::FGrass::LoadKinds(Course->Data->ExportDir);
 	// (and the course's grass biomes: the tall grass as its biome has it, areas with their own)
 	Biomes = MakeShared<FOTGCourseBiomes>(FOTGCourseBiomes::Load(Course->Data->ExportDir));
-	const TArray<otg::FGrassKind> Kinds = Grown();
+	// (the Simple (cartoon) quality: no blades at all - the ground's flat colours are the grass. The
+	// grass is still there to ask, growing nothing)
+	const TArray<otg::FGrassKind> Kinds = otg::prefs::Cartoon() ? TArray<otg::FGrassKind>() : Grown();
+	if (otg::prefs::Cartoon()) UE_LOG(LogTemp, Display, TEXT("Grass: none (Simple (cartoon) quality)"));
 	const TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> Have = GrassMeshes(Kinds);
 	Grass = MakeShared<otg::FGrass>();
 	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Kinds, Have);

@@ -35,6 +35,7 @@
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
 #include "HAL/IConsoleManager.h"
+#include "App/OTGPrefs.h"
 
 namespace
 {
