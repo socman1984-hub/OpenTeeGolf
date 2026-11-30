@@ -3818,8 +3818,39 @@ return Colour * (1 - Dark * edge);
     log("Cartoon outline material made")
 
 
+TOON_FALLBACK_TRIANGLES = 0.2   # (the share of a shape's triangles drawn where Nanite isn't there: DirectX 11)
+
+
+def build_toon_meshes():
+    """The cartoon trees' and bushes' shapes (OTGCourseToon.cpp): the engine's sphere, cone and cylinder
+    as Nanite meshes. A big course has a hundred thousand of them (Majestic Springs: 55,000 leaf blobs,
+    46,000 bushes), and the engine's 960-triangle sphere drawn the ordinary way, every one at full detail,
+    cost 2.9 ms of the graphics card's time a frame there. Without Nanite (DirectX 11) a fifth of the
+    triangles are drawn."""
+    for shape in ("Sphere", "Cone", "Cylinder"):
+        dst = "%s/SM_Toon_%s" % (CONTENT, shape)
+        if unreal.EditorAssetLibrary.does_asset_exist(dst):
+            unreal.EditorAssetLibrary.delete_asset(dst)
+        mesh = unreal.EditorAssetLibrary.duplicate_asset("/Engine/BasicShapes/%s.%s" % (shape, shape), dst)
+        if not mesh:
+            warn("Cartoon %s not made" % shape)
+            continue
+        ns = mesh.get_editor_property("nanite_settings")
+        ns.set_editor_property("enabled", True)
+        try:
+            ns.set_editor_property("fallback_target", unreal.NaniteFallbackTarget.PERCENT_TRIANGLES)
+            ns.set_editor_property("fallback_percent_triangles", TOON_FALLBACK_TRIANGLES)
+        except Exception:
+            warn("Cartoon %s: fallback left as it is (%s)" % (shape, traceback.format_exc().splitlines()[-1]))
+        mesh.set_editor_property("nanite_settings", ns)
+        unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+        log("Cartoon %s: %d triangles, Nanite %s (%d)" % (shape, mesh.get_num_triangles(0),
+            mesh.get_editor_property("nanite_settings").get_editor_property("enabled"), mesh.get_num_nanite_triangles()))
+
+
 TOON_STEPS = (("Cartoon ground material", lambda: build_toon_ground()), ("Cartoon water material", lambda: build_toon_water()),
-              ("Cartoon shapes material", lambda: build_toon_solid()), ("Cartoon outline material", lambda: build_toon_outline()))
+              ("Cartoon shapes material", lambda: build_toon_solid()), ("Cartoon shapes", lambda: build_toon_meshes()),
+              ("Cartoon outline material", lambda: build_toon_outline()))
 
 
 def build_runtime_assets():

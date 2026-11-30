@@ -17,8 +17,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 namespace
 {
+	// (the engine's shape as a Nanite mesh, build_course.py build_toon_meshes - a big course has a
+	// hundred thousand - or the engine's own, all full detail, if that's missing)
 	UStaticMesh* Shape(const TCHAR* Name)
 	{
+		if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/OpenTeeGolf/Game/Runtime/SM_Toon_%s.SM_Toon_%s"), Name, Name), nullptr, LOAD_NoWarn | LOAD_Quiet))
+			return M;
 		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name));
 	}
 
