@@ -4,6 +4,17 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.36.0 - 30 November 2026
+- Simple (cartoon) graphics, a new graphics quality for slow PCs and laptops: the course in flat, bright colours with a thin dark outline, keeping the mowing stripes, round cartoon trees and pines made of cones, bushes as blobs, grey rocks, still blue water and a clear sky. It needs a quarter or less of the graphics card's work of the usual look and runs in DirectX 11. The trees are exactly the ones the ball hits. Pick it in Settings, or let Pick for this PC choose it on a slow graphics card.
+- The ball meets bushes and rocks: thick bushes catch it and slow it hard, a rolling ball stops within a metre or so of one, and rocks are hard and lively, so a ball landing on one kicks off.
+- Walls at the water's edge: where a green, collar or tee comes close to a pond, or round an island green, a stone or timber wall holds the edge. A ball from the water bounces off it, and one rolling off the turf goes over and in. On the designer's Bridges tab pick stone, wood or no walls, add a wall along a pond's edge between two clicks, or pick any wall to change it or take it out; the picked wall is marked in gold.
+- Every hole's flag and cup stands on the course, and every tee has a pair of markers in its colour. In calm air the flag hangs beside the pole in folds, flying out flatter as the wind rises.
+- Course designer: Move a tree, rock or bush by clicking Move, then where it goes.
+- Bushes are seen as far off as the trees, so distant woods no longer stand bare between their trunks.
+- The sun is in place the moment a new hole comes up, instead of the shadows sweeping round.
+- The rough's edge round the greens is a smooth curve instead of small steps. A course you built before gets it when you put it in the game again.
+- The wind box's arrow turns with the camera, so it stays right in the free view, and the auto-putt circle turns green as soon as the ball rolls inside it.
+
 ## 0.35.0 - 29 November 2026
 - Real ground under courses outside the US: courses in the Netherlands, England, Scotland, France, Flanders, North Rhine-Westphalia, Norway and Canada are built on 1 m lidar from each country's own survey, and courses in Japan on a 5 m model, instead of coarse worldwide elevation. Flat courses show their real mounds, bunkers, ditches and dykes instead of made-up bumps. A course you built before gets it when you build it again on the Course builder page.
 - A new sky: Ultra Dynamic Sky's sun, clouds, fog and lightning, with its own rain, wet surfaces, haze, and the sound of rain, wind and thunder. The sun stands where the real one does at the course's time of day.
