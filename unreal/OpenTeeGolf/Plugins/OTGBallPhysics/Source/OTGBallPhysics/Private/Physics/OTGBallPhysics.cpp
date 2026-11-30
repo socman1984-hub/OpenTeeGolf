@@ -652,6 +652,7 @@ namespace otg
 		Obstacle ObstacleFor(const std::string& kind)
 		{
 			if (kind == "trunk") return { 0.3, 0.15, 0.6, 0.3 };
+			if (kind == "rock") return { 0.5, 0.2, 0.8, 0.5 };   // (hard and lively, as a cart path)
 			if (kind == "pole") return { 0.2, 0.1, 0.5, 0.5 };
 			if (kind == "bumper") return { 0.62, 0.06, 0.86, 0.6 };
 			if (kind == "blade") return { 0.35, 0.1, 0.7, 0.5 };
@@ -762,7 +763,26 @@ namespace otg
 				const double speed = hypot3(v.x, v.y, v.z);
 				if (speed < 1e-3) continue;
 				const double step = speed * dt, dense = t.kind == "spruce" ? 1.7 : t.cone ? 1.5 : SparseFor(t.kind);
-				if (std::find(st.inCrown.begin(), st.inCrown.end(), tp) == st.inCrown.end()) { st.inCrown.push_back(tp); if (event.empty()) event = "leaves"; }
+				if (std::find(st.inCrown.begin(), st.inCrown.end(), tp) == st.inCrown.end()) { st.inCrown.push_back(tp); if (event.empty()) event = t.bush ? "bush" : "leaves"; }
+				if (t.bush)
+				{
+					// (a bush: about a quarter of the speed kept a metre into its middle, a little knocked about;
+					// now and then a stem stops it near dead, falling where it was going)
+					const double keepB = std::exp(-(0.25 + 1.5 * depth) * step);
+					const double jitB = (0.04 + 0.08 * depth) * std::sqrt(step) * speed;
+					v.x = v.x * keepB + (rnd() - 0.5) * jitB;
+					v.y = v.y * keepB + (rnd() - 0.5) * jitB * 0.5;
+					v.z = v.z * keepB + (rnd() - 0.5) * jitB;
+					if (rnd() < (0.1 + 0.6 * depth * depth) * step)
+					{
+						const double ns = 0.1 + rnd() * 0.2;
+						v.x *= ns; v.z *= ns; v.y = std::min(v.y * ns, 0.0);
+						st.spinMul *= 0.2;
+						event = "stem";
+					}
+					st.spinMul *= std::exp(-1.0 * step);
+					continue;
+				}
 				const double keep = std::exp(-(0.008 + 0.12 * depth) * dense * step);
 				const double jit = (0.03 + 0.06 * depth) * std::sqrt(step) * speed;
 				v.x = v.x * keep + (rnd() - 0.5) * jit;
@@ -962,7 +982,14 @@ namespace otg
 			if (treeState.spinMul != 1) { scaleSpin(treeState.spinMul); treeState.spinMul = 1; }
 		};
 		auto hitObstacle = [&](const Hit& hit) {
-			const V3& n = hit.normal;
+			V3 n = hit.normal;
+			// (a rock's face isn't flat: each knock off it a little its own way - nor will a ball sit on one)
+			if (hit.kind == "rock")
+			{
+				n.x += (rnd() - 0.5) * 0.5; n.y += (rnd() - 0.5) * 0.2; n.z += (rnd() - 0.5) * 0.5;
+				const double l = hypot3(n.x, n.y, n.z);
+				if (l > 1e-9) { n.x /= l; n.y /= l; n.z /= l; }
+			}
 			const Obstacle k = ObstacleFor(hit.kind);
 			const double vn = v.x * n.x + v.y * n.y + v.z * n.z;
 			if (vn < 0)

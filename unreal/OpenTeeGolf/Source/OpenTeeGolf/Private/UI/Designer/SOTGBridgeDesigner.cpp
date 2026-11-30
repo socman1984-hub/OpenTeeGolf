@@ -31,6 +31,7 @@ void SOTGBridgeDesigner::Construct(const FArguments&)
 			Pts.Add(Course->CourseToWorldAt(B.AX, B.AY, B.AZ));
 			Pts.Add(Course->CourseToWorldAt(B.BX, B.BY, B.BZ));
 		}
+		else if (bWallPicked) Course->MarkWall(PickedWall(), Pts);   // (the picked wall: gold beads along its top, posts at its ends)
 		if (Pts.Num()) Course->MarkPoints(Pts);
 		return EActiveTimerReturnType::Continue;
 	}));

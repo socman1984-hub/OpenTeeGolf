@@ -282,8 +282,52 @@ void AOTGRuntimeCourse::MarkPoints(const TArray<FVector>& Points)
 	PointMarksAt = FPlatformTime::Seconds();
 }
 
+void AOTGRuntimeCourse::MarkWall(int32 I, TArray<FVector>& Ends)
+{
+	if (!Data || !Water.Walls.IsValidIndex(I)) return;
+	const FOTGCourseWater::FWall& W = Water.Walls[I];
+	if (W.Pts.Num() < 2) return;
+	const FVector O = Data->LevelOrigin;
+	Ends.Add(W.Pts[0] + O);
+	Ends.Add(W.Pts.Last() + O);
+	WallMarkAt = FPlatformTime::Seconds();
+	if (!WallMark)
+	{
+		UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (!Sphere || !Base) return;
+		UMaterialInstanceDynamic* Gold = UMaterialInstanceDynamic::Create(Base, this);
+		Gold->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.f, 0.72f, 0.08f));
+		WallMark = NewObject<UInstancedStaticMeshComponent>(this);
+		WallMark->SetStaticMesh(Sphere);
+		WallMark->SetMaterial(0, Gold);
+		WallMark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		WallMark->SetCastShadow(false);
+		WallMark->SetMobility(EComponentMobility::Movable);
+		WallMark->SetupAttachment(RootComponent);
+		WallMark->RegisterComponent();
+	}
+	// (laid again only when it's another wall, or this one changed)
+	const FString Key = FString::Printf(TEXT("%d %d %.0f %.0f"), I, W.Pts.Num(), W.Pts[0].X, W.Pts.Last().Y);
+	if (Key != WallMarkKey)
+	{
+		WallMarkKey = Key;
+		WallMark->ClearInstances();
+		// (a bead every 70 cm along its top, just over it)
+		for (int32 k = 0; k + 1 < W.Pts.Num(); k++)
+		{
+			const double Len = FVector::Dist(W.Pts[k], W.Pts[k + 1]);
+			const int32 N = FMath::Max(1, FMath::RoundToInt(Len / 70.0));
+			for (int32 j = 0; j < N || (k + 2 == W.Pts.Num() && j == N); j++)
+				WallMark->AddInstance(FTransform(FRotator::ZeroRotator, FMath::Lerp(W.Pts[k], W.Pts[k + 1], double(j) / N) + O + FVector(0, 0, 30), FVector(0.3)), true);
+		}
+	}
+	if (!WallMark->IsVisible()) WallMark->SetVisibility(true);
+}
+
 void AOTGRuntimeCourse::UpdateMarkPoints()
 {
+	if (WallMark && WallMark->IsVisible() && FPlatformTime::Seconds() - WallMarkAt > 0.25) WallMark->SetVisibility(false);
 	if (!PointMarks.Num() || FPlatformTime::Seconds() - PointMarksAt < 0.25) return;
 	for (UStaticMeshComponent* C : PointMarks) if (C && C->IsVisible()) C->SetVisibility(false);
 }

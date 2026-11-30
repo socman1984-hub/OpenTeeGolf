@@ -363,6 +363,29 @@ namespace
 	bool IsTallBush(const FString& L) { return L != TEXT("A") && L != TEXT("B"); }
 }
 
+void AOTGRuntimeCourse::BallBushesAndRocks(TArray<FOTGBallThing>& Bushes, TArray<FOTGBallThing>& Rocks) const
+{
+	Bushes.Reset();
+	Rocks.Reset();
+	if (!Data) return;
+	auto Of = [this](const FOTGCourseTrees::FDrawn& D, double RScale, double HScale) {
+		const FVector C = Data->WorldToCourse(D.Base);
+		FOTGBallThing T;
+		T.X = C.X; T.Z = C.Z; T.R = D.R / 100.0 * RScale; T.H = D.H / 100.0 * HScale;
+		return T;
+	};
+	// (a bush: its drawn reach and height; a rock: a little inside its size across - they're not round -
+	// and about half its size high, sat a fifth into the ground)
+	for (const FOTGCourseTrees::FDrawn& D : Trees.DrawnBushes) Bushes.Add(Of(D, 1.0, 1.0));
+	for (const FOTGCourseTrees::FDrawn& D : Trees.DrawnRocks)
+	{
+		FOTGBallThing T = Of(D, 1.0, 1.0);
+		T.R = D.H / 100.0 * 0.42;   // (D.H: the size across)
+		T.H = D.H / 100.0 * 0.5;
+		if (T.R >= 0.12) Rocks.Add(T);
+	}
+}
+
 void FOTGCourseTrees::BuildBushes()
 {
 	for (UHierarchicalInstancedStaticMeshComponent* C : BushComps) if (C) { Course->Parts.Remove(C); C->DestroyComponent(); }

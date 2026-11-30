@@ -82,6 +82,7 @@ public:
 	void RefreshTrees();
 	void RefreshBridges();   // (the bridges changed in the designer: the ball's decks and rails again)
 	void BuildCollider();
+	void FillBallTrees();   // (the ball's trees as the course data has them, and the bushes as the course drew them)
 	void ShowTree(const FString& Kind);
 	void ShowGrass(const FString& Kind);
 	void ShowArea(const TArray<FVector2D>& Pts);   // (the free view flown back over these course metres, all of them in sight)   // (the free view flown to where it grows thickly nearby)

@@ -168,7 +168,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		FlagTopCm = 105;
 	}
 	Data->FillPlayCourse(Course);
-	Data->FillTrees(Trees);
+	FillBallTrees();
 	BuildCollider();
 	SetActorLocation(FVector::ZeroVector);
 	TeeName = Setup_.Tee.IsEmpty() ? FString(TEXT("White")) : Setup_.Tee;
@@ -972,12 +972,53 @@ void AOTGRound::QuitToMenu()
 	UGameplayStatics::OpenLevel(this, TEXT("/Engine/Maps/Entry"));
 }
 
-// What the ball can hit: the ground (with the bridges' decks), the trees' trunks, the buildings and
-// cars, and the bridges' rails
+// The ball's trees, and the bushes the course drew (each a dome of thick leaves on the ground, no trunk:
+// otg::Tree::bush)
+void AOTGRound::FillBallTrees()
+{
+	if (!Data) return;
+	Data->FillTrees(Trees);
+	if (const AOTGRuntimeCourse* RC = CourseOf(GetWorld()))
+	{
+		TArray<FOTGBallThing> Bushes, Rocks;
+		RC->BallBushesAndRocks(Bushes, Rocks);
+		for (const FOTGBallThing& B : Bushes)
+		{
+			const double G = Course.GroundAt(B.X, B.Z);
+			if (std::isnan(G) || B.R <= 0 || B.H <= 0) continue;
+			otg::Tree T;
+			T.x = B.X; T.z = B.Z;
+			T.trunkTop = G - 1; T.trunkR = 0;
+			T.cy = G; T.rh = B.R; T.rv = B.H;
+			T.kind = "bush";
+			T.bush = true;
+			Trees.all.push_back(T);
+		}
+		Trees.Build();
+		UE_LOG(LogOTGRound, Display, TEXT("The ball's trees: %d, and %d bushes"), int32(Trees.all.size()) - Bushes.Num(), Bushes.Num());
+	}
+}
+
+// What the ball can hit: the ground (with the bridges' decks), the trees' trunks, the rocks, the
+// buildings and cars, and the bridges' rails
 void AOTGRound::BuildCollider()
 {
 	if (!Data) return;
 	std::vector<otg::Solid> Solids;
+	// (the rocks as the course drew them)
+	if (const AOTGRuntimeCourse* RC = CourseOf(GetWorld()))
+	{
+		TArray<FOTGBallThing> Bushes, Rocks;
+		RC->BallBushesAndRocks(Bushes, Rocks);
+		for (const FOTGBallThing& R : Rocks)
+		{
+			otg::Solid O;
+			O.round = true;
+			O.kind = "rock";
+			O.x = R.X; O.z = R.Z; O.r = R.R; O.h = R.H;
+			Solids.push_back(O);
+		}
+	}
 	for (const FOTGSolid& S : Data->Solids)
 	{
 		otg::Solid O;

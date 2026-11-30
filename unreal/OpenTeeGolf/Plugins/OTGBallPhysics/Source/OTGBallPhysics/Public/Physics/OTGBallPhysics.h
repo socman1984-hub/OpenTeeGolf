@@ -142,6 +142,10 @@ namespace otg
 		double coneBase = 0, coneH = 0, coneR = 0;   // (cone)
 		double rh = 0, rv = 0, cy = 0;               // (ellipsoid)
 		std::string kind;
+		// (a bush: no trunk, its crown a dome on the ground - cy the ground, rv its height. Thick: it
+		// soaks up the ball's speed far quicker than a tree's leaves, and its stems drop the ball rather
+		// than throw it, a rolling one caught in it within a metre or so)
+		bool bush = false;
 	};
 	struct Trees
 	{

@@ -55,6 +55,10 @@ namespace otg
 		double h = 0;
 		std::string kind;    // building (or another physics OBSTACLES kind)
 		std::vector<std::pair<double, double>> pts;
+		// (or round, pts unused: a rock - r across its middle at (x, z), h above the lowest ground
+		// round it, its top a dome that sends a ball landing on it off to the side it came down on)
+		bool round = false;
+		double x = 0, z = 0, r = 0;
 	};
 
 	// What the ball can hit, as the web game's collision world (collision.js, Jolt) has it: the ground
@@ -74,6 +78,7 @@ namespace otg
 		{
 			std::string kind;
 			bool cylinder = true;
+			bool dome = false;                               // (cylinder: its top's normal leans out from the middle)
 			double x = 0, z = 0, r = 0;                      // (cylinder)
 			std::vector<std::pair<double, double>> hull;     // (prism: convex outline, counter-clockwise)
 			double y0 = 0, y1 = 0;

@@ -72,6 +72,25 @@ namespace otg
 		// under it to its height above that (grown by the ball's radius up and down, as the game's)
 		for (const Solid& s : solids)
 		{
+			// Rocks: round, from a metre into the ground (a rolling ball meets them) to their top
+			if (s.round)
+			{
+				double g = c.HeightAt(s.x, s.z);
+				if (std::isnan(g) || s.r <= 0 || s.h <= 0) continue;
+				for (int k = 0; k < 6; k++)
+				{
+					const double y = c.HeightAt(s.x + std::cos(k * 1.0472) * s.r, s.z + std::sin(k * 1.0472) * s.r);
+					if (!std::isnan(y)) g = std::min(g, y);
+				}
+				Obstacle o;
+				o.kind = s.kind.empty() ? "rock" : s.kind;
+				o.dome = true;
+				o.x = s.x; o.z = s.z; o.r = s.r + BALL_RADIUS;
+				o.y0 = g - 1; o.y1 = g + s.h + BALL_RADIUS;
+				o.minX = o.x - o.r; o.maxX = o.x + o.r; o.minZ = o.z - o.r; o.maxZ = o.z + o.r;
+				Add(o);
+				continue;
+			}
 			if (s.pts.size() < 3) continue;
 			double ground = 1e300;
 			for (const P2& q : s.pts)
@@ -152,6 +171,12 @@ namespace otg
 				{
 					t = tt;
 					n = V3{ 0, 1, 0 };
+					if (o.dome)
+					{
+						// (a rock's rounded top: flat in the middle, as steep as its side at the edge)
+						const double kx = hx / o.r * 1.2, kz = hz / o.r * 1.2, l = std::sqrt(kx * kx + 1 + kz * kz);
+						n = V3{ kx / l, 1 / l, kz / l };
+					}
 					found = true;
 				}
 			}

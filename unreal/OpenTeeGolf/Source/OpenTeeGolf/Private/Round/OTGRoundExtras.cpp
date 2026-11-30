@@ -464,8 +464,9 @@ void AOTGRound::ToggleGrassDesigner(int32 Tab)
 void AOTGRound::RefreshTrees()
 {
 	if (!Data) return;
-	Data->FillTrees(Trees);
-	UE_LOG(LogTemp, Display, TEXT("The ball's trees: %d"), int32(Trees.all.size()));
+	// (the trees, bushes and rocks as the designer has them now - the trunks and rocks the collider's)
+	FillBallTrees();
+	BuildCollider();
 }
 
 void AOTGRound::ShowTree(const FString& Kind)

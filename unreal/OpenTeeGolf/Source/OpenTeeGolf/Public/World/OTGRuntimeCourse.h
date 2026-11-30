@@ -40,6 +40,10 @@ struct FOTGWallInfo
 	FVector2D Mid;           // (course metres: a point halfway along it)
 };
 
+// A bush or rock as the ball sees it (AOTGRuntimeCourse::BallBushesAndRocks): course metres x z, how far
+// out from its middle and how high above the ground
+struct FOTGBallThing { double X = 0, Z = 0, R = 0, H = 0; };
+
 UCLASS()
 class OPENTEEGOLF_API AOTGRuntimeCourse : public AActor
 {
@@ -114,6 +118,9 @@ public:
 	int32 TreesDrawn() const { return Trees.TreeCount; }
 	int32 RocksDrawn() const { return Trees.RockCount; }
 	int32 BushesDrawn() const { return Trees.BushCount; }
+	// (the bushes and rocks as drawn, for the ball: course metres x z, how far across from the middle and
+	// how high above the ground - AOTGRound::AddBushesAndRocks)
+	void BallBushesAndRocks(TArray<FOTGBallThing>& Bushes, TArray<FOTGBallThing>& Rocks) const;
 	// The tree or rock along a line from the camera (the level's cm), before the ground at MaxT cm:
 	// false if none. And one again by where it stands (after the trees are drawn again)
 	bool Pick(const FVector& Origin, const FVector& Dir, double MaxT, FOTGPicked& Out, int32 What = FOTGCourseTrees::PickAll) const { return Trees.Pick(Origin, Dir, MaxT, Out, What); }
@@ -142,6 +149,9 @@ public:
 	int32 FindWaterWall(int32 Added, const FVector2D& Mid) const;
 	bool CanWallBetween(const FVector2D& A, const FVector2D& B) const;
 	void MarkPoints(const TArray<FVector>& Points);
+	// (wall I marked: gold beads along its top, called each frame as MarkPoints; its two ends - the level's
+	// cm, on its top - added to Ends for the posts)
+	void MarkWall(int32 I, TArray<FVector>& Ends);
 	double GroundHeightAt(double X, double Z) const;   // (course metres: the ground's height there, metres)
 	FVector CourseToWorldAt(double X, double Y, double Z) const;   // (course metres to the level's cm)
 
@@ -182,6 +192,9 @@ private:
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> PointMarks;
 	UPROPERTY() TObjectPtr<class UStaticMesh> PointMarkMesh;
 	double PointMarksAt = 0;   // (when last asked for)
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> WallMark;
+	FString WallMarkKey;   // (the wall the beads are along now)
+	double WallMarkAt = 0;
 	void SetPictures(UMaterialInstanceDynamic* M) const;
 	class UHierarchicalInstancedStaticMeshComponent* Instances(class UStaticMesh* Mesh, const TArray<FTransform>& Xfs, int32 CullFrom, int32 CullTo, int32 CustomFloats = 0);
 
