@@ -70,4 +70,6 @@ public:
 	// (the putt-putt's play data, made the first time it's played: AOTGMiniGolf)
 	UPROPERTY() mutable TObjectPtr<UOTGCourseData> MiniGolf;
 	bool bHasPendingSetup = false;
+	// (a tip shown once as the next round starts: the menu's How to sets it, starting a round from a lesson)
+	FString RoundTip;
 };

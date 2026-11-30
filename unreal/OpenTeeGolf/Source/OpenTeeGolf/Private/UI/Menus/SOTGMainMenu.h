@@ -10,7 +10,8 @@
 // The pages are in files of their own: SOTGMainMenu.cpp (the frame, the tabs, the update bar),
 // SOTGMainMenuPlay.cpp (the courses and the round's setup), SOTGMainMenuPractice.cpp (Practice and
 // Players), SOTGMainMenuInfo.cpp (Settings and What's new), SOTGMainMenuOnline.cpp (Online, and the
-// window that asks what to do with a different version of the host's course); their shared look:
+// window that asks what to do with a different version of the host's course), SOTGMainMenuGuide.cpp
+// (How to: making a course and changing it, step by step); their shared look:
 // SOTGMenuStyle.h.
 
 #pragma once
@@ -36,7 +37,7 @@ public:
 	void Construct(const FArguments& Args);
 	void Start();      // the round as set up
 	virtual bool SupportsKeyboardFocus() const override { return true; }
-	void ShowPage(const FString& Name);   // play, practice, build, players, lm, settings, news
+	void ShowPage(const FString& Name);   // play, practice, build, howto, players, lm, settings, news
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 	// The Practice tab's entries (Driving range, Putt-putt): each shows "Coming soon" until it's given
@@ -45,11 +46,19 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide };
 	void Rebuild();
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)
 	TSharedRef<SWidget> WhatsNewPage();
 	TSharedRef<SWidget> PlayPage();
+	// How to (SOTGMainMenuGuide.cpp): lessons on making a course and changing it, a step at a time,
+	// with a sketch of the screen each step is on and buttons that open the real screens
+	TSharedRef<SWidget> GuidePage();
+	void GuideDo(int32 What);   // (a step's button)
+	void GuideTest();           // (-howtotest)
+	int32 GuideLesson = 0, GuideStep = 0;
+	FString GuideCourse;        // (the course a step's button opens in the editor or plays)
+	float GuideWrap = 0;        // (the steps' words' width, as last laid out)
 	TSharedRef<SWidget> PracticePage();
 	TArray<FPracticeMode> PracticeModes;
 	// the Play page's course list: what's typed in the search, the order, and the rows shown
@@ -105,6 +114,7 @@ private:
 	TSharedRef<SWidget> EditLink(const struct FOTGCourseInfo* Info);
 public:
 	void EditCourse(const FString& Id) { OpenEditor(Id); }
+	void OpenGuide(int32 Lesson, int32 Step);   // (How to, on that lesson's step)
 private:
 	EPage Page = EPage::Play;
 	EPage EditBack = EPage::Play;   // (the page the editor was opened from, and goes back to)

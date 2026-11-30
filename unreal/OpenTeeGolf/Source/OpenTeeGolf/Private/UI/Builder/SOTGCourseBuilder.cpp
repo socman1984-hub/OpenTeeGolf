@@ -133,7 +133,13 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
 				[
 					Box(SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Find a course"), 15, Gold, "Bold")]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Find a course"), 15, Gold, "Bold")]
+							// (new to it: the How to page's lesson, a step at a time)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("How to build one"), [this]() { if (OnHowTo) OnHowTo(); }, 11)]
+						]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 						[
 							SNew(SHorizontalBox)

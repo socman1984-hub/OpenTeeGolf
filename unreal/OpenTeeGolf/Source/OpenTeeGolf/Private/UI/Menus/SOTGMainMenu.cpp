@@ -136,6 +136,17 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// (-studio=biomes|forests[:<name>]: the studio, open on it)
 	FString StudioArg;
 	if (FParse::Value(FCommandLine::Get(), TEXT("studio="), StudioArg)) { Page = EPage::Studio; bStudioForests = StudioArg.StartsWith(TEXT("forests")); }
+	// (-howto=<lesson>[.<step>], from 1: opens How to there; -howtotest photographs every step)
+	FString HowTo;
+	if (FParse::Value(FCommandLine::Get(), TEXT("howto="), HowTo))
+	{
+		FString Le, St;
+		if (!HowTo.Split(TEXT("."), &Le, &St)) Le = HowTo;
+		Page = EPage::Guide;
+		GuideLesson = FMath::Max(0, FCString::Atoi(*Le) - 1);
+		GuideStep = FMath::Max(0, St.IsEmpty() ? 0 : FCString::Atoi(*St) - 1);
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("howtotest"))) Page = EPage::Guide;
 	// (-menuplayers: opens on the Players page)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menuplayers")))
 	{
@@ -227,6 +238,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		+ SOverlay::Slot()[StartupWindow()]
 	];
 	OnlineTest();
+	GuideTest();
 	Rebuild();
 }
 
@@ -389,7 +401,7 @@ void SOTGMainMenu::Rebuild()
 {
 	// the tabs, the page shown lit
 	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
-	const TPair<FString, EPage> Pages[] = { { TEXT("Play"), EPage::Play }, { TEXT("Practice"), EPage::Practice }, { TEXT("Course builder"), EPage::Build }, { TEXT("Players"), EPage::Players }, { TEXT("Online"), EPage::Online }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Settings"), EPage::Settings }, { TEXT("Keys"), EPage::Keys }, { TEXT("What's new"), EPage::WhatsNew } };
+	const TPair<FString, EPage> Pages[] = { { TEXT("Play"), EPage::Play }, { TEXT("Practice"), EPage::Practice }, { TEXT("Course builder"), EPage::Build }, { TEXT("How to"), EPage::Guide }, { TEXT("Players"), EPage::Players }, { TEXT("Online"), EPage::Online }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Settings"), EPage::Settings }, { TEXT("Keys"), EPage::Keys }, { TEXT("What's new"), EPage::WhatsNew } };
 	for (const auto& T : Pages)
 	{
 		const EPage P = T.Value;
@@ -426,6 +438,7 @@ void SOTGMainMenu::Rebuild()
 	else if (Page == EPage::Keys) Body->SetContent(KeysPage());
 	else if (Page == EPage::WhatsNew) Body->SetContent(WhatsNewPage());
 	else if (Page == EPage::Online) Body->SetContent(OnlinePage());
+	else if (Page == EPage::Guide) Body->SetContent(GuidePage());
 	// (in an online game nobody changes a course: everyone's has to stay the same as the host's)
 	else if ((Page == EPage::Build || Page == EPage::Edit || Page == EPage::Studio) && Net() && Net()->InSession()) Body->SetContent(EditorsOff());
 	else if (Page == EPage::Build)
@@ -442,6 +455,7 @@ void SOTGMainMenu::Rebuild()
 			};
 			Builder->OnEdit = [this](const FString& Id) { OpenEditor(Id); };
 			Builder->OnStudio = [this](bool bForests) { OpenStudio(bForests); };
+			Builder->OnHowTo = [this]() { OpenGuide(0, 0); };
 		}
 		Body->SetContent(Builder.ToSharedRef());
 	}
@@ -510,6 +524,7 @@ void SOTGMainMenu::OpenStudio(bool bForests)
 void SOTGMainMenu::ShowPage(const FString& Name)
 {
 	if (Name == TEXT("biomes") || Name == TEXT("forests")) { OpenStudio(Name == TEXT("forests")); return; }
+	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
 	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();

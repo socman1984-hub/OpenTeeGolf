@@ -389,6 +389,17 @@ Everything the golf needs runs inside the game, in C++.
   Profiles and the last setup are kept in `Saved/OpenTeeGolf/players.json` and `setup.json`.
   Console: `OTG.Menu.Start`, `OTG.Menu.Page play|practice|build|players|lm|settings`, `OTG.Round.Pause`.
   Testing the Play page: `-menusearch=<words>` types them in the search, `-menusort=name|recent|added`.
+- How to (the menu's tab, `SOTGMainMenuGuide.cpp`): four lessons on making a course and changing it
+  (the Course builder, the course editor's holes and shapes, its trees, grass and looks, and the
+  designer in a round with R), each a list of steps. The step picked shows what to do, a sketch of
+  the screen it's on with the part to look at lit, and where it helps a button that opens the real
+  screen: the Course builder, a course in the editor (closing it comes back to the lesson), or a
+  round on a course, which then shows a tip about R as it starts (`UOTGCourseSubsystem::RoundTip`).
+  The Course builder's "How to build one" opens the first lesson. The website's `docs/course-guide.html`
+  is the same guide with screenshots. `OTG.Menu.Page howto`, `-howto=<lesson>[.<step>]` opens it
+  there; `-howtotest` photographs every step (`Saved/Screenshots/howto_<lesson>_<step>.png`) and
+  quits, or with `-howtotestround` starts lesson 4's round instead (add `-roundexec` to photograph
+  it). `-dpcvars=zen.indicator.show=0` hides a development build's Zen streaming box in screenshots.
 - Turf in the packaged game: the grass maps are built at runtime (`grass.GrassMap.UseRuntimeGeneration`
   in `DefaultEngine.ini`), since the headless pack builder never bakes them. Every material
   `build_course.py` makes declares its Nanite and instanced-mesh use up front (`with_usage`): the

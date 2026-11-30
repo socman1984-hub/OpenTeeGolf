@@ -1,0 +1,343 @@
+// The main menu's How to page (see SOTGMainMenu.h): lessons that walk a player through making a course
+// and changing it - the Course builder, the course editor, and the course designer in a round (R).
+// Each lesson is a list of steps; the step picked shows what to do, a sketch of the screen it's on
+// with the part to look at lit, and (where it helps) a button that opens that screen for real.
+// The same guide, with screenshots, is on the website: docs/course-guide.html.
+
+#include "UI/Menus/SOTGMainMenu.h"
+#include "Course/OTGCourseSubsystem.h"
+#include "App/OTGNetSubsystem.h"
+#include "App/OTGHelperSubsystem.h"
+#include "UI/OTGUi.h"
+
+using namespace otg::ui;
+
+#include "UI/Menus/SOTGMenuStyle.h"
+
+namespace
+{
+	const TCHAR* HowToUrl = TEXT("https://socman1984-hub.github.io/OpenTeeGolf/course-guide.html");
+	const TCHAR* HowToTip = TEXT("How to: press R to open the course designer, and R again to close it");
+
+	// the screens a step can be on, drawn as sketches; a part of one, in 0..1 of its width and height
+	enum class EHowToScreen : uint8 { Play, Builder, Editor, Round };
+	struct FHowToArea { float X0, Y0, X1, Y1; const TCHAR* Label; };
+	const TArray<FHowToArea>& HowToAreas(EHowToScreen S)
+	{
+		static const TArray<FHowToArea> Play = {
+			{ 0.02f, 0.03f, 0.98f, 0.11f, TEXT("The tabs") },
+			{ 0.02f, 0.15f, 0.33f, 0.97f, TEXT("Courses") },
+			{ 0.35f, 0.15f, 0.98f, 0.40f, TEXT("The course picked: Edit this course") },
+			{ 0.35f, 0.43f, 0.98f, 0.84f, TEXT("Round, players, game") },
+			{ 0.35f, 0.87f, 0.98f, 0.97f, TEXT("Start the round") } };
+		static const TArray<FHowToArea> Builder = {
+			{ 0.02f, 0.03f, 0.98f, 0.11f, TEXT("The tabs: Course builder") },
+			{ 0.02f, 0.15f, 0.69f, 0.97f, TEXT("The map: drag, zoom, click a dot") },
+			{ 0.71f, 0.15f, 0.98f, 0.24f, TEXT("Grass and trees") },
+			{ 0.71f, 0.27f, 0.98f, 0.39f, TEXT("Find a course") },
+			{ 0.71f, 0.42f, 0.98f, 0.70f, TEXT("The course picked") },
+			{ 0.71f, 0.73f, 0.98f, 0.97f, TEXT("Being built") } };
+		static const TArray<FHowToArea> Editor = {
+			{ 0.02f, 0.03f, 0.98f, 0.13f, TEXT("Undo, Hole, Course, Save ...") },
+			{ 0.02f, 0.17f, 0.69f, 0.97f, TEXT("The map of the course") },
+			{ 0.71f, 0.17f, 0.98f, 0.29f, TEXT("The tabs") },
+			{ 0.71f, 0.32f, 0.98f, 0.97f, TEXT("The tab's tools") } };
+		static const TArray<FHowToArea> Round = {
+			{ 0.03f, 0.10f, 0.36f, 0.20f, TEXT("Grass  Trees  Rocks  Bushes  Bridges") },
+			{ 0.03f, 0.23f, 0.36f, 0.79f, TEXT("The tab: what a click does, and the settings") },
+			{ 0.03f, 0.82f, 0.36f, 0.92f, TEXT("Save for this course") },
+			{ 0.40f, 0.10f, 0.97f, 0.92f, TEXT("The course: click on it") } };
+		return S == EHowToScreen::Play ? Play : S == EHowToScreen::Builder ? Builder : S == EHowToScreen::Editor ? Editor : Round;
+	}
+	const TCHAR* HowToScreenName(EHowToScreen S)
+	{
+		return S == EHowToScreen::Play ? TEXT("The Play page") : S == EHowToScreen::Builder ? TEXT("The Course builder") : S == EHowToScreen::Editor ? TEXT("The course editor") : TEXT("A round, R pressed");
+	}
+
+	// what a step's button does
+	enum class EHowToDo : uint8 { None, Builder, Play, Editor, Round };
+	struct FHowToStep { const TCHAR* Title; const TCHAR* Body; EHowToScreen Screen; int32 Lit; EHowToDo Do = EHowToDo::None; };
+	struct FHowToLesson { const TCHAR* Title; const TCHAR* About; TArray<FHowToStep> Steps; };
+
+	const TArray<FHowToLesson>& HowToLessons()
+	{
+		static const TArray<FHowToLesson> L = {
+			{ TEXT("Build a course"), TEXT("Find a real course on the map and put it in the game."), {
+				{ TEXT("Open the Course builder"), TEXT("It's the Course builder tab at the top of the menu. You need to be online: the course comes from OpenStreetMap, and its ground's heights and aerial photos are downloaded for it."), EHowToScreen::Builder, 0, EHowToDo::Builder },
+				{ TEXT("Find the course"), TEXT("Type its name or its town under Find a course and press Search. Or drag the map, zoom with the mouse wheel and click a dot: every dot is a golf course someone has mapped. Green with a gold ring: built already. Blue: not built yet. Orange: what your search found. A circle with a number is several: click it to zoom in."), EHowToScreen::Builder, 3 },
+				{ TEXT("See what's mapped there"), TEXT("With a course picked, press See what's mapped there. It counts the holes, greens, fairways, tees, bunkers, water and trees, and says how complete the map is. A club with more than one set of holes asks which set to build."), EHowToScreen::Builder, 4 },
+				{ TEXT("Name it and build it"), TEXT("Its name in the game is filled in for you: change it if you like, then press Build this course. (Building one already? The button says Add it to the queue.) Build without looking skips the check."), EHowToScreen::Builder, 4 },
+				{ TEXT("Wait, or go and play"), TEXT("The Being built card shows each step with a clock: the download, the building, then getting it ready for the game, about 5 to 20 minutes in all. Two build at a time and they carry on while you play: you're told in the round when one is ready. Close the game and they carry on next time."), EHowToScreen::Builder, 5 },
+				{ TEXT("Play it"), TEXT("When it's in the game, press Play it: you're taken to the Play page with the course picked. If parts of the map had to be guessed, the button says Look over its holes instead and opens the course editor: that's the next lesson."), EHowToScreen::Builder, 5 },
+			} },
+			{ TEXT("Look it over in the editor"), TEXT("Check the holes and fix the shapes on a map of the course."), {
+				{ TEXT("Open the course editor"), TEXT("On the Play page, pick the course and press Edit this course under its name. (The Course builder's Look over its holes opens it too.) Courses you built in the game can be edited. Or pick one here and open it now: closing the editor brings you back."), EHowToScreen::Play, 2, EHowToDo::Editor },
+				{ TEXT("Find your way round the map"), TEXT("The mouse wheel zooms and dragging moves the map. Hole and Course at the top fit the hole, or the whole course, in. The Photo dropdown shows the aerial photo; Shading shows the ground's hills instead."), EHowToScreen::Editor, 1 },
+				{ TEXT("Check each hole"), TEXT("On the Hole tab, click a hole's number and set its par and handicap. Each tee colour, the aim points of a dogleg, the green's centre and the four days' pins have a Place button: press it, then click the map where it goes. Spread pins across green places the pins for you. + Add hole and Delete hole are there too."), EHowToScreen::Editor, 3 },
+				{ TEXT("Fix the shapes"), TEXT("On the Shapes tab, pick what to draw (green, fairway, bunker, water and more) and click round it on the map: double-click or Enter finishes it, Backspace takes the last point off, Esc stops. Click a shape to pick it: drag its corners, drag the middle of an edge for a new corner, drag inside it to move it."), EHowToScreen::Editor, 1 },
+				{ TEXT("Made a mistake?"), TEXT("Undo at the top takes back the last change, as many times as you like. The line beside the buttons always says what a click on the map will do."), EHowToScreen::Editor, 0 },
+				{ TEXT("Save it and put it in the game"), TEXT("Save keeps your changes. Save and update the game patches the course the game plays in a few seconds (shapes, trees, tall grass, the ground). Put in the game (full) builds it all again in the background, 5 to 15 minutes: the quick update tells you when something needs it. Close asks before anything unsaved is lost."), EHowToScreen::Editor, 0 },
+			} },
+			{ TEXT("Trees, tall grass and looks"), TEXT("The editor's other tabs: what grows where, and how the course looks."), {
+				{ TEXT("Trees"), TEXT("On the Trees tab, Add trees puts one where you click, Remove trees takes out the ones you click or drag over, and Draw tree area fills an area with woods. Click a tree the game found to remove it or put your own in its place; shift-drag a box to pick many. Review trees in the line of play shows you the ones in the way, one at a time."), EHowToScreen::Editor, 3, EHowToDo::Editor },
+				{ TEXT("Forests"), TEXT("Also on the Trees tab: Mark a forest (click inside a group of trees) or Draw a forest, then choose what grows in it and how thick. The game draws it the next time the course is played, with no rebuilding."), EHowToScreen::Editor, 3 },
+				{ TEXT("Tall grass"), TEXT("On the Tall grass tab, Paint tall grass and Rub out work like a brush: hold the button and drag. Grass biomes choose what kind of tall grass grows where: Mark a patch (click inside the amber tall grass) or Draw an area, and pick its biome."), EHowToScreen::Editor, 3 },
+				{ TEXT("The course's look"), TEXT("The Course tab has its name and where it is, the green speed, whether the fairways, greens and rough take the game's even colours or the aerial photo's, how tall the rough and the tall grass are, and the mowing patterns."), EHowToScreen::Editor, 2 },
+				{ TEXT("Buildings"), TEXT("On the Buildings tab, click a building on the map to say what it is (a clubhouse, a house, a shed ...): the game draws it that way."), EHowToScreen::Editor, 1 },
+				{ TEXT("Update the game"), TEXT("Press Save and update the game, then play the course: your trees, grass and shapes are there."), EHowToScreen::Editor, 0 },
+			} },
+			{ TEXT("Change it in a round"), TEXT("Press R on the course itself and see every change at once."), {
+				{ TEXT("Start a round"), TEXT("Pick the course on the Play page and press Start the round. Or pick it here and start now: you're reminded about R when the round begins."), EHowToScreen::Play, 4, EHowToDo::Round },
+				{ TEXT("Press R"), TEXT("The course designer opens on the left, over the course: every change shows at once. Its tabs are Grass, Trees, Rocks, Bushes and Bridges. Press R again to close it. (It's off in online games, so everyone plays the same course.)"), EHowToScreen::Round, 0 },
+				{ TEXT("Grass"), TEXT("The Grass tab sets the grass texture of each cut, and what the rough and the tall grass are made of: add a plant, take one away, change its size, how much of it grows and its colour. Show me flies the view to some of it."), EHowToScreen::Round, 1 },
+				{ TEXT("Trees, rocks and bushes"), TEXT("Under Click on the course to, choose Pick one, Add a tree (a rock, a bush) or Take out, then click on the course. A tree you pick can change its species, model, height and leaf colour: Move it (then click where it goes), Take it out, or As it was. The sliders below change them all at once."), EHowToScreen::Round, 3 },
+				{ TEXT("Bridges and walls"), TEXT("On the Bridges tab, Add a bridge or Add a wall at the water's edge and click where it goes, pick what it's made of, or pick one to change it or take it out."), EHowToScreen::Round, 3 },
+				{ TEXT("Save for this course"), TEXT("Changes show at once, but they're kept only when you press Save for this course. As saved goes back to your last save; As mapped (or The game's own) to how it started. The ball meets the trees, rocks, bushes and bridges you add, and the course editor shows what you changed."), EHowToScreen::Round, 2 },
+			} },
+		};
+		return L;
+	}
+
+	// a sketch of a screen, its part Lit in the accent
+	TSharedRef<SWidget> HowToSketch(EHowToScreen S, int32 Lit, float W, float H)
+	{
+		static const FSlateRoundedBoxBrush Frame(FLinearColor(0.01f, 0.02f, 0.015f, 0.85f), 10.f, FLinearColor(1, 1, 1, 0.16f), 1.f);
+		static const FSlateRoundedBoxBrush Course(FLinearColor(0.10f, 0.22f, 0.12f, 1.f), 10.f);
+		static const FSlateRoundedBoxBrush Off(FLinearColor(1, 1, 1, 0.06f), 6.f, FLinearColor(1, 1, 1, 0.14f), 1.f);
+		static const FSlateRoundedBoxBrush On(FLinearColor(0.40f, 0.86f, 0.48f, 0.30f), 6.f, FLinearColor(0.45f, 0.95f, 0.52f, 1.f), 2.f);
+		const TArray<FHowToArea>& A = HowToAreas(S);
+		TSharedRef<SOverlay> O = SNew(SOverlay);
+		O->AddSlot()[SNew(SBorder).BorderImage(S == EHowToScreen::Round ? &Course : &Frame)];
+		auto Add = [&](int32 i) {
+			const FHowToArea& R = A[i];
+			const bool bOn = i == Lit;
+			O->AddSlot().Padding(FMargin(R.X0 * W, R.Y0 * H, (1 - R.X1) * W, (1 - R.Y1) * H))
+			[
+				SNew(SBorder).BorderImage(bOn ? &On : &Off).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(4)
+				[SNew(STextBlock).Font(Font(bOn ? 11 : 10, bOn ? "Bold" : "Regular")).ColorAndOpacity(bOn ? Ink : FLinearColor(1, 1, 1, 0.5f)).WrapTextAt(FMath::Max(20.f, (R.X1 - R.X0) * W - 12)).Justification(ETextJustify::Center).Text(FText::FromString(R.Label))]
+			];
+		};
+		for (int32 i = 0; i < A.Num(); i++) if (i != Lit) Add(i);
+		if (A.IsValidIndex(Lit)) Add(Lit);   // (last: on top)
+		return SNew(SBox).WidthOverride(W).HeightOverride(H)[O];
+	}
+
+	// a paragraph wrapped at a set width (AutoWrapText, inside these buttons and scroll boxes, lays out
+	// a frame or more late: lines cut off until something else moves)
+	TSharedRef<STextBlock> HowToPara(const FString& S, float W, int32 Size = 14, const FLinearColor& Colour = Soft)
+	{
+		return SNew(STextBlock).Text(FText::FromString(S)).Font(Font(Size)).ColorAndOpacity(Colour).WrapTextAt(W);
+	}
+
+	// a step's or a lesson's number, in a disc
+	TSharedRef<SWidget> HowToDisc(int32 N, bool bOn, int32 Size = 26)
+	{
+		return SNew(SBox).WidthOverride(Size).HeightOverride(Size)
+			[
+				SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(bOn ? Accent : FLinearColor(1, 1, 1, 0.12f)).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0)
+				[SNew(STextBlock).Font(Font(Size / 2, "Bold")).ColorAndOpacity(bOn ? FLinearColor(0.02f, 0.06f, 0.03f, 1.f) : Ink).Text(FText::AsNumber(N))]
+			];
+	}
+}
+
+void SOTGMainMenu::OpenGuide(int32 Lesson, int32 Step)
+{
+	GuideLesson = FMath::Clamp(Lesson, 0, HowToLessons().Num() - 1);
+	GuideStep = FMath::Clamp(Step, 0, HowToLessons()[GuideLesson].Steps.Num() - 1);
+	Page = EPage::Guide;
+	Rebuild();
+}
+
+void SOTGMainMenu::GuideDo(int32 What)
+{
+	switch (EHowToDo(What))
+	{
+	case EHowToDo::Builder: Page = EPage::Build; Rebuild(); break;
+	case EHowToDo::Play: Page = EPage::Play; Rebuild(); break;
+	case EHowToDo::Editor: if (!GuideCourse.IsEmpty()) OpenEditor(GuideCourse); break;
+	case EHowToDo::Round:
+		if (GuideCourse.IsEmpty()) break;
+		Setup.CourseId = GuideCourse;
+		if (UOTGCourseSubsystem* C = Courses()) C->RoundTip = HowToTip;
+		Start();
+		break;
+	default: break;
+	}
+}
+
+TSharedRef<SWidget> SOTGMainMenu::GuidePage()
+{
+	const TArray<FHowToLesson>& All = HowToLessons();
+	GuideLesson = FMath::Clamp(GuideLesson, 0, All.Num() - 1);
+	const FHowToLesson& L = All[GuideLesson];
+	GuideStep = FMath::Clamp(GuideStep, 0, L.Steps.Num() - 1);
+	const FHowToStep& Now = L.Steps[GuideStep];
+
+	// the lessons
+	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	List->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Text(TEXT("How to"), 22, Ink, "Bold")];
+	List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[HowToPara(TEXT("Make a real course to play, then change it: in the course editor, or in a round with R."), 318, 13)];
+	for (int32 i = 0; i < All.Num(); i++)
+	{
+		const bool bOn = i == GuideLesson;
+		List->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(12, 10))
+			.OnClicked_Lambda([this, i]() { OpenGuide(i, 0); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 12, 0)[HowToDisc(i + 1, bOn, 30)]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Text(All[i].Title, 15, Ink, "Bold")]
+					+ SVerticalBox::Slot().AutoHeight()[HowToPara(All[i].About, 250, 12)]
+				]
+			]
+		];
+	}
+	List->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[HowToPara(TEXT("The same guide, with pictures of each step, is on the website."), 318, 12, Dim)];
+	List->AddSlot().AutoHeight().HAlign(HAlign_Left)[Ghost(TEXT("Open the course guide"), []() { OpenUrl(HowToUrl); })];
+
+	// the steps: each a row, the one picked open, its words wrapped to the column's width as last laid out
+	TSharedRef<SVerticalBox> Steps = SNew(SVerticalBox);
+	TSharedRef<SScrollBox> StepScroll = SNew(SScrollBox);
+	const TWeakPtr<SScrollBox> WeakScroll = StepScroll;
+	for (int32 s = 0; s < L.Steps.Num(); s++)
+	{
+		const bool bOn = s == GuideStep;
+		TSharedRef<SVerticalBox> Words = SNew(SVerticalBox);
+		Words->AddSlot().AutoHeight()[Text(L.Steps[s].Title, bOn ? 16 : 14, bOn ? Ink : Soft, "Bold")];
+		if (bOn) Words->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(STextBlock).Text(FText::FromString(L.Steps[s].Body)).Font(Font(14)).ColorAndOpacity(Ink)
+			.WrapTextAt_Lambda([this, WeakScroll]() {
+				if (TSharedPtr<SScrollBox> Sc = WeakScroll.Pin())
+					if (const float W = Sc->GetCachedGeometry().GetLocalSize().X; W > 200) GuideWrap = W - 84;   // (the disc, the paddings, the scroll bar)
+				return GuideWrap > 0 ? GuideWrap : 560.f;
+			})
+		];
+		Steps->AddSlot().AutoHeight().Padding(0, 0, 0, 5)
+		[
+			SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(12, bOn ? 12 : 8))
+			.OnClicked_Lambda([this, s]() { GuideStep = s; Rebuild(); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 0, 12, 0)[HowToDisc(s + 1, bOn)]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Words]
+			]
+		];
+	}
+
+	// the step's button: a screen opened, or a course picked and opened in the editor or played
+	TSharedRef<SVerticalBox> Try = SNew(SVerticalBox);
+	if (Now.Do == EHowToDo::Builder) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Open the Course builder"), [this]() { GuideDo(int32(EHowToDo::Builder)); }, 14, true)];
+	else if (Now.Do == EHowToDo::Play) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Go to the Play page"), [this]() { GuideDo(int32(EHowToDo::Play)); }, 14, true)];
+	else if (Now.Do == EHowToDo::Editor || Now.Do == EHowToDo::Round)
+	{
+		// (the editor: the courses built in the game, which the helper has the sources of)
+		TArray<FString> Ids;
+		UGameInstance* G = GameInstance();
+		UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
+		for (const FOTGCourseInfo& I : CourseList)
+			if (Now.Do == EHowToDo::Round || (!I.ExportDir.IsEmpty() && H && H->HasSource(I.Id))) Ids.Add(I.Id);
+		const bool bOnline = Net() && Net()->InSession();
+		if (bOnline) Try->AddSlot().AutoHeight()[HowToPara(TEXT("Not while you're in an online game."), 430, 13, Warn)];
+		else if (!Ids.Num())
+		{
+			Try->AddSlot().AutoHeight()[HowToPara(TEXT("No course to edit yet: build one first (lesson 1)."), 430, 13, Gold)];
+			Try->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Button(TEXT("Open the Course builder"), [this]() { GuideDo(int32(EHowToDo::Builder)); }, 13)];
+		}
+		else
+		{
+			if (!Ids.Contains(GuideCourse)) GuideCourse = Ids.Contains(Setup.CourseId) ? Setup.CourseId : Ids[0];
+			auto NameOf = [this](const FString& Id) {
+				const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == Id; });
+				return I ? I->Name : Id;
+			};
+			Try->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(TEXT("Try it on"))];
+			Try->AddSlot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Dropdown(Ids, GuideCourse, NameOf, [this](const FString& Id) { GuideCourse = Id; Rebuild(); }, 13)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[Button(Now.Do == EHowToDo::Editor ? TEXT("Open it in the editor") : TEXT("Start a round on it"), [this, D = Now.Do]() { GuideDo(int32(D)); }, 14, true)]
+			];
+		}
+	}
+
+	StepScroll->AddSlot()[Steps];
+	const bool bLastStep = GuideStep == L.Steps.Num() - 1, bLastLesson = GuideLesson == All.Num() - 1;
+	const float SW = 440, SH = 250;
+	TSharedRef<SWidget> Right = SNew(SBox).WidthOverride(SW)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[Caps(FString(TEXT("Where to look: ")) + HowToScreenName(Now.Screen))]
+			+ SVerticalBox::Slot().AutoHeight()[HowToSketch(Now.Screen, Now.Lit, SW, SH)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[HowToPara(HowToAreas(Now.Screen).IsValidIndex(Now.Lit) ? FString(TEXT("Lit up: ")) + HowToAreas(Now.Screen)[Now.Lit].Label : FString(), SW, 12, Dim)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)[Try]
+			+ SVerticalBox::Slot().FillHeight(1)[SNullWidget::NullWidget]
+			// on to the next step (and lesson), or back
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(FString::Printf(TEXT("Step %d of %d"), GuideStep + 1, L.Steps.Num()), 13, Dim)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)
+				[
+					(GuideStep > 0 || GuideLesson > 0) ? StaticCastSharedRef<SWidget>(Button(TEXT("Back"), [this]() {
+						if (GuideStep > 0) OpenGuide(GuideLesson, GuideStep - 1);
+						else OpenGuide(GuideLesson - 1, HowToLessons()[GuideLesson - 1].Steps.Num() - 1);
+					}, 14)) : StaticCastSharedRef<SWidget>(SNullWidget::NullWidget)
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					(bLastStep && bLastLesson) ? StaticCastSharedRef<SWidget>(Button(TEXT("Start again"), [this]() { OpenGuide(0, 0); }, 14))
+						: StaticCastSharedRef<SWidget>(Button(bLastStep ? TEXT("Next lesson") : TEXT("Next step"), [this, bLastStep]() {
+							if (bLastStep) OpenGuide(GuideLesson + 1, 0); else OpenGuide(GuideLesson, GuideStep + 1);
+						}, 14, true))
+				]
+			]
+		];
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 18, 0)[SNew(SBox).WidthOverride(360)[Card(List)]]
+		+ SHorizontalBox::Slot().FillWidth(1)
+		[
+			Card(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Caps(FString::Printf(TEXT("Lesson %d of %d"), GuideLesson + 1, All.Num()), 11, Accent)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)[Text(L.Title, 26, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)[Para(L.About, 14)]
+				+ SVerticalBox::Slot().FillHeight(1)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1).Padding(0, 0, 22, 0)[StepScroll]
+					+ SHorizontalBox::Slot().AutoWidth()[Right]
+				])
+		];
+}
+
+// (testing, -howtotest: every lesson's every step photographed - Saved/Screenshots/howto_<lesson>_<step>.png -
+// then quits; -howtotestround: then a round started from lesson 4's button instead, its R tip shown)
+void SOTGMainMenu::GuideTest()
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("howtotest"))) return;
+	RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
+		// (each step: opened one tick, photographed the next - a shot is taken at the end of its frame,
+		// so the page mustn't change in the same one)
+		static int32 Tick = -1;
+		const TArray<FHowToLesson>& All = HowToLessons();
+		TArray<TPair<int32, int32>> Steps;
+		for (int32 l = 0; l < All.Num(); l++) for (int32 k = 0; k < All[l].Steps.Num(); k++) Steps.Emplace(l, k);
+		Tick++;
+		const int32 N = Tick / 2;
+		if (N < Steps.Num())
+		{
+			if (Tick % 2 == 0) OpenGuide(Steps[N].Key, Steps[N].Value);
+			else if (GEngine) GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot howto_%d_%d"), GuideLesson + 1, GuideStep + 1));
+			return EActiveTimerReturnType::Continue;
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("howtotestround"))) { OpenGuide(All.Num() - 1, 0); GuideDo(int32(EHowToDo::Round)); }
+		else FPlatformMisc::RequestExit(false, TEXT("howtotest"));
+		return EActiveTimerReturnType::Stop;
+	}));
+}

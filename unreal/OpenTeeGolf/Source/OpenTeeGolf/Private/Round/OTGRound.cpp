@@ -39,6 +39,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Course/OTGCourseData.h"
+#include "Course/OTGCourseSubsystem.h"
 #include "OTGLaunchMonitorSubsystem.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -344,6 +345,16 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			else if (J.State == TEXT("done") && J.bNeedsReview) HudView.Toast(J.Name + TEXT(" is built: its holes need looking over in the editor"), 6.f);
 			else if (J.State == TEXT("failed")) HudView.Toast(J.Name + TEXT(": building it didn't work (see Course builder)"), 6.f);
 		});
+
+	// A tip for this round from the menu's How to (starting a round from its lesson): shown once, a
+	// few seconds in, after the hole's banner
+	if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && !CS->RoundTip.IsEmpty())
+	{
+		const FString Tip = CS->RoundTip;
+		CS->RoundTip.Empty();
+		FTimerHandle TipTimer;
+		GetWorldTimerManager().SetTimer(TipTimer, FTimerDelegate::CreateWeakLambda(this, [this, Tip]() { HudView.Toast(Tip, 12.f); }), 4.f, false);
+	}
 
 	// (-roundexec="<s>:<console command>|...": commands at those times after the round starts, for
 	// checking it without anyone at the game)
