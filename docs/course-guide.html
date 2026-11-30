@@ -134,7 +134,7 @@
         <div class="toc">
           <a href="#build"><span class="n">1</span><b>Build a course</b><span class="s">Find it on the world map and put it in the game.</span></a>
           <a href="#editor"><span class="n">2</span><b>Look it over in the editor</b><span class="s">Holes, tees, pins and shapes.</span></a>
-          <a href="#looks"><span class="n">3</span><b>Trees, tall grass and looks</b><span class="s">The editor's other tabs.</span></a>
+          <a href="#looks"><span class="n">3</span><b>Trees, tall grass and looks</b><span class="s">The editor's other tabs, and your own grass biomes.</span></a>
           <a href="#round"><span class="n">4</span><b>Change it in a round</b><span class="s">Press R and watch it change.</span></a>
         </div>
       </div>
@@ -315,12 +315,33 @@
               <p>Tall grass the game found in the aerial photo is shown in amber. On the <span class="ui">Tall grass</span> tab:</p>
               <ul>
                 <li><span class="ui">Paint tall grass</span> and <span class="ui">Rub out</span> work like a brush: hold the mouse button and drag. Right-drag still moves the map.</li>
-                <li><b>Grass biomes</b> choose what kind of tall grass grows where: heather, wildflowers, ferns and more. <span class="ui">Mark a patch</span> (click inside the amber) or <span class="ui">Draw an area</span>, and pick its biome. You can make your own biomes with the Course builder's <span class="ui">Grass biomes</span>.</li>
+                <li><b>Grass biomes</b> choose what kind of tall grass grows where: heather, wildflowers, ferns and more. <span class="ui">All its tall grass</span> sets the biome for the whole course (<span class="ui">The course's own</span> keeps the grass it was built with).</li>
+                <li>To give one part of the course a different biome, pick the biome in the dropdown beside <span class="ui">Draw an area</span>, then <span class="ui">Mark a patch</span> (click inside the amber) or <span class="ui">Draw an area</span> around it. An area only changes the kind of tall grass that's already there; it doesn't add any.</li>
+                <li>Each area gets a numbered button. Click one (or click the area on the map) to change <span class="ui">Its biome</span> or <span class="ui">Delete this area</span>.</li>
               </ul>
+              <p>Biome changes are saved as soon as you make them. The next step shows how to make your own biomes.</p>
             </div>
             <figure>
               <img class="shot" src="img/guide-editor-grass.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The course editor's Tall grass tab: the grass biomes with Mark a patch and Draw an area, and Paint tall grass and Rub out below, beside the map with the tall grass shown in amber">
               <figcaption>The Tall grass tab: paint it, rub it out, or give a patch its own biome.</figcaption>
+            </figure>
+          </li>
+          <li id="biomes">
+            <div>
+              <h3>Make your own grass biomes</h3>
+              <p>A biome is a mix of tall grass for the deep rough and wild places. The rough itself stays one even colour. Biomes are made on the Course builder page, so every course can use them: under <b>Grass and trees for your courses</b>, press <span class="ui">Grass biomes</span>. Next to it, <span class="ui">Forests</span> works the same way for mixes of trees.</p>
+              <ul>
+                <li><b>Start one:</b> click a saved biome to open it, or <span class="ui">+ New</span> for a fresh one. To build on one you like, open it and press <span class="ui">Copy</span>.</li>
+                <li><b>Pick the plants:</b> every kind of grass and plant the game has is listed. Tick the ones you want to grow; the count at the top says how many are growing. Click a plant's name or its <b>+</b> to open its sliders, and <span class="ui">Open all</span> or <span class="ui">Fold all</span> to open or close them all.</li>
+                <li><b>Set each plant:</b> <span class="ui">How many</span> (per 100 m²), <span class="ui">Height</span>, <span class="ui">Height varies</span>, and for plants that grow in clumps, how big the <span class="ui">Patches</span> are and how much of the ground they cover (<span class="ui">Covers</span>). Most plants also have <span class="ui">Colour</span>, <span class="ui">Colour strength</span> and <span class="ui">Brightness</span>. Modelled plants keep their own colours.</li>
+                <li><b>Look at it:</b> the preview beside the panel grows the biome as you change it. Drag to turn around it and roll the wheel to come closer. After clicking it, <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> fly (<kbd>Q</kbd> and <kbd>E</kbd> for down and up, <kbd>Shift</kbd> for faster), and the right mouse button looks around. Click a plant's picture to see it alone, and click again for the whole biome.</li>
+                <li><b>Save it:</b> give it a <span class="ui">Name</span> and press <span class="ui">Save</span>. <span class="ui">Delete</span> asks <span class="ui">Sure? Delete</span> before it goes.</li>
+              </ul>
+              <p class="tip"><b>Changed a biome a course already uses?</b> Each course keeps its own copy, so after you save, pick the biome again in that course's dropdown (in the editor's Tall grass tab, or the designer's Grass tab during a round) to bring your changes in.</p>
+            </div>
+            <figure>
+              <img class="shot" src="img/guide-biomes.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The Grass biomes page: the saved biomes, Name, Save, Copy and Delete, and the list of plants with tick boxes beside a preview of the grass growing">
+              <figcaption>Grass biomes: tick the plants, set each one, and watch the preview grow.</figcaption>
             </figure>
           </li>
           <li>
