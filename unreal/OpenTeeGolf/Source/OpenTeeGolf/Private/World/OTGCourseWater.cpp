@@ -98,7 +98,9 @@ void FOTGCourseWater::BuildSea()
 			M->SetVectorParameterValue(TEXT("SwellDir"), FLinearColor(Swell.X, Swell.Y, 0, 0));
 		}
 	}
-	// (Tidewright's ocean: OTGWater.cpp. -oldwater: the game's own sea, as before)
+	// (Easy Waterscape's sea when its pack's here - OTGWaterEws.cpp - or Tidewright's ocean: OTGWater.cpp.
+	// -oldwater: the game's own sea, as before)
+	if (BuildEwsSea(G, Box, Swell, SeaLevelM)) return;
 	if (BuildTidewrightSea(G, Box, Swell, SeaLevelM)) return;
 	auto Add = [&](const otg::FGlbMesh& Mesh)
 	{

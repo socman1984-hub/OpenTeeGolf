@@ -405,8 +405,17 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 	for (const FOTGCourseWater::FCreek& C : Creeks) { FBody B; B.Pts = C.Pts; B.W = C.W; Bodies.Add(MoveTemp(B)); }
 	const FVector O = Course->Data->LevelOrigin;
 	const bool bSeaCourse = FPaths::FileExists(FPaths::Combine(Course->Data->ExportDir, TEXT("sea.glb")));
-	int32 NLakes = 0, NSkipped = 0, NRivers = 0, NLakeSeen = 0;
+	int32 NLakes = 0, NSkipped = 0, NRivers = 0, NLakeSeen = 0, NEws = 0;
 	bool bShared = false;
+	// (the biggest lakes Easy Waterscape's, when its pack's here: OTGWaterEws.cpp)
+	TArray<TArray<FVector>> Outlines;
+	for (const FBody& B : Bodies) if (B.bLake) Outlines.Add(B.Pts);
+	// (none by the sea: Easy Waterscape's waters share one simulation, and the sea's swell isn't a pond's)
+	TArray<int32> EwsRank = EwsLakeRanks(Outlines);
+	if (bSeaCourse) for (int32& R : EwsRank) R = MAX_int32;
+	// (on a course with a sea, Tidewright's shoreline serves every Tidewright water: its lakes still
+	// ponds. Easy Waterscape's sea has none)
+	const bool bTidewrightShore = bSeaCourse && !EwsWanted();
 	for (const FBody& B : Bodies)
 	{
 		if (B.bLake)
@@ -423,6 +432,7 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			const bool bShaped = PondLevels.IsValidIndex(NLakeSeen);
 			if (bShaped) Level = FMath::Max(Level, PondLevels[NLakeSeen]);
 			const TArray<FVector2D>* Round = PondOutlines.IsValidIndex(NLakeSeen) ? &PondOutlines[NLakeSeen] : nullptr;
+			const int32 Rank = EwsRank.IsValidIndex(NLakeSeen) ? EwsRank[NLakeSeen] : MAX_int32;
 			NLakeSeen++;
 			if (!bShaped)
 			{
@@ -435,11 +445,21 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 					Level = FMath::Max(Level, Ys[Ys.Num() / 2]);
 				}
 			}
+			auto Under = [&]()
+			{
+				// (the game's own water under it: gone)
+				for (int32 v = 0; v < WaterPos.Num(); v++)
+				{
+					const double X = WaterPos[v].X * 100.0, Y = WaterPos[v].Z * 100.0;
+					if (Box.IsInside(FVector2D(X, Y)) && FMath::Abs(WaterPos[v].Y * 100.0 - Level) < 20) OutGone[v] = true;
+				}
+			};
+			if (Round && BuildEwsPond(*Round, Level, Rank)) { NEws++; Under(); continue; }
 			bool bSafe = true;
 			for (double Y = Box.Min.Y; Y <= Box.Max.Y && bSafe; Y += 100)
 				for (double X = Box.Min.X; X <= Box.Max.X; X += 100)
 					if (!Inside(B.Pts, X, Y) && DistToLine(B.Pts, X, Y, true) > LakeMarginCm && Course->Ground.GroundAt(X, Y) < Level + LiftCm + 2) { bSafe = false; break; }
-			if (bSeaCourse) bSafe = false;
+			if (bTidewrightShore) bSafe = false;
 			if (!bSafe) { if (BuildStillPond(B.Pts, Level, Round)) NSkipped++; continue; }
 			FActorSpawnParameters SP;
 			SP.bDeferConstruction = true;
@@ -460,12 +480,7 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			W->Look.Absorption = PondAbsorption;
 			Lakes.Add(W);
 			NLakes++;
-			// (the game's own water under it: gone)
-			for (int32 v = 0; v < WaterPos.Num(); v++)
-			{
-				const double X = WaterPos[v].X * 100.0, Y = WaterPos[v].Z * 100.0;
-				if (Box.IsInside(FVector2D(X, Y)) && FMath::Abs(WaterPos[v].Y * 100.0 - Level) < 20) OutGone[v] = true;
-			}
+			Under();
 		}
 		else
 		{
@@ -516,8 +531,47 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			}
 		}
 	}
-	UE_LOG(LogOTGWater, Display, TEXT("Tidewright: %d lakes, %d still ponds (ground under their level in a rectangle round them: drawn along their own outline), %d rivers"), NLakes, NSkipped, NRivers);
+	UE_LOG(LogOTGWater, Display, TEXT("Tidewright: %d lakes, %d still ponds (ground under their level in a rectangle round them: drawn along their own outline), %d rivers; %d ponds Easy Waterscape's"), NLakes, NSkipped, NRivers, NEws);
 	return true;
+}
+
+// A pond's water as a sheet: a metre a square over the whole rounded outline (Round, cm in the level's
+// frame) and 2.5 m on under the bank - LiftPondBanks shaped the bank round that outline, so the water's
+// edge is where the ground rises through it. OutXY: its points, cm in the level's frame; OutTri: its
+// triangles, facing up
+void FOTGCourseWater::PondSheet(const TArray<FVector2D>& Round, TArray<FVector2D>& OutXY, TArray<int32>& OutTri) const
+{
+	TArray<FVector> RP;
+	for (const FVector2D& P : Round) RP.Add(FVector(P, 0));
+	const double Under = 250, Cell = 100;
+	FBox2D Box(Round);
+	Box = Box.ExpandBy(Under + Cell);
+	const int32 NX = FMath::CeilToInt(Box.GetSize().X / Cell) + 1, NY = FMath::CeilToInt(Box.GetSize().Y / Cell) + 1;
+	auto OverCreek = [&](const FVector2D& Q) {
+		for (const FOTGCourseWater::FCreek& Cr : Creeks)
+		{
+			int32 Seg = 0;
+			const double D = DistToLine(Cr.Pts, Q.X, Q.Y, false, &Seg);
+			if (D < FMath::Max(Cr.W[Seg], Cr.W[FMath::Min(Seg + 1, Cr.W.Num() - 1)]) * 0.5 + 100.0) return true;
+		}
+		return false;
+	};
+	OutXY.Reset(NX * NY);
+	OutTri.Reset();
+	for (int32 j = 0; j < NY; j++)
+		for (int32 i = 0; i < NX; i++)
+			OutXY.Add(Box.Min + FVector2D(i, j) * Cell);
+	for (int32 j = 0; j + 1 < NY; j++)
+		for (int32 i = 0; i + 1 < NX; i++)
+		{
+			const FVector2D Mid = Box.Min + FVector2D(i + 0.5, j + 0.5) * Cell;
+			if (!Inside(RP, Mid.X, Mid.Y) && DistToLine(RP, Mid.X, Mid.Y, true) > Under) continue;
+			// (nor out over a creek leaving it: the creek's water is there, and the sheet's square edge
+			// showed over its channel as stairs)
+			if (!Inside(RP, Mid.X, Mid.Y) && OverCreek(Mid)) continue;
+			const int32 Ia = j * NX + i, Ib = Ia + 1, Ic = Ia + NX, Id = Ic + 1;
+			OutTri.Append({ Ia, Ic, Id, Ia, Id, Ib });   // (facing up: A->C is +Y, A->B +X)
+		}
 }
 
 // A pond a rectangle can't hold (lower ground beside it would be under the water too): a Tidewright
@@ -593,46 +647,21 @@ bool FOTGCourseWater::BuildStillPond(const TArray<FVector>& Poly, double Level, 
 	if (Round && Round->Num() >= 3 && !FParse::Param(FCommandLine::Get(), TEXT("oldponds")))
 		if (UProceduralMeshComponent* PM = R->FindComponentByClass<UProceduralMeshComponent>())
 		{
-			TArray<FVector> RP;
-			for (const FVector2D& P : *Round) RP.Add(FVector(P, 0));
-			const double Under = 250, Cell = 100;
-			FBox2D Box(*Round);
-			Box = Box.ExpandBy(Under + Cell);
-			const int32 NX = FMath::CeilToInt(Box.GetSize().X / Cell) + 1, NY = FMath::CeilToInt(Box.GetSize().Y / Cell) + 1;
+			TArray<FVector2D> XY;
+			TArray<int32> Tri;
+			PondSheet(*Round, XY, Tri);
 			const FVector Org = PM->GetComponentLocation();
 			const double Z = O3.Z + Level + LiftCm - Org.Z;
-			auto OverCreek = [&](const FVector2D& Q) {
-				for (const FOTGCourseWater::FCreek& Cr : Creeks)
-				{
-					int32 Seg = 0;
-					const double D = DistToLine(Cr.Pts, Q.X, Q.Y, false, &Seg);
-					if (D < FMath::Max(Cr.W[Seg], Cr.W[FMath::Min(Seg + 1, Cr.W.Num() - 1)]) * 0.5 + 100.0) return true;
-				}
-				return false;
-			};
-			TArray<FVector> V; TArray<FVector> Nm; TArray<FVector2D> UV; TArray<FLinearColor> Col; TArray<FProcMeshTangent> Tg; TArray<int32> Tri;
-			V.Reserve(NX * NY);
-			for (int32 j = 0; j < NY; j++)
-				for (int32 i = 0; i < NX; i++)
-				{
-					const FVector2D P = Box.Min + FVector2D(i, j) * Cell;
-					V.Add(FVector(O3.X + P.X - Org.X, O3.Y + P.Y - Org.Y, Z));
-					Nm.Add(FVector::UpVector);
-					UV.Add(P * 0.01);
-					Col.Add(FLinearColor(0.5f, 0.f, 0.2f, 1.f));
-					Tg.Add(FProcMeshTangent(FVector(1, 0, 0), false));
-				}
-			for (int32 j = 0; j + 1 < NY; j++)
-				for (int32 i = 0; i + 1 < NX; i++)
-				{
-					const FVector2D Mid = Box.Min + FVector2D(i + 0.5, j + 0.5) * Cell;
-					if (!Inside(RP, Mid.X, Mid.Y) && DistToLine(RP, Mid.X, Mid.Y, true) > Under) continue;
-					// (nor out over a creek leaving it: the creek's water is there, and the sheet's square edge
-					// showed over its channel as stairs)
-					if (!Inside(RP, Mid.X, Mid.Y) && OverCreek(Mid)) continue;
-					const int32 Ia = j * NX + i, Ib = Ia + 1, Ic = Ia + NX, Id = Ic + 1;
-					Tri.Append({ Ia, Ic, Id, Ia, Id, Ib });   // (facing up: A->C is +Y, A->B +X)
-				}
+			TArray<FVector> V; TArray<FVector> Nm; TArray<FVector2D> UV; TArray<FLinearColor> Col; TArray<FProcMeshTangent> Tg;
+			V.Reserve(XY.Num());
+			for (const FVector2D& P : XY)
+			{
+				V.Add(FVector(O3.X + P.X - Org.X, O3.Y + P.Y - Org.Y, Z));
+				Nm.Add(FVector::UpVector);
+				UV.Add(P * 0.01);
+				Col.Add(FLinearColor(0.5f, 0.f, 0.2f, 1.f));
+				Tg.Add(FProcMeshTangent(FVector(1, 0, 0), false));
+			}
 			if (Tri.Num())
 			{
 				UMaterialInterface* Mat = PM->GetMaterial(0);
@@ -664,6 +693,18 @@ void FOTGCourseWater::UpdateTidewright()
 	for (ATidewrightWater* W : Lakes) NoRayTracing(W);
 	for (ATidewrightRiver* R : Rivers) NoRayTracing(R);
 	NoRayTracing(Sea);
+	// (and Easy Waterscape's: its tiles and pond sheets, moved by their material, held ~190 MB of ray
+	// tracing geometry on Walden Ponds with two ponds - over the budget's fifth. Its components are made
+	// as it starts and as its tiles follow the camera: looked at each time)
+	auto NoRayTracingEws = [](AActor* A)
+	{
+		if (!A) return;
+		TInlineComponentArray<UPrimitiveComponent*> Prims(A);
+		for (UPrimitiveComponent* P : Prims)
+			if (P->bVisibleInRayTracing) P->SetVisibleInRayTracing(false);
+	};
+	NoRayTracingEws(EwsSea);
+	for (AActor* A : EwsLakes) NoRayTracingEws(A);
 	// The Simple (cartoon) quality: every water's surface flat, in one plain colour (M_Water_Toon,
 	// build_course.py build_toon_water) - the ponds stop simulating once they've made their surface. The
 	// water is still all there for the ball, the camera and the rain to ask
@@ -700,38 +741,23 @@ void FOTGCourseWater::UpdateTidewright()
 		Near[i].Value->SetActorTickEnabled((i < LakesAlive && Near[i].Key < LakeAliveCm) || Near[i].Value->GetWaveTime() < 1.f);
 }
 
-// The sea: a Tidewright ocean, and a shoreline over the coast whose scan is the course's heights
-// (Box: the sea's surface, the export's frame in metres - x east, z south; Swell: x east, y south)
-bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& Box, const FVector2D& Swell, double LevelM)
+// The coast on a grid (Box: the sea's surface, the export's frame in metres - x east, z south): the
+// sea's box and 150 m round it, the ground in each cell, and each cell's distance to the export's sea
+// and to the water. The Tidewright shoreline's scan and the beach are made from it.
+FOTGCourseWater::FSeaGrid FOTGCourseWater::MakeSeaGrid(const otg::FGlbMesh& Mesh, const FBox& Box, double Level) const
 {
-	if (FParse::Param(FCommandLine::Get(), TEXT("oldwater"))) return false;
-	UTidewrightPreset* Bay = LoadObject<UTidewrightPreset>(nullptr, TEXT("/Tidewright/Presets/TWP_BreezyBay.TWP_BreezyBay"));
-	if (!Bay) { UE_LOG(LogOTGWater, Warning, TEXT("No Tidewright presets (the plugin's content): the game's own sea")); return false; }
+	FSeaGrid G;
 	const FVector O = Course->Data->LevelOrigin;
-	const double Level = LevelM * 100.0;
-	const FVector Centre = O + FVector((Box.Min.X + Box.Max.X) * 50.0, (Box.Min.Z + Box.Max.Z) * 50.0, Level + LiftCm);
-
-	// the shoreline first (the ocean finds it when it ticks): the sea's box and 150 m round it
-	const FVector2D Half((Box.Max.X - Box.Min.X) * 50.0 + 15000.0, (Box.Max.Z - Box.Min.Z) * 50.0 + 15000.0);
-	FActorSpawnParameters SP;
-	SP.bDeferConstruction = true;
-	ATidewrightShoreline* Shore = Course->GetWorld()->SpawnActor<ATidewrightShoreline>(ATidewrightShoreline::StaticClass(), FTransform(Centre), SP);
-	if (Shore)
+	G.Centre = O + FVector((Box.Min.X + Box.Max.X) * 50.0, (Box.Min.Z + Box.Max.Z) * 50.0, Level + LiftCm);
+	G.Half = FVector2D((Box.Max.X - Box.Min.X) * 50.0 + 15000.0, (Box.Max.Z - Box.Min.Z) * 50.0 + 15000.0);
+	const FVector2D Half = G.Half;
+	const FVector Centre = G.Centre;
 	{
-		Shore->bRebuildOnBeginPlay = false;
-		// (the surf's foam: a faint, narrow band - the foam that moves is the surf's; a stronger band at the
-		// water's edge stood still, a white line along the coast)
-		Shore->Shore.ShoreFoamAmount = 0.15f;
-		Shore->Shore.ShoreFoamDepth = 0.1f;
-		// (no run-up, a lower surf: the water rising over the shore drew it over the grass)
-		Shore->Shore.RunUpHeight = 0.f;
-		Shore->Shore.SurfHeight = 0.35f;
-		Shore->GetArea()->SetBoxExtent(FVector(Half.X, Half.Y, 5000.0));
 		// (cells of about a metre and a half, up to 2048 a side: at 512 over a long coast they were 4 m
 		// and more, and the water's edge followed them in steps, a saw of foam across the grass)
-		const int32 Size = FMath::Clamp(FMath::CeilToInt(2.0 * FMath::Max(Half.X, Half.Y) / 150.0), 512, 2048);
-		const FVector2D C(Centre.X - O.X, Centre.Y - O.Y);
-		const double CellX = 2.0 * Half.X / Size, CellY = 2.0 * Half.Y / Size;
+		const int32 Size = G.Size = FMath::Clamp(FMath::CeilToInt(2.0 * FMath::Max(Half.X, Half.Y) / 150.0), 512, 2048);
+		const FVector2D C = G.C = FVector2D(Centre.X - O.X, Centre.Y - O.Y);
+		const double CellX = G.CellX = 2.0 * Half.X / Size, CellY = G.CellY = 2.0 * Half.Y / Size;
 		// (the sea is where the export's sea is: its mesh, laid on the grid. Low ground anywhere else -
 		// a bunker or a links hollow near the sea's level - read as shallows took the surf, its run-up
 		// and foam, which showed through the ground there: it's dry land a metre up)
@@ -777,7 +803,7 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 					if (y < Size - 1) { V = FMath::Min(V, D[(y + 1) * Size + x] + Ay); if (x < Size - 1) V = FMath::Min(V, D[(y + 1) * Size + x + 1] + Ad); if (x > 0) V = FMath::Min(V, D[(y + 1) * Size + x - 1] + Ad); }
 				}
 		};
-		TArray<double> Gs;
+		TArray<double>& Gs = G.Gs;
 		Gs.SetNumUninitialized(Size * Size);
 		TArray<uint8> Wet;
 		Wet.Init(0, Size * Size);
@@ -788,9 +814,44 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 				Gs[i] = Course->Ground.GroundAt(C.X - Half.X + (x + 0.5) * CellX, C.Y - Half.Y + (y + 0.5) * CellY);
 				Wet[i] = InSea[i] && Gs[i] < Level;
 			}
-		TArray<float> FromSea, FromWater;
-		DistTo(InSea, FromSea);
-		DistTo(Wet, FromWater);
+		DistTo(InSea, G.FromSea);
+		DistTo(Wet, G.FromWater);
+	}
+	return G;
+}
+
+// The sea: a Tidewright ocean, and a shoreline over the coast whose scan is the course's heights
+// (Box: the sea's surface, the export's frame in metres - x east, z south; Swell: x east, y south)
+bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& Box, const FVector2D& Swell, double LevelM)
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("oldwater"))) return false;
+	UTidewrightPreset* Bay = LoadObject<UTidewrightPreset>(nullptr, TEXT("/Tidewright/Presets/TWP_BreezyBay.TWP_BreezyBay"));
+	if (!Bay) { UE_LOG(LogOTGWater, Warning, TEXT("No Tidewright presets (the plugin's content): the game's own sea")); return false; }
+	const FVector O = Course->Data->LevelOrigin;
+	const double Level = LevelM * 100.0;
+	const FSeaGrid G = MakeSeaGrid(Mesh, Box, Level);
+	const FVector Centre = G.Centre;
+	const FVector2D Half = G.Half;
+
+	// the shoreline first (the ocean finds it when it ticks): the grid's area
+	FActorSpawnParameters SP;
+	SP.bDeferConstruction = true;
+	ATidewrightShoreline* Shore = Course->GetWorld()->SpawnActor<ATidewrightShoreline>(ATidewrightShoreline::StaticClass(), FTransform(Centre), SP);
+	if (Shore)
+	{
+		Shore->bRebuildOnBeginPlay = false;
+		// (the surf's foam: a faint, narrow band - the foam that moves is the surf's; a stronger band at the
+		// water's edge stood still, a white line along the coast)
+		Shore->Shore.ShoreFoamAmount = 0.15f;
+		Shore->Shore.ShoreFoamDepth = 0.1f;
+		// (no run-up, a lower surf: the water rising over the shore drew it over the grass)
+		Shore->Shore.RunUpHeight = 0.f;
+		Shore->Shore.SurfHeight = 0.35f;
+		Shore->GetArea()->SetBoxExtent(FVector(Half.X, Half.Y, 5000.0));
+		const int32 Size = G.Size;
+		const FVector2D C = G.C;
+		const TArray<double>& Gs = G.Gs;
+		const TArray<float>& FromSea = G.FromSea;
 		// the heights: the ground as it's drawn by the sea, a whisker lower (the water's edge is then
 		// where the ground meets the water, under the land, never a line drawn on the grass). Further
 		// from the export's sea - 15 to 30 m - low ground (a bunker, a links hollow at the sea's level)
@@ -803,7 +864,7 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 			const double A = FMath::SmoothStep(15.0, 30.0, double(FromSea[i]));
 			Hts[i] = float(O.Z + FMath::Lerp(Near, Far, A));
 		}
-		AddBeach(FromWater, Gs, Size, C - Half, FVector2D(CellX, CellY), Level);
+		AddBeach(G.FromWater, Gs, Size, C - Half, FVector2D(G.CellX, G.CellY), Level);
 		// (its scan's fields aren't public: set as a saved scan would be)
 		UClass* K = ATidewrightShoreline::StaticClass();
 		auto Field = [&](const TCHAR* Name) { FProperty* P = K->FindPropertyByName(Name); return P ? P->ContainerPtrToValuePtr<void>(Shore) : nullptr; };
@@ -893,6 +954,15 @@ double FOTGCourseWater::WaterTopAt(const FVector& P) const
 {
 	double Top = -UE_BIG_NUMBER;
 	if (Sea) Top = Sea->GetActorLocation().Z;
+	if (EwsSea) Top = FMath::Max(Top, EwsSea->GetActorLocation().Z);
+	for (int32 i = 0; i < EwsLakes.Num(); i++)
+		if (EwsLakes[i] && EwsLakeOutlines.IsValidIndex(i))
+		{
+			// (inside its outline, or within the 2.5 m its sheet runs on under the bank: PondSheet)
+			TArray<FVector> Poly;
+			for (const FVector2D& Q : EwsLakeOutlines[i]) Poly.Add(FVector(Q, 0));
+			if (Inside(Poly, P.X, P.Y) || DistToLine(Poly, P.X, P.Y, true) < 250) Top = FMath::Max(Top, EwsLakes[i]->GetActorLocation().Z);
+		}
 	for (const ATidewrightWater* W : Lakes)
 		if (W && FMath::Abs(P.X - W->GetActorLocation().X) <= W->LakeSize.X * 50.0 && FMath::Abs(P.Y - W->GetActorLocation().Y) <= W->LakeSize.Y * 50.0) Top = FMath::Max(Top, W->GetActorLocation().Z);
 	// (a river only where it's near: its nearest point is a search along its whole spline)
@@ -916,4 +986,6 @@ void FOTGCourseWater::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObjects(Lakes);
 	Collector.AddReferencedObjects(Rivers);
 	Collector.AddReferencedObject(Sea);
+	Collector.AddReferencedObject(EwsSea);
+	Collector.AddReferencedObjects(EwsLakes);
 }
