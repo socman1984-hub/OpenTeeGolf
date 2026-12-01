@@ -129,6 +129,20 @@ struct FOTGCourseWater
 	void UpdateTidewright();
 	// (the sea as a Tidewright ocean, with a shoreline for the surf: false - none, the game's own)
 	bool BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& Box, const FVector2D& Swell, double LevelM);
+	// (the coast on a grid, the sea's box and 150 m round it: the ground, and each cell's metres to the
+	// export's sea and to the water - the shoreline's scan and the beach are made from it)
+	struct FSeaGrid { FVector Centre; FVector2D Half, C; int32 Size = 0; double CellX = 0, CellY = 0; TArray<double> Gs; TArray<float> FromSea, FromWater; };
+	FSeaGrid MakeSeaGrid(const otg::FGlbMesh& Mesh, const FBox& Box, double Level) const;
+	// Easy Waterscape (a Fab pack, sold separately - OTGWaterEws.cpp): the sea and the biggest ponds,
+	// when the pack's in the project. False: not there (or -tidewright), Tidewright's as before
+	bool BuildEwsSea(const otg::FGlbMesh& Mesh, const FBox& Box, const FVector2D& Swell, double LevelM);
+	bool BuildEwsPond(const TArray<FVector2D>& Round, double Level, int32 Rank);
+	void PondSheet(const TArray<FVector2D>& Round, TArray<FVector2D>& OutXY, TArray<int32>& OutTri) const;   // (a pond's water as a flat sheet: OTGWater.cpp)
+	static TArray<int32> EwsLakeRanks(const TArray<TArray<FVector>>& Outlines);
+	static bool EwsWanted();
+	TObjectPtr<AActor> EwsSea;
+	TArray<TObjectPtr<AActor>> EwsLakes;
+	TArray<TArray<FVector2D>> EwsLakeOutlines;   // (EwsLakes' rounded outlines, world cm, in step)
 	void BuildSea();
 	void RedrawPondMasks();
 	void RiverAroundRocks(ATidewrightRiver* R);   // (OTGRiverRocks.cpp: the water parts round a rock)

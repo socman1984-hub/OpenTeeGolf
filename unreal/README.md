@@ -48,7 +48,8 @@ By hand:
    broadleaf trees) and the **Megaplants Norway Spruce** and **Baltic Pine**. (The grass is made
    by the script: no grass pack needed.) Optional: Epic's **Open World Demo Collection** (KiteDemo,
    in `Content/KiteDemo`) for the heather, wildflowers, Scots pine, hill oak and rocks below, and
-   **Ultra Dynamic Sky** (paid) for the sky - without it the game uses the Meridian Sky plugin.
+   **Ultra Dynamic Sky** (paid) for the sky - without it the game uses the Meridian Sky plugin - and
+   **Easy Waterscape** (paid) for the sea and the biggest ponds - without it, Tidewright's water.
 4. Conifers: open each Megaplant's `PVE_...` graph and **Export** two to four variants as
    **Static Mesh** (Create Nanite Foliage off) named `SM_...`, next to the graph.
    (`unreal/list_assets.py` lists what's in the project, into `exports/ue_assets.txt`.)
@@ -453,6 +454,18 @@ Everything the golf needs runs inside the game, in C++.
     physics plays), the turf's wetness, rain rings on ponds, the ground mist and the colour grade
     stay ours; UDW's wind camera shake is off. `-meridian` on the command line keeps Meridian;
     `OTG.Uds.*` console variables tune its sun, sky light, cloud, fog and rain.
+- The water is the **Tidewright** plugin's (`OTGWater.cpp`): the creeks, and the ponds as still
+  sheets over their own outlines. **Easy Waterscape** (`OTGWaterEws.cpp`), optional, a paid Fab pack
+  not in git: when it's in `Content/EasyWaterscape` (the released game carries it, cooked, in
+  `pakchunk8`) it draws the sea and the biggest ponds, driven through its Blueprint variables by name
+  as UDS is. The sea: its waves following the camera to the horizon, the swell the export's way, its
+  CoastMaker reading the coast a few seconds after the course is built. The ponds (the three biggest
+  over half a hectare, `OTG.Ews.Lakes`, `OTG.Ews.LakeArea`; none by the sea, whose swell isn't a
+  pond's) in its custom mesh mode, laid on the still ponds' own sheets, sharing the first one's wave
+  simulation, olive-brown and without foam. Its water is kept out of ray tracing, and
+  `make_game_assets.py` turns ray tracing off on the pack's own water meshes (~190 MB of ray tracing
+  geometry otherwise). `-tidewright` keeps Tidewright's for all of it; Simple graphics always do.
+  `-ewsdump` logs every variable the pack's actor has, its type and value.
   - **Greensward** (`OTGGrass.cpp`): the deep rough (under the tall grass) is its 15 to 30 cm
     Nanite rough mats, tiled in the game's own streamed grass cells, with no wind, so the rough
     meets it in a clear step up in height. The rough itself stays our own blades: their material
@@ -608,7 +621,7 @@ Everything the golf needs runs inside the game, in C++.
   `unreal-v<version>`, downloading only the files that changed. The content is cooked in chunks so
   every file is under GitHub's 2 GB limit: the game is `pakchunk0`, the tree scenery `pakchunk1`-`3`,
   the Megascans plants `pakchunk4`, KiteDemo's pieces `pakchunk5`, Greenleaf's shrubs `pakchunk6` and
-  Ultra Dynamic Sky `pakchunk7` (only the folders the game
+  Ultra Dynamic Sky `pakchunk7`, Easy Waterscape `pakchunk8` (only the folders the game
   uses: `DefaultGame.ini`, `KITE_DIRS`) (labels made by `make_game_assets.py`). `make_release.ps1` writes `manifest.json` (every file's
   size and SHA-1, `release_manifest.py`); `python unreal/publish_release.py` (needs the GitHub CLI,
   signed in; `--dry-run` to see what would go up) uploads only the files no earlier release has,

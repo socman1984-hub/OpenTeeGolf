@@ -63,7 +63,8 @@ void SOTGMainMenu::SaveOnline() const
 }
 
 // (testing two games on one computer, no one at either: -netname=<name> plays as that name;
-// -nethost hosts the Play page's course (-netcourse=<id> another; -nettogether everyone at once),
+// -nethost hosts the Play page's course (-netcourse=<id> another; -nettogether everyone at once;
+// -netport=<port> on that port),
 // -netstart=<players> starts the round once that many have the course; -netjoin=<address> joins,
 // -netchoose=copy|overwrite|leave answers the different-version window; the round: -netbot)
 void SOTGMainMenu::OnlineTest()
@@ -81,6 +82,7 @@ void SOTGMainMenu::OnlineTest()
 	if (!Name.IsEmpty()) { OnlineName = Name; OnlineProfile.Reset(); }
 	if (!CourseArg.IsEmpty()) Setup.CourseId = CourseArg;
 	if (FParse::Param(Cmd, TEXT("nettogether"))) bOnlineTogether = true;
+	FParse::Value(Cmd, TEXT("netport="), OnlinePort);
 	UOTGNetSubsystem* N = Net();
 	// (once: not again when the menu comes back after the round)
 	static bool bDone = false;
@@ -93,14 +95,17 @@ void SOTGMainMenu::OnlineTest()
 	}
 	else N->Join(Join, OnlineMe());
 	Page = EPage::Online;
-	// (-netshot=<name>: the page's screenshot once 2 players are in, 3 s on)
+	// (-netshot=<name>: the page's screenshot once 2 players are in (-netshotplayers=<n> another
+	// number) and the host's internet address is found or not, 3 s on)
 	FString ShotName;
 	FParse::Value(Cmd, TEXT("netshot="), ShotName);
+	int32 ShotPlayers = 2;
+	FParse::Value(Cmd, TEXT("netshotplayers="), ShotPlayers);
 	TSharedRef<double> ShotAt = MakeShared<double>(0);
-	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Choose, StartAt, ShotName, ShotAt](double, float) {
+	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Choose, StartAt, ShotName, ShotPlayers, ShotAt](double, float) {
 		UOTGNetSubsystem* X = Net();
 		if (!X) return EActiveTimerReturnType::Stop;
-		if (!ShotName.IsEmpty() && *ShotAt >= 0 && X->Players().Num() >= 2)
+		if (!ShotName.IsEmpty() && *ShotAt >= 0 && X->Players().Num() >= ShotPlayers && !(X->IsHost() && X->PublicAddressState() == EOTGPublicAddress::Looking))
 		{
 			if (*ShotAt == 0) *ShotAt = FPlatformTime::Seconds() + 3;
 			else if (FPlatformTime::Seconds() >= *ShotAt && GEngine) { GEngine->Exec(nullptr, *(TEXT("OTG.Shot ") + ShotName)); *ShotAt = -1; }
@@ -169,18 +174,34 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 		];
 		if (bHost)
 		{
+			// (what the others type: the port too when it isn't the usual one)
+			const int32 HostPortNum = N->Port();
+			auto WithPort = [HostPortNum](const FString& A) { return HostPortNum == UOTGNetSubsystem::DefaultPort ? A : FString::Printf(TEXT("%s:%d"), *A, HostPortNum); };
 			const TArray<FString> Addr = N->Addresses();
-			Head->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
+			TArray<FString> Local;
+			for (const FString& A : Addr) Local.Add(WithPort(A));
+			// one address a row: where the players are, then the address (or why there isn't one)
+			auto AddressRow = [&](const TCHAR* Where, const FString& Shown, bool bHave) {
+				Head->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 12, 0)[SNew(SBox).WidthOverride(170)[Caps(Where, 10)]]
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+					[SNew(STextBlock).Text(FText::FromString(Shown)).Font(Font(bHave ? 18 : 14, bHave ? "Bold" : "Regular")).ColorAndOpacity(bHave ? Accent : Soft).AutoWrapText(true)]
+				];
+			};
+			Head->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[Caps(TEXT("Your address"), 10, Gold)];
+			AddressRow(TEXT("On your network"), Local.Num() ? FString::Join(Local, TEXT("   or   ")) : FString(TEXT("No network found")), Local.Num() > 0);
+			switch (N->PublicAddressState())
+			{
+			case EOTGPublicAddress::Found: AddressRow(TEXT("Over the internet"), WithPort(N->PublicAddress()), true); break;
+			case EOTGPublicAddress::Failed: AddressRow(TEXT("Over the internet"), TEXT("Couldn't find it: no answer from the internet. Search \"what is my IP\" in a web browser on this computer to see it."), false); break;
+			default: AddressRow(TEXT("Over the internet"), TEXT("Finding it..."), false); break;
+			}
+			Head->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Caps(TEXT("Your address"), 10)]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[Text(Addr.Num() ? FString::Join(Addr, TEXT("   or   ")) : FString(TEXT("(no network found)")), 18, Accent, "Bold")]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)[Text(FString::Printf(TEXT("port %d"), N->Port()), 14, Soft)]
-			];
-			Head->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
-			[
-				Hint(FString::Printf(TEXT("Players on your network type this address on their Online page. Over the internet: forward TCP port %d on your router to this computer, and give them your public address (search \"what is my IP\")."), N->Port()))
+				Hint(FString::Printf(TEXT("Players on your network type the first address on their Online page. Over the internet they type the second, and your router needs TCP port %d forwarded to this computer%s first."),
+					HostPortNum, Addr.Num() ? *FString::Printf(TEXT(" (%s)"), *Addr[0]) : TEXT("")))
 			];
 		}
 		Col->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[Card(Head, FMargin(24, 18))];

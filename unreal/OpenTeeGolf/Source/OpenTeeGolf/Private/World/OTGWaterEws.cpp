@@ -1,0 +1,308 @@
+// FOTGCourseWater (see OTGCourseParts.h), continued: Easy Waterscape for the sea and the biggest
+// lakes, in place of Tidewright's (OTGWater.cpp), when its pack is in the project.
+//
+// Easy Waterscape is a Fab pack, sold separately: its files aren't in the repository (Content/ is
+// ignored) and only the released game carries it, cooked (make_game_assets.py: chunk 8). A build from
+// the source without it has Tidewright's sea and lakes, as before. Nothing here names its classes: its
+// actor is a Blueprint, found by path, and driven by its variables' names - each one looked for, and
+// logged once if this copy of the pack hasn't got it (the water still comes up, that variable left as
+// the pack has it). -ewsdump logs every variable the actor has, its type and its value.
+//
+// - The sea: one Easy Waterscape actor at the sea's level, its waves following the camera out to the
+//   horizon, the swell running the export's way. Its CoastMaker reads the coast once, from above, for
+//   the surf. The beach (AddBeach) is laid as under Tidewright's.
+// - A pond: the biggest few (OTG.Ews.Lakes), in the pack's custom mesh mode - its water on the pond's
+//   own sheet (PondSheet), as the still ponds lie. The pack's lake mode is a rectangle, and on every
+//   course so far lower ground beside each pond would be under it. The ponds share one simulation,
+//   the first's (the pack's way with more than one water); none on a course with a sea, whose swell
+//   isn't a pond's. The rest, and every creek, stay Tidewright's.
+//
+// -tidewright: Tidewright's sea and lakes, as before. Simple (cartoon) graphics: Tidewright's too.
+
+#include "World/OTGRuntimeCourse.h"
+
+#include "Course/OTGCourseData.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
+#include "Glb/OTGGlb.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
+#include "UObject/UnrealType.h"
+#include "App/OTGPrefs.h"
+#include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogOTGEws, Log, All);
+
+static TAutoConsoleVariable<int32> CVarEwsLakes(TEXT("OTG.Ews.Lakes"), 3, TEXT("Ponds drawn with Easy Waterscape, the biggest first (they share one wave simulation, the first's; read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 5000.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
+
+namespace
+{
+	const TCHAR* EwsPath = TEXT("/Game/EasyWaterscape/Blueprints/BP_EasyWaterscape");
+	const TCHAR* EwsPresets = TEXT("/Game/EasyWaterscape/Presets/");
+	constexpr double LiftCm = 3;   // (as OTGWater.cpp's)
+
+	UClass* EwsClass()
+	{
+		static TWeakObjectPtr<UClass> Cached;
+		static bool bLooked = false;
+		if (!bLooked)
+		{
+			bLooked = true;
+			// (asked first, so a build without the pack logs no load failure)
+			if (FPackageName::DoesPackageExist(EwsPath))
+			{
+				Cached = LoadClass<AActor>(nullptr, *(FString(EwsPath) + TEXT(".") + FPackageName::GetShortName(EwsPath) + TEXT("_C")));
+				if (!Cached.IsValid()) UE_LOG(LogOTGEws, Warning, TEXT("Easy Waterscape: %s is there but its actor didn't load - Tidewright's water"), EwsPath);
+			}
+			else UE_LOG(LogOTGEws, Display, TEXT("No Easy Waterscape (%s): Tidewright's sea and lakes"), EwsPath);
+		}
+		return Cached.Get();
+	}
+
+	UObject* Preset(const TCHAR* Name)
+	{
+		const FString Path = FString(EwsPresets) + Name;
+		if (!FPackageName::DoesPackageExist(Path)) return nullptr;
+		return LoadObject<UObject>(nullptr, *(Path + TEXT(".") + Name));
+	}
+
+	// (each missing variable said once)
+	FProperty* Var(UObject* O, const TCHAR* Name)
+	{
+		if (!O) return nullptr;
+		FProperty* P = O->GetClass()->FindPropertyByName(FName(Name));
+		if (!P)
+		{
+			static TSet<FString> Said;
+			const FString Key = O->GetClass()->GetName() + TEXT(".") + Name;
+			if (!Said.Contains(Key)) { Said.Add(Key); UE_LOG(LogOTGEws, Warning, TEXT("Easy Waterscape: no %s in this copy of the pack"), *Key); }
+		}
+		return P;
+	}
+
+	void SetNum(UObject* O, const TCHAR* Name, double V)
+	{
+		FProperty* P = Var(O, Name);
+		if (!P) return;
+		void* A = P->ContainerPtrToValuePtr<void>(O);
+		if (FDoubleProperty* D = CastField<FDoubleProperty>(P)) D->SetPropertyValue(A, V);
+		else if (FFloatProperty* F = CastField<FFloatProperty>(P)) F->SetPropertyValue(A, float(V));
+		else if (FIntProperty* I = CastField<FIntProperty>(P)) I->SetPropertyValue(A, int32(FMath::RoundToInt(V)));
+		else if (FByteProperty* B = CastField<FByteProperty>(P)) B->SetPropertyValue(A, uint8(FMath::RoundToInt(V)));
+		else if (FEnumProperty* E = CastField<FEnumProperty>(P)) E->GetUnderlyingProperty()->SetIntPropertyValue(A, int64(FMath::RoundToInt(V)));
+	}
+
+	void SetBool(UObject* O, const TCHAR* Name, bool V)
+	{
+		if (FBoolProperty* B = CastField<FBoolProperty>(Var(O, Name))) B->SetPropertyValue_InContainer(O, V);
+	}
+
+	void SetObj(UObject* O, const TCHAR* Name, UObject* V)
+	{
+		if (FObjectPropertyBase* P = CastField<FObjectPropertyBase>(Var(O, Name))) P->SetObjectPropertyValue_InContainer(O, V);
+	}
+
+	// (any variable from its text, as the editor's copy and paste writes it: a colour, a vector, an enum)
+	void SetText(UObject* O, const TCHAR* Name, const TCHAR* Text)
+	{
+		if (FProperty* P = Var(O, Name)) P->ImportText_InContainer(Text, O, O, PPF_None);
+	}
+
+	// (a Blueprint function of no arguments, when there is one - each missing one said once)
+	void Call(UObject* O, const TCHAR* Name)
+	{
+		if (!O) return;
+		UFunction* F = O->FindFunction(FName(Name));
+		if (F && F->NumParms == 0) { O->ProcessEvent(F, nullptr); return; }
+		static TSet<FString> Said;
+		const FString Key = O->GetClass()->GetName() + TEXT(".") + Name;
+		if (!Said.Contains(Key)) { Said.Add(Key); UE_LOG(LogOTGEws, Warning, TEXT("Easy Waterscape: no %s() of no arguments in this copy of the pack"), *Key); }
+	}
+
+	// Every variable the pack's actor adds (not AActor's), its type and value - for finding what to set
+	void Dump(UObject* O, const TCHAR* What)
+	{
+		UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape %s (%s):"), What, *O->GetClass()->GetPathName());
+		for (TFieldIterator<FProperty> It(O->GetClass()); It; ++It)
+		{
+			if (It->GetOwnerClass() && It->GetOwnerClass()->IsNative()) continue;
+			FString V;
+			It->ExportTextItem_InContainer(V, O, nullptr, nullptr, PPF_None);
+			if (V.Len() > 4000) V = V.Left(4000) + TEXT("...");
+			UE_LOG(LogOTGEws, Display, TEXT("  var %s : %s = %s"), *It->GetName(), *It->GetCPPType(), *V);
+		}
+		for (TFieldIterator<UFunction> It(O->GetClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
+			UE_LOG(LogOTGEws, Display, TEXT("  fn %s (%d parms)"), *It->GetName(), It->NumParms);
+	}
+
+	// One Easy Waterscape actor, its variables set before its construction script runs
+	AActor* Spawn(UWorld* World, const FVector& At, TFunctionRef<void(AActor*)> Set)
+	{
+		UClass* K = EwsClass();
+		if (!K || !World) return nullptr;
+		FActorSpawnParameters SP;
+		SP.bDeferConstruction = true;
+		AActor* A = World->SpawnActor<AActor>(K, FTransform(At), SP);
+		if (!A) return nullptr;
+		static bool bDumped = false;
+		if (!bDumped && FParse::Param(FCommandLine::Get(), TEXT("ewsdump")))
+		{
+			bDumped = true;
+			Dump(A, TEXT("actor"));
+			if (UObject* P = Preset(TEXT("GentleSea"))) Dump(P, TEXT("preset"));
+		}
+		// (the camera never goes under: AOTGRound::UpdateCamera)
+		SetBool(A, TEXT("bEnableUnderwater-BETA"), false);
+		Set(A);
+		A->FinishSpawning(FTransform(At));
+		return A;
+	}
+}
+
+bool FOTGCourseWater::EwsWanted()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("tidewright")) || FParse::Param(FCommandLine::Get(), TEXT("oldwater"))) return false;
+	if (otg::prefs::Cartoon())
+	{
+		static bool bSaid = false;
+		if (!bSaid) { bSaid = true; UE_LOG(LogOTGEws, Display, TEXT("Simple graphics: Tidewright's water, flat, not Easy Waterscape's")); }
+		return false;   // (UpdateTidewright makes it flat)
+	}
+	return EwsClass() != nullptr;
+}
+
+bool FOTGCourseWater::BuildEwsSea(const otg::FGlbMesh& Mesh, const FBox& Box, const FVector2D& Swell, double LevelM)
+{
+	if (!EwsWanted()) return false;
+	const double Level = LevelM * 100.0;
+	const FSeaGrid G = MakeSeaGrid(Mesh, Box, Level);
+	// (the swell's way, degrees round from the level's +x: as Tidewright's SwellDirection)
+	const double SwellDeg = Swell.IsNearlyZero() ? 0.0 : FMath::RadiansToDegrees(FMath::Atan2(Swell.Y, Swell.X));
+	AActor* A = Spawn(Course->GetWorld(), G.Centre, [&](AActor* W)
+	{
+		SetObj(W, TEXT("ActivePreset"), Preset(TEXT("GentleSea")));
+		SetNum(W, TEXT("WindDirection"), SwellDeg);
+		// (the CoastMaker over the coast: the grid's area, in km, looking down from over the highest
+		// ground in it - it reads the coast once, a little after the water's made)
+		SetNum(W, TEXT("CoastmakerCoverageSize"), 2.0 * FMath::Max(G.Half.X, G.Half.Y) / 1e5);
+		double Top = Level;
+		for (double H : G.Gs) Top = FMath::Max(Top, H);
+		SetNum(W, TEXT("CoastMakerCaptureHeightZ"), Top - Level + 2000.0);
+		SetNum(W, TEXT("CoastMakerDelay"), 2.0);
+		SetBool(W, TEXT("CM_DebugLog"), FParse::Param(FCommandLine::Get(), TEXT("ewsdump")));
+		SetBool(W, TEXT("CoastmakerCoverage Size Debug"), FParse::Param(FCommandLine::Get(), TEXT("ewsdump")));
+	});
+	if (!A) return false;
+	EwsSea = A;
+	// (its CoastMaker reads the coast from above once the level's loaded - but a course is built after
+	// that, and it read nothing: run again a few seconds on, the ground drawn)
+	FTimerHandle T;
+	Course->GetWorld()->GetTimerManager().SetTimer(T, FTimerDelegate::CreateWeakLambda(A, [A]() {
+		Call(A, TEXT("CoastMaker"));
+		UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape: the coast read"));
+	}), 4.0f, false);
+	AddBeach(G.FromWater, G.Gs, G.Size, G.C - G.Half, FVector2D(G.CellX, G.CellY), Level);
+	UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape sea at %.2f m, the swell to %.0f degrees, the coast read over %.0f x %.0f m"), LevelM, SwellDeg, G.Half.X / 50.0, G.Half.Y / 50.0);
+	return true;
+}
+
+// Each lake's place by size, biggest first (Outlines: cm), among those big enough for Easy Waterscape
+// (OTG.Ews.LakeArea); the rest MAX_int32
+TArray<int32> FOTGCourseWater::EwsLakeRanks(const TArray<TArray<FVector>>& Outlines)
+{
+	TArray<int32> Rank;
+	Rank.Init(MAX_int32, Outlines.Num());
+	TArray<TPair<double, int32>> Big;
+	for (int32 i = 0; i < Outlines.Num(); i++)
+	{
+		double A = 0;
+		const TArray<FVector>& P = Outlines[i];
+		for (int32 a = 0, b = P.Num() - 1; a < P.Num(); b = a++) A += P[b].X * P[a].Y - P[a].X * P[b].Y;
+		A = FMath::Abs(A) * 0.5 / 1e4;
+		if (A >= CVarEwsLakeArea.GetValueOnGameThread()) Big.Add({ A, i });
+	}
+	Big.Sort([](const auto& X, const auto& Y) { return X.Key > Y.Key; });
+	for (int32 r = 0; r < Big.Num(); r++) Rank[Big[r].Value] = r;
+	return Rank;
+}
+
+// A pond (Round: its rounded outline, cm in the level's frame - LiftPondBanks; Level: its water, cm),
+// in the pack's custom mesh mode: its water laid on the pond's own sheet (PondSheet - the still ponds'),
+// not a rectangle. Rank: its place by size (EwsLakeRanks) - only the first few (OTG.Ews.Lakes)
+bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level, int32 Rank)
+{
+	if (!EwsWanted() || Rank >= CVarEwsLakes.GetValueOnGameThread() || Round.Num() < 3) return false;
+	TArray<FVector2D> XY;
+	TArray<int32> Tri;
+	PondSheet(Round, XY, Tri);
+	if (!Tri.Num()) return false;
+	const int32 Index = EwsLakes.Num();
+	const FVector O = Course->Data->LevelOrigin;
+	const FBox2D Box(Round);
+	const FVector2D C = Box.GetCenter();
+	const FVector At = O + FVector(C.X, C.Y, Level + LiftCm);
+
+	// the sheet as a static mesh, round the actor (the water's level is the actor's height)
+	FMeshDescription MD;
+	FStaticMeshAttributes Attr(MD);
+	Attr.Register();
+	auto Pos = Attr.GetVertexPositions();
+	auto Nrm = Attr.GetVertexInstanceNormals();
+	auto Tan = Attr.GetVertexInstanceTangents();
+	auto Sign = Attr.GetVertexInstanceBinormalSigns();
+	auto UV = Attr.GetVertexInstanceUVs();
+	const FPolygonGroupID Grp = MD.CreatePolygonGroup();
+	Attr.GetPolygonGroupMaterialSlotNames()[Grp] = TEXT("Water");
+	TArray<FVertexInstanceID> Inst;
+	Inst.SetNum(XY.Num());
+	for (int32 i = 0; i < XY.Num(); i++)
+	{
+		const FVertexID V = MD.CreateVertex();
+		Pos[V] = FVector3f(FVector(XY[i] - C, 0));
+		const FVertexInstanceID VI = MD.CreateVertexInstance(V);
+		Nrm[VI] = FVector3f(0, 0, 1);
+		Tan[VI] = FVector3f(1, 0, 0);
+		Sign[VI] = 1.f;
+		UV.Set(VI, 0, FVector2f(XY[i] * 0.01));
+		Inst[i] = VI;
+	}
+	for (int32 t = 0; t + 2 < Tri.Num(); t += 3)
+		MD.CreateTriangle(Grp, { Inst[Tri[t]], Inst[Tri[t + 1]], Inst[Tri[t + 2]] });
+	UStaticMesh* Mesh = NewObject<UStaticMesh>(Course);
+	Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Water")));
+	UStaticMesh::FBuildMeshDescriptionsParams Params;
+	Params.bBuildSimpleCollision = false;
+	Params.bFastBuild = true;
+	Mesh->bSupportRayTracing = false;   // (the water's kept out of ray tracing: UpdateTidewright)
+	Mesh->BuildFromMeshDescriptions({ &MD }, Params);
+
+	AActor* A = Spawn(Course->GetWorld(), At, [&](AActor* W)
+	{
+		SetObj(W, TEXT("ActivePreset"), Preset(TEXT("CalmLake")));
+		SetText(W, TEXT("MeshMode"), TEXT("NewEnumerator2"));   // (Custom: CustomMesh)
+		SetObj(W, TEXT("CustomMesh"), Mesh);
+		// (one simulation for every pond: the first's - the pack's own way with more than one water. The
+		// others take its waves: a pond's ripples, all alike)
+		SetBool(W, TEXT("Simulate Waves"), Index == 0);
+		// (a pond: no coast read, no foam - the grass grows to the water)
+		SetBool(W, TEXT("RunCoastMakerAtRuntime"), false);
+		SetBool(W, TEXT("UseFFTFoam"), false);
+		SetBool(W, TEXT("Coastline Foam FFT"), false);
+		// (olive-brown, as Tidewright's ponds: PondScatter in OTGWater.cpp - not the sea's blue)
+		SetText(W, TEXT("ColorMain"), TEXT("(R=0.020,G=0.026,B=0.012,A=1.0)"));
+		SetText(W, TEXT("ColorFacingSun"), TEXT("(R=0.030,G=0.040,B=0.016,A=1.0)"));
+		SetText(W, TEXT("ColorDeep"), TEXT("(R=0.003,G=0.004,B=0.002,A=1.0)"));
+		SetText(W, TEXT("ScatteringColor"), TEXT("(R=0.030,G=0.040,B=0.020,A=1.0)"));
+	});
+	if (!A) return false;
+	EwsLakes.Add(A);
+	TArray<FVector2D> World;
+	for (const FVector2D& P : Round) World.Add(FVector2D(O) + P);
+	EwsLakeOutlines.Add(MoveTemp(World));
+	UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape pond %d at %s: %.0f x %.0f m, %d triangles%s"), Index + 1, *At.ToString(), Box.GetSize().X / 100.0, Box.GetSize().Y / 100.0, Tri.Num() / 3, Index == 0 ? TEXT(" (its waves the others')") : TEXT(""));
+	return true;
+}

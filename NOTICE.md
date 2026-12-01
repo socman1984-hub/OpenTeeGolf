@@ -26,12 +26,13 @@ OpenTeeGolf is free software under the GNU General Public License v3 (see `LICEN
 The released Unreal game also carries packs from [Fab](https://www.fab.com) under the Fab Standard
 License, cooked into the game only. Their files aren't in this repository (`unreal/OpenTeeGolf/Content`
 is ignored) and may not be redistributed on their own; to build the game with them, get them from Fab
-yourself. The game's own notices list them (`unreal/release/NOTICE.md`). One of them is optional for
+yourself. The game's own notices list them (`unreal/release/NOTICE.md`). Two of them are optional for
 building from source:
 
 | Pack | Without it |
 | --- | --- |
 | Ultra Dynamic Sky (Everett Gunther, paid): the sky, sun, clouds, fog, rain, lightning and the weather's sounds (`OTGSkyUds.cpp`) | The game uses the Meridian Sky plugin (`unreal/OpenTeeGolf/Plugins/MeridianSky_Package`) and its own rain, haze and weather sounds |
+| Easy Waterscape (William Faucher, paid): the sea and the biggest ponds (`OTGWaterEws.cpp`) | The game uses the Tidewright Water plugin (`unreal/OpenTeeGolf/Plugins/Tidewright`) for them, as for the creeks and the other ponds |
 
 ## Textures (in `public/textures/`)
 

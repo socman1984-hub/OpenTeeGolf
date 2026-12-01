@@ -169,7 +169,7 @@ UHierarchicalInstancedStaticMeshComponent* AOTGRuntimeCourse::Instances(UStaticM
 void AOTGRuntimeCourse::Tick(float Dt)
 {
 	Super::Tick(Dt);
-	if ((Water.Lakes.Num() || Water.Rivers.Num() || Water.Sea) && FPlatformTime::Seconds() > Water.TidewrightCheckAt) { Water.TidewrightCheckAt = FPlatformTime::Seconds() + 0.5; Water.UpdateTidewright(); }
+	if ((Water.Lakes.Num() || Water.Rivers.Num() || Water.Sea || Water.EwsSea || Water.EwsLakes.Num()) && FPlatformTime::Seconds() > Water.TidewrightCheckAt) { Water.TidewrightCheckAt = FPlatformTime::Seconds() + 0.5; Water.UpdateTidewright(); }
 	// (the picked one's marks: gone once the designer stops calling; the cone bobbing)
 	Trees.UpdateMarks();
 	UpdateMarkPoints();

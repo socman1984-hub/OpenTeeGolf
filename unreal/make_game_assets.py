@@ -113,8 +113,11 @@ def course_level():
 # Ultra Dynamic Sky (a Fab pack, sold separately: OTGSkyUds.cpp) is chunk 7: its sky and weather
 # Blueprints, and all they use - the game finds them by path, so nothing else would cook them. Only the
 # released game carries it, cooked; a build without the pack has the Meridian sky.
+# Easy Waterscape (a Fab pack, sold separately: OTGWaterEws.cpp) is chunk 8: its water actor and the two
+# presets the game picks (the sea's and the ponds'), found by path. Its demo levels, buoy and mountain
+# aren't drawn. A build without the pack has Tidewright's sea and ponds.
 SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/Game/Megaplant_Library", 3), ("/Game/Fab", 4), ("/Game/KiteDemo", 5),
-                  ("/Game/GV_FreeShrubsPack", 6), ("/Game/UltraDynamicSky", 7))
+                  ("/Game/GV_FreeShrubsPack", 6), ("/Game/UltraDynamicSky", 7), ("/Game/EasyWaterscape", 8))
 # (folder: the folders its assets are named from, and which of them by class and name)
 # The Fab grass surfaces (Content/Fab/Megascans/Surfaces) cook only their 2K colour, normal and ORM maps:
 # the turf textures the grass designer picks from (build_course.py TURF_SLOTS) - not their 4K copies,
@@ -122,6 +125,7 @@ SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/
 NAMED_ASSETS = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norway_Spruce", "/Game/Megaplant_Library/Tree_Baltic_Pine"), lambda c, n: c == "StaticMesh" and n.startswith("SM_")),
                 "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda c, n: c == "StaticMesh" and "_full_" in n),
                 "/Game/UltraDynamicSky": (("/Game/UltraDynamicSky/Blueprints",), lambda c, n: n in ("Ultra_Dynamic_Sky", "Ultra_Dynamic_Weather")),
+                "/Game/EasyWaterscape": (("/Game/EasyWaterscape/Blueprints", "/Game/EasyWaterscape/Presets"), lambda c, n: n in ("BP_EasyWaterscape", "GentleSea", "CalmLake")),
                 "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",), lambda c, n: c == "Texture2D" and FAB_SURFACE_MAP.search(n) is not None)}
 FAB_SURFACE_MAP = re.compile(r"^T_.+_2K_(B|N|ORM)$")
 
@@ -175,6 +179,25 @@ def scenery_chunks():
         log("%s: chunk %d, %d assets named" % (folder, chunk, len(named)))
         if not named:
             unreal.log_warning("[OpenTeeGolf assets] %s: nothing named for its chunk" % folder)
+
+
+# Easy Waterscape's water meshes out of ray tracing. Its Blueprint holds its legacy water surface
+# (SM_waterMesh_A_LOD0-3, millions of triangles) even in the clipmap and custom mesh modes the game
+# uses, and each mesh that supports ray tracing keeps its ray tracing geometry in memory all the time:
+# ~190 MB, the warning over the budget's fifth on screen. The game keeps the water itself out of ray
+# tracing anyway (OTGWater.cpp UpdateTidewright). Only the flag: the meshes aren't rebuilt otherwise
+def ews_no_ray_tracing():
+    folder = "/Game/EasyWaterscape/System/StaticMeshes"
+    if not eal.does_directory_exist(folder):
+        return
+    n = 0
+    for p in eal.list_assets(folder, recursive=True, include_folder=False):
+        m = eal.load_asset(p)
+        if isinstance(m, unreal.StaticMesh) and m.get_editor_property("support_ray_tracing"):
+            m.set_editor_property("support_ray_tracing", False)
+            eal.save_loaded_asset(m, False)
+            n += 1
+    log("Easy Waterscape: %d water meshes out of ray tracing" % n)
 
 
 def fab_usage():
@@ -399,6 +422,7 @@ rain()
 _sky = os.path.join(os.environ.get("OTG_SCRIPT_DIR", os.path.dirname(os.path.abspath(__file__))), "make_sky.py")
 exec(compile(open(_sky, encoding="utf-8").read(), _sky, "exec"), {"__name__": "__main__", "__file__": _sky})
 course_level()
+ews_no_ray_tracing()
 scenery_chunks()
 # the pieces exported courses are built from at run time: build_course.py in game-assets mode
 os.environ["OTG_RUNTIME"] = "1"
