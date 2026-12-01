@@ -23,9 +23,10 @@ $Engine = 'C:\Program Files\Epic Games\UE_5.8\Engine'
 # ---- the version, into the game's settings (shown on its menu)
 $version = (Get-Content (Join-Path $Root 'package.json') -Raw | ConvertFrom-Json).version
 $gameIni = Join-Path $Here 'OpenTeeGolf\Config\DefaultGame.ini'
-$ini = Get-Content $gameIni -Raw
-$ini = [regex]::Replace($ini, '(?m)^ProjectVersion=.*$', "ProjectVersion=$version")
-Set-Content -Path $gameIni -Value $ini -NoNewline -Encoding utf8
+$was = Get-Content $gameIni -Raw
+$ini = [regex]::Replace($was, '(?m)^ProjectVersion=[^\r\n]*', "ProjectVersion=$version")
+# (written only when it changes: Unreal's Zen storage server can hold the file open, and a write then fails)
+if ($ini -ne $was) { Set-Content -Path $gameIni -Value $ini -NoNewline -Encoding utf8 }
 Write-Host "OpenTeeGolf $version"
 
 # ---- the game's own assets, then the game (Shipping: no console, no logging, optimised)
