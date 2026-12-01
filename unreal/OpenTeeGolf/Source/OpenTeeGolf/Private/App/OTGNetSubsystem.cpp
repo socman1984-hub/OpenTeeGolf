@@ -13,6 +13,9 @@
 #include "Engine/World.h"
 #include "GeneralProjectSettings.h"
 #include "HAL/FileManager.h"
+#include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
 #include "IPAddress.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "JsonObjectConverter.h"
@@ -170,8 +173,45 @@ bool UOTGNetSubsystem::Host(const FOTGRoundSetup& InSetup, bool bInTogether, con
 	HostManifest = Async(EAsyncExecution::ThreadPool, [Dir]() { return otg::sync::Manifest(Dir); });
 	StatusLine = TEXT("Getting the course ready to share");
 	UE_LOG(LogOTGNet, Display, TEXT("Hosting %s (%s) on port %d, %s"), *HostCourseName, *HostCourseDir, HostPort, bTogether ? TEXT("everyone playing at once") : TEXT("taking turns"));
+	FindPublicAddress();
 	Changed();
 	return true;
+}
+
+// The address the others use over the internet: the router's, which this computer can't see itself
+// (its own is the one on the home network). A what's-my-address service answers with the address the
+// request came from; it's sent nothing else (a plain user agent, no cookies, no details of the game).
+void UOTGNetSubsystem::FindPublicAddress()
+{
+	PublicState = EOTGPublicAddress::Looking;
+	PublicAddr.Reset();
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = FHttpModule::Get().CreateRequest();
+	Req->SetURL(TEXT("https://api.ipify.org"));
+	Req->SetVerb(TEXT("GET"));
+	Req->SetHeader(TEXT("User-Agent"), TEXT("OpenTeeGolf"));
+	Req->SetTimeout(8);
+	const int32 Gen = Generation;
+	TWeakObjectPtr<UOTGNetSubsystem> Self(this);
+	Req->OnProcessRequestComplete().BindLambda([Self, Gen](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
+		UOTGNetSubsystem* N = Self.Get();
+		// (a game since closed: not its answer)
+		if (!N || N->Generation != Gen || !N->IsHost()) return;
+		const FString Got = bOk && Res.IsValid() && Res->GetResponseCode() == 200 ? Res->GetContentAsString().TrimStartAndEnd() : FString();
+		FIPv4Address A;
+		if (!Got.IsEmpty() && Got.Len() <= 15 && FIPv4Address::Parse(Got, A))
+		{
+			N->PublicState = EOTGPublicAddress::Found;
+			N->PublicAddr = A.ToString();
+			UE_LOG(LogOTGNet, Display, TEXT("Public address %s"), *N->PublicAddr);
+		}
+		else
+		{
+			N->PublicState = EOTGPublicAddress::Failed;
+			UE_LOG(LogOTGNet, Warning, TEXT("Couldn't find the public address (%s)"), Res.IsValid() ? *FString::Printf(TEXT("answer %d"), Res->GetResponseCode()) : TEXT("no connection"));
+		}
+		N->Changed();
+	});
+	Req->ProcessRequest();
 }
 
 void UOTGNetSubsystem::Join(const FString& Address, const FOTGPlayerProfile& InMe)
@@ -287,6 +327,8 @@ void UOTGNetSubsystem::Leave(const FString& Why)
 	DlQueue.Reset();
 	DlAt = 0; DlTotal = DlDone = FileGot = 0;
 	StatusLine.Reset();
+	PublicState = EOTGPublicAddress::None;
+	PublicAddr.Reset();
 	if (!Why.IsEmpty()) ErrorLine = Why;
 	if (bWasOn || !Why.IsEmpty()) Changed();
 }

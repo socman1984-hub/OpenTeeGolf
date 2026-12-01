@@ -46,6 +46,8 @@ struct FOTGNetPlayer
 
 enum class EOTGNetRole : uint8 { None, Host, Client };
 enum class EOTGCourseChoice : uint8 { Overwrite, Copy, Leave };
+// (the host's address on the internet: asked of a what's-my-address service when hosting starts)
+enum class EOTGPublicAddress : uint8 { None, Looking, Found, Failed };
 
 UCLASS()
 class OPENTEEGOLF_API UOTGNetSubsystem : public UGameInstanceSubsystem
@@ -79,7 +81,11 @@ public:
 	FString CourseName() const { return HostCourseName; }
 	FString HostName() const;
 	int32 Port() const { return HostPort; }
-	TArray<FString> Addresses() const;  // (this computer's, to give the others)
+	TArray<FString> Addresses() const;  // (this computer's on its network, to give the others)
+	// The host's address over the internet (the router's: api.ipify.org says what it is - nothing is
+	// sent but the request), found when hosting starts
+	EOTGPublicAddress PublicAddressState() const { return PublicState; }
+	FString PublicAddress() const { return PublicAddr; }
 	FString Status() const { return StatusLine; }
 	FString LastError() const { return ErrorLine; }
 	int32 Revision() const { return Rev; }   // (changes whenever anything the menu shows does)
@@ -125,6 +131,7 @@ private:
 	bool Tick(float Dt);
 	void Changed() { Rev++; }
 	void Fail(const FString& Why) { Leave(Why); }
+	void FindPublicAddress();
 
 	// the connection
 	void Pump(FPeer& P);
@@ -168,6 +175,8 @@ private:
 	FOTGRoundSetup Setup;
 	TArray<FOTGNetPlayer> PlayerList;
 	FString StatusLine, ErrorLine;
+	EOTGPublicAddress PublicState = EOTGPublicAddress::None;
+	FString PublicAddr;
 	int32 Rev = 0;
 	TArray<TSharedPtr<FJsonObject>> GameIn;
 
