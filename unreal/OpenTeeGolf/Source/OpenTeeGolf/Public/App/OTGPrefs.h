@@ -37,6 +37,33 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// Trees and bushes in the way of a shot being lined up drawn see-through (FOTGCourseTrees::SeeThrough),
+	// and how see-through: 0.1 (barely) to 0.9 (nearly gone) - the share of their pixels not drawn
+	inline bool SeeThrough()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("SeeThrough"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetSeeThrough(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("SeeThrough"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline float SeeThroughAmount()
+	{
+		float F = 0.5f;
+		if (GConfig) GConfig->GetFloat(TEXT("OpenTeeGolf"), TEXT("SeeThroughAmount"), F, GGameUserSettingsIni);
+		return FMath::Clamp(F, 0.1f, 0.9f);
+	}
+	inline void SetSeeThroughAmount(float F)
+	{
+		if (!GConfig) return;
+		GConfig->SetFloat(TEXT("OpenTeeGolf"), TEXT("SeeThroughAmount"), FMath::Clamp(F, 0.1f, 0.9f), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// The Simple (cartoon) graphics quality, for slow PCs: the course drawn in flat colours - no photo,
 	// turf textures, grass blades or ground mist, the water a flat colour with no waves - the next time
 	// a course is built (-cartoon on the command line: on, for testing)

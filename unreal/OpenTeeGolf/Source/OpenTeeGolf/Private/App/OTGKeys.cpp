@@ -21,6 +21,7 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("continue"), TEXT("Skip / continue"), { EKeys::Enter } },
 		{ TEXT("scorecard"), TEXT("Scorecard"), { EKeys::Tab } },
 		{ TEXT("mulligan"), TEXT("Mulligan"), { EKeys::BackSpace } },
+		{ TEXT("unplayable"), TEXT("Unplayable: drop (+1 stroke)"), { EKeys::U } },
 		{ TEXT("menu"), TEXT("Menu (and out of the free view)"), { EKeys::Escape }, false, true },
 		{ TEXT("shot_panel"), TEXT("Test shot panel"), { EKeys::T } },
 		{ TEXT("shot_data"), TEXT("Shot data settings"), { EKeys::D } },
@@ -140,7 +141,7 @@ namespace
 FString otg::keys::HudLine()
 {
 	return Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("continue"), TEXT("skip / continue") },
-		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("slope_grid"), TEXT("slope grid") },
+		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("slope_grid"), TEXT("slope grid") },
 		{ TEXT("weather"), TEXT("weather") }, { TEXT("designer"), TEXT("designer") }, { TEXT("shot_data"), TEXT("shot data") }, { TEXT("perf"), TEXT("frame rate") }, { TEXT("menu"), TEXT("menu") } },
 		TEXT("Click the ground or the map to aim     ") + AimAndClubs(TEXT("fine aim")));
 }

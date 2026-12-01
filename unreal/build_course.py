@@ -2197,17 +2197,37 @@ KITE_TREE_FOLDERS = ["/Game/KiteDemo/Environments/Trees/ScotsPine_01", "/Game/Ki
                      "/Game/KiteDemo/Environments/Trees/HillTree_02", "/Game/KiteDemo/Environments/Trees/HillTree_Tall_02"]
 
 
+# (F, per-instance data 3: how see-through - 0 solid, 0.5 half its pixels drawn; the game's settings
+# set it, FOTGCourseTrees::SeeThrough. Until 0.38 it was 0 or 1, and SeeThroughKeep how much was kept)
+SEE_THROUGH_CODE = ("#if RAYHITGROUPSHADER\n"
+    "return M;\n"
+    "#else\n"
+    "if (F <= 0.001 || GetShadowReplaceState()) return M;\n"
+    "float n = InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8);\n"
+    "return n > 1 - min(F, 0.95) ? 0 : M;\n"
+    "#endif")
+
+
+def see_through_current(mat, node):
+    """An earlier see-through node's code brought up to date: 2 changed, 1 as it is."""
+    if node.get_editor_property("code") == SEE_THROUGH_CODE:
+        return 1
+    node.set_editor_property("code", SEE_THROUGH_CODE)
+    return 2
+
+
 def see_through(mat):
-    """A tree material made see-through where the round asks (FOTGCourseTrees::SeeThrough: a tree in the way
-    while lining up a shot, per-instance data 3 set to 1): it then draws only SeeThroughKeep of its pixels,
-    scattered afresh each frame, which the upscaler blends into a see-through tree. Its shadow stays whole.
-    The game finds a material that can by its SeeThroughKeep parameter. Done once: 2 made so now, 1 already, 0 can't."""
+    """A tree or bush material made see-through where the round asks (FOTGCourseTrees::SeeThrough: one in the
+    way while lining up a shot, per-instance data 3 set to how see-through): it then draws only some of its
+    pixels, scattered afresh each frame, which the upscaler blends into a see-through plant. Its shadow stays
+    whole. The game finds a material that can by its SeeThroughKeep parameter. 2 made (or brought up to date)
+    so now, 1 already, 0 can't."""
     if mat is None or not isinstance(mat, unreal.Material):
         return False
     P = unreal.MaterialProperty
     node = mel.get_material_property_input_node(mat, P.MP_OPACITY_MASK)
     if isinstance(node, unreal.MaterialExpressionCustom) and node.get_editor_property("description") == SEE_THROUGH:
-        return 1
+        return see_through_current(mat, node)
     attrs = mat.get_editor_property("use_material_attributes")
     if attrs:
         # (its outputs as material attributes - Megaplant's: broken out, the mask through the see-through,
@@ -2216,6 +2236,9 @@ def see_through(mat):
         if src is None:
             return False
         if isinstance(src, unreal.MaterialExpressionMakeMaterialAttributes) and src.get_editor_property("desc") == SEE_THROUGH:
+            for n in mel.get_inputs_for_material_expression(mat, src):
+                if isinstance(n, unreal.MaterialExpressionCustom) and n.get_editor_property("description") == SEE_THROUGH:
+                    return see_through_current(mat, n)
             return 1
     blend = mat.get_editor_property("blend_mode")
     if blend not in (unreal.BlendMode.BLEND_OPAQUE, unreal.BlendMode.BLEND_MASKED):
@@ -2225,14 +2248,7 @@ def see_through(mat):
     c.set_editor_property("description", SEE_THROUGH)
     c.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
     # (its shadow whole - GetShadowReplaceState, the shadow-pass switch, Nanite's too; ray tracing as it was)
-    c.set_editor_property("code",
-        "#if RAYHITGROUPSHADER\n"
-        "return M;\n"
-        "#else\n"
-        "if (F < 0.5 || GetShadowReplaceState()) return M;\n"
-        "float n = InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8);\n"
-        "return n > K ? 0 : M;\n"
-        "#endif")
+    c.set_editor_property("code", SEE_THROUGH_CODE)
     ins = []
     for n in ("M", "F", "K"):
         ci = unreal.CustomInput()
@@ -2283,10 +2299,20 @@ def see_through(mat):
     return 2
 
 
+# (Greenleaf's shrubs, the woods' bushes - OTGKiteDemo.h gv_shrubs, gv_bushes: faded in the way as the trees are)
+GV_SHRUB_FOLDER = "/Game/GV_FreeShrubsPack/Meshes/Shrubs"
+
+
 def see_through_trees():
     """Every tree material the game draws with made see-through: the game's own (M_TreeLeaves, M_TreeBark:
-    tree_parent_material does those), Megaplant's conifers' and KiteDemo's trees' masters."""
+    tree_parent_material does those), Megaplant's conifers', KiteDemo's trees' and Greenleaf's shrubs' masters."""
     meshes = [m for m, _ in ue_broadleaf() + ue_broadleaf(UE_CONIFER_FOLDERS, None)]
+    if unreal.EditorAssetLibrary.does_directory_exist(GV_SHRUB_FOLDER):
+        for path in unreal.EditorAssetLibrary.list_assets(GV_SHRUB_FOLDER, recursive=True, include_folder=False):
+            if "_full_" in path:
+                m = unreal.load_asset(path.split(".")[0])
+                if isinstance(m, unreal.StaticMesh):
+                    meshes.append(m)
     for folder in KITE_TREE_FOLDERS:
         if unreal.EditorAssetLibrary.does_directory_exist(folder):
             for path in unreal.EditorAssetLibrary.list_assets(folder, recursive=False, include_folder=False):

@@ -719,6 +719,9 @@ namespace otg
 			double spinMul = 1;
 			std::vector<const Tree*> inCrown;
 			std::vector<std::string> hits;
+			// (the bushes the ball's hit from inside or against: the club clears its way out, so they don't
+			// hold this shot - else a ball in a thick bush stayed there shot after shot)
+			std::vector<const Tree*> cleared;
 		};
 
 		// One step of the ball among trees (physics.js treeInteract). Returns "" or trunk/branch/leaves.
@@ -731,6 +734,7 @@ namespace otg
 			for (const Tree* tp : list)
 			{
 				const Tree& t = *tp;
+				if (t.bush && std::find(st.cleared.begin(), st.cleared.end(), tp) != st.cleared.end()) continue;
 				const double dx = p.x - t.x, dz = p.z - t.z, dh = std::hypot(dx, dz);
 				if (p.y < t.trunkTop && dh < t.trunkR + BALL_RADIUS)
 				{
@@ -975,6 +979,19 @@ namespace otg
 			return false;
 		};
 		TreeState treeState;
+		if (trees)
+		{
+			// (a bush the ball lies in, or within 30 cm of: cleared for this shot)
+			std::vector<const Tree*> near;
+			trees->Near(origin.x, origin.z, near);
+			for (const Tree* tp : near)
+				if (tp->bush)
+				{
+					const double dh = std::hypot(origin.x - tp->x, origin.z - tp->z);
+					const double q = std::pow(dh / (tp->rh + 0.3), 2) + std::pow((origin.y - tp->cy) / (tp->rv + 0.3), 2);
+					if (q < 1) treeState.cleared.push_back(tp);
+				}
+		}
 		auto treeStep = [&]() {
 			if (!trees) return;
 			const std::string ev = TreeInteract(*trees, p, v, DT, treeState, !collider, rnd);

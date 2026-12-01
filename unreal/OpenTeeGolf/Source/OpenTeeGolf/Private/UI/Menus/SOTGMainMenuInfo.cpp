@@ -6,6 +6,7 @@
 #include "UI/Builder/SOTGCourseBuilder.h"
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "App/OTGPrefs.h"
+#include "Widgets/Input/SSlider.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -280,6 +281,35 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		];
 		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("When your ball sits in the rough or long grass, deep enough to be hidden."), 12, Soft)];
 		Row2(TEXT("Ball in long grass"), W);
+	}
+	// trees and bushes in the way of a shot: see-through, and how much (it changes at once)
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		W->AddSlot().AutoHeight()
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([]() { return otg::prefs::SeeThrough() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([](ECheckBoxState St) { otg::prefs::SetSeeThrough(St == ECheckBoxState::Checked); })
+			[Text(TEXT("See through trees and bushes in the way while lining up a shot"), 14, Ink)]
+		];
+		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox).IsEnabled_Lambda([]() { return otg::prefs::SeeThrough(); })
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(110)[Text(TEXT("How see-through"), 12, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).MaxWidth(320).VAlign(VAlign_Center)
+			[
+				SNew(SSlider)
+				.Value_Lambda([]() { return (otg::prefs::SeeThroughAmount() - 0.1f) / 0.8f; })
+				.OnValueChanged_Lambda([](float X) { otg::prefs::SetSeeThroughAmount(0.1f + 0.8f * X); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
+			[
+				SNew(SBox).WidthOverride(60)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Ink)
+					.Text_Lambda([]() { return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(otg::prefs::SeeThroughAmount() * 100))); })]
+			]
+		];
+		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("Trees and bushes between you and where you're aiming fade so you can see the shot. Only how they look: the ball still meets them."), 12, Soft)];
+		Row2(TEXT("Plants in the way"), W);
 	}
 	V->AddSlot().AutoHeight().Padding(0, 8)
 	[

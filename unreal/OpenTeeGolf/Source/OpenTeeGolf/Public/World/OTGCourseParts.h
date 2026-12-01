@@ -211,6 +211,7 @@ struct FOTGCourseTrees
 	// The trees standing in a strip From to To (the level's cm; HalfWidth either side) hidden from view - only from
 	// view: the ball's trees are the course data's - and the ones hidden before shown again. From == To: none hidden
 	void SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm);
+	static bool CanSeeThrough(class UMeshComponent* C);
 	void UpdateMarks();   // (each frame: the marks gone once the designer stops marking; the marker bobbing)
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
@@ -222,6 +223,10 @@ struct FOTGCourseTrees
 	TSet<UStaticMesh*> SeeThroughMeshes;   // (the tree models whose materials can draw them see-through)
 	TMap<int32, FTransform> SeeThroughHidden;   // (DrawnTrees index -> its transform, while it's hidden)
 	FString SeeThroughKey;
+	float SeeThroughNow = 0.f;   // (how see-through the faded ones are drawn: otg::prefs::SeeThroughAmount when set)
+	TMap<UStaticMesh*, TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> BushMeshComps;   // (each bush model's drawn instances)
+	TSet<UStaticMesh*> BushSeeThroughMeshes;   // (the bush models whose materials can draw them see-through)
+	TSet<int32> SeeThroughBushes;   // (DrawnBushes indices faded now)
 	double ForestMarkedAt = -1;
 	FString ForestMarkKey;   // (what's outlined now: drawn again only when it changes)
 	FVector PickConeAt = FVector::ZeroVector;

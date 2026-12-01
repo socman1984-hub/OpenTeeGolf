@@ -322,6 +322,68 @@ void AOTGRound::ToggleScorecard()
 	HudView.ShowScorecard(!bScorecard);
 }
 
+// An unplayable lie (the U key) - a ball in thick bushes that won't come out: one stroke, and a drop
+// within two club lengths, no nearer the hole, on playable ground clear of the bushes; none there,
+// back along the line from the hole through the ball (as far as 60 m); none there either, from where
+// the last shot was played (stroke and distance). Not online yet: the others' games would need telling
+void AOTGRound::DropUnplayable()
+{
+	if (bRange || bMini || Phase != EPhase::Ready) return;
+	if (Online.bOn) { HudView.Toast(TEXT("No drops in an online game yet"), 2.f); return; }
+	if (Lie == otg::Surface::Green) { HudView.Toast(TEXT("On the green: putt it"), 2.f); return; }
+	const otg::V3 P = Pin();
+	const double D0 = Dist(Ball, P);
+	auto Good = [&](double X, double Z) {
+		const otg::Surface S = Course.SurfaceAt(X, Z);
+		if (!Playable(S) || S == otg::Surface::Path || S == otg::Surface::Green) return false;
+		if (std::sqrt((X - P.x) * (X - P.x) + (Z - P.z) * (Z - P.z)) < D0 - 0.01) return false;
+		return ClearOfBushes(X, Z, 0.4);
+	};
+	bool bFound = false;
+	double BX = 0, BZ = 0;
+	FString How;
+	// within two club lengths (about 2.3 m): the nearest good spot
+	for (double R = 0.5; R <= 2.3 && !bFound; R += 0.2)
+		for (int32 K = 0; K < 32; K++)
+		{
+			const double A = K / 32.0 * UE_DOUBLE_TWO_PI, X = Ball.x + FMath::Cos(A) * R, Z = Ball.z + FMath::Sin(A) * R;
+			if (Good(X, Z)) { bFound = true; BX = X; BZ = Z; How = TEXT("dropped within two club lengths"); break; }
+		}
+	// back on the line from the hole
+	if (!bFound && D0 > 0.1)
+	{
+		const double Ux = (Ball.x - P.x) / D0, Uz = (Ball.z - P.z) / D0;
+		for (double R = 1; R <= 60 && !bFound; R += 0.5)
+			if (Good(Ball.x + Ux * R, Ball.z + Uz * R)) { bFound = true; BX = Ball.x + Ux * R; BZ = Ball.z + Uz * R; How = TEXT("dropped back on the line from the hole"); }
+	}
+	otg::V3 To;
+	if (bFound) To = OnGround(BX, BZ);
+	else if (Undo) { To = Undo->Ball; How = TEXT("replay from the last shot's spot"); }
+	else { HudView.Toast(TEXT("Nowhere clear to drop"), 2.5f); return; }
+	UE_LOG(LogTemp, Display, TEXT("Unplayable: %s, %.1f m from where it lay (in a bush there: %s), stroke %d next"), *How, Dist(Ball, To), ClearOfBushes(Ball.x, Ball.z, 0.0) ? TEXT("no") : TEXT("yes"), Strokes + 2);
+	Strokes++;
+	Ball = To;
+	Lie = Course.SurfaceAt(Ball.x, Ball.z);
+	if (!Playable(Lie)) Lie = otg::Surface::Rough;
+	PlaceBall(Ball);
+	HudView.Banner(TEXT("Unplayable"), FString::Printf(TEXT("+1 stroke: %s, in the %s"), *How, *SurfaceDisplay(Lie).ToLower()), 2.6f);
+	if (Strokes >= MaxStrokes()) return HoleOut(true, TEXT("Maximum strokes reached: picked up"));
+	ResetAim(true);
+	ShowAim();
+	Camera.AddressView(true);
+	HudView.UpdateHudInfo();
+	TellLaunchMonitor(true);
+}
+
+bool AOTGRound::ClearOfBushes(double X, double Z, double Margin) const
+{
+	std::vector<const otg::Tree*> Near;
+	Trees.Near(X, Z, Near);
+	for (const otg::Tree* T : Near)
+		if (T->bush && std::hypot(X - T->x, Z - T->z) < T->rh + Margin) return false;
+	return true;
+}
+
 void AOTGRound::Mulligan()
 {
 	if (bRange) return RangeMode.NewBall();

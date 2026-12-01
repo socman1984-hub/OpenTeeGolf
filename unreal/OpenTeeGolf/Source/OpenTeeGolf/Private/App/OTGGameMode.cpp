@@ -159,6 +159,7 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("continue"), [](AOTGRound* R) { R->Continue(); });
 	Action(TEXT("scorecard"), [](AOTGRound* R) { R->ToggleScorecard(); });
 	Action(TEXT("mulligan"), [](AOTGRound* R) { R->Mulligan(); });
+	Action(TEXT("unplayable"), [](AOTGRound* R) { R->DropUnplayable(); });
 	Action(TEXT("menu"), [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); });
 	Action(TEXT("shot_panel"), [](AOTGRound* R) { R->ToggleShotPanel(); });
 	Action(TEXT("free_view"), [](AOTGRound* R) { R->ToggleFreeView(); });

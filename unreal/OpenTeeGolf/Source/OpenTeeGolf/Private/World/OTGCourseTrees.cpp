@@ -2,6 +2,7 @@
 // boulders.json as the tree design has them, and picked and marked for the tree designer.
 
 #include "World/OTGRuntimeCourse.h"
+#include "App/OTGPrefs.h"
 
 #include "Course/OTGCourseData.h"
 #include "Glb/OTGGlb.h"
@@ -224,16 +225,7 @@ void FOTGCourseTrees::BuildTrees()
 					// (the game's leaves: they take a tree's own colour - M_TreeLeaves)
 					if (Sub->GetBaseMaterial() && Sub->GetBaseMaterial()->GetName() == TEXT("M_TreeLeaves")) Colourable.Add(P.Key);
 				}
-		// (a model whose every material can draw it see-through - build_course.py see_through: they have
-		// SeeThroughKeep - is, with its per-instance data 3; the impostor's isn't drawn by a Nanite tree)
-		bool bCan = C->GetNumMaterials() > 0;
-		for (int32 i = 0; i < C->GetNumMaterials() && bCan; i++)
-			if (UMaterialInterface* M = C->GetMaterial(i); M && !M->GetName().Contains(TEXT("Impostor")))
-			{
-				float Keep = 0;
-				bCan = M->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("SeeThroughKeep")), Keep);
-			}
-		if (bCan) SeeThroughMeshes.Add(P.Key);
+		if (CanSeeThrough(C)) SeeThroughMeshes.Add(P.Key);
 		// (trees given their own leaf colour: the leaves' material reads it per tree - M_TreeLeaves)
 		if (P.Value.bTinted)
 		{
@@ -394,8 +386,26 @@ void AOTGRuntimeCourse::BallBushesAndRocks(TArray<FOTGBallThing>& Bushes, TArray
 	}
 }
 
+// A model whose every material can draw it see-through - build_course.py see_through: they have
+// SeeThroughKeep - is, with its per-instance data 3; the impostor's isn't drawn by a Nanite tree
+bool FOTGCourseTrees::CanSeeThrough(UMeshComponent* C)
+{
+	bool bCan = C && C->GetNumMaterials() > 0;
+	for (int32 i = 0; bCan && i < C->GetNumMaterials(); i++)
+		if (UMaterialInterface* M = C->GetMaterial(i); M && !M->GetName().Contains(TEXT("Impostor")))
+		{
+			float Keep = 0;
+			bCan = M->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("SeeThroughKeep")), Keep);
+		}
+	return bCan;
+}
+
 void FOTGCourseTrees::BuildBushes()
 {
+	BushMeshComps.Reset();
+	BushSeeThroughMeshes.Reset();
+	SeeThroughBushes.Reset();
+	SeeThroughKey.Empty();
 	for (UHierarchicalInstancedStaticMeshComponent* C : BushComps) if (C) { Course->Parts.Remove(C); C->DestroyComponent(); }
 	BushComps.Reset();
 	BushCount = 0;
@@ -434,8 +444,10 @@ void FOTGCourseTrees::BuildBushes()
 		const double S = (IsTallBush(L) ? FMath::Lerp(0.35, 0.55, FOTGTreeDesign::Hash01(Xm, Zm, 41)) : FMath::Lerp(0.55, 0.85, FOTGTreeDesign::Hash01(Xm, Zm, 41))) * Size;
 		const FBox B = M->GetBoundingBox();
 		const FVector Foot = Course->Data->LevelOrigin + FVector(X, Y, Course->Ground.GroundAt(X, Y) - 10.0);
-		ByMesh.FindOrAdd(M).Add(FTransform(FRotator(0, FOTGTreeDesign::Hash01(Xm, Zm, 43) * 360.0, 0), Foot, FVector(S)));
+		TArray<FTransform>& Xfs = ByMesh.FindOrAdd(M);
+		Xfs.Add(FTransform(FRotator(0, FOTGTreeDesign::Hash01(Xm, Zm, 43) * 360.0, 0), Foot, FVector(S)));
 		FOTGCourseTrees::FDrawn& D = DrawnBushes.AddDefaulted_GetRef();
+		D.Instance = Xfs.Num() - 1;
 		D.Base = Foot; D.H = B.Max.Z * S; D.R = FMath::Max(60.0, 0.4 * FMath::Max(B.GetSize().X, B.GetSize().Y) * S);
 		D.X = Xm; D.Z = Zm; D.Kind = L; D.bAdded = bAdded; D.Mesh = M;
 	};
@@ -484,15 +496,19 @@ void FOTGCourseTrees::BuildBushes()
 		if (FarCm <= BushCull[1])
 		{
 			// (as before: drawn and shadowed to BushCull)
-			UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1]);
+			UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1], 4);
 			C->SetEvaluateWorldPositionOffset(false);
 			BushComps.Add(C);
+			BushMeshComps.Add(P.Key, C);
+			if (CanSeeThrough(C)) BushSeeThroughMeshes.Add(P.Key);
 			continue;
 		}
-		UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, FMath::Min(TreeCull[0], FarCm), FarCm);
+		UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value, FMath::Min(TreeCull[0], FarCm), FarCm, 4);
 		C->SetEvaluateWorldPositionOffset(false);   // (no wind: still)
 		C->SetCastShadow(false);
 		BushComps.Add(C);
+		BushMeshComps.Add(P.Key, C);   // (the one drawn fades; the hidden one's shadow stays whole)
+		if (CanSeeThrough(C)) BushSeeThroughMeshes.Add(P.Key);
 		UHierarchicalInstancedStaticMeshComponent* S = Course->Instances(P.Key, P.Value, BushCull[0], BushCull[1]);
 		S->SetEvaluateWorldPositionOffset(false);
 		S->bCastHiddenShadow = true;
@@ -502,7 +518,7 @@ void FOTGCourseTrees::BuildBushes()
 		S->MarkRenderStateDirty();
 		BushComps.Add(S);
 	}
-	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Bushes: %d"), BushCount);
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Bushes: %d (%d of %d models see-through)"), BushCount, BushSeeThroughMeshes.Num(), BushMeshComps.Num());
 }
 
 const FOTGTreeDesign& FOTGCourseTrees::TreeDesign() const
@@ -669,26 +685,47 @@ void FOTGCourseTrees::MarkPicked(const FOTGPicked& P)
 
 void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm)
 {
+	// (how see-through: the settings' - Plants in the way. Changed: every faded one drawn so at once)
+	const float Amount = otg::prefs::SeeThroughAmount();
+	if (!FMath::IsNearlyEqual(Amount, SeeThroughNow))
+	{
+		SeeThroughNow = Amount;
+		TSet<UHierarchicalInstancedStaticMeshComponent*> Redo;
+		for (const auto& H : SeeThroughHidden)
+		{
+			const FDrawn& D = DrawnTrees[H.Key];
+			if (const TObjectPtr<UHierarchicalInstancedStaticMeshComponent>* C = MeshComps.Find(D.Mesh); C && *C && SeeThroughMeshes.Contains(D.Mesh))
+			{ (*C)->SetCustomDataValue(D.Instance, 3, Amount, false); Redo.Add(*C); }
+		}
+		for (int32 i : SeeThroughBushes)
+		{
+			const FDrawn& D = DrawnBushes[i];
+			if (const TObjectPtr<UHierarchicalInstancedStaticMeshComponent>* C = BushMeshComps.Find(D.Mesh); C && *C)
+			{ (*C)->SetCustomDataValue(D.Instance, 3, Amount, false); Redo.Add(*C); }
+		}
+		for (UHierarchicalInstancedStaticMeshComponent* C : Redo) C->MarkRenderStateDirty();
+	}
 	// (worked out again only when the strip moves more than a metre)
 	const FString Key = From.Equals(To, 1.0) ? FString() : FString::Printf(TEXT("%.0f %.0f %.0f %.0f %.0f"), From.X / 100, From.Y / 100, To.X / 100, To.Y / 100, HalfWidthCm / 100);
 	if (Key == SeeThroughKey) return;
 	SeeThroughKey = Key;
-	TSet<int32> Want;
+	const FVector2D A(From), B(To);
+	auto InStrip = [&](const FDrawn& D) {
+		const FVector2D P(D.Base), AB = B - A;
+		const double T = FMath::Clamp(FVector2D::DotProduct(P - A, AB) / FMath::Max(AB.SizeSquared(), 1.0), 0.0, 1.0);
+		return FVector2D::Distance(P, A + AB * T) < HalfWidthCm + D.R * 0.5;
+	};
+	TSet<int32> Want, WantBushes;
 	if (!Key.IsEmpty())
 	{
-		const FVector2D A(From), B(To);
 		for (int32 i = 0; i < DrawnTrees.Num(); i++)
-		{
-			const FDrawn& D = DrawnTrees[i];
-			if (D.Instance == INDEX_NONE) continue;
-			const FVector2D P(D.Base);
-			const FVector2D AB = B - A;
-			const double T = FMath::Clamp(FVector2D::DotProduct(P - A, AB) / FMath::Max(AB.SizeSquared(), 1.0), 0.0, 1.0);
-			if (FVector2D::Distance(P, A + AB * T) < HalfWidthCm + D.R * 0.5) Want.Add(i);
-		}
+			if (DrawnTrees[i].Instance != INDEX_NONE && InStrip(DrawnTrees[i])) Want.Add(i);
+		// (bushes too, those whose models can be drawn see-through - the others stay: the ball meets them)
+		for (int32 i = 0; i < DrawnBushes.Num(); i++)
+			if (DrawnBushes[i].Instance != INDEX_NONE && BushSeeThroughMeshes.Contains(DrawnBushes[i].Mesh) && InStrip(DrawnBushes[i])) WantBushes.Add(i);
 	}
 	TSet<UHierarchicalInstancedStaticMeshComponent*> Touched;
-	// (those hidden before and not now: back where they were)
+	// (those faded before and not now: back as they were)
 	for (auto It = SeeThroughHidden.CreateIterator(); It; ++It)
 	{
 		if (Want.Contains(It.Key())) continue;
@@ -701,8 +738,19 @@ void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double 
 		}
 		It.RemoveCurrent();
 	}
+	for (auto It = SeeThroughBushes.CreateIterator(); It; ++It)
+	{
+		if (WantBushes.Contains(*It)) continue;
+		const FDrawn& D = DrawnBushes[*It];
+		if (const TObjectPtr<UHierarchicalInstancedStaticMeshComponent>* C = BushMeshComps.Find(D.Mesh); C && *C)
+		{
+			(*C)->SetCustomDataValue(D.Instance, 3, 0.f, false);
+			Touched.Add(*C);
+		}
+		It.RemoveCurrent();
+	}
 	// (those in the strip: see-through - their materials draw a scatter of their pixels, which the upscaler
-	// blends - or, a model whose materials can't, shrunk to nothing where they stand)
+	// blends - or, a tree model whose materials can't, shrunk to nothing where it stands)
 	for (int32 i : Want)
 	{
 		if (SeeThroughHidden.Contains(i)) continue;
@@ -712,7 +760,7 @@ void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double 
 		FTransform Was;
 		if (!(*C)->GetInstanceTransform(D.Instance, Was, true)) continue;
 		SeeThroughHidden.Add(i, Was);
-		if (SeeThroughMeshes.Contains(D.Mesh)) (*C)->SetCustomDataValue(D.Instance, 3, 1.f, false);
+		if (SeeThroughMeshes.Contains(D.Mesh)) (*C)->SetCustomDataValue(D.Instance, 3, Amount, false);
 		else
 		{
 			FTransform Gone = Was;
@@ -721,8 +769,18 @@ void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double 
 		}
 		Touched.Add(*C);
 	}
+	for (int32 i : WantBushes)
+	{
+		if (SeeThroughBushes.Contains(i)) continue;
+		const FDrawn& D = DrawnBushes[i];
+		const TObjectPtr<UHierarchicalInstancedStaticMeshComponent>* C = BushMeshComps.Find(D.Mesh);
+		if (!C || !*C) continue;
+		(*C)->SetCustomDataValue(D.Instance, 3, Amount, false);
+		SeeThroughBushes.Add(i);
+		Touched.Add(*C);
+	}
 	for (UHierarchicalInstancedStaticMeshComponent* C : Touched) C->MarkRenderStateDirty();
-	if (Touched.Num()) UE_LOG(LogTemp, Display, TEXT("See-through: %d trees out of the way"), SeeThroughHidden.Num());
+	if (Touched.Num()) UE_LOG(LogTemp, Display, TEXT("See-through (%.0f%%): %d trees and %d bushes in the way"), Amount * 100, SeeThroughHidden.Num(), SeeThroughBushes.Num());
 }
 
 void FOTGCourseTrees::MarkForests(const TArray<int32>& Which)

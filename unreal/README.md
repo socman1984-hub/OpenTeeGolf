@@ -339,8 +339,13 @@ Everything the golf needs runs inside the game, in C++.
   launch monitor's status, banners and the scorecard.
 
   Keys: Left/Right aim (Shift: faster), Up/Down club, Space test shot, Enter skip / next hole,
-  Tab scorecard, Backspace mulligan. Console: `OTG.Round.TestShot`, `OTG.Round.Aim <deg>`,
-  `OTG.Round.Club 1|-1`, `OTG.Round.Continue`, `OTG.Round.Drop <yd>` (testing), `OTG.Shot <name>`
+  Tab scorecard, Backspace mulligan, U unplayable (a drop for a stroke: within two club lengths no
+  nearer the hole, clear of bushes; else back on the line from the hole; else from the last shot's spot.
+  Not online yet). A shot played from in or against a bush isn't held by that bush (the club clears it).
+  The flight camera starts after the ball `OTG.Camera.ChaseAfterApex` s after its top, `OTG.Camera.ChaseSide`
+  cm to the side it curves to. Trees and bushes in the way while aiming fade (Settings: Plants in the
+  way, on/off and how see-through: per-instance data 3, build_course.py `see_through`). Console: `OTG.Round.TestShot`, `OTG.Round.Aim <deg>`,
+  `OTG.Round.Club 1|-1`, `OTG.Round.Continue`, `OTG.Round.Unplayable`, `OTG.Round.Drop <yd>` (testing), `OTG.Shot <name>`
   (a screenshot). For checking without anyone at the keyboard, `-roundexec="<s>:<command>|..."` runs
   commands at set times after the round starts, and `-RenderOffscreen` renders without a window.
 - The putt-putt (`Round/OTGMiniGolf.*`): nine holes of mini golf the game makes itself, with no

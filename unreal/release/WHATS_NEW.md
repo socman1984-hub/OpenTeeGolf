@@ -4,6 +4,14 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.38.0 - 30 November 2026
+- Stuck in the bushes? Press U for an unplayable lie: one stroke, and the ball is dropped within two club lengths, no nearer the hole, on clear ground away from the bushes. If there's nowhere clear that close, it goes back along the line from the hole, or failing that to where you played the last shot from. (Not in online games yet.)
+- A ball sitting in or against a bush can always be hit out: the bush it's in no longer soaks up the shot.
+- Bushes in the way while you line up a shot now fade like the trees do, and both are less see-through than before. In Settings, Plants in the way turns this on or off and sets how see-through they are.
+- The flight camera sets off after the ball just after it peaks, instead of waiting until it's well on its way down, and follows a little to one side, the side the ball curves to, so the tracer no longer runs straight down the middle of the picture.
+- New water for the sea and the biggest ponds: detailed waves that run out to the horizon, gentle ripples on the ponds following their own shapes, and surf along the coast. Creeks and smaller ponds keep the water they had.
+- Online: the Online page shows your address over the internet as well as on your home network, with the port, so players outside your home can join (forward the TCP port to this PC on your router).
+
 ## 0.37.0 - 30 November 2026
 - How to: a new menu tab that walks you through building a course and changing it later, in four short lessons: build a course on the Course builder page, look it over in the editor (holes, tees, pins and shapes), set its trees, tall grass and looks, and change it during a round with the course designer (R). Each step shows a sketch of the screen with the part to look at lit up, and buttons open the real page, so you can try each step as you read it.
 - Try it on a course: pick one of your courses and open it in the editor, or start a round on it. A few seconds into that round a message reminds you to press R for the course designer.

@@ -54,6 +54,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
 #include "UI/OTGUnits.h"
+#include "HAL/IConsoleManager.h"
+
+// (the flight camera: how soon after the ball's top it goes after the ball, and how far to the side)
+static TAutoConsoleVariable<float> CVarChaseAfterApex(TEXT("OTG.Camera.ChaseAfterApex"), 0.4f, TEXT("Seconds after the ball's top that the flight camera starts after it"));
+static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 400.f, TEXT("How far to the side (cm) the chasing camera sits, toward the way the ball curves"));
 
 AOTGRound::AOTGRound()
 {
@@ -726,7 +731,7 @@ void AOTGRound::Tick(float Dt)
 	// you can see where you're aiming - only from view: the ball still meets them; back as the ball's hit)
 	if (AOTGRuntimeCourse* SeeRC = CourseOf(GetWorld()))
 	{
-		if (Phase == EPhase::Ready && !Camera.bFreeView && !OnGreen() && !bMini)
+		if (Phase == EPhase::Ready && !Camera.bFreeView && !OnGreen() && !bMini && otg::prefs::SeeThrough())
 		{
 			const FVector Bw = World(Ball);
 			const FVector Dir(FMath::Sin(Heading), -FMath::Cos(Heading), 0);
@@ -805,12 +810,14 @@ void AOTGRound::Tick(float Dt)
 		}
 		else
 		{
-			// A full shot: the camera stays where it was, turned to watch the ball climb; once the ball is a
-			// little way down from its top (or has landed, or is getting far off) it goes after it - 14 m behind
-			// it along its path and 4.5 m over it (or over where it was hit from) - and from its way down to
-			// where it stops, turned toward the pin as far as it can with the ball still well in the picture,
-			// so the flag is in view as it lands and rolls
+			// A full shot: the camera stays where it was, turned to watch the ball climb; just after the ball's
+			// top (OTG.Camera.ChaseAfterApex - or once it's landed, or is getting far off) it goes after it - 14 m
+			// behind it along its path, 4.5 m over it (or over where it was hit from) and 4 m to the side it
+			// curves to (OTG.Camera.ChaseSide), so the tracer runs off to the side of the picture, not straight
+			// at the lens over the ball - and from its way down to where it stops, turned toward the pin as far
+			// as it can with the ball still well in the picture, so the flag is in view as it lands and rolls
 			Camera.FlightTopZ = FMath::Max(Camera.FlightTopZ, B.Z);
+			if (Camera.ApexAt < 0 && B.Z < Camera.FlightTopZ - 30) Camera.ApexAt = AnimT;
 			const bool bLanded = Res.hasCarryPoint && AnimT >= Res.carryPoint.t;
 			const FVector Land = Res.hasCarryPoint ? World(otg::V3{ Res.carryPoint.x, Res.carryPoint.y, Res.carryPoint.z }) : World(Res.rest);
 			// (how far past the apex: 0 at the top, 1 at the landing - and on the ground)
@@ -828,7 +835,8 @@ void AOTGRound::Tick(float Dt)
 				}
 			}
 			if (Camera.ChaseDir.IsNearlyZero() && Flat.Size() > 1) Camera.ChaseDir = Flat.GetSafeNormal();
-			if (!Camera.bChasing && (Descent > 0.2 || bLanded || FVector::Dist(Camera.CamPos, B) > 18000.0))
+			const bool bPastTop = Camera.ApexAt >= 0 && AnimT - Camera.ApexAt >= CVarChaseAfterApex.GetValueOnGameThread();
+			if (!Camera.bChasing && (bPastTop || Descent > 0.2 || bLanded || FVector::Dist(Camera.CamPos, B) > 18000.0))
 			{
 				Camera.bChasing = true;
 				Camera.CamSpeed = 1.6f;   // (catching up: a swoop over a second or two)
@@ -836,7 +844,14 @@ void AOTGRound::Tick(float Dt)
 			if (!Camera.bChasing) Camera.CamGoal = Camera.CamPos;   // (staying put, watching it go)
 			else if (!Camera.ChaseDir.IsNearlyZero())
 			{
-				Camera.CamGoal = B - Camera.ChaseDir * 1400 + FVector(0, 0, FMath::Max(B.Z, Camera.ShotFrom.Z) - B.Z + 450);
+				// (the side: the way the ball's curving - its heading now against the line from where it was hit -
+				// the right for a straight one)
+				const FVector LineDir = Flat.GetSafeNormal();
+				const double Curve = LineDir.IsNearlyZero() ? 0.0 : FVector::DotProduct(Camera.ChaseDir, FVector::CrossProduct(FVector::UpVector, LineDir));
+				const double SideWant = (Curve < -0.02 ? -1.0 : 1.0) * CVarChaseSide.GetValueOnGameThread();
+				Camera.ChaseSide += (SideWant - Camera.ChaseSide) * (1.0 - FMath::Exp(-Dt * 1.5));
+				const FVector Right = FVector::CrossProduct(FVector::UpVector, Camera.ChaseDir);
+				Camera.CamGoal = B - Camera.ChaseDir * 1400 + Right * Camera.ChaseSide + FVector(0, 0, FMath::Max(B.Z, Camera.ShotFrom.Z) - B.Z + 450);
 				Camera.CamSpeed = FMath::Min(3.f, Camera.CamSpeed + float(Dt) * 0.8f);   // (closing in, then keeping up)
 			}
 			// (the turn toward the pin eased in over about a second: the camera itself stays locked on the ball)

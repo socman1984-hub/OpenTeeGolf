@@ -56,6 +56,7 @@ public:
 	void Continue();                   // skip the flight / the next hole / back to the menu
 	void ToggleScorecard();
 	void Mulligan();
+	void DropUnplayable();             // (an unplayable lie: +1 stroke, a drop within two club lengths - OTGRoundInput.cpp)
 	void DropNearPin(double Yards);    // (testing)
 	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)
 	void CastTest();                   // (testing)
@@ -190,6 +191,7 @@ private:
 	void NextHole();
 	bool WaterDrop(otg::V3& Out) const;
 	bool PathRelief(const otg::V3& Ball, otg::V3& Out) const;
+	bool ClearOfBushes(double X, double Z, double Margin) const;   // (no bush within Margin m of the spot)
 	const struct FOTGHole& Hole() const;
 	otg::V3 Pin() const;
 	otg::V3 TeeOf(const struct FOTGHole& H, const FString& Tee) const;
