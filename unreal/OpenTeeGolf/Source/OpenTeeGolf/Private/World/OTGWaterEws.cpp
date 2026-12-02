@@ -1,5 +1,5 @@
-// FOTGCourseWater (see OTGCourseParts.h), continued: Easy Waterscape for the sea and the biggest
-// lakes, in place of Tidewright's (OTGWater.cpp), when its pack is in the project.
+// FOTGCourseWater (see OTGCourseParts.h), continued: Easy Waterscape for the sea and the ponds, in
+// place of Tidewright's (OTGWater.cpp), when its pack is in the project.
 //
 // Easy Waterscape is a Fab pack, sold separately: its files aren't in the repository (Content/ is
 // ignored) and only the released game carries it, cooked (make_game_assets.py: chunk 8). A build from
@@ -11,11 +11,14 @@
 // - The sea: one Easy Waterscape actor at the sea's level, its waves following the camera out to the
 //   horizon, the swell running the export's way. Its CoastMaker reads the coast once, from above, for
 //   the surf. The beach (AddBeach) is laid as under Tidewright's.
-// - A pond: the biggest few (OTG.Ews.Lakes), in the pack's custom mesh mode - its water on the pond's
-//   own sheet (PondSheet), as the still ponds lie. The pack's lake mode is a rectangle, and on every
-//   course so far lower ground beside each pond would be under it. The ponds share one simulation,
-//   the first's (the pack's way with more than one water); none on a course with a sea, whose swell
-//   isn't a pond's. The rest, and every creek, stay Tidewright's.
+// - A pond: every one (OTG.Ews.Lakes, OTG.Ews.LakeArea can limit them), in the pack's custom mesh
+//   mode - its water on the pond's own sheet (PondSheet), as the still ponds lie. The pack's lake mode
+//   is a rectangle, and on every course so far lower ground beside each pond would be under it. The
+//   ponds share one simulation, the first's (the pack's way with more than one water). Every creek
+//   stays Tidewright's.
+// - One simulation, so a course with both has calm ponds or the pack's sea, not both: its ponds have
+//   it, and its sea is Tidewright's (TPC Sawgrass: 32 ponds, the sea off past the course). A pond can't
+//   calm the sea's waves for itself - its height and shading settings are the simulation's.
 //
 // -tidewright: Tidewright's sea and lakes, as before. Simple (cartoon) graphics: Tidewright's too.
 
@@ -36,8 +39,8 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGEws, Log, All);
 
-static TAutoConsoleVariable<int32> CVarEwsLakes(TEXT("OTG.Ews.Lakes"), 3, TEXT("Ponds drawn with Easy Waterscape, the biggest first (they share one wave simulation, the first's; read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 5000.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
+static TAutoConsoleVariable<int32> CVarEwsLakes(TEXT("OTG.Ews.Lakes"), 500, TEXT("Ponds drawn with Easy Waterscape, the biggest first (they share one wave simulation, the first's; read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 0.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
 
 namespace
 {
@@ -178,6 +181,8 @@ bool FOTGCourseWater::EwsWanted()
 bool FOTGCourseWater::BuildEwsSea(const otg::FGlbMesh& Mesh, const FBox& Box, const FVector2D& Swell, double LevelM)
 {
 	if (!EwsWanted()) return false;
+	// (the ponds have the one simulation: BuildWater ran first)
+	if (EwsLakes.Num()) { UE_LOG(LogOTGEws, Display, TEXT("The ponds are Easy Waterscape's: the sea Tidewright's")); return false; }
 	const double Level = LevelM * 100.0;
 	const FSeaGrid G = MakeSeaGrid(Mesh, Box, Level);
 	// (the swell's way, degrees round from the level's +x: as Tidewright's SwellDirection)
@@ -232,7 +237,7 @@ TArray<int32> FOTGCourseWater::EwsLakeRanks(const TArray<TArray<FVector>>& Outli
 
 // A pond (Round: its rounded outline, cm in the level's frame - LiftPondBanks; Level: its water, cm),
 // in the pack's custom mesh mode: its water laid on the pond's own sheet (PondSheet - the still ponds'),
-// not a rectangle. Rank: its place by size (EwsLakeRanks) - only the first few (OTG.Ews.Lakes)
+// not a rectangle. Rank: its place by size (EwsLakeRanks) - every pond, unless OTG.Ews.Lakes says fewer
 bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level, int32 Rank)
 {
 	if (!EwsWanted() || Rank >= CVarEwsLakes.GetValueOnGameThread() || Round.Num() < 3) return false;
@@ -282,16 +287,21 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 
 	AActor* A = Spawn(Course->GetWorld(), At, [&](AActor* W)
 	{
-		SetObj(W, TEXT("ActivePreset"), Preset(TEXT("CalmLake")));
 		SetText(W, TEXT("MeshMode"), TEXT("NewEnumerator2"));   // (Custom: CustomMesh)
 		SetObj(W, TEXT("CustomMesh"), Mesh);
 		// (one simulation for every pond: the first's - the pack's own way with more than one water. The
 		// others take its waves: a pond's ripples, all alike)
+		SetObj(W, TEXT("ActivePreset"), Preset(TEXT("CalmLake")));
 		SetBool(W, TEXT("Simulate Waves"), Index == 0);
 		// (a pond: no coast read, no foam - the grass grows to the water)
 		SetBool(W, TEXT("RunCoastMakerAtRuntime"), false);
 		SetBool(W, TEXT("UseFFTFoam"), false);
 		SetBool(W, TEXT("Coastline Foam FFT"), false);
+		// (and no surf or foam of the pack's: on a course with its sea, the coast read and foam came out
+		// white on the ponds)
+		for (const TCHAR* K : { TEXT("FoamIntensity"), TEXT("CoastFoamIntensity"), TEXT("CoastwaveFoamIntensity"), TEXT("Coastwave Amount"),
+			TEXT("CoastlineWavesStrength"), TEXT("CrestFoamTextureStrength"), TEXT("Caustics Intensity") })
+			SetNum(W, K, 0.0);
 		// (olive-brown, as Tidewright's ponds: PondScatter in OTGWater.cpp - not the sea's blue)
 		SetText(W, TEXT("ColorMain"), TEXT("(R=0.020,G=0.026,B=0.012,A=1.0)"));
 		SetText(W, TEXT("ColorFacingSun"), TEXT("(R=0.030,G=0.040,B=0.016,A=1.0)"));

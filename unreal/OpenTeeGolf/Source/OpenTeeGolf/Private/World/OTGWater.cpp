@@ -410,12 +410,11 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 	// (the biggest lakes Easy Waterscape's, when its pack's here: OTGWaterEws.cpp)
 	TArray<TArray<FVector>> Outlines;
 	for (const FBody& B : Bodies) if (B.bLake) Outlines.Add(B.Pts);
-	// (none by the sea: Easy Waterscape's waters share one simulation, and the sea's swell isn't a pond's)
-	TArray<int32> EwsRank = EwsLakeRanks(Outlines);
-	if (bSeaCourse) for (int32& R : EwsRank) R = MAX_int32;
+	// (by the sea too: then the sea is Tidewright's - BuildEwsSea)
+	const TArray<int32> EwsRank = EwsLakeRanks(Outlines);
 	// (on a course with a sea, Tidewright's shoreline serves every Tidewright water: its lakes still
-	// ponds. Easy Waterscape's sea has none)
-	const bool bTidewrightShore = bSeaCourse && !EwsWanted();
+	// ponds - whenever the sea is Tidewright's, with or without the pack)
+	const bool bTidewrightShore = bSeaCourse;
 	for (const FBody& B : Bodies)
 	{
 		if (B.bLake)
