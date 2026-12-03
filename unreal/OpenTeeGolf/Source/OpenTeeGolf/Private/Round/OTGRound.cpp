@@ -442,7 +442,7 @@ int32 AOTGRound::MaxStrokes() const { return bMini ? 6 : Hole().Par + 5; }   // 
 double AOTGRound::PuttMps(double Extra) const
 {
 	double D = DistToPin();
-	if (!bMini) return otg::of::PuttSpeed(D + Extra, Data->DefaultStimp);
+	if (!bMini) return otg::of::PuttSpeed(D + Extra, Stimp());
 	// (the putt-putt: round the turn on the first putt, and enough more to climb a ramp or a volcano)
 	const otg::V3 P = Pin();
 	const FOTGHole& H = Hole();
@@ -459,7 +459,7 @@ double AOTGRound::PuttMps(double Extra) const
 		}
 		D += Dist(From, P);
 	}
-	const double V = otg::of::PuttSpeed(D + Extra, Data->DefaultStimp);
+	const double V = otg::of::PuttSpeed(D + Extra, Stimp());
 	return FMath::Sqrt(V * V + 2 * 9.81 * FMath::Max(0.0, P.y - Ball.y) * 1.15);
 }
 otg::V3 AOTGRound::AimPoint() const { return OnGround(Ball.x + FMath::Sin(Heading) * AimDist, Ball.z + FMath::Cos(Heading) * AimDist); }

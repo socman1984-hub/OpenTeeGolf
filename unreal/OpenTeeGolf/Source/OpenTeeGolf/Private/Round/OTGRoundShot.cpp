@@ -119,7 +119,7 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		O.wet = Weather.Wetness();
 		O.rainMm = Weather.RainMm;
 	}
-	O.stimp = Data->DefaultStimp;
+	O.stimp = Stimp();
 	// (a putt-putt putt rolls: no chipping over the boards)
 	if (bMini) Play.vla = FMath::Min(Play.vla, 4.0);
 	const int32 Seed = FMath::Rand();

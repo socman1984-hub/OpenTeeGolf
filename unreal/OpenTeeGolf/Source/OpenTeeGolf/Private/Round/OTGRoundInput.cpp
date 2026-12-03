@@ -2,6 +2,7 @@
 // continuing, clicks on the course, the test panels, the scorecard, a mulligan; and the testing aids.
 
 #include "Round/OTGRound.h"
+#include "App/OTGPrefs.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
@@ -149,7 +150,7 @@ void AOTGRound::SurfaceTest()
 	otg::ShotOptions O;
 	O.altitudeM = Data->AltitudeM;
 	O.tempC = Weather.TempC; O.humidity = Weather.Humidity; O.pressureHpa = Weather.PressureHpa; O.wet = Weather.Wetness(); O.rainMm = Weather.RainMm;
-	O.stimp = Data->DefaultStimp;
+	O.stimp = Stimp();
 	O.trees = &Trees;
 	O.collider = &Collider;
 	UE_LOG(LogOTGRound, Display, TEXT("SurfaceTest from %s (wet %.2f): yards, roll = rest minus landing, hop = first bounce in m"), *SurfaceDisplay(Lie), O.wet);
@@ -382,6 +383,16 @@ bool AOTGRound::ClearOfBushes(double X, double Z, double Margin) const
 	for (const otg::Tree* T : Near)
 		if (T->bush && std::hypot(X - T->x, Z - T->z) < T->rh + Margin) return false;
 	return true;
+}
+
+// The greens' speed: Settings > Green speed when one's picked, else the course's own. The putt-putt keeps
+// its own, and online everyone the course's (each shot carries the speed it was played at)
+double AOTGRound::Stimp() const
+{
+	const double Own = Data ? Data->DefaultStimp : 10.0;
+	if (bMini || Online.bOn) return Own;
+	const float Pick = otg::prefs::GreenSpeed();
+	return Pick > 0.f ? double(Pick) : Own;
 }
 
 void AOTGRound::Mulligan()

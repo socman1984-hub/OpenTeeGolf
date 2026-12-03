@@ -56,6 +56,7 @@ public:
 	void Continue();                   // skip the flight / the next hole / back to the menu
 	void ToggleScorecard();
 	void Mulligan();
+	double Stimp() const;              // (the greens' speed played: the settings', or the course's - OTGRoundInput.cpp)
 	void DropUnplayable();             // (an unplayable lie: +1 stroke, a drop within two club lengths - OTGRoundInput.cpp)
 	void DropNearPin(double Yards);    // (testing)
 	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)

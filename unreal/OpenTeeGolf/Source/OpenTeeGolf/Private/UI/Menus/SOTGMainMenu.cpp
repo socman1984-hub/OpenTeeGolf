@@ -147,6 +147,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		GuideStep = FMath::Max(0, St.IsEmpty() ? 0 : FCString::Atoi(*St) - 1);
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("howtotest"))) Page = EPage::Guide;
+	// (-menusettings: opens on the Settings page)
+	if (FParse::Param(FCommandLine::Get(), TEXT("menusettings"))) Page = EPage::Settings;
 	// (-menuplayers: opens on the Players page)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menuplayers")))
 	{

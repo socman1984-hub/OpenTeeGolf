@@ -282,6 +282,25 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("When your ball sits in the rough or long grass, deep enough to be hidden."), 12, Soft)];
 		Row2(TEXT("Ball in long grass"), W);
 	}
+	// the greens' speed: each course's own, or one for all of them (otg::prefs::GreenSpeed)
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		const TArray<FString> Speeds = { TEXT("course"), TEXT("7"), TEXT("7.5"), TEXT("8"), TEXT("8.5"), TEXT("9"), TEXT("9.5"), TEXT("10"), TEXT("10.5"), TEXT("11"), TEXT("12"), TEXT("13") };
+		const float Now = otg::prefs::GreenSpeed();
+		const FString Cur = Now > 0.f ? FString::SanitizeFloat(Now, 0) : FString(TEXT("course"));
+		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
+		[
+			otg::ui::Dropdown(Speeds, Speeds.Contains(Cur) ? Cur : FString(TEXT("course")),
+				[](const FString& V) {
+					if (V == TEXT("course")) return FString(TEXT("As each course has it"));
+					const float F = FCString::Atof(*V);
+					return FString::Printf(TEXT("Stimp %s%s"), *V, F <= 8.f ? TEXT(" (slow)") : F >= 11.f ? TEXT(" (fast)") : F == 10.f ? TEXT(" (most courses' own)") : TEXT(""));
+				},
+				[this](const FString& V) { otg::prefs::SetGreenSpeed(V == TEXT("course") ? 0.f : FCString::Atof(*V)); Rebuild(); }, 14)
+		];
+		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("How fast putts run on every course: lower is slower. As each course has it uses the course editor's Green speed (most are 10). Online games always use the course's own."), 12, Soft)];
+		Row2(TEXT("Green speed"), W);
+	}
 	// trees and bushes in the way of a shot: see-through, and how much (it changes at once)
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);

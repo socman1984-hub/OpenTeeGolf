@@ -37,6 +37,21 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The greens' speed (stimp): 0 as each course has it (the course editor's Green speed), or one for
+	// every course - offline only: online, everyone putts at the course's own (AOTGRound::Stimp)
+	inline float GreenSpeed()
+	{
+		float F = 0.f;
+		if (GConfig) GConfig->GetFloat(TEXT("OpenTeeGolf"), TEXT("GreenSpeed"), F, GGameUserSettingsIni);
+		return F > 0.f ? FMath::Clamp(F, 5.f, 15.f) : 0.f;
+	}
+	inline void SetGreenSpeed(float F)
+	{
+		if (!GConfig) return;
+		GConfig->SetFloat(TEXT("OpenTeeGolf"), TEXT("GreenSpeed"), F, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Trees and bushes in the way of a shot being lined up drawn see-through (FOTGCourseTrees::SeeThrough),
 	// and how see-through: 0.1 (barely) to 0.9 (nearly gone) - the share of their pixels not drawn
 	inline bool SeeThrough()
