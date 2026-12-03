@@ -264,10 +264,10 @@ void AOTGRound::FinishShotHere()
 		Ball = PrevBall;
 		Title = TEXT("Out of bounds");
 		Small = TEXT("Stroke and distance: replay from the previous spot");
-		// (or a drop near where it went out, for two: the Rules' local rule E-5)
+		// (or a drop near where it went out, for one - the Rules' local rule E-5 charges two; the game, one)
 		otg::V3 Out;
 		if (OutDrop(Out))
-			OfferPenaltyChoice(Title, { { TEXT("Replay from where you hit (+1)"), PrevBall, Strokes }, { TEXT("Drop where it went out (+2)"), Out, Strokes + 1 } }, 0);
+			OfferPenaltyChoice(Title, { { TEXT("Replay from where you hit (+1)"), PrevBall, Strokes }, { TEXT("Drop where it went out (+1)"), Out, Strokes } }, 0);
 	}
 	else if (Res.result == "water" || Surface == otg::Surface::Water)
 	{
