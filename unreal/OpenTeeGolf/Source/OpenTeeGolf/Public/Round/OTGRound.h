@@ -288,6 +288,9 @@ private:
 	otg::ShotResult Res;
 	bool bHasRes = false, bCarryShown = false;
 	double AnimT = 0;
+	// (the flight camera's look, worked out after the camera moves each frame: Tick)
+	bool bFlightLookDue = false;
+	FVector FlightLookBall = FVector::ZeroVector;
 	// (what the shot was flown with, so a fast shot's full result can fly it again; and the ease
 	// from where the ball was onto the corrected path)
 	otg::ShotOptions LastOpts;

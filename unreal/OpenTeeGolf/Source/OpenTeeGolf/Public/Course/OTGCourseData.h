@@ -89,6 +89,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") double Longitude = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") double AltitudeM = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") float DefaultStimp = 10;
+	// (the course editor's mowing, play.json's: none, stripes, diagonal, checker, diamond - the game draws
+	// straight stripes for all but none; an export without it: stripes)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") FString MowFairway = TEXT("stripes");
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") FString MowGreen = TEXT("stripes");
+	// (1 striped, 0 not: the ground's and turf's MowFairway / MowGreen)
+	float MowFairwayOn() const { return MowFairway == TEXT("none") ? 0.f : 1.f; }
+	float MowGreenOn() const { return MowGreen == TEXT("none") ? 0.f : 1.f; }
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") TArray<FOTGHole> Holes;
 	// The level the pack builder made for the course (a course loaded from its export folder: the
 	// game's template level, L_Course, which builds it there)

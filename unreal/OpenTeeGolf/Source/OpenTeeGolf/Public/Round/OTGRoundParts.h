@@ -89,7 +89,8 @@ struct FOTGRoundCamera
 	bool bChasing = false;
 	FVector ChaseDir = FVector::ZeroVector;   // (the way the ball's going, level: eased)
 	double ApexAt = -1;   // (when the ball started down this shot: AnimT; -1 still climbing)
-	double ChaseSide = 0;   // (cm to the right of the ball's line - left if less: eased toward the side it curves to)
+	double ChaseSide = 0;
+	int32 ChaseSideSign = 0;   // (the side it sits: 1 right, -1 left, 0 not chosen yet this shot)   // (cm to the right of the ball's line - left if less: eased toward the side it curves to)
 	double PinLean = 0;   // (how far the flight camera has turned from the ball toward the pin, 0 to 0.5)
 	double OverviewLeft = 0;
 	float CamSpeed = 3.f;

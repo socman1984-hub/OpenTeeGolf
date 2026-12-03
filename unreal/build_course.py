@@ -1866,7 +1866,15 @@ def mow_shade(mat, mow, green_w):
     mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, look, const(2.5)), "", lk, "")
     lk.set_editor_property("min_default", -1.0)
     lk.set_editor_property("max_default", 1.0)
-    contrast = lerp(const(MOW_CONTRAST[0]), const(MOW_CONTRAST[1]), green_w)
+    # (each scaled by the course's mowing: MowFairway, MowGreen - 1 striped, 0 none, the course editor's
+    # Fairway / Green mowing; the game sets them from play.json's mowing)
+    def param(name):
+        p = E(unreal.MaterialExpressionScalarParameter, -1600, 2500)
+        p.set_editor_property("parameter_name", name)
+        p.set_editor_property("default_value", 1.0)
+        return p
+    contrast = lerp(op(unreal.MaterialExpressionMultiply, const(MOW_CONTRAST[0]), param("MowFairway")),
+                    op(unreal.MaterialExpressionMultiply, const(MOW_CONTRAST[1]), param("MowGreen")), green_w)
     return op(unreal.MaterialExpressionAdd, const(1.0), op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, pm, lk), contrast))
 
 

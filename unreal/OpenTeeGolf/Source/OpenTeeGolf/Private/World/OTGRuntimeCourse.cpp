@@ -146,6 +146,12 @@ void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 	for (const auto& P : Textures) M->SetTextureParameterValue(P.Key, P.Value);
 	M->SetScalarParameterValue(TEXT("LandSizeM"), float(LandCm / 100.0));
 	M->SetScalarParameterValue(TEXT("LandSizeCm"), float(LandCm));
+	// (the mowing stripes, as the course editor has them: none, or stripes - build_course.py mow_shade)
+	if (Data)
+	{
+		M->SetScalarParameterValue(TEXT("MowFairway"), Data->MowFairwayOn());
+		M->SetScalarParameterValue(TEXT("MowGreen"), Data->MowGreenOn());
+	}
 }
 
 UHierarchicalInstancedStaticMeshComponent* AOTGRuntimeCourse::Instances(UStaticMesh* Mesh, const TArray<FTransform>& Xfs, int32 CullFrom, int32 CullTo, int32 CustomFloats)

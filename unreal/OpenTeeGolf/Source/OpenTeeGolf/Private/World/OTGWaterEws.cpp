@@ -40,6 +40,11 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGEws, Log, All);
 
 static TAutoConsoleVariable<int32> CVarEwsLakes(TEXT("OTG.Ews.Lakes"), 500, TEXT("Ponds drawn with Easy Waterscape, the biggest first (they share one wave simulation, the first's; read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondWind(TEXT("OTG.Ews.PondWind"), 3.f, TEXT("The breeze (m/s) the ponds' ripples are made by (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondHeight(TEXT("OTG.Ews.PondHeight"), 0.15f, TEXT("How far the ponds' ripples move their surface (x the simulation's; read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsRunup(TEXT("OTG.Ews.Runup"), 40.f, TEXT("How far up the beach (cm) the sea's surf runs (read as the course is built)"));
+static TAutoConsoleVariable<int32> CVarEwsCoastAt(TEXT("OTG.Ews.CoastAt"), 1, TEXT("Where the sea's coast is read from: 1 the sea's middle in the world, 0 the pack's own (which read nowhere near the course: no surf)"));
+static TAutoConsoleVariable<float> CVarEwsSwellTurn(TEXT("OTG.Ews.SwellTurn"), 0.f, TEXT("(testing) degrees added to the sea's swell direction"));
 static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 0.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
 
 namespace
@@ -185,12 +190,18 @@ bool FOTGCourseWater::BuildEwsSea(const otg::FGlbMesh& Mesh, const FBox& Box, co
 	if (EwsLakes.Num()) { UE_LOG(LogOTGEws, Display, TEXT("The ponds are Easy Waterscape's: the sea Tidewright's")); return false; }
 	const double Level = LevelM * 100.0;
 	const FSeaGrid G = MakeSeaGrid(Mesh, Box, Level);
-	// (the swell's way, degrees round from the level's +x: as Tidewright's SwellDirection)
-	const double SwellDeg = Swell.IsNearlyZero() ? 0.0 : FMath::RadiansToDegrees(FMath::Atan2(Swell.Y, Swell.X));
+	// (the swell's way, degrees round from the level's +x: in from the open sea, from the middle of the
+	// sea toward the middle of the course - the export's swell, through its mirrorings, pointed out to
+	// sea at Pebble Beach, the surf running away from the shore)
+	FVector2D SeaMid(0, 0);
+	for (const FVector3f& V : Mesh.Positions) SeaMid += FVector2D(V.X * 100.0, V.Z * 100.0);
+	SeaMid /= FMath::Max(1, Mesh.Positions.Num());
+	const FVector2D In = FVector2D(Course->LandCm * 0.5, Course->LandCm * 0.5) - SeaMid;
+	const double SwellDeg = In.IsNearlyZero() ? 0.0 : FMath::RadiansToDegrees(FMath::Atan2(In.Y, In.X));
+	UE_LOG(LogOTGEws, Display, TEXT("Sea: the swell in toward the course at %.0f degrees (the export's %.0f)"), SwellDeg, Swell.IsNearlyZero() ? 0.0 : FMath::RadiansToDegrees(FMath::Atan2(Swell.Y, Swell.X)));
 	AActor* A = Spawn(Course->GetWorld(), G.Centre, [&](AActor* W)
 	{
 		SetObj(W, TEXT("ActivePreset"), Preset(TEXT("GentleSea")));
-		SetNum(W, TEXT("WindDirection"), SwellDeg);
 		// (the CoastMaker over the coast: the grid's area, in km, looking down from over the highest
 		// ground in it - it reads the coast once, a little after the water's made)
 		SetNum(W, TEXT("CoastmakerCoverageSize"), 2.0 * FMath::Max(G.Half.X, G.Half.Y) / 1e5);
@@ -198,6 +209,13 @@ bool FOTGCourseWater::BuildEwsSea(const otg::FGlbMesh& Mesh, const FBox& Box, co
 		for (double H : G.Gs) Top = FMath::Max(Top, H);
 		SetNum(W, TEXT("CoastMakerCaptureHeightZ"), Top - Level + 2000.0);
 		SetNum(W, TEXT("CoastMakerDelay"), 2.0);
+		// (its surf up the beach: the pack's 3 m ran the sea over the grass)
+		SetNum(W, TEXT("BeachRunupHeight"), CVarEwsRunup.GetValueOnGameThread());
+		// (where the coast is read from: over the sea's middle, in the world. The pack's own (0,0) read a
+		// patch nowhere near the course - no surf, and its waves' way through the shallows was nonsense)
+		if (CVarEwsCoastAt.GetValueOnGameThread() == 1)
+			SetText(W, TEXT("CoveragePosition"), *FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), G.Centre.X, G.Centre.Y, G.Centre.Z + 2000.0));
+		SetNum(W, TEXT("WindDirection"), SwellDeg + CVarEwsSwellTurn.GetValueOnGameThread());
 		SetBool(W, TEXT("CM_DebugLog"), FParse::Param(FCommandLine::Get(), TEXT("ewsdump")));
 		SetBool(W, TEXT("CoastmakerCoverage Size Debug"), FParse::Param(FCommandLine::Get(), TEXT("ewsdump")));
 	});
@@ -291,8 +309,20 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 		SetObj(W, TEXT("CustomMesh"), Mesh);
 		// (one simulation for every pond: the first's - the pack's own way with more than one water. The
 		// others take its waves: a pond's ripples, all alike)
-		SetObj(W, TEXT("ActivePreset"), Preset(TEXT("CalmLake")));
+		// (no preset - it holds every wave setting at its own - but a pond's: a light breeze over a short
+		// stretch of water, ripples a few centimetres high that barely move the surface, so its edge
+		// stays where the bank meets it. CalmLake's waves were a small sea's, and rose and fell over the
+		// banks; the shading still shows the ripples)
+		SetObj(W, TEXT("ActivePreset"), nullptr);
 		SetBool(W, TEXT("Simulate Waves"), Index == 0);
+		SetNum(W, TEXT("WindSpeed"), CVarEwsPondWind.GetValueOnGameThread());
+		SetNum(W, TEXT("Fetch"), 0.3);
+		SetNum(W, TEXT("Amplitude"), 1.0);
+		SetNum(W, TEXT("Height Intensity"), CVarEwsPondHeight.GetValueOnGameThread());
+		SetNum(W, TEXT("Choppiness"), 2.0);
+		SetNum(W, TEXT("NormalStrength"), 0.45);
+		SetNum(W, TEXT("SwellNormalIntensity"), 0.0);
+		SetNum(W, TEXT("WaveSpeed"), 6.0);
 		// (a pond: no coast read, no foam - the grass grows to the water)
 		SetBool(W, TEXT("RunCoastMakerAtRuntime"), false);
 		SetBool(W, TEXT("UseFFTFoam"), false);

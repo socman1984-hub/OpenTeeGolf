@@ -57,6 +57,12 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 	double Stimp = 10;
 	Play->TryGetNumberField(TEXT("defaultStimp"), Stimp);
 	DefaultStimp = Stimp;
+	const TSharedPtr<FJsonObject>* Mow = nullptr;
+	if (Play->TryGetObjectField(TEXT("mowing"), Mow))
+	{
+		(*Mow)->TryGetStringField(TEXT("fairway"), MowFairway);
+		(*Mow)->TryGetStringField(TEXT("green"), MowGreen);
+	}
 
 	const TSharedPtr<FJsonObject> B = Play->GetObjectField(TEXT("bounds"));
 	MinX = B->GetNumberField(TEXT("minX")); MaxX = B->GetNumberField(TEXT("maxX"));

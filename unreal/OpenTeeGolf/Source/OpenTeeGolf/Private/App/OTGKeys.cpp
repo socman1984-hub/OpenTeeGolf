@@ -24,7 +24,7 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("unplayable"), TEXT("Unplayable: drop (+1 stroke)"), { EKeys::U } },
 		{ TEXT("menu"), TEXT("Menu (and out of the free view)"), { EKeys::Escape }, false, true },
 		{ TEXT("shot_panel"), TEXT("Test shot panel"), { EKeys::T } },
-		{ TEXT("shot_data"), TEXT("Shot data settings"), { EKeys::D } },
+		{ TEXT("shot_data"), TEXT("Shot data settings"), { EKeys::I } },   // (I, not D: D aims right)
 		{ TEXT("free_view"), TEXT("Free view"), { EKeys::F }, false, true },
 		{ TEXT("slope_grid"), TEXT("Slope grid"), { EKeys::G }, false, true },
 		{ TEXT("weather"), TEXT("Weather and time of day"), { EKeys::L }, false, true },

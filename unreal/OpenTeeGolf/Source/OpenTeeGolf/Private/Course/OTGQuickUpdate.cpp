@@ -560,6 +560,12 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	Play->SetStringField(TEXT("name"), After.Name);
 	Play->SetStringField(TEXT("location"), After.Location);
 	Play->SetNumberField(TEXT("defaultStimp"), After.Stimp);
+	{
+		const TSharedRef<FJsonObject> Mow = MakeShared<FJsonObject>();
+		Mow->SetStringField(TEXT("fairway"), After.MowFairway);
+		Mow->SetStringField(TEXT("green"), After.MowGreen);
+		Play->SetObjectField(TEXT("mowing"), Mow);
+	}
 	if (!WriteJson(FPaths::Combine(Dir, TEXT("holes.json")), MakeShared<FJsonValueArray>(HJ), true)) return Fail(TEXT("couldn't write its holes"));
 
 	// ---- the masks derived from the play data (derive-layers.js): native grass and under the trees'

@@ -459,6 +459,8 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
   const play = {
     version: 1, name: course.name, id, location: course.location || '', lat: course.lat ?? null, lon: course.lon ?? null,
     altitudeM: course.altitudeM || 0, defaultStimp: course.defaultStimp || 10,
+    // (the course editor's mowing: the Unreal game's stripes off where it's "none")
+    mowing: course.mowing || null,
     bounds: { minX, maxX, minZ, maxZ },
     // (the heightmap: sample i, j at x0 + i * metresPerSample, z1 - j * metresPerSample; value v at
     // heightBaseMetres + v / 65535 * heightRangeMetres)

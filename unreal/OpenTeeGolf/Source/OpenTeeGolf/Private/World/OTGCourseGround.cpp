@@ -64,6 +64,7 @@ void FOTGCourseGround::PrepareGround()
 	if (!Base) { UE_LOG(LogOTGRuntimeCourse, Error, TEXT("No M_CourseGround_Runtime in the game's content (unreal/make_assets.ps1)")); return; }
 	Course->GroundMat = UMaterialInstanceDynamic::Create(Base, Course);
 	Course->SetPictures(Course->GroundMat);
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: mowing %s on the fairways, %s on the greens"), *Course->Data->MowFairway, *Course->Data->MowGreen);
 	// (the fairways' and greens' colour, as the grass designer saved it)
 	for (const auto& P : Course->Turf.SavedTurfLooks()) Course->Turf.SetTurfLook(P.Key, P.Value);
 	LiftPondBanks();

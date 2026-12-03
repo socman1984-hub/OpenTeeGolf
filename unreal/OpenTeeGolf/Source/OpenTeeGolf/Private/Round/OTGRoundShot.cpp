@@ -162,6 +162,7 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	Camera.ChaseDir = FVector::ZeroVector;
 	Camera.ApexAt = -1;
 	Camera.ChaseSide = 0;
+	Camera.ChaseSideSign = 0;
 	ClearTracer();
 	AimMesh->SetVisibility(false);
 	TellLaunchMonitor(false);

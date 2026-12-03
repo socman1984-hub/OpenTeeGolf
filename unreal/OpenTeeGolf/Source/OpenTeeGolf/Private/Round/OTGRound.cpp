@@ -58,6 +58,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 // (the flight camera: how soon after the ball's top it goes after the ball, and how far to the side)
 static TAutoConsoleVariable<float> CVarChaseAfterApex(TEXT("OTG.Camera.ChaseAfterApex"), 0.4f, TEXT("Seconds after the ball's top that the flight camera starts after it"));
+static TAutoConsoleVariable<int32> CVarCameraLog(TEXT("OTG.Camera.Log"), 0, TEXT("(testing) 1: log where the ball sits in the picture every frame of a flight"));
 static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 400.f, TEXT("How far to the side (cm) the chasing camera sits, toward the way the ball curves"));
 
 AOTGRound::AOTGRound()
@@ -844,11 +845,20 @@ void AOTGRound::Tick(float Dt)
 			if (!Camera.bChasing) Camera.CamGoal = Camera.CamPos;   // (staying put, watching it go)
 			else if (!Camera.ChaseDir.IsNearlyZero())
 			{
-				// (the side: the way the ball's curving - its heading now against the line from where it was hit -
-				// the right for a straight one)
-				const FVector LineDir = Flat.GetSafeNormal();
-				const double Curve = LineDir.IsNearlyZero() ? 0.0 : FVector::DotProduct(Camera.ChaseDir, FVector::CrossProduct(FVector::UpVector, LineDir));
-				const double SideWant = (Curve < -0.02 ? -1.0 : 1.0) * CVarChaseSide.GetValueOnGameThread();
+				// (the side: the way the whole flight curves - where it lands against the line it set off on - the
+				// right for a straight one. Chosen once a shot: worked out each frame from the ball's heading, a
+				// nearly straight shot flipped it from side to side, the camera swinging 8 m back and forth)
+				if (Camera.ChaseSideSign == 0)
+				{
+					const FVector P0 = World(otg::V3{ Pts[0].x, Pts[0].y, Pts[0].z });
+					const otg::PathPoint& Early = Pts[FMath::Min(int32(Pts.size()) - 1, 10)];
+					const FVector Off = FVector(World(otg::V3{ Early.x, Early.y, Early.z }) - P0) * FVector(1, 1, 0);
+					const FVector End = FVector(Land - P0) * FVector(1, 1, 0);
+					const double Curve = Off.IsNearlyZero() || End.IsNearlyZero() ? 0.0
+						: FVector::DotProduct(End.GetSafeNormal(), FVector::CrossProduct(FVector::UpVector, Off.GetSafeNormal()));
+					Camera.ChaseSideSign = Curve < -0.01 ? -1 : 1;
+				}
+				const double SideWant = Camera.ChaseSideSign * CVarChaseSide.GetValueOnGameThread();
 				Camera.ChaseSide += (SideWant - Camera.ChaseSide) * (1.0 - FMath::Exp(-Dt * 1.5));
 				const FVector Right = FVector::CrossProduct(FVector::UpVector, Camera.ChaseDir);
 				Camera.CamGoal = B - Camera.ChaseDir * 1400 + Right * Camera.ChaseSide + FVector(0, 0, FMath::Max(B.Z, Camera.ShotFrom.Z) - B.Z + 450);
@@ -857,38 +867,11 @@ void AOTGRound::Tick(float Dt)
 			// (the turn toward the pin eased in over about a second: the camera itself stays locked on the ball)
 			const double Want = 0.5 * FMath::SmoothStep(0.0, 1.0, FMath::Min(1.0, Descent * 2.5));
 			Camera.PinLean += (Want - Camera.PinLean) * (1.0 - FMath::Exp(-Dt * 3.0));
-			FVector Look = B;
-			if (Camera.PinLean > 1e-3)
-			{
-				const FVector Eye = Camera.CamPos;
-				const FVector ToBall = (B - Eye).GetSafeNormal(), ToPin = (World(Pin()) + FVector(0, 0, 150) - Eye).GetSafeNormal();
-				const double Apart = FMath::Acos(FMath::Clamp(FVector::DotProduct(ToBall, ToPin), -1.0, 1.0));
-				// (half way between them; less where they're far apart, so the ball stays 13 degrees or less from the middle)
-				double A = Camera.PinLean;
-				if (Apart > 1e-3) A = FMath::Min(A, FMath::DegreesToRadians(13.0) / Apart);
-				if (Apart < FMath::DegreesToRadians(150.0))
-					Look = Eye + FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(ToBall, ToPin), A).RotateVector(ToBall) * FVector::Dist(Eye, B);
-			}
-			// (a chip or pitch - from within 100 yards of the pin: the camera tilts up after the ball no further
-			// than keeps the foot of the pin in the picture, a little above its bottom edge - never just sky)
-			const FVector PinW = World(Pin());
-			if (FVector::Dist2D(Camera.ShotFrom, PinW) < 100.0 / M_TO_YD * 100.0)
-			{
-				const FVector Eye = Camera.CamPos, D = Look - Eye, Tp = PinW - Eye;
-				const double H = FVector(D.X, D.Y, 0).Size(), Hp = FVector(Tp.X, Tp.Y, 0).Size();
-				FVector2D Vp(16, 9);
-				if (UGameViewportClient* GV = GetWorld()->GetGameViewport()) { GV->GetViewportSize(Vp); if (Vp.X < 1 || Vp.Y < 1) Vp = FVector2D(16, 9); }
-				const double HalfV = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(30.0)) * Vp.Y / Vp.X);   // (60 degrees across)
-				const double Yaw = FMath::Acos(FMath::Clamp(FVector::DotProduct(FVector(D.X, D.Y, 0).GetSafeNormal(), FVector(Tp.X, Tp.Y, 0).GetSafeNormal()), -1.0, 1.0));
-				if (H > 1 && Hp > 1 && Yaw < FMath::DegreesToRadians(35.0))
-				{
-					const double MaxPitch = FMath::Atan2(Tp.Z, Hp) + HalfV - FMath::DegreesToRadians(3.0);
-					if (FMath::Atan2(D.Z, H) > MaxPitch)
-						Look = Eye + FVector(D.X, D.Y, H * FMath::Tan(MaxPitch)).GetSafeNormal() * D.Size();
-				}
-			}
-			Camera.CamLook = Look;
-			Camera.CamLookNow = Look;
+			// (where it looks: worked out once the camera has moved this frame - after UpdateCamera, below.
+			// From where it was a frame ago, the turn toward the pin came out a little different each frame
+			// as the camera swooped after the ball, and the ball shook in the picture)
+			FlightLookBall = B;
+			bFlightLookDue = true;
 		}
 		// (online: another computer's shot - where it finished comes from there)
 		if (N >= int32(Pts.size()) && !Online.HoldFinish()) FinishShot();
@@ -938,6 +921,55 @@ void AOTGRound::Tick(float Dt)
 		if (Scene.LookStampNow() != Scene.LookStamp) { Scene.ApplyLook(); Scene.ApplyWeatherToScene(); }
 	}
 	if (!Camera.bFreeView) Camera.UpdateCamera(Dt);   // (the free view moves it itself: FreeFly)
+	if (bFlightLookDue && !Camera.bFreeView)
+	{
+		// (a full shot in flight: the look, from where the camera is now - see the flight above)
+		bFlightLookDue = false;
+		const FVector B = FlightLookBall;
+		FVector Look = B;
+		if (Camera.PinLean > 1e-3)
+		{
+			const FVector Eye = Camera.CamPos;
+			const FVector ToBall = (B - Eye).GetSafeNormal(), ToPin = (World(Pin()) + FVector(0, 0, 150) - Eye).GetSafeNormal();
+			const double Apart = FMath::Acos(FMath::Clamp(FVector::DotProduct(ToBall, ToPin), -1.0, 1.0));
+			// (half way between them; less where they're far apart, so the ball stays 13 degrees or less from the middle)
+			double A = Camera.PinLean;
+			if (Apart > 1e-3) A = FMath::Min(A, FMath::DegreesToRadians(13.0) / Apart);
+			if (Apart < FMath::DegreesToRadians(150.0))
+				Look = Eye + FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(ToBall, ToPin), A).RotateVector(ToBall) * FVector::Dist(Eye, B);
+		}
+		// (a chip or pitch - from within 100 yards of the pin: the camera tilts up after the ball no further
+		// than keeps the foot of the pin in the picture, a little above its bottom edge - never just sky)
+		const FVector PinW = World(Pin());
+		if (FVector::Dist2D(Camera.ShotFrom, PinW) < 100.0 / M_TO_YD * 100.0)
+		{
+			const FVector Eye = Camera.CamPos, D = Look - Eye, Tp = PinW - Eye;
+			const double H = FVector(D.X, D.Y, 0).Size(), Hp = FVector(Tp.X, Tp.Y, 0).Size();
+			FVector2D Vp(16, 9);
+			if (UGameViewportClient* GV = GetWorld()->GetGameViewport()) { GV->GetViewportSize(Vp); if (Vp.X < 1 || Vp.Y < 1) Vp = FVector2D(16, 9); }
+			const double HalfV = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(30.0)) * Vp.Y / Vp.X);   // (60 degrees across)
+			const double Yaw = FMath::Acos(FMath::Clamp(FVector::DotProduct(FVector(D.X, D.Y, 0).GetSafeNormal(), FVector(Tp.X, Tp.Y, 0).GetSafeNormal()), -1.0, 1.0));
+			if (H > 1 && Hp > 1 && Yaw < FMath::DegreesToRadians(35.0))
+			{
+				const double MaxPitch = FMath::Atan2(Tp.Z, Hp) + HalfV - FMath::DegreesToRadians(3.0);
+				if (FMath::Atan2(D.Z, H) > MaxPitch)
+					Look = Eye + FVector(D.X, D.Y, H * FMath::Tan(MaxPitch)).GetSafeNormal() * D.Size();
+			}
+		}
+		Camera.CamLook = Look;
+		Camera.CamLookNow = Look;
+		if (Camera.Cam) Camera.Cam->SetActorRotation((Camera.CamLookNow - Camera.CamPos).Rotation());
+	}
+	// (testing, OTG.Camera.Log 1: each frame of a flight, where the ball sits in the picture - degrees
+	// right of and above its middle - and where the camera is: a shake shows as a zigzag)
+	if (CVarCameraLog.GetValueOnGameThread() && Phase == EPhase::Flying && BallMesh && !Camera.bFreeView)
+	{
+		const FVector B = BallMesh->GetComponentLocation();
+		const FRotator View = (Camera.CamLookNow - Camera.CamPos).Rotation();
+		const FVector L = View.UnrotateVector(B - Camera.CamPos);
+		UE_LOG(LogOTGRound, Display, TEXT("CamLog t=%.3f dt=%.4f ball %.3f %.3f deg cam %.0f %.0f %.0f side %.0f chasing %d"), AnimT, Dt,
+			FMath::RadiansToDegrees(FMath::Atan2(L.Y, L.X)), FMath::RadiansToDegrees(FMath::Atan2(L.Z, L.X)), Camera.CamPos.X, Camera.CamPos.Y, Camera.CamPos.Z, Camera.ChaseSide, Camera.bChasing ? 1 : 0);
+	}
 	Flag.UpdateFlag(Dt);
 	if (RangeMode.RangeProps)
 	{
