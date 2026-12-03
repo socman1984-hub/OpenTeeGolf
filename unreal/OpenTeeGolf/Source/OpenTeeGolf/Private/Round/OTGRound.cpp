@@ -556,6 +556,7 @@ void AOTGRound::PlaceCourseMarks()
 
 void AOTGRound::StartHole(int32 Index)
 {
+	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
 	HoleIndex = Index;
 	const FOTGHole& H = Hole();
 	// every side on its tee (a player's own tees, or the round's), the honour first

@@ -204,6 +204,11 @@ void SOTGHud::Construct(const FArguments&)
 		[
 			SAssignNew(CardSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
+		// a choice to make (out of bounds, the water): over the bottom of the picture
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 0, 0, 150)
+		[
+			SAssignNew(ChoiceSlot, SBox).Visibility(EVisibility::Collapsed)
+		]
 		// the pause menu
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
@@ -828,6 +833,28 @@ void SOTGHud::ShowPause(FSimpleDelegate OnResume, FSimpleDelegate OnScorecard, F
 				FMargin(28, 22), Solid)
 		]);
 	PauseSlot->SetVisibility(EVisibility::Visible);
+}
+
+void SOTGHud::ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options)
+{
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (const FChoice& O : Options)
+	{
+		TFunction<void()> Pick = O.OnPick;
+		Row->AddSlot().AutoWidth().Padding(4, 0)[Button(O.Label, [Pick]() { if (Pick) Pick(); }, 16, O.bOn)];
+	}
+	ChoiceSlot->SetContent(Box(SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 4)[Text(Title, 20, Ink, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 10)[Text(Small, 13, Soft)]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Row],
+		FMargin(22, 14), Solid));
+	ChoiceSlot->SetVisibility(EVisibility::Visible);
+}
+
+void SOTGHud::HideChoice()
+{
+	ChoiceSlot->SetVisibility(EVisibility::Collapsed);
+	ChoiceSlot->SetContent(SNullWidget::NullWidget);
 }
 
 void SOTGHud::ShowWeatherPanel(bool bShow)

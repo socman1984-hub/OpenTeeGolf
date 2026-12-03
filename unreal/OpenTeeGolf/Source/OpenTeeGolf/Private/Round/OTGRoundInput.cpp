@@ -113,6 +113,7 @@ void AOTGRound::Continue()
 {
 	if (Phase == EPhase::Flying) AnimT = 1e9;
 	else if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
+	else if (Penalty.bOn && Phase == EPhase::Resting) PickPenalty(Penalty.Picked);   // (the lit choice)
 	else if (Phase == EPhase::Holed) NextHole();
 	else if (Phase == EPhase::Done) QuitToMenu();
 }

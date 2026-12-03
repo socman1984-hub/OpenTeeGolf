@@ -79,6 +79,11 @@ public:
 	void ShowScorecard(const FOTGCard& Card);
 	void HideScorecard();
 	void ShowPause(FSimpleDelegate OnResume, FSimpleDelegate OnScorecard, FSimpleDelegate OnQuit);
+	// A choice to make before play goes on (out of bounds, the water: replay or drop) - each option a
+	// button, the one taken now lit; Hide when it's made
+	struct FChoice { FString Label; TFunction<void()> OnPick; bool bOn = false; };
+	void ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options);
+	void HideChoice();
 	void HidePause();
 	TSharedPtr<SOTGMinimap> Minimap() const { return Map; }
 	TSharedPtr<SOTGWind> Wind() const { return WindBox; }
@@ -100,7 +105,7 @@ private:
 	TSharedPtr<STextBlock> Info1, Info2, ClubText, Shot1, Shot2, Status, BannerTitle, BannerSmall, ToastText, Keys;
 	TSharedPtr<SBorder> BannerBox, ToastBox, ShotBox, StandBox;
 	TSharedPtr<SVerticalBox> StandList, PlayerList;
-	TSharedPtr<SBox> CardSlot, PauseSlot, MapBox;
+	TSharedPtr<SBox> CardSlot, PauseSlot, MapBox, ChoiceSlot;
 	float BannerLeft = 0, ToastLeft = 0;
 	TSharedPtr<SOTGMinimap> Map;
 	TSharedPtr<SOTGWind> WindBox;

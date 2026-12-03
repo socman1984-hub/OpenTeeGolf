@@ -264,6 +264,10 @@ void AOTGRound::FinishShotHere()
 		Ball = PrevBall;
 		Title = TEXT("Out of bounds");
 		Small = TEXT("Stroke and distance: replay from the previous spot");
+		// (or a drop near where it went out, for two: the Rules' local rule E-5)
+		otg::V3 Out;
+		if (OutDrop(Out))
+			OfferPenaltyChoice(Title, { { TEXT("Replay from where you hit (+1)"), PrevBall, Strokes }, { TEXT("Drop where it went out (+2)"), Out, Strokes + 1 } }, 0);
 	}
 	else if (Res.result == "water" || Surface == otg::Surface::Water)
 	{
@@ -271,6 +275,7 @@ void AOTGRound::FinishShotHere()
 		WaterDrop(Ball);
 		Title = TEXT("Penalty area");
 		Small = TEXT("+1 stroke: drop where it went in");
+		OfferPenaltyChoice(Title, { { TEXT("Drop where it went in (+1)"), Ball, Strokes }, { TEXT("Replay from where you hit (+1)"), PrevBall, Strokes } }, 0);
 	}
 	else Ball = Res.rest;
 	Lie = Course.SurfaceAt(Ball.x, Ball.z);
@@ -314,14 +319,80 @@ void AOTGRound::FinishShotHere()
 		HudView.UpdateHudInfo();
 		return;
 	}
-	if (Strokes >= MaxStrokes()) return HoleOut(true, TEXT("Maximum strokes reached: picked up"));
+	if (Strokes >= MaxStrokes()) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); return HoleOut(true, TEXT("Maximum strokes reached: picked up")); }
 	Phase = EPhase::Resting;
 	PhaseTimer = PendingShot ? 0.0 : Title.IsEmpty() ? 1.6 : 2.4;
+	// (a choice to make: play waits for it - PickPenalty, or Enter for the one lit)
+	if (Penalty.bOn) PhaseTimer = 1e9;
 	HudView.UpdateHudInfo();
+}
+
+// Out of bounds or into the water, offline: the other way to go on offered too, as buttons - the one
+// lit (Default) is where the ball is now. Online the others' games would need telling: not offered
+void AOTGRound::OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOption>& Options, int32 Default)
+{
+	Penalty = FPenaltyChoice();
+	if (bMini || bRange || Online.bOn || PendingShot || Options.Num() < 2) return;
+	Penalty.bOn = true;
+	Penalty.Options = Options;
+	Penalty.Picked = Default;
+	ShowPenaltyChoice(Title);
+}
+
+void AOTGRound::ShowPenaltyChoice(const FString& Title)
+{
+	TArray<SOTGHud::FChoice> C;
+	for (int32 i = 0; i < Penalty.Options.Num(); i++)
+	{
+		TWeakObjectPtr<AOTGRound> Self(this);
+		C.Add({ Penalty.Options[i].Label, [Self, i]() { if (Self.IsValid()) Self->PickPenalty(i); }, i == Penalty.Picked });
+	}
+	Penalty.Title = Title;
+	if (Hud) Hud->ShowChoice(Title, TEXT("Pick one to play on (Enter: the lit one)"), C);
+}
+
+// The player's pick: the ball there and the strokes so, then on to the next shot
+void AOTGRound::PickPenalty(int32 I)
+{
+	if (!Penalty.bOn || !Penalty.Options.IsValidIndex(I) || Phase != EPhase::Resting) return;
+	const FPenaltyOption& O = Penalty.Options[I];
+	Ball = O.Ball;
+	Strokes = O.Strokes;
+	Lie = Course.SurfaceAt(Ball.x, Ball.z);
+	if (!Playable(Lie)) Lie = otg::Surface::Rough;
+	PlaceBall(Ball);
+	Penalty.bOn = false;
+	if (Hud) Hud->HideChoice();
+	UE_LOG(LogOTGRound, Display, TEXT("Penalty: %s - stroke %d next"), *O.Label, Strokes + 1);
+	HudView.UpdateHudInfo();
+	if (Strokes >= MaxStrokes()) return HoleOut(true, TEXT("Maximum strokes reached: picked up"));
+	PhaseTimer = 0.4;
+}
+
+// Out of bounds: where it last was in play along its flight, a metre or so back toward where it was
+// hit and on playable ground (the Rules' local rule E-5 drops within two club lengths of it)
+bool AOTGRound::OutDrop(otg::V3& Out) const
+{
+	const std::vector<otg::PathPoint>& Pts = Res.points;
+	for (int32 i = int32(Pts.size()) - 1; i >= 0; i--)
+	{
+		const otg::Surface S = Course.SurfaceAt(Pts[i].x, Pts[i].z);
+		if (!Playable(S)) continue;
+		const double OX = PrevBall.x - Pts[i].x, OZ = PrevBall.z - Pts[i].z, OL = FMath::Max(1e-6, FMath::Sqrt(OX * OX + OZ * OZ));
+		for (double Back = 1; Back < 40; Back += 0.5)
+		{
+			const double X = Pts[i].x + OX / OL * Back, Z = Pts[i].z + OZ / OL * Back;
+			const otg::Surface T = Course.SurfaceAt(X, Z);
+			if (Playable(T) && T != otg::Surface::Path) { Out = OnGround(X, Z); return true; }
+		}
+		return false;
+	}
+	return false;
 }
 
 void AOTGRound::NextShot()
 {
+	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
 	Phase = EPhase::Ready;
 	if (OnGreen()) ClearTracer();
 	ResetAim(true);

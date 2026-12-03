@@ -191,6 +191,16 @@ private:
 	bool bAutoPuttDue = false;
 	void NextHole();
 	bool WaterDrop(otg::V3& Out) const;
+	bool OutDrop(otg::V3& Out) const;   // (out of bounds: a drop near where it went out - OTGRoundShot.cpp)
+	// Out of bounds or the water, offline: replay or drop, the player's pick (OfferPenaltyChoice)
+	struct FPenaltyOption { FString Label; otg::V3 Ball; int32 Strokes = 0; };
+	struct FPenaltyChoice { bool bOn = false; TArray<FPenaltyOption> Options; int32 Picked = 0; FString Title; };
+	FPenaltyChoice Penalty;
+	void OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOption>& Options, int32 Default);
+	void ShowPenaltyChoice(const FString& Title);
+public:
+	void PickPenalty(int32 I);
+private:
 	bool PathRelief(const otg::V3& Ball, otg::V3& Out) const;
 	bool ClearOfBushes(double X, double Z, double Margin) const;   // (no bush within Margin m of the spot)
 	const struct FOTGHole& Hole() const;
