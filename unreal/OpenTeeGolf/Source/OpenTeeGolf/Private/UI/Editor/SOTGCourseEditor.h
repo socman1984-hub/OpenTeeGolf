@@ -131,6 +131,13 @@ private:
 	bool bQuicking = false;
 	TSharedRef<SWidget> TopBar();
 	TSharedRef<SWidget> CoursePanel();
+	// The ground's grass, surface by surface (the Grass tab): the course's turf.json in its game folder, as
+	// the in-round grass designer saves it - each a picture to pick from (SOTGCourseEditorPanels.cpp)
+	TSharedRef<SWidget> TurfPanel();
+	TSharedPtr<class FJsonObject> TurfJson;
+	TMap<FString, TSharedPtr<FSlateBrush>> TurfBrushes;
+	TArray<TStrongObjectPtr<class UTexture>> TurfTex;
+	FString TurfSaved;   // (a word after a pick: saved, or why not)
 	TSharedRef<SWidget> HolePanel();
 	TSharedRef<SWidget> ShapePanel();
 	TSharedRef<SWidget> SelectionPanel();

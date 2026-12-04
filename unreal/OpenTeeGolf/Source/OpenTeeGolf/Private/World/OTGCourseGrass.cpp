@@ -487,6 +487,13 @@ static bool TurfTextureMaps(const FString& Folder, UTexture* Out[3])
 	return Out[0] && Out[1] && Out[2];
 }
 
+// A grass surface's colour map, the one the game uses (4K or 2K): the course editor's picture of it
+UTexture* FOTGCourseTurf::TurfPreview(const FString& Folder)
+{
+	UTexture* M[3];
+	return TurfTextureMaps(Folder, M) ? M[0] : nullptr;
+}
+
 // The Fab grass surfaces the game has (Content/Fab/Megascans/Surfaces/<folder>, with their 2K or 4K maps), named
 // from their folders: "Grass_Cut_ogiqw0" is "Grass cut", a second of a name "Grass cut 2"
 TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()

@@ -432,7 +432,52 @@ otg::V3 AOTGRound::TeeOf(const FOTGHole& H, const FString& TeeWanted) const
 	}
 	if (!T && H.Tees.Num()) T = &H.Tees.CreateConstIterator()->Value;
 	const FVector Q = T ? *T : H.GreenCenter;
-	return OnGround(Q.X, Q.Z);
+	return DryTee(H, TeeName_, OnGround(Q.X, Q.Z));
+}
+
+// A tee never in the water: a course built from a map can have its tee in a pond or a creek (the map's
+// water over where the tee is). Then the nearest spot within 60 m where a tee box 1.5 m round is all dry,
+// playable ground - no water drawn over it either - leaning toward the green. Worked out once a hole and
+// tee (TeeOf is asked often)
+otg::V3 AOTGRound::DryTee(const FOTGHole& H, const FString& Name, const otg::V3& At) const
+{
+	const FString Key = FString::Printf(TEXT("%d %s"), H.Number, *Name);
+	if (const otg::V3* Done = DryTees.Find(Key)) return *Done;
+	const AOTGRuntimeCourse* RC = CourseOf(GetWorld());
+	auto Dry = [&](double X, double Z) {
+		for (int32 k = -1; k < 8; k++)
+		{
+			const double A = k * UE_DOUBLE_TWO_PI / 8, R = k < 0 ? 0.0 : 1.5;
+			const double x = X + FMath::Cos(A) * R, z = Z + FMath::Sin(A) * R;
+			if (!Playable(Course.SurfaceAt(x, z))) return false;
+			if (RC && RC->OpenWaterAt(World(OnGround(x, z))) > -1e9) return false;
+		}
+		return true;
+	};
+	otg::V3 Out = At;
+	if (!bMini && !bRange && !Dry(At.x, At.z))
+	{
+		const FVector G = H.GreenCenter;
+		const double GL = FMath::Max(1e-3, FMath::Sqrt((G.X - At.x) * (G.X - At.x) + (G.Z - At.z) * (G.Z - At.z)));
+		bool bFound = false;
+		for (double R = 2; R <= 60 && !bFound; R += 2)
+		{
+			double Best = 1e18;
+			for (int32 k = 0; k < 36; k++)
+			{
+				const double A = k * UE_DOUBLE_TWO_PI / 36, X = At.x + FMath::Cos(A) * R, Z = At.z + FMath::Sin(A) * R;
+				if (!Dry(X, Z)) continue;
+				// (toward the green first: a tee moved back would lengthen the hole over the water)
+				const double Toward = ((X - At.x) * (G.X - At.x) + (Z - At.z) * (G.Z - At.z)) / (R * GL);
+				const double Score = -Toward;
+				if (Score < Best) { Best = Score; Out = OnGround(X, Z); bFound = true; }
+			}
+		}
+		UE_LOG(LogOTGRound, Display, TEXT("Hole %d's %s tee is in the water: %s"), H.Number, *Name,
+			bFound ? *FString::Printf(TEXT("moved %.0f m to dry ground"), Dist(At, Out)) : TEXT("no dry ground within 60 m - left where it is"));
+	}
+	if (RC) DryTees.Add(Key, Out);   // (kept once the course - its water - is there)
+	return Out;
 }
 
 double AOTGRound::DistToPin() const { return Dist(Ball, Pin()); }

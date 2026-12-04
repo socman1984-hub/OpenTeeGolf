@@ -192,6 +192,8 @@ private:
 	void NextHole();
 	bool WaterDrop(otg::V3& Out) const;
 	bool OutDrop(otg::V3& Out) const;   // (out of bounds: a drop near where it went out - OTGRoundShot.cpp)
+	otg::V3 DryTee(const struct FOTGHole& H, const FString& Name, const otg::V3& At) const;   // (a tee out of the water: TeeOf)
+	mutable TMap<FString, otg::V3> DryTees;
 	// Out of bounds or the water, offline: replay or drop, the player's pick (OfferPenaltyChoice)
 	struct FPenaltyOption { FString Label; otg::V3 Ball; int32 Strokes = 0; };
 	struct FPenaltyChoice { bool bOn = false; TArray<FPenaltyOption> Options; int32 Picked = 0; FString Title; };

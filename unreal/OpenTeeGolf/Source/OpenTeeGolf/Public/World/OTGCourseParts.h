@@ -308,6 +308,7 @@ struct FOTGCourseTurf
 	// surfaces there are to pick from: their folder and a name for them)
 	static TArray<FString> TurfSlots();
 	static TArray<TPair<FString, FString>> TurfTextures();
+	static class UTexture* TurfPreview(const FString& Folder);   // (a grass surface's colour map, as the game uses it: the course editor's pictures)
 	void ApplyTurfTexture(const FString& Slot);
 	bool SaveTurfLooks(FString* Where = nullptr) const;
 	TMap<FString, FOTGTurfLook> SavedTurfLooks() const;
