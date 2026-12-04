@@ -427,6 +427,12 @@ def fab_surfaces():
         if not t.get_editor_property("never_stream"):
             t.set_editor_property("never_stream", True)
             changed = True
+        # (their mips sharpened - colour and bumps, the ORM's roughness left: the turf seen along the
+        # ground reads a smaller mip a few metres out, and the plain average blurred its blades)
+        mips = {"B": unreal.TextureMipGenSettings.TMGS_SHARPEN4, "N": unreal.TextureMipGenSettings.TMGS_SHARPEN2}.get(name.rsplit("_", 1)[-1])
+        if mips is not None and t.get_editor_property("mip_gen_settings") != mips:
+            t.set_editor_property("mip_gen_settings", mips)
+            changed = True
         if "_4K_" in name:
             k4 += 1
             if t.get_editor_property("lod_group") != unreal.TextureGroup.TEXTUREGROUP_PROJECT02:
