@@ -1,6 +1,6 @@
 ; The OpenTeeGolf Unreal game's installer (Inno Setup 6): OpenTeeGolf-Setup-<version>.exe.
 ;
-; It holds the game without its tree scenery (pakchunk1-3, about 3 GB: too big to ship in one file
+; It holds the game without its scenery (pakchunk1 on, about 4.5 GB: too big to ship in one file
 ; on GitHub) and installs it for the current user, no admin needed - in
 ; %LOCALAPPDATA%\Programs\OpenTeeGolf, where the game can update its own files. On its first start
 ; the game's updater finds the scenery listed in manifest.json and missing, downloads it and
@@ -51,7 +51,7 @@ FinishedLabel=OpenTeeGolf is installed.%n%nOn its first start it downloads its s
 Name: "desktopicon"; Description: "Make a desktop shortcut"; GroupDescription: "Shortcuts:"
 
 [Files]
-Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "pakchunk1*,pakchunk2*,pakchunk3*,\Update"; Flags: recursesubdirs ignoreversion
+Source: "{#Source}\*"; DestDir: "{app}"; Excludes: "pakchunk1*,pakchunk2*,pakchunk3*,pakchunk4*,pakchunk5*,pakchunk6*,pakchunk7*,pakchunk8*,pakchunk9*,\Update"; Flags: recursesubdirs ignoreversion
 
 [Icons]
 Name: "{autoprograms}\OpenTeeGolf"; Filename: "{app}\OpenTeeGolf.exe"

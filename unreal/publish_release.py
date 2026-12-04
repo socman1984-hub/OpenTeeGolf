@@ -13,7 +13,7 @@ What goes up:
 - manifest.json: every file with its size, SHA-1 and download address (an earlier release's, for
   files that haven't changed);
 - the installer, OpenTeeGolf-Setup-<version>.exe (Inno Setup, unreal/installer/OpenTeeGolf.iss),
-  and a starter zip: the game without its tree scenery (pakchunk1-3: too big for one file on
+  and a starter zip: the game without its scenery (pakchunk1 on: too big for one file on
   GitHub). Installed or unzipped and started, the game finds the scenery listed and missing and
   downloads it.
 """
@@ -161,7 +161,7 @@ def main():
         return
     notes = ("OpenTeeGolf for Unreal Engine %s.\n\nNew here: download OpenTeeGolf-Setup-%s.exe and run it (no admin needed; "
              "Windows may say it protected your PC: More info, Run anyway). Or download %s.zip, unzip it anywhere and run "
-             "OpenTeeGolf.exe. On its first start the game downloads its scenery (about 3 GB) and restarts.\n\n"
+             "OpenTeeGolf.exe. On its first start the game downloads its scenery (about 4.5 GB) and restarts.\n\n"
              "Already have it: the game updates itself (it checks when it starts)." % (version, version, name))
     changes = whats_new(version)
     if changes:
