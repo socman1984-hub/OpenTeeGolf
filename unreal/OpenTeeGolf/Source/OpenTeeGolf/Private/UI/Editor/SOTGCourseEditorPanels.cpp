@@ -219,6 +219,13 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 		}
 	auto NameOf = [Kinds](const FString& Key) { for (const TPair<FString, FString>& K : Kinds) if (K.Key == Key) return K.Value; return Key; };
 	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("The grass on the ground for each surface: open one, then click a picture. It's kept at once and shows the next time you open the course. The pictures are a close-up of each grass's pattern; the game colours it to the course's own greens. The game's own: the grass the game uses for that surface when you pick none."))];
+	// (turf.json written at once after any pick)
+	auto SaveTurf = [this, File]() {
+		FString Text;
+		FJsonSerializer::Serialize(TurfJson.ToSharedRef(), TJsonWriterFactory<>::Create(&Text));
+		TurfSaved = FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ? TEXT("Kept: it shows the next time you open the course.") : TEXT("Couldn't save the grass (the course's folder isn't writable).");
+		Changed();
+	};
 	for (const FRow& R : Rows)
 	{
 		const FString Slot = R.Slot;
@@ -228,7 +235,15 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 		const FString OwnFolder = TurfOwnFolder.FindRef(Slot);
 		// (what the game's own is: one of the grasses, or the game's own rough)
 		const FString OwnName = !OwnFolder.IsEmpty() ? NameOf(OwnFolder) : FString(TEXT("Rough grass"));
-		const FString NowName = Now.IsEmpty() ? FString::Printf(TEXT("The game's own (%s)"), *OwnName) : NameOf(Now);
+		// (and the grasses mixed in with it, in patches: up to two)
+		TArray<FString> MixNow;
+		const TArray<TSharedPtr<FJsonValue>>* MixJ = nullptr;
+		if (L && L->IsValid() && (*L)->TryGetArrayField(TEXT("mix"), MixJ))
+			for (const TSharedPtr<FJsonValue>& X : *MixJ) if (X.IsValid() && !X->AsString().IsEmpty() && X->AsString() != Now) MixNow.AddUnique(X->AsString());
+		// (the rough's and the tall grass's own ground is the game's rough, not a grass picture: mixing needs one picked)
+		const bool bCanMix = !Now.IsEmpty() || (Slot != TEXT("rough") && Slot != TEXT("native"));
+		FString NowName = Now.IsEmpty() ? FString::Printf(TEXT("The game's own (%s)"), *OwnName) : NameOf(Now);
+		if (bCanMix) for (const FString& X : MixNow) NowName += TEXT("  +  ") + NameOf(X);
 		// the surface's header: open or close it, with what's picked - so it reads closed
 		const bool bOpen = TurfOpen.Contains(Slot);
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)
@@ -277,11 +292,24 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 				.Text_Lambda([this, Slot, Named]() { return FText::FromString((TurfHoverSlot == Slot ? TEXT("Looking at: ") : TEXT("In use: ")) + Named() + TEXT("  -  about 1.5 m of it")); })
 			];
 		}
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Note(bCanMix
+			? TEXT("Click a picture for the main grass. Tick Mix in under up to two more to mix them in, in natural patches about 20 m across.")
+			: TEXT("Click a picture for the main grass. (To mix grasses on this surface, pick a main one first: the game's own here is its rough.)"))];
 		TSharedRef<SWrapBox> Tiles = SNew(SWrapBox).UseAllottedSize(true);
 		auto Tile = [&](const FString& Key, const FString& Name, TSharedPtr<FSlateBrush> TileBrush) {
 			const bool bOn = Key == Now;
+			const bool bMixed = bCanMix && MixNow.Contains(Key);
+			// (Mix in: a grass, not the main one; at most two)
+			const bool bMixable = bCanMix && !Key.IsEmpty() && !bOn && (bMixed || MixNow.Num() < 2);
 			Tiles->AddSlot().Padding(0, 0, 6, 6)
 			[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				// (one mixed in: a thinner pale blue frame)
+				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).Padding(bOn || bMixed ? 3 : 0)
+				.BorderBackgroundColor(bOn ? FLinearColor(1.f, 0.78f, 0.15f, 1.f) : bMixed ? FLinearColor(0.45f, 0.75f, 1.f, 1.f) : FLinearColor::Transparent)
+				[
 				// (the one in use: a thick gold frame round it, its name gold and IN USE over the picture)
 				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).Padding(bOn ? 3 : 0)
 				.BorderBackgroundColor(bOn ? FLinearColor(1.f, 0.78f, 0.15f, 1.f) : FLinearColor::Transparent)
@@ -290,17 +318,21 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 					.ToolTipText(FText::FromString(bOn ? Name + TEXT(" (in use)") : Name))
 					.OnHovered_Lambda([this, Slot, Key]() { TurfHoverSlot = Slot; TurfHoverKey = Key; })
 					.OnUnhovered_Lambda([this, Slot]() { if (TurfHoverSlot == Slot) TurfHoverSlot.Empty(); })
-					.OnClicked_Lambda([this, Slot, Key, File]() {
+					.OnClicked_Lambda([this, Slot, Key, MixNow, SaveTurf]() {
 						TurfHoverSlot.Empty();
 						TSharedPtr<FJsonObject> O;
 						const TSharedPtr<FJsonObject>* Lp = nullptr;
 						if (TurfJson->TryGetObjectField(Slot, Lp) && Lp && Lp->IsValid()) O = *Lp; else { O = MakeShared<FJsonObject>(); TurfJson->SetObjectField(Slot, O); }
 						if (Key.IsEmpty()) O->RemoveField(TEXT("texture")); else O->SetStringField(TEXT("texture"), Key);
+						// (the main grass isn't mixed in with itself)
+						if (MixNow.Contains(Key))
+						{
+							TArray<TSharedPtr<FJsonValue>> A;
+							for (const FString& X : MixNow) if (X != Key) A.Add(MakeShared<FJsonValueString>(X));
+							if (A.Num()) O->SetArrayField(TEXT("mix"), A); else O->RemoveField(TEXT("mix"));
+						}
 						if (!O->Values.Num()) TurfJson->RemoveField(Slot);
-						FString Text;
-						FJsonSerializer::Serialize(TurfJson.ToSharedRef(), TJsonWriterFactory<>::Create(&Text));
-						TurfSaved = FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ? TEXT("Kept: it shows the next time you open the course.") : TEXT("Couldn't save the grass (the course's folder isn't writable).");
-						Changed();
+						SaveTurf();
 						return FReply::Handled();
 					})
 					[
@@ -329,6 +361,23 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 						]
 					]
 				]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 2, 0, 0)
+			[
+				bMixable ? Check(TEXT("Mix in"), bMixed, [this, Slot, Key, MixNow, SaveTurf](bool bIn) {
+					TArray<FString> M = MixNow;
+					if (bIn) M.AddUnique(Key); else M.Remove(Key);
+					TSharedPtr<FJsonObject> O;
+					const TSharedPtr<FJsonObject>* Lp = nullptr;
+					if (TurfJson->TryGetObjectField(Slot, Lp) && Lp && Lp->IsValid()) O = *Lp; else { O = MakeShared<FJsonObject>(); TurfJson->SetObjectField(Slot, O); }
+					TArray<TSharedPtr<FJsonValue>> A;
+					for (const FString& X : M) A.Add(MakeShared<FJsonValueString>(X));
+					if (A.Num()) O->SetArrayField(TEXT("mix"), A); else O->RemoveField(TEXT("mix"));
+					if (!O->Values.Num()) TurfJson->RemoveField(Slot);
+					SaveTurf();
+				}, 10) : StaticCastSharedRef<SWidget>(SNew(SBox).HeightOverride(bCanMix && !Key.IsEmpty() ? 20 : 0))
+			]
 			];
 		};
 		Tile(FString(), FString::Printf(TEXT("The game's own (%s)"), *OwnName), TurfOwnBrushes.FindRef(Slot));

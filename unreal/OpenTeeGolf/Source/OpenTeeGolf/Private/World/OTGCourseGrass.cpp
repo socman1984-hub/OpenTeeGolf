@@ -565,6 +565,22 @@ void FOTGCourseTurf::ApplyTurfTexture(const FString& Slot)
 	// (the rough's and the tall grass's slots are only read when a texture is picked for them: their own
 	// ground otherwise - build_course.py TURF_OPT_IN)
 	M->SetScalarParameterValue(FName(*FString::Printf(TEXT("Turf_%s_On"), *Slot)), bFab ? 1.f : 0.f);
+	// The grasses mixed in, in patches (build_course.py: Turf_<slot>_Colour2, _Colour3, each where its noise is over its
+	// Mix threshold - 2: none). Thresholds so each of them has about an equal share: one more, half the
+	// ground; two more, a third each. (The rough's and the tall grass's: only over a grass picked for them)
+	TArray<FString> Mixed;
+	if (L && (bFab || (Slot != TEXT("rough") && Slot != TEXT("native"))))
+		for (const FString& X : L->Mix) { UTexture* Mx[3]; if (Mixed.Num() < 2 && X != L->Texture && TurfTextureMaps(X, Mx)) Mixed.Add(X); }
+	static const float Share2[3] = { 2.f, 0.5f, 0.53f }, Share3[3] = { 2.f, 2.f, 0.6f };
+	for (int32 k = 0; k < 2; k++)
+	{
+		const FString N = FString::FromInt(k + 2);
+		UTexture* Mx[3] = { nullptr, nullptr, nullptr };
+		const bool bOn = Mixed.IsValidIndex(k) && TurfTextureMaps(Mixed[k], Mx);
+		// (their colour only: over the main grass's normal and roughness - a shader's 64 textures)
+		if (bOn) M->SetTextureParameterValue(FName(*FString::Printf(TEXT("Turf_%s_Colour%s"), *Slot, *N)), Mx[0]);
+		M->SetScalarParameterValue(FName(*FString::Printf(TEXT("Turf_%s_Mix%s"), *Slot, *N)), bOn ? (k == 0 ? Share2 : Share3)[Mixed.Num()] : 2.f);
+	}
 }
 
 FLinearColor FOTGCourseTurf::TurfLookTint(const FString& Kind) const
@@ -595,6 +611,9 @@ TMap<FString, FOTGTurfLook> FOTGCourseTurf::SavedTurfLooks() const
 		if (L->TryGetNumberField(TEXT("sat"), D)) T.Sat = FMath::Clamp(float(D), otg::FGrassKind::SatLo, otg::FGrassKind::SatHi);
 		if (L->TryGetNumberField(TEXT("bright"), D)) T.Bright = FMath::Clamp(float(D), otg::FGrassKind::BrightLo, otg::FGrassKind::BrightHi);
 		L->TryGetStringField(TEXT("texture"), T.Texture);
+		const TArray<TSharedPtr<FJsonValue>>* M = nullptr;
+		if (L->TryGetArrayField(TEXT("mix"), M))
+			for (const TSharedPtr<FJsonValue>& X : *M) if (X.IsValid() && !X->AsString().IsEmpty() && T.Mix.Num() < 2) T.Mix.AddUnique(X->AsString());
 		Out.Add(S, T);
 	}
 	return Out;
@@ -614,6 +633,12 @@ bool FOTGCourseTurf::SaveTurfLooks(FString* Where) const
 		L->SetNumberField(TEXT("sat"), P.Value.Sat);
 		L->SetNumberField(TEXT("bright"), P.Value.Bright);
 		if (!P.Value.Texture.IsEmpty()) L->SetStringField(TEXT("texture"), P.Value.Texture);
+		if (P.Value.Mix.Num())
+		{
+			TArray<TSharedPtr<FJsonValue>> M;
+			for (const FString& X : P.Value.Mix) M.Add(MakeShared<FJsonValueString>(X));
+			L->SetArrayField(TEXT("mix"), M);
+		}
 		O->SetObjectField(P.Key, L);
 	}
 	FString Text;

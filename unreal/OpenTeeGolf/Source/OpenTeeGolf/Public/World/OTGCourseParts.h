@@ -59,7 +59,8 @@ struct FOTGTurfLook
 {
 	float Hue = 0, Sat = 1, Bright = 1;
 	FString Texture;
-	bool IsOwn() const { return Hue == 0 && Sat == 1 && Bright == 1 && Texture.IsEmpty(); }
+	TArray<FString> Mix;   // (up to two more grasses mixed in, in patches: TurfTextures' folders)
+	bool IsOwn() const { return Hue == 0 && Sat == 1 && Bright == 1 && Texture.IsEmpty() && Mix.IsEmpty(); }
 };
 
 // The ground: the heightmap as tiles of mesh made here (four levels of detail each), with the game's

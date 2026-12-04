@@ -102,6 +102,8 @@ FAB_TURF_SETS = ("/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/High/sfenffsa_
 # is picked for them (TURF_OPT_IN: Turf_<slot>_On)
 TURF_SLOTS = ("fairway", "tee", "green", "fringe", "cut1", "rough", "native")
 TURF_OPT_IN = ("rough", "native")
+# The surfaces that can mix more grasses in (the course editor's Grass tab: OTGCourseGrass.cpp ApplyTurfTexture)
+TURF_MIX_SLOTS = ("fairway", "tee", "green", "rough", "native")
 TURF_TWO = (0.1, 0.45)      # the turf's second, larger repeat (hiding the first's grid): this much close by..
 TURF_TWO_M = (8.0, 35.0)    # ..to this much far off, between these distances
 # The game's turf colours (linear; scene.js terrain shader): the photo gives only light and shade on
@@ -750,30 +752,90 @@ def build_ground(land):
                 mel.connect_material_expressions(node, out, c, n_)
             return c
 
+        # Each surface's grass, read so it doesn't repeat: a smooth random field over the ground picks, every
+        # few tiles, where in the picture each tile is read from, the edges between blended (Inigo Quilez's
+        # "texture repetition" - one more read) - one grass looks as grass does, no 2.5 m grid. And up to
+        # two more grasses mixed in (their colour maps, Turf_<slot>_Colour2, _Colour3: the course editor's Grass tab), in patches about
+        # 20 m across with ragged edges, each set by its threshold on its own noise (Turf_<slot>_Mix2,
+        # _Mix3: 2 is none). Every grass is over its own average colour, so each takes the course's colour
+        # and the mix is in the blades, not in blotches. (The noise: Dave Hoskins' hash, sound at the ground's
+        # thousands of tiles, where sin() hashes go to stripes.)
+        def noise(o, e):
+            return ("float %s;\n{ float2 p_ = %s; float2 i_ = floor(p_), f_ = frac(p_); f_ = f_ * f_ * (3 - 2 * f_);\n"
+                    "  float4 h_;\n"
+                    "  [unroll] for (int k_ = 0; k_ < 4; k_++) { float3 q_ = frac(float3((i_ + float2(k_ & 1, k_ >> 1)).xyx) * 0.1031); q_ += dot(q_, q_.yzx + 33.33); h_[k_] = frac((q_.x + q_.y) * q_.z); }\n"
+                    "  %s = lerp(lerp(h_.x, h_.y, f_.x), lerp(h_.z, h_.w, f_.x), f_.y); }\n") % (o, e, o)
         head = ("float2 dx = ddx(UV), dy = ddy(UV);\n"
                 "if (W < 0.0005) return 0;\n"
                 "SamplerState S = GetMaterialSharedSampler(TexSampler, View.MaterialTextureBilinearWrapedSampler);\n"
-                "float2 U2 = UV / 2.7 + float2(0.37, 0.71);\n")
-        code_c = head + ("float3 mean = max(Tex.SampleLevel(S, float2(0.5, 0.5), 15).rgb, 0.002);\n"
-                         "float3 c = Tex.SampleGrad(S, UV, dx, dy).rgb / mean;\n"
-                         "float3 c2 = Tex.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rgb / mean;\n"
-                         "return c * lerp(1, c2, Two) * W;")
-        code_n = head + ("float2 a = Tex.SampleGrad(S, UV, dx, dy).rg * 2 - 1;\n"
-                         "float2 b = Tex.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rg * 2 - 1;\n"
-                         "float2 xy = lerp(a, b, Two * 0.9);\n"
-                         "return float3(xy, sqrt(saturate(1 - dot(xy, xy)))) * W;")
-        code_r = head + "return lerp(0.68, 0.95, Tex.SampleGrad(S, UV, dx, dy).g) * W;"
+                "float2 U2 = UV / 2.7 + float2(0.37, 0.71);\n"
+                + noise("kn", "UV * 0.35") +
+                "float kl = kn * 8, kf = frac(kl), ki = floor(kl);\n"
+                "float2 oa = sin(float2(3, 7) * ki), ob = sin(float2(3, 7) * (ki + 1));\n"
+                "float bl = smoothstep(0.2, 0.8, kf);\n"
+                "float mb = 0, mc = 0;\n"
+                "if (M2 < 1.5 || M3 < 1.5) {\n"
+                + noise("n1a", "UV * 0.12 + float2(17.3, 5.1)") + noise("n1b", "UV * 0.45 + float2(3.7, 41.9)")
+                + noise("n2a", "UV * 0.1 + float2(61.2, 23.8)") + noise("n2b", "UV * 0.4 + float2(29.5, 7.3)") +
+                "  float n1 = n1a * 0.75 + n1b * 0.25, n2 = n2a * 0.75 + n2b * 0.25;\n"
+                "  mb = M2 < 1.5 ? smoothstep(M2 - 0.04, M2 + 0.04, n1) : 0;\n"
+                "  mc = M3 < 1.5 ? smoothstep(M3 - 0.04, M3 + 0.04, n2) : 0;\n"
+                "}\n")
+
+        def mixed(read, t):
+            # (the first grass, then the others where their patches are)
+            return (read("Tex", "r") +
+                    "if (mb > 0.001) { " + read("Tex2", "r2") + " r = lerp(r, r2, mb); }\n"
+                    "if (mc > 0.001) { " + read("Tex3", "r3") + " r = lerp(r, r3, mc); }\n").replace("@T", t)
+
+        def read_c(T, o):
+            return ("float3 m_{T} = max({T}.SampleLevel(S, float2(0.5, 0.5), 15).rgb, 0.002);\n"
+                    "float3 a_{T} = {T}.SampleGrad(S, UV + oa, dx, dy).rgb, b_{T} = {T}.SampleGrad(S, UV + ob, dx, dy).rgb;\n"
+                    "@T {o} = lerp(a_{T}, b_{T}, smoothstep(0.2, 0.8, kf - 0.1 * dot(a_{T} - b_{T}, 1))) / m_{T};\n"
+                    "{o} *= lerp(1, {T}.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rgb / m_{T}, Two);\n").format(T=T, o=o)
+
+        def read_n(T, o):
+            return ("@T {o} = lerp(lerp({T}.SampleGrad(S, UV + oa, dx, dy).rg, {T}.SampleGrad(S, UV + ob, dx, dy).rg, bl) * 2 - 1,\n"
+                    "  {T}.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rg * 2 - 1, Two * 0.9);\n").format(T=T, o=o)
+
+        def read_r(T, o):
+            return "@T {o} = lerp({T}.SampleGrad(S, UV + oa, dx, dy).g, {T}.SampleGrad(S, UV + ob, dx, dy).g, bl);\n".format(T=T, o=o)
+
+        code_c = head + mixed(read_c, "float3") + "return r * W;"
+        code_n = head + mixed(read_n, "float2") + "return float3(r, sqrt(saturate(1 - dot(r, r)))) * W;"
+        code_r = head + mixed(read_r, "float") + "return lerp(0.68, 0.95, r) * W;"
         F3, F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.CustomMaterialOutputType.CMOT_FLOAT1
         for i, slot in enumerate(TURF_SLOTS):
             y = 4000 + i * 400
             w = weights[slot]
+            # (the grasses mixed in: their colour only, over the main grass's normal and roughness - all three
+            # of each, on every surface, came to 93 textures, past a shader's 64 - and only on the surfaces the
+            # Grass tab offers, TURF_MIX_SLOTS. Elsewhere the inputs are the main grass's own, never read: M 2)
+            mixes = slot in TURF_MIX_SLOTS
+            mix = []
+            for n_ in ("2", "3"):
+                if mixes:
+                    mp = E(unreal.MaterialExpressionScalarParameter, -2200, y + 360 + len(mix) * 40)
+                    mp.set_editor_property("parameter_name", "Turf_%s_Mix%s" % (slot, n_))
+                    mp.set_editor_property("default_value", 2.0)
+                else:
+                    mp = const(2.0, -2200, y + 360 + len(mix) * 40)
+                mix.append(mp)
+            off = const(2.0, -2200, y + 440)
             outs = []
             for j, (suffix, sampler, code, ot) in enumerate((("Colour", S.SAMPLERTYPE_COLOR, code_c, F3), ("Normal", S.SAMPLERTYPE_NORMAL, code_n, F3), ("ORM", S.SAMPLERTYPE_MASKS, code_r, F1))):
-                p = E(unreal.MaterialExpressionTextureObjectParameter, -1900, y + j * 120)
-                p.set_editor_property("parameter_name", "Turf_%s_%s" % (slot, suffix))
-                p.set_editor_property("texture", tex["turf"][j])
-                p.set_editor_property("sampler_type", sampler)
-                outs.append(custom(code, ot, [("Tex", p, ""), ("UV", fine, ""), ("W", w, ""), ("Two", two, "")], -1650, y + j * 120))
+                texs = []
+                for n_ in (("", "2", "3") if mixes and j == 0 else ("",)):
+                    p = E(unreal.MaterialExpressionTextureObjectParameter, -1900 - len(texs) * 100, y + j * 120)
+                    p.set_editor_property("parameter_name", "Turf_%s_%s%s" % (slot, suffix, n_))
+                    p.set_editor_property("texture", tex["turf"][j])
+                    p.set_editor_property("sampler_type", sampler)
+                    texs.append(p)
+                while len(texs) < 3:
+                    texs.append(texs[0])
+                m2, m3 = (mix[0], mix[1]) if j == 0 else (off, off)
+                outs.append(custom(code, ot, [("Tex", texs[0], ""), ("Tex2", texs[1], ""), ("Tex3", texs[2], ""), ("UV", fine, ""), ("W", w, ""), ("Two", two, ""),
+                                              ("M2", m2, ""), ("M3", m3, "")], -1650, y + j * 120))
             turf_detail = outs[0] if turf_detail is None else op(unreal.MaterialExpressionAdd, turf_detail, outs[0], -1400, y)
             turf_normal = outs[1] if turf_normal is None else op(unreal.MaterialExpressionAdd, turf_normal, outs[1], -1400, y + 120)
             turf_rough = outs[2] if turf_rough is None else op(unreal.MaterialExpressionAdd, turf_rough, outs[2], -1400, y + 240)
