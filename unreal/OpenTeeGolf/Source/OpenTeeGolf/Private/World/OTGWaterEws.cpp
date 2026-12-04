@@ -36,6 +36,7 @@
 #include "Engine/StaticMesh.h"
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
+#include "Algo/Reverse.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGEws, Log, All);
 
@@ -49,6 +50,8 @@ static TAutoConsoleVariable<int32> CVarEwsPondPush(TEXT("OTG.Ews.PondPush"), 0, 
 static TAutoConsoleVariable<float> CVarEwsPondPatch(TEXT("OTG.Ews.PondPatch"), 40.f, TEXT("The size (m) of the ponds' wave simulation's repeating patch: smaller, finer ripples (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondSpeed(TEXT("OTG.Ews.PondSpeed"), 0.25f, TEXT("How fast the ponds' waves move (the pack's scale: 10 its ocean; read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondRipple(TEXT("OTG.Ews.PondRipple"), 0.3f, TEXT("How fast the ripples slide over the ponds, x the pack's (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondEdge(TEXT("OTG.Ews.PondEdge"), 100.f, TEXT("How far (cm) a pond's water runs on under its bank past its outline (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsCalm(TEXT("OTG.Ews.Calm"), 2500.f, TEXT("How far out from the shore (cm) the sea's waves are calmed (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 0.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
 
 namespace
@@ -175,6 +178,57 @@ namespace
 	}
 }
 
+// A pond's water as one smooth-edged sheet: its rounded outline (Round, cm) pushed Out cm outward, under
+// the bank, and filled (ear clipping). The square-celled sheet (PondSheet, the still ponds') ran 2.5 m
+// on under the bank in metre squares, and where a bank was low its steps stood above the grass - a
+// jagged waterline; the pack's water has a hard edge, where Tidewright's faded
+namespace
+{
+	void SmoothSheet(const TArray<FVector2D>& Round, double Out, TArray<FVector2D>& OutXY, TArray<int32>& OutTri)
+	{
+		OutXY.Reset(); OutTri.Reset();
+		// (about a point a metre along it)
+		TArray<FVector2D> P;
+		for (const FVector2D& Q : Round) if (!P.Num() || FVector2D::Distance(P.Last(), Q) >= 90.0) P.Add(Q);
+		if (P.Num() > 3 && FVector2D::Distance(P.Last(), P[0]) < 90.0) P.Pop();
+		const int32 N = P.Num();
+		if (N < 3) return;
+		double A2 = 0;
+		for (int32 i = 0, j = N - 1; i < N; j = i++) A2 += P[j].X * P[i].Y - P[i].X * P[j].Y;
+		if (A2 < 0) Algo::Reverse(P);   // (counter-clockwise from here)
+		// pushed out: each point along the outward normal, the two edges' at it averaged
+		for (int32 i = 0; i < N; i++)
+		{
+			const FVector2D D = (P[(i + 1) % N] - P[(i + N - 1) % N]).GetSafeNormal();
+			OutXY.Add(P[i] + FVector2D(D.Y, -D.X) * Out);
+		}
+		// ear clipping
+		TArray<int32> V;
+		for (int32 i = 0; i < N; i++) V.Add(i);
+		auto Cross = [&](int32 a, int32 b, int32 c) { const FVector2D& A = OutXY[a]; const FVector2D& B = OutXY[b]; const FVector2D& C = OutXY[c]; return (B.X - A.X) * (C.Y - A.Y) - (B.Y - A.Y) * (C.X - A.X); };
+		auto Inside = [&](int32 a, int32 b, int32 c, int32 p) { return Cross(a, b, p) >= 0 && Cross(b, c, p) >= 0 && Cross(c, a, p) >= 0; };
+		int32 Guard = 0;
+		while (V.Num() > 3 && Guard++ < N * N)
+		{
+			bool bCut = false;
+			for (int32 k = 0; k < V.Num(); k++)
+			{
+				const int32 a = V[(k + V.Num() - 1) % V.Num()], b = V[k], c = V[(k + 1) % V.Num()];
+				if (Cross(a, b, c) <= 1e-6) continue;   // (a reflex corner, or none)
+				bool bEar = true;
+				for (int32 m : V) if (m != a && m != b && m != c && Inside(a, b, c, m)) { bEar = false; break; }
+				if (!bEar) continue;
+				OutTri.Append({ a, c, b });   // (facing up, as PondSheet's)
+				V.RemoveAt(k);
+				bCut = true;
+				break;
+			}
+			if (!bCut) break;   // (a pushed outline crossing itself: the rest as a fan)
+		}
+		for (int32 k = 1; k + 1 < V.Num(); k++) OutTri.Append({ V[0], V[k + 1], V[k] });
+	}
+}
+
 bool FOTGCourseWater::EwsWanted()
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("tidewright")) || FParse::Param(FCommandLine::Get(), TEXT("oldwater"))) return false;
@@ -215,6 +269,10 @@ bool FOTGCourseWater::BuildEwsSea(const otg::FGlbMesh& Mesh, const FBox& Box, co
 		SetNum(W, TEXT("CoastMakerDelay"), 2.0);
 		// (its surf up the beach: the pack's 3 m ran the sea over the grass)
 		SetNum(W, TEXT("BeachRunupHeight"), CVarEwsRunup.GetValueOnGameThread());
+		// (and its waves calmed over the last stretch to the shore, by the coast it read: the pack's calm
+		// range is none, and the swell's crests and foam came up through a low beach's sand)
+		SetNum(W, TEXT("CoastlineCalmRangeMin"), 0.0);
+		SetNum(W, TEXT("CoastlineCalmRangeMax"), CVarEwsCalm.GetValueOnGameThread());
 		// (where the coast is read from: over the sea's middle, in the world. The pack's own (0,0) read a
 		// patch nowhere near the course - no surf, and its waves' way through the shallows was nonsense)
 		if (CVarEwsCoastAt.GetValueOnGameThread() == 1)
@@ -265,7 +323,7 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 	if (!EwsWanted() || Rank >= CVarEwsLakes.GetValueOnGameThread() || Round.Num() < 3) return false;
 	TArray<FVector2D> XY;
 	TArray<int32> Tri;
-	PondSheet(Round, XY, Tri);
+	SmoothSheet(Round, CVarEwsPondEdge.GetValueOnGameThread(), XY, Tri);
 	if (!Tri.Num()) return false;
 	const int32 Index = EwsLakes.Num();
 	const FVector O = Course->Data->LevelOrigin;
