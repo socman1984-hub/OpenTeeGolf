@@ -126,8 +126,31 @@ NAMED_ASSETS = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norwa
                 "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda c, n: c == "StaticMesh" and "_full_" in n),
                 "/Game/UltraDynamicSky": (("/Game/UltraDynamicSky/Blueprints",), lambda c, n: n in ("Ultra_Dynamic_Sky", "Ultra_Dynamic_Weather")),
                 "/Game/EasyWaterscape": (("/Game/EasyWaterscape/Blueprints", "/Game/EasyWaterscape/Presets"), lambda c, n: n in ("BP_EasyWaterscape", "GentleSea", "CalmLake")),
-                "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",), lambda c, n: c == "Texture2D" and FAB_SURFACE_MAP.search(n) is not None)}
-FAB_SURFACE_MAP = re.compile(r"^T_.+_2K_(B|N|ORM)$")
+                "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",), lambda c, n: c == "Texture2D" and n in fab_turf_maps())}
+FAB_SURFACE_MAP = re.compile(r"^T_(.+)_([24])K_(B|N|ORM)$")
+FAB_SURFACES = "/Game/Fab/Megascans/Surfaces"
+_fab_turf = None
+
+
+def fab_turf_maps():
+    """The grass surfaces' maps the game uses, by asset name: each surface's 4K colour, normal and ORM
+    when it has all three, else its 2K ones (OTGCourseGrass.cpp TurfTextureMaps picks the same)."""
+    global _fab_turf
+    if _fab_turf is not None:
+        return _fab_turf
+    by = {}
+    if eal.does_directory_exist(FAB_SURFACES):
+        for path in eal.list_assets(FAB_SURFACES, recursive=True, include_folder=False):
+            m = FAB_SURFACE_MAP.match(path.split(".")[-1])
+            if m:
+                by.setdefault(m.group(1), {}).setdefault(m.group(2), {})[m.group(3)] = path.split(".")[-1]
+    _fab_turf = set()
+    for sizes in by.values():
+        for k in ("4", "2"):
+            if len(sizes.get(k, {})) == 3:
+                _fab_turf.update(sizes[k].values())
+                break
+    return _fab_turf
 
 
 def always_cooked():
@@ -383,23 +406,36 @@ def grass_icons():
 
 
 def fab_surfaces():
-    """The Fab grass surfaces' 2K maps - the mown turf's textures (build_course.py TURF_SLOTS) - never
-    streamed: the ground reads them in Custom HLSL at world-position UVs, which texture streaming can't
-    measure, so streamed they could sit at a low mip and the turf go soft. ~11 MB a surface, only the
-    ones a course uses loaded."""
-    folder = "/Game/Fab/Megascans/Surfaces"
-    if not eal.does_directory_exist(folder):
+    """The Fab grass surfaces' maps the game uses (fab_turf_maps: 4K where a surface has them, else 2K) -
+    the mown turf's textures (build_course.py TURF_SLOTS) - never streamed: the ground reads them in
+    Custom HLSL at world-position UVs, which texture streaming can't measure, so streamed they could sit
+    at a low mip and the turf go soft. ~11 MB a surface at 2K, ~45 MB at 4K; only the ones a course uses
+    loaded. The 4K ones in TEXTUREGROUP_Project02, which DefaultDeviceProfiles.ini lets cook at 4096 -
+    the world's textures are capped at 2048."""
+    if not eal.does_directory_exist(FAB_SURFACES):
         return
-    n = 0
-    for path in eal.list_assets(folder, recursive=True, include_folder=False):
-        if not FAB_SURFACE_MAP.search(path.split(".")[-1]):
+    wanted = fab_turf_maps()
+    n = k4 = 0
+    for path in eal.list_assets(FAB_SURFACES, recursive=True, include_folder=False):
+        name = path.split(".")[-1]
+        if name not in wanted:
             continue
         t = eal.load_asset(path)
-        if isinstance(t, unreal.Texture2D) and not t.get_editor_property("never_stream"):
+        if not isinstance(t, unreal.Texture2D):
+            continue
+        changed = False
+        if not t.get_editor_property("never_stream"):
             t.set_editor_property("never_stream", True)
+            changed = True
+        if "_4K_" in name:
+            k4 += 1
+            if t.get_editor_property("lod_group") != unreal.TextureGroup.TEXTUREGROUP_PROJECT02:
+                t.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_PROJECT02)
+                changed = True
+        if changed:
             eal.save_loaded_asset(t)
             n += 1
-    log("Fab grass surfaces: %d maps set never streamed" % n)
+    log("Fab grass surfaces: %d maps (%d of them 4K), %d changed" % (len(wanted), k4, n))
 
 
 if not eal.does_directory_exist(FOLDER):

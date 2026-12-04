@@ -40,11 +40,13 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGEws, Log, All);
 
 static TAutoConsoleVariable<int32> CVarEwsLakes(TEXT("OTG.Ews.Lakes"), 500, TEXT("Ponds drawn with Easy Waterscape, the biggest first (they share one wave simulation, the first's; read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsPondWind(TEXT("OTG.Ews.PondWind"), 3.f, TEXT("The breeze (m/s) the ponds' ripples are made by (read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsPondHeight(TEXT("OTG.Ews.PondHeight"), 0.15f, TEXT("How far the ponds' ripples move their surface (x the simulation's; read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondWind(TEXT("OTG.Ews.PondWind"), 5.5f, TEXT("The breeze (m/s) the ponds' ripples are made by (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondHeight(TEXT("OTG.Ews.PondHeight"), 0.35f, TEXT("How far the ponds' ripples move their surface (x the simulation's; read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsRunup(TEXT("OTG.Ews.Runup"), 40.f, TEXT("How far up the beach (cm) the sea's surf runs (read as the course is built)"));
 static TAutoConsoleVariable<int32> CVarEwsCoastAt(TEXT("OTG.Ews.CoastAt"), 1, TEXT("Where the sea's coast is read from: 1 the sea's middle in the world, 0 the pack's own (which read nowhere near the course: no surf)"));
 static TAutoConsoleVariable<float> CVarEwsSwellTurn(TEXT("OTG.Ews.SwellTurn"), 0.f, TEXT("(testing) degrees added to the sea's swell direction"));
+static TAutoConsoleVariable<int32> CVarEwsPondPush(TEXT("OTG.Ews.PondPush"), 0, TEXT("(testing) 1: push the ponds' wave settings to the simulation after it's made"));
+static TAutoConsoleVariable<float> CVarEwsPondPatch(TEXT("OTG.Ews.PondPatch"), 40.f, TEXT("The size (m) of the ponds' wave simulation's repeating patch: smaller, finer ripples (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 0.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
 
 namespace
@@ -309,18 +311,21 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 		SetObj(W, TEXT("CustomMesh"), Mesh);
 		// (one simulation for every pond: the first's - the pack's own way with more than one water. The
 		// others take its waves: a pond's ripples, all alike)
-		// (no preset - it holds every wave setting at its own - but a pond's: a light breeze over a short
-		// stretch of water, ripples a few centimetres high that barely move the surface, so its edge
-		// stays where the bank meets it. CalmLake's waves were a small sea's, and rose and fell over the
-		// banks; the shading still shows the ripples)
+		// (no preset - it holds every wave setting at its own - but a pond's: a gentle breeze over a short
+		// stretch of water, small waves that move the surface only a little, so its edge stays where the
+		// bank meets it. CalmLake's waves were a small sea's, rising and falling over the banks; 3 m/s and a
+		// fifth of the height was a mirror, too still)
 		SetObj(W, TEXT("ActivePreset"), nullptr);
 		SetBool(W, TEXT("Simulate Waves"), Index == 0);
 		SetNum(W, TEXT("WindSpeed"), CVarEwsPondWind.GetValueOnGameThread());
-		SetNum(W, TEXT("Fetch"), 0.3);
+		SetNum(W, TEXT("Fetch"), 1.0);
+		// (and simulated over a pond-sized patch: the pack's 2 km one had cells metres across, and a
+		// breeze's ripples - a metre or less long - fell between them: a mirror)
+		SetNum(W, TEXT("PatchSize"), CVarEwsPondPatch.GetValueOnGameThread());
 		SetNum(W, TEXT("Amplitude"), 1.0);
 		SetNum(W, TEXT("Height Intensity"), CVarEwsPondHeight.GetValueOnGameThread());
-		SetNum(W, TEXT("Choppiness"), 2.0);
-		SetNum(W, TEXT("NormalStrength"), 0.45);
+		SetNum(W, TEXT("Choppiness"), 6.0);
+		SetNum(W, TEXT("NormalStrength"), 0.75);
 		SetNum(W, TEXT("SwellNormalIntensity"), 0.0);
 		SetNum(W, TEXT("WaveSpeed"), 6.0);
 		// (a pond: no coast read, no foam - the grass grows to the water)
@@ -340,6 +345,15 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 	});
 	if (!A) return false;
 	EwsLakes.Add(A);
+	// (testing, OTG.Ews.PondPush 1: the wave settings pushed to its simulation once it's made, and what
+	// it has, logged)
+	if (Index == 0)
+	{
+		if (CVarEwsPondPush.GetValueOnGameThread() == 1) { Call(A, TEXT("JONSWAPVariables")); Call(A, TEXT("PushOceanParamsToNiagara")); }
+		auto Num = [A](const TCHAR* N) { FProperty* P = A->GetClass()->FindPropertyByName(FName(N)); FString V; if (P) P->ExportTextItem_InContainer(V, A, nullptr, nullptr, PPF_None); return V; };
+		UE_LOG(LogOTGEws, Display, TEXT("Pond waves: wind %s, fetch %s, height %s, chop %s, normals %s, preset %s, simulating %s, running %s"), *Num(TEXT("WindSpeed")), *Num(TEXT("Fetch")),
+			*Num(TEXT("Height Intensity")), *Num(TEXT("Choppiness")), *Num(TEXT("NormalStrength")), *Num(TEXT("ActivePreset")), *Num(TEXT("Simulate Waves")), *Num(TEXT("bIsRunning")));
+	}
 	TArray<FVector2D> World;
 	for (const FVector2D& P : Round) World.Add(FVector2D(O) + P);
 	EwsLakeOutlines.Add(MoveTemp(World));

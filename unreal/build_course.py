@@ -91,6 +91,9 @@ BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAM
 # Its colour, normal and ORM maps (roughness in green): what the turf slots (TURF_SLOTS) start as;
 # the grass designer picks any of the Fab surfaces for each (OTGCourseGrass.cpp).
 FAB_TURF = "/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/Medium/sfenffsa_tier_2/Textures/T_sfenffsa_2K_"
+# (its 4K maps, when they're there: the game uses a surface's 4K set where it has one - make_game_assets.py
+# fab_turf_maps, OTGCourseGrass.cpp TurfTextureMaps)
+FAB_TURF_4K = "/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/High/sfenffsa_tier_1/Textures/T_sfenffsa_4K_"
 # The surfaces whose ground texture the grass designer picks, each its own (OTGCourseGrass.cpp
 # TurfSlots: keep the two the same): fairways, tees, greens, collars, the first cut - and the rough and
 # the tall grass, whose own ground (the rough's baked grass, its thatch close by) stays unless a texture
@@ -537,9 +540,11 @@ def build_ground(land):
     # roughness is a packed ORM's green; without Fab, a plain one - the ambientCG roughness is a
     # greyscale texture, which a masks parameter can't take)
     tex["turf"] = (tex["lawn"], tex["lawn_n"], default_texture("masks"))
-    if all(unreal.EditorAssetLibrary.does_asset_exist(FAB_TURF + s) for s in ("B", "N", "ORM")):
-        tex["turf"] = tuple(unreal.load_asset(FAB_TURF + s) for s in ("B", "N", "ORM"))
-        log("Mown turf: Fab cut grass to start with")
+    for base, size in ((FAB_TURF_4K, "4K"), (FAB_TURF, "2K")):
+        if all(unreal.EditorAssetLibrary.does_asset_exist(base + s) for s in ("B", "N", "ORM")):
+            tex["turf"] = tuple(unreal.load_asset(base + s) for s in ("B", "N", "ORM"))
+            log("Mown turf: Fab cut grass to start with (%s)" % size)
+            break
     # the rough: the game's own rough grass photographed from above (bake_turf.py), when it's there -
     # the ground under the blades and on past them the same grass, not the web version's texture
     if os.path.exists(os.path.join(BED_TEXTURES, "rough_baked_color.jpg")):
@@ -689,6 +694,9 @@ def build_ground(land):
     # samples), over its own average colour (its smallest mip: so any texture can be swapped in at run
     # time, no measuring first). And each with its second, larger repeat (TURF_TWO) only far off: close
     # by the two overlaid read as a ghosted, double image - the turf looked soft up close
+    # (read through the view's shared sampler: the 21 turf textures are past a material's 16 samplers of
+    # their own. The world textures' shared one, Material.Wrap_WorldGroupSettings, was tried for
+    # sharper turf looking along the ground: it came out softer)
     turf_detail = turf_normal = turf_rough = turf_w = None
     try:
         one_minus = lambda x, y: op(unreal.MaterialExpressionSubtract, const(1.0, -1700, y), x, -1650, y)

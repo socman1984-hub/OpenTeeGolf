@@ -467,20 +467,27 @@ TArray<FString> FOTGCourseTurf::TurfSlots()
 	return { TEXT("fairway"), TEXT("tee"), TEXT("green"), TEXT("fringe"), TEXT("cut1"), TEXT("rough"), TEXT("native") };
 }
 
-// (a Fab grass surface's 2K colour, normal and ORM maps - T_<id>_2K_B, _N, _ORM - all three, or none)
+// (a Fab grass surface's colour, normal and ORM maps - T_<id>_4K_B, _N, _ORM when it has all three, else
+// its 2K ones (make_game_assets.py fab_turf_maps packs the same) - or none. OTG.Turf.4K 0: the 2K ones)
+static TAutoConsoleVariable<int32> CVarTurf4K(TEXT("OTG.Turf.4K"), 1, TEXT("The grass surfaces' 4K maps where they have them (0: their 2K ones; read as the course is built)"));
 static bool TurfTextureMaps(const FString& Folder, UTexture* Out[3])
 {
-	Out[0] = Out[1] = Out[2] = nullptr;
+	UTexture* K4[3] = { nullptr, nullptr, nullptr };
+	UTexture* K2[3] = { nullptr, nullptr, nullptr };
 	for (const FAssetData& A : AssetsUnder(*(TEXT("/Game/Fab/Megascans/Surfaces/") + Folder), UTexture2D::StaticClass()))
 	{
 		const FString N = A.AssetName.ToString();
-		const int32 I = N.EndsWith(TEXT("_2K_B")) ? 0 : N.EndsWith(TEXT("_2K_N")) ? 1 : N.EndsWith(TEXT("_2K_ORM")) ? 2 : -1;
-		if (I >= 0 && !Out[I]) Out[I] = Cast<UTexture>(A.GetAsset());
+		UTexture** Set = N.Contains(TEXT("_4K_")) ? K4 : N.Contains(TEXT("_2K_")) ? K2 : nullptr;
+		if (!Set) continue;
+		const int32 I = N.EndsWith(TEXT("K_B")) ? 0 : N.EndsWith(TEXT("K_N")) ? 1 : N.EndsWith(TEXT("K_ORM")) ? 2 : -1;
+		if (I >= 0 && !Set[I]) Set[I] = Cast<UTexture>(A.GetAsset());
 	}
+	const bool b4 = CVarTurf4K.GetValueOnGameThread() != 0 && K4[0] && K4[1] && K4[2];
+	for (int32 i = 0; i < 3; i++) Out[i] = b4 ? K4[i] : K2[i];
 	return Out[0] && Out[1] && Out[2];
 }
 
-// The Fab grass surfaces the game has (Content/Fab/Megascans/Surfaces/<folder>, with their 2K maps), named
+// The Fab grass surfaces the game has (Content/Fab/Megascans/Surfaces/<folder>, with their 2K or 4K maps), named
 // from their folders: "Grass_Cut_ogiqw0" is "Grass cut", a second of a name "Grass cut 2"
 TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 {
@@ -488,13 +495,14 @@ TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 	for (const FAssetData& A : AssetsUnder(TEXT("/Game/Fab/Megascans/Surfaces"), UTexture2D::StaticClass()))
 	{
 		const FString N = A.AssetName.ToString();
-		if (!N.EndsWith(TEXT("_2K_B")) && !N.EndsWith(TEXT("_2K_N")) && !N.EndsWith(TEXT("_2K_ORM"))) continue;
+		if (!N.EndsWith(TEXT("K_B")) && !N.EndsWith(TEXT("K_N")) && !N.EndsWith(TEXT("K_ORM"))) continue;
+		if (!N.Contains(TEXT("_2K_")) && !N.Contains(TEXT("_4K_"))) continue;
 		TArray<FString> Bits;
 		A.PackagePath.ToString().ParseIntoArray(Bits, TEXT("/"));
 		if (Bits.Num() >= 5) Maps.FindOrAdd(Bits[4])++;
 	}
 	TArray<FString> Folders;
-	for (const auto& P : Maps) if (P.Value >= 3) Folders.Add(P.Key);
+	for (const auto& P : Maps) if (P.Value >= 3) Folders.Add(P.Key);   // (a full set at either size: TurfTextureMaps)
 	Folders.Sort();
 	TArray<TPair<FString, FString>> Out;
 	TMap<FString, int32> Seen;
