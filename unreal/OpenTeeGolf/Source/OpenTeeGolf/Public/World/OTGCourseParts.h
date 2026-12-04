@@ -60,6 +60,7 @@ struct FOTGTurfLook
 	float Hue = 0, Sat = 1, Bright = 1;
 	FString Texture;
 	TArray<FString> Mix;   // (up to two more grasses mixed in, in patches: TurfTextures' folders)
+	TArray<float> Share;   // (how much of the ground each of them has, 0-1, by Mix's order: none, equal shares - FOTGCourseTurf::MixShares)
 	bool IsOwn() const { return Hue == 0 && Sat == 1 && Bright == 1 && Texture.IsEmpty() && Mix.IsEmpty(); }
 };
 
@@ -312,7 +313,13 @@ struct FOTGCourseTurf
 	static class UTexture* TurfPreview(const FString& Folder);   // (a grass surface's colour map, as the game uses it: the course editor's pictures)
 	// (a surface's own grass, as the game draws it when none is picked - and which of TurfTextures' folders it is, if one)
 	static class UTexture* TurfOwnPreview(const FString& Slot, FString* Folder = nullptr);
+	static class UMaterialInterface* TurfMixPreviewMaterial();   // (build_course.py M_TurfMixPreview: the course editor's look at a mix)
 	void ApplyTurfTexture(const FString& Slot);
+	// (the grasses mixed in: each one's share of the ground, 0-1 - those saved, or equal shares with the main
+	// grass - each at least 5%, the main grass at least 5%; and the Turf_<slot>_Mix2/_Mix3 thresholds that
+	// give them, build_course.py's patch noise measured)
+	static void MixShares(int32 Num, const TArray<float>& Saved, float Out[2]);
+	static void MixThresholds(int32 Num, const float Shares[2], float Out[2]);
 	bool SaveTurfLooks(FString* Where = nullptr) const;
 	TMap<FString, FOTGTurfLook> SavedTurfLooks() const;
 	FLinearColor TurfLookTint(const FString& Kind) const;

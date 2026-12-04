@@ -143,6 +143,20 @@ private:
 	TMap<FString, TSharedPtr<FSlateBrush>> TurfBigBrushes;   // (the big picture of each: a grass's folder, or own:<slot>)
 	FString TurfHoverSlot, TurfHoverKey;   // (the tile the mouse is over: the big picture shows it, else the one in use)
 	TSet<FString> TurfOpen;   // (the surfaces opened to their pictures: all closed to begin with)
+	// The preview pinned over the Grass tab's list (it stays as the list scrolls): a close-up of the grass,
+	// and the surface from a few steps up as the game lays it - its mix, in its shares (the % sliders); drag
+	// moves over it, the wheel zooms. The surface shown: the one the mouse is over, else the last opened
+	TSharedRef<SWidget> TurfPinned();
+	FString TurfFocus;
+	bool bTurfHoverMix = false;   // (the mouse over a tile's Mix in box: the preview shows it mixed in)
+	TMap<FString, class UTexture*> TurfTexByKey;   // (each grass's picture: a folder, or own:<slot>; kept by TurfTex)
+	TStrongObjectPtr<class UMaterialInstanceDynamic> TurfMixMID;
+	TSharedPtr<FSlateBrush> TurfMixBrush;
+	FVector2D TurfPan = FVector2D::ZeroVector;
+	float TurfTiles = 1.6f;   // (how high the preview looks from, in metres - standing: the ground seen across, as in the game)
+	// (a surface's grass as turf.json has it: the main one, those mixed in, their shares 0-1 - none: equal)
+	void TurfState(const FString& Slot, FString& Main, TArray<FString>& Mix, TArray<float>& Share) const;
+	void SaveTurfFile();
 	TSharedPtr<class SScrollBox> SideScroll;   // (the side panel's: where it was scrolled kept when it's built again)
 	int32 SideScrollTab = -1;
 	TSharedRef<SWidget> HolePanel();

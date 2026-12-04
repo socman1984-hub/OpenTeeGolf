@@ -105,7 +105,7 @@ namespace
 		// (saved first: a Shipping build leaves out the log, its arguments and all)
 		if (AOTGRuntimeCourse* C = CourseOf(W)) { const bool bOk = C->SaveTreeDesign(&Where); UE_LOG(LogTemp, Display, TEXT("Trees %s %s"), bOk ? TEXT("saved to") : TEXT("NOT saved to"), *Where); }
 	}));
-	FAutoConsoleCommandWithWorldAndArgs TurfSetCmd(TEXT("OTG.Turf.Set"), TEXT("OTG.Turf.Set fairway|tee|green|fringe|cut1 hue|sat|bright|texture|mix <value>: (testing) the mown turf's colour or grass texture (a Fab surface's folder, none: the game's own; mix: up to two folders mixed in, none: no mix), as the grass designer sets it"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs TurfSetCmd(TEXT("OTG.Turf.Set"), TEXT("OTG.Turf.Set fairway|tee|green|fringe|cut1 hue|sat|bright|texture|mix|share <value>: (testing) the mown turf's colour or grass texture (a Fab surface's folder, none: the game's own; mix: up to two folders mixed in, none: no mix; share: their percentages), as the grass designer sets it"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		AOTGRuntimeCourse* C = CourseOf(W);
 		if (!C || A.Num() < 3) return;
 		FOTGTurfLook L = C->TurfLook(A[0]);
@@ -113,6 +113,7 @@ namespace
 		if (A[1] == TEXT("hue")) L.Hue = V; else if (A[1] == TEXT("sat")) L.Sat = V; else if (A[1] == TEXT("bright")) L.Bright = V;
 		else if (A[1] == TEXT("texture")) L.Texture = A[2] == TEXT("none") ? FString() : A[2];
 		else if (A[1] == TEXT("mix")) { L.Mix.Empty(); for (int32 i = 2; i < A.Num() && L.Mix.Num() < 2; i++) if (A[i] != TEXT("none")) L.Mix.AddUnique(A[i]); }
+		else if (A[1] == TEXT("share")) { L.Share.Empty(); for (int32 i = 2; i < A.Num() && L.Share.Num() < 2; i++) L.Share.Add(FCString::Atof(*A[i]) / 100.f); }
 		C->SetTurfLook(A[0], L);
 	}));
 	// (the turf's colour checked: unreal/tests/turf_colours.ps1 photographs each cut so - the free view

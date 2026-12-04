@@ -789,10 +789,13 @@ def build_ground(land):
                     "if (mc > 0.001) { " + read("Tex3", "r3") + " r = lerp(r, r3, mc); }\n").replace("@T", t)
 
         def read_c(T, o):
+            # (a grass mixed in keeps half its own colour's difference from the main grass's: else, coloured
+            # to the course's green the same as it, a mix shows only in the blades - nothing from a few metres)
+            own = "" if T == "Tex" else "{o} *= sqrt(m_{T} / m_Tex);\n"
             return ("float3 m_{T} = max({T}.SampleLevel(S, float2(0.5, 0.5), 15).rgb, 0.002);\n"
                     "float3 a_{T} = {T}.SampleGrad(S, UV + oa, dx, dy).rgb, b_{T} = {T}.SampleGrad(S, UV + ob, dx, dy).rgb;\n"
                     "@T {o} = lerp(a_{T}, b_{T}, smoothstep(0.2, 0.8, kf - 0.1 * dot(a_{T} - b_{T}, 1))) / m_{T};\n"
-                    "{o} *= lerp(1, {T}.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rgb / m_{T}, Two);\n").format(T=T, o=o)
+                    "{o} *= lerp(1, {T}.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rgb / m_{T}, Two);\n" + own).format(T=T, o=o)
 
         def read_n(T, o):
             return ("@T {o} = lerp(lerp({T}.SampleGrad(S, UV + oa, dx, dy).rg, {T}.SampleGrad(S, UV + ob, dx, dy).rg, bl) * 2 - 1,\n"
@@ -802,6 +805,10 @@ def build_ground(land):
             return "@T {o} = lerp({T}.SampleGrad(S, UV + oa, dx, dy).g, {T}.SampleGrad(S, UV + ob, dx, dy).g, bl);\n".format(T=T, o=o)
 
         code_c = head + mixed(read_c, "float3") + "return r * W;"
+        # (the course editor's preview of a mix, M_TurfMixPreview: the same reads, flat on a picture)
+        global _TURF_PREVIEW_CODE
+        _TURF_PREVIEW_CODE = ("float W = 1, Two = 0;\n" + head + mixed(read_c, "float3") + "return r * m_Tex;").replace(
+            "GetMaterialSharedSampler(TexSampler, View.MaterialTextureBilinearWrapedSampler)", "TexSampler")
         code_n = head + mixed(read_n, "float2") + "return float3(r, sqrt(saturate(1 - dot(r, r)))) * W;"
         code_r = head + mixed(read_r, "float") + "return lerp(0.68, 0.95, r) * W;"
         F3, F1 = unreal.CustomMaterialOutputType.CMOT_FLOAT3, unreal.CustomMaterialOutputType.CMOT_FLOAT1
@@ -3634,6 +3641,75 @@ def set_texture_pool():
         warn("Texture pool not saved to the config: " + traceback.format_exc().splitlines()[-1])
 
 
+_TURF_PREVIEW_CODE = None
+
+
+def turf_preview_material():
+    """The course editor's Grass tab preview of a surface's grass as the game lays it, from a few steps up:
+    its main grass (Tex) and up to two more mixed in (Tex2, Tex3, where the patch noise is over Mix2, Mix3 -
+    2: none), read so it doesn't repeat - the ground material's own code (build_ground), drawn flat in the
+    interface, as seen standing on it. Tiles: how high up, in metres; Pan moves over the ground (in 2.5 m tiles), its z the view's width over its height.
+    Each grass over the main grass's average colour, as the game colours them all to the course's green"""
+    if not _TURF_PREVIEW_CODE:
+        raise RuntimeError("the ground material's grass code wasn't made")
+    mat = new_material("M_TurfMixPreview")
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_UI)
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    c = E(unreal.MaterialExpressionCustom, -300, 0)
+    c.set_editor_property("code", _TURF_PREVIEW_CODE)
+    c.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    names = ["Tex", "Tex2", "Tex3", "UV", "M2", "M3"]
+    ins = []
+    for n in names:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", n)
+        ins.append(ci)
+    c.set_editor_property("inputs", ins)
+    turf = unreal.load_asset(CONTENT + "/Textures/T_rough_baked_color")
+    for k, n in enumerate(("Tex", "Tex2", "Tex3")):
+        t = E(unreal.MaterialExpressionTextureObjectParameter, -700, k * 120)
+        t.set_editor_property("parameter_name", n)
+        if turf:
+            t.set_editor_property("texture", turf)
+        t.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+        mel.connect_material_expressions(t, "", c, n)
+    for k, n in enumerate(("Mix2", "Mix3")):
+        m = E(unreal.MaterialExpressionScalarParameter, -700, 400 + k * 60)
+        m.set_editor_property("parameter_name", n)
+        m.set_editor_property("default_value", 2.0)
+        mel.connect_material_expressions(m, "", c, "M" + n[-1])
+    tiles = E(unreal.MaterialExpressionScalarParameter, -1100, 550)
+    tiles.set_editor_property("parameter_name", "Tiles")
+    tiles.set_editor_property("default_value", 1.6)
+    pan = E(unreal.MaterialExpressionVectorParameter, -1100, 650)
+    pan.set_editor_property("parameter_name", "Pan")
+    pan.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
+    uv = E(unreal.MaterialExpressionCustom, -700, 600)
+    # (the ground seen across, as standing on it: T metres up, looking 35 degrees down, 50 degrees wide - the
+    # blades close by at the bottom, further off at the top, about 6 T away)
+    uv.set_editor_property("code",
+        "float2 s = float2((UV.x - 0.5) * max(P.z, 0.1), 0.5 - UV.y) * 2 * 0.466;\n"
+        "float cp = 0.819, sp = 0.574;\n"
+        "float3 d = float3(s.x, cp + s.y * sp, -sp + s.y * cp);\n"
+        "float t = T / max(-d.z, 0.02);\n"
+        "return d.xy * t / 2.5 + P.xy;")
+    uv.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT2)
+    ins = []
+    for n in ("UV", "T", "P"):
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", n)
+        ins.append(ci)
+    uv.set_editor_property("inputs", ins)
+    mel.connect_material_expressions(E(unreal.MaterialExpressionTextureCoordinate, -1100, 450), "", uv, "UV")
+    mel.connect_material_expressions(tiles, "", uv, "T")
+    mel.connect_material_expressions(pan, "", uv, "P")
+    mel.connect_material_expressions(uv, "", c, "UV")
+    mel.connect_material_property(c, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    return mat
+
+
 def far_land_material():
     """The land round the course out to 40 km (OTGRuntimeCourse.cpp's BuildRealFarLand): its satellite
     photos, up to three squares round the course, each sharper over less ground (Photo0 the nearest).
@@ -3970,6 +4046,7 @@ def build_runtime_assets():
         unreal.EditorAssetLibrary.save_directory(CONTENT)
         return
     step("Ground material", lambda: build_ground(None))
+    step("Grass mix preview", turf_preview_material)
     for name, fn in TOON_STEPS:
         step(name, fn)
     for kind in TURF_GRASS:

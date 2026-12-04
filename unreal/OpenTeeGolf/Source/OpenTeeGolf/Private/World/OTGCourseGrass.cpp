@@ -497,6 +497,11 @@ UTexture* FOTGCourseTurf::TurfPreview(const FString& Folder)
 // The grass a surface has when none is picked: the mown ones (tees, fairways, greens) the ground material's
 // own Turf_<slot>_Colour (the Fab cut grass build_course.py starts them as), the rough and the tall grass
 // their own ground - the game's rough, baked from above (build_course.py TURF_OPT_IN)
+UMaterialInterface* FOTGCourseTurf::TurfMixPreviewMaterial()
+{
+	return Load<UMaterialInterface>(TEXT("M_TurfMixPreview"));
+}
+
 UTexture* FOTGCourseTurf::TurfOwnPreview(const FString& Slot, FString* Folder)
 {
 	if (Folder) Folder->Empty();
@@ -566,12 +571,20 @@ void FOTGCourseTurf::ApplyTurfTexture(const FString& Slot)
 	// ground otherwise - build_course.py TURF_OPT_IN)
 	M->SetScalarParameterValue(FName(*FString::Printf(TEXT("Turf_%s_On"), *Slot)), bFab ? 1.f : 0.f);
 	// The grasses mixed in, in patches (build_course.py: Turf_<slot>_Colour2, _Colour3, each where its noise is over its
-	// Mix threshold - 2: none). Thresholds so each of them has about an equal share: one more, half the
-	// ground; two more, a third each. (The rough's and the tall grass's: only over a grass picked for them)
+	// Mix threshold - 2: none), each its share of the ground (MixShares: equal ones unless set in the
+	// course editor). (The rough's and the tall grass's: only over a grass picked for them)
 	TArray<FString> Mixed;
+	TArray<float> Saved;
 	if (L && (bFab || (Slot != TEXT("rough") && Slot != TEXT("native"))))
-		for (const FString& X : L->Mix) { UTexture* Mx[3]; if (Mixed.Num() < 2 && X != L->Texture && TurfTextureMaps(X, Mx)) Mixed.Add(X); }
-	static const float Share2[3] = { 2.f, 0.5f, 0.53f }, Share3[3] = { 2.f, 2.f, 0.6f };
+		for (int32 i = 0; i < L->Mix.Num(); i++)
+		{
+			const FString& X = L->Mix[i];
+			UTexture* Mx[3];
+			if (Mixed.Num() < 2 && X != L->Texture && TurfTextureMaps(X, Mx)) { Mixed.Add(X); Saved.Add(L->Share.IsValidIndex(i) ? L->Share[i] : -1.f); }
+		}
+	float Shares[2], Thr[2];
+	MixShares(Mixed.Num(), Saved, Shares);
+	MixThresholds(Mixed.Num(), Shares, Thr);
 	for (int32 k = 0; k < 2; k++)
 	{
 		const FString N = FString::FromInt(k + 2);
@@ -579,8 +592,44 @@ void FOTGCourseTurf::ApplyTurfTexture(const FString& Slot)
 		const bool bOn = Mixed.IsValidIndex(k) && TurfTextureMaps(Mixed[k], Mx);
 		// (their colour only: over the main grass's normal and roughness - a shader's 64 textures)
 		if (bOn) M->SetTextureParameterValue(FName(*FString::Printf(TEXT("Turf_%s_Colour%s"), *Slot, *N)), Mx[0]);
-		M->SetScalarParameterValue(FName(*FString::Printf(TEXT("Turf_%s_Mix%s"), *Slot, *N)), bOn ? (k == 0 ? Share2 : Share3)[Mixed.Num()] : 2.f);
+		M->SetScalarParameterValue(FName(*FString::Printf(TEXT("Turf_%s_Mix%s"), *Slot, *N)), bOn ? Thr[k] : 2.f);
 	}
+}
+
+// (each grass mixed in: its share of the ground - those saved (under 0: none saved), else equal shares with
+// the main grass; each at least 5%, and the main grass keeps at least 5%)
+void FOTGCourseTurf::MixShares(int32 Num, const TArray<float>& Saved, float Out[2])
+{
+	Out[0] = Out[1] = 0;
+	Num = FMath::Clamp(Num, 0, 2);
+	float Sum = 0;
+	for (int32 k = 0; k < Num; k++)
+	{
+		Out[k] = Saved.IsValidIndex(k) && Saved[k] >= 0 ? FMath::Clamp(Saved[k], 0.05f, 0.95f) : 1.f / (Num + 1);
+		Sum += Out[k];
+	}
+	if (Sum > 0.95f) for (int32 k = 0; k < Num; k++) Out[k] *= 0.95f / Sum;
+}
+
+// The thresholds on the patch noise that give those shares. The second grass is drawn first, the third over
+// it: so the third covers its share outright, the second its share of what the third leaves. The noise's
+// spread (build_course.py's two octaves of value noise, both the same) measured: where it is at each 5%
+void FOTGCourseTurf::MixThresholds(int32 Num, const float Shares[2], float Out[2])
+{
+	static const float Q[21] = { 0.02f, 0.222f, 0.273f, 0.311f, 0.344f, 0.373f, 0.4f, 0.426f, 0.451f, 0.475f, 0.499f, 0.523f, 0.548f, 0.573f, 0.599f, 0.626f, 0.655f, 0.688f, 0.727f, 0.778f, 0.976f };
+	// (the threshold leaving a share C of the ground over it)
+	auto At = [](float C) {
+		const float X = FMath::Clamp(1.f - C, 0.f, 1.f) * 20.f;
+		const int32 i = FMath::Min(int32(X), 19);
+		return FMath::Lerp(Q[i], Q[i + 1], X - i);
+	};
+	Out[0] = Out[1] = 2.f;
+	if (Num >= 2)
+	{
+		Out[1] = At(Shares[1]);
+		Out[0] = At(Shares[0] / FMath::Max(1.f - Shares[1], 0.05f));
+	}
+	else if (Num == 1) Out[0] = At(Shares[0]);
 }
 
 FLinearColor FOTGCourseTurf::TurfLookTint(const FString& Kind) const
@@ -614,6 +663,10 @@ TMap<FString, FOTGTurfLook> FOTGCourseTurf::SavedTurfLooks() const
 		const TArray<TSharedPtr<FJsonValue>>* M = nullptr;
 		if (L->TryGetArrayField(TEXT("mix"), M))
 			for (const TSharedPtr<FJsonValue>& X : *M) if (X.IsValid() && !X->AsString().IsEmpty() && T.Mix.Num() < 2) T.Mix.AddUnique(X->AsString());
+		// (their shares, in percent: "share", by "mix"'s order)
+		const TArray<TSharedPtr<FJsonValue>>* Sh = nullptr;
+		if (L->TryGetArrayField(TEXT("share"), Sh))
+			for (const TSharedPtr<FJsonValue>& X : *Sh) if (X.IsValid()) T.Share.Add(float(X->AsNumber()) / 100.f);
 		Out.Add(S, T);
 	}
 	return Out;
@@ -638,6 +691,12 @@ bool FOTGCourseTurf::SaveTurfLooks(FString* Where) const
 			TArray<TSharedPtr<FJsonValue>> M;
 			for (const FString& X : P.Value.Mix) M.Add(MakeShared<FJsonValueString>(X));
 			L->SetArrayField(TEXT("mix"), M);
+			if (P.Value.Share.Num())
+			{
+				TArray<TSharedPtr<FJsonValue>> Sh;
+				for (float X : P.Value.Share) Sh.Add(MakeShared<FJsonValueNumber>(FMath::RoundToInt(X * 100.f)));
+				L->SetArrayField(TEXT("share"), Sh);
+			}
 		}
 		O->SetObjectField(P.Key, L);
 	}
