@@ -101,6 +101,9 @@ namespace otg
 		// Each frame: cells added round the camera, far ones dropped (a few at a time)
 		void Update(const FVector& Camera);
 		int32 Instances() const { return Count; }
+		// Every cell round the camera grown and drawn (none still to start, placing or waiting to be
+		// added): the loading screen waits for it
+		bool Settled() const { return !bWanting && (!InFlight.IsValid() || InFlight->GetValue() == 0) && (!Done.IsValid() || Done->IsEmpty()); }
 		// (no worker still placing: before the course goes)
 		void Wait() const { while (InFlight.IsValid() && InFlight->GetValue() > 0) FPlatformProcess::Sleep(0.002f); }
 
@@ -167,5 +170,6 @@ namespace otg
 		TSharedPtr<TQueue<TPair<FCellKey, FPlaced>, EQueueMode::Mpsc>> Done;
 		TSharedPtr<FThreadSafeCounter> InFlight;
 		int32 Count = 0;
+		bool bWanting = true;   // (the last Update found near cells not there yet)
 	};
 }

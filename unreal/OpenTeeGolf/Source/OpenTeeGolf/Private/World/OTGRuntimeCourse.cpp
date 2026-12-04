@@ -198,6 +198,11 @@ void AOTGRuntimeCourse::Tick(float Dt)
 	if (PC && PC->PlayerCameraManager) Turf.Grass->Update(PC->PlayerCameraManager->GetCameraLocation());
 }
 
+bool AOTGRuntimeCourse::GrassSettled() const
+{
+	return Steps.Num() == 0 && (!Turf.Grass.IsValid() || Turf.Grass->Settled());
+}
+
 void AOTGRuntimeCourse::EndPlay(const EEndPlayReason::Type Reason)
 {
 	if (Turf.Grass.IsValid()) Turf.Grass->Wait();

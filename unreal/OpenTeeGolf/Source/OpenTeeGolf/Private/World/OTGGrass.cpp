@@ -439,6 +439,7 @@ void otg::FGrass::Update(const FVector& Camera)
 	}
 	// near cells not there yet: placed on worker threads, nearest first
 	int32 Started = 0;
+	bWanting = false;
 	for (int32 KindI : KindIndex)
 	{
 		const FGrassKind& K = KindList[KindI]; const double Cell = CellFor(K);
@@ -455,6 +456,7 @@ void otg::FGrass::Update(const FVector& Camera)
 				if (Mid.X < -Cell * 100 || Mid.Y < -Cell * 100 || Mid.X > Land + Cell * 100 || Mid.Y > Land + Cell * 100) continue;
 				if (!Cells.Contains(FCellKey{ KindI, CX0 + dx, CY0 + dy })) Want.Add(FIntPoint(CX0 + dx, CY0 + dy));
 			}
+		if (Want.Num()) bWanting = true;
 		Want.Sort([&](const FIntPoint& A, const FIntPoint& B) { return FVector2D(A - FIntPoint(CX0, CY0)).SizeSquared() < FVector2D(B - FIntPoint(CX0, CY0)).SizeSquared(); });
 		for (const FIntPoint& P : Want)
 		{

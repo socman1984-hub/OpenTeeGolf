@@ -85,6 +85,7 @@ public:
 	TArray<FString> GrassPlants() const { return Turf.GrassPlants(); }
 	float GrassHeightCm(const FString& Kind) const { return Turf.GrassHeightCm(Kind); }
 	int32 GrassInstances() const { return Turf.GrassInstances(); }
+	bool GrassSettled() const;   // (every grass cell round the camera grown: the loading screen waits for it)
 	TArray<otg::FGrassKind> SavedGrassKinds() const;   // (as saved for the course, or the game's own)
 	// The fairways' and greens' colour ("fairway", "green"): as it is now, changed (seen at once),
 	// saved, as saved

@@ -653,11 +653,26 @@ void AOTGRound::StartHole(int32 Index)
 		HudView.Banner(TEXT("Driving range"), otg::units::Metric() ? TEXT("Targets at 46, 91, 137, 183 and 229 metres (50 to 250 yards)") : TEXT("Targets at 50, 100, 150, 200 and 250 yards"), 3.f);
 		RangeMode.UpdateRange();
 	}
-	else HudView.Banner(H.Name.IsEmpty() ? FString::Printf(TEXT("Hole %d"), H.Number) : FString::Printf(TEXT("Hole %d  ·  %s"), H.Number, *H.Name), FString::Printf(TEXT("Par %d  ·  %s%s"), H.Par, *HoleLen(LenM),
-		Turns.Game->Single() ? TEXT("") : Online.bTogether ? TEXT("  ·  everyone plays at once") : *FString::Printf(TEXT("  ·  %s to play"), *Turns.Game->SideLabel(Turns.SideIdx))), 3.f);
+	else
+	{
+		HoleBannerTitle = H.Name.IsEmpty() ? FString::Printf(TEXT("Hole %d"), H.Number) : FString::Printf(TEXT("Hole %d  ·  %s"), H.Number, *H.Name);
+		HoleBannerSub = FString::Printf(TEXT("Par %d  ·  %s%s"), H.Par, *HoleLen(LenM),
+			Turns.Game->Single() ? TEXT("") : Online.bTogether ? TEXT("  ·  everyone plays at once") : *FString::Printf(TEXT("  ·  %s to play"), *Turns.Game->SideLabel(Turns.SideIdx)));
+		HudView.Banner(HoleBannerTitle, HoleBannerSub, 3.f);
+	}
 	HudView.UpdateHudInfo();
 	TellLaunchMonitor(true);
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d, par %d, %s"), H.Number, H.Par, *HoleLen(LenM));
+}
+
+void AOTGRound::Reveal()
+{
+	if (!bHeld) return;
+	bHeld = false;
+	// (the top view from its start, and the hole's banner, now that they can be seen)
+	if (Phase == EPhase::Ready && !Camera.bFreeView) Camera.OverviewView();
+	if (!HoleBannerTitle.IsEmpty()) HudView.Banner(HoleBannerTitle, HoleBannerSub, 3.f);
+	UE_LOG(LogOTGRound, Display, TEXT("Round shown"));
 }
 
 void AOTGRound::ResetAim(bool bToPin)
@@ -762,7 +777,7 @@ void AOTGRound::Tick(float Dt)
 	}
 	Super::Tick(Dt);
 	if (!Data) return;
-	RoundTime += Dt;
+	if (!bHeld) RoundTime += Dt;   // (the test commands' clock: from when the round is shown)
 	HudView.UpdatePinTag();
 	HudView.UpdateBallTag();
 	HudView.FollowViewForWind();
@@ -957,7 +972,7 @@ void AOTGRound::Tick(float Dt)
 		}
 		else if (!bScorecardAuto && PhaseTimer <= 0) NextHole();
 	}
-	if (Camera.OverviewLeft > 0)
+	if (Camera.OverviewLeft > 0 && !bHeld)
 	{
 		Camera.OverviewLeft -= Dt;
 		if (Camera.OverviewLeft <= 0 && Phase == EPhase::Ready) Camera.AddressView(false);

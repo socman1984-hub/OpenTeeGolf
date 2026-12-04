@@ -19,11 +19,33 @@
 #include "UI/Menus/SOTGMainMenu.h"
 #include "UnrealClient.h"
 #include "App/OTGKeys.h"
+#include "ContentStreaming.h"
+#include "Containers/Ticker.h"
+#include "PipelineStateCache.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGGame, Log, All);
 
 namespace
 {
+	// How long the loading screen waits, after the course is built, for what the first view shows
+	constexpr double MaxWaitS = 25.0;
+
+	// Everything the first view needs loaded: the grass round the camera, the textures wanted at full
+	// sharpness, the shaders still compiling (an unpackaged game) and the draw states being prepared
+	bool Ready(const AOTGRuntimeCourse* Course)
+	{
+		if (Course && !Course->GrassSettled()) return false;
+		if (IStreamingManager::Get().GetNumWantingResources() > 0) return false;
+#if WITH_EDITOR
+		if (GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0) return false;
+#endif
+		if (PipelineStateCache::NumActivePrecacheRequests() > 0) return false;
+		return true;
+	}
+
 	TWeakPtr<SOTGMainMenu> TheMenu;
 	FAutoConsoleCommand MenuStartCmd(TEXT("OTG.Menu.Start"), TEXT("Start the round set up in the menu (the Start button)"),
 		FConsoleCommandDelegate::CreateLambda([]() { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin()) M->Start(); }));
@@ -87,11 +109,37 @@ void AOTGGameMode::StartPlay()
 		if (GEngine && GEngine->GameViewport) GEngine->GameViewport->AddViewportWidgetContent(Screen, 20);
 		TWeakObjectPtr<AOTGGameMode> Self(this);
 		TWeakObjectPtr<UOTGCourseData> C(Course);
-		Built->BuildInSteps(Course, [Screen](float F, const FString& What) { Screen->Set(F, What); }, [Self, C, Setup, Screen]() {
-			if (GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(Screen);
-			if (!Self.IsValid() || !C.IsValid()) return;
+		TWeakObjectPtr<AOTGRuntimeCourse> BuiltW(Built);
+		Built->BuildInSteps(Course, [Screen](float F, const FString& What) { Screen->Set(F, What); }, [Self, C, Setup, Screen, BuiltW]() {
+			auto Off = [Screen]() { if (GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(Screen); };
+			if (!Self.IsValid() || !C.IsValid()) { Off(); return; }
+			// The round set up behind the screen, its camera on the first hole's top view, standing still;
+			// the screen stays until what that view shows has loaded - the grass round it, the textures,
+			// the shaders - then the top view starts
 			AOTGRound* Round = Self->GetWorld()->SpawnActor<AOTGRound>();
+			Round->Hold();
 			Round->Setup(C.Get(), Setup);
+			Screen->Set(1.f, TEXT("Growing the grass and loading the scenery"));
+			TWeakObjectPtr<AOTGRound> RoundW(Round);
+			const double Began = FPlatformTime::Seconds();
+			TSharedRef<double> SettledSince = MakeShared<double>(-1.0);
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Off, RoundW, BuiltW, Began, SettledSince](float) {
+				if (!RoundW.IsValid()) { Off(); return false; }
+				const double Now = FPlatformTime::Seconds();
+				const bool bReady = Ready(BuiltW.Get());
+				if (!bReady) *SettledSince = -1.0;
+				else if (*SettledSince < 0) *SettledSince = Now;
+				// (settled for half a second - the last cells and textures drawn a few frames - or, whatever
+				// is still loading, at most MaxWaitS: never stuck here)
+				if ((*SettledSince >= 0 && Now - *SettledSince > 0.5) || Now - Began > MaxWaitS)
+				{
+					UE_LOG(LogOTGGame, Display, TEXT("Course shown %.1f s after it was built%s"), Now - Began, bReady ? TEXT("") : TEXT(" (still loading: waited long enough)"));
+					Off();
+					RoundW->Reveal();
+					return false;
+				}
+				return true;
+			}));
 		});
 		return;
 	}
@@ -146,7 +194,7 @@ void AOTGPlayerController::SetupInputComponent()
 	// fly the camera: the round's keys wait, but for the few that work there too)
 	auto Bind = [this](const FKey& Key, TFunction<void(AOTGRound*)> Fn, bool bInFreeView = false) {
 		FInputKeyBinding B(FInputChord(Key), IE_Pressed);
-		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, Fn, bInFreeView]() { if (AOTGRound* R = Round(); R && (bInFreeView || !R->IsFreeView())) Fn(R); });
+		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, Fn, bInFreeView]() { if (AOTGRound* R = Round(); R && !R->IsHeld() && (bInFreeView || !R->IsFreeView())) Fn(R); });
 		InputComponent->KeyBindings.Add(B);
 	};
 	auto Action = [&](const TCHAR* Id, TFunction<void(AOTGRound*)> Fn) {
@@ -189,6 +237,7 @@ void AOTGPlayerController::SetupInputComponent()
 void AOTGPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
+	if (AOTGRound* R = Round(); R && R->IsHeld()) return;   // (behind the loading screen)
 	// the free view: fly with the keys, look with the mouse (right button held)
 	if (AOTGRound* R = Round(); R && R->IsFreeView())
 	{

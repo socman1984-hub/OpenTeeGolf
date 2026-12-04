@@ -72,6 +72,11 @@ public:
 	// The slope grid on the green (the G key): on unless turned off
 	void ToggleSlopeGrid() { SlopeGrid.ToggleSlopeGrid(); }
 	bool IsFreeView() const { return Camera.bFreeView; }
+	// Behind the loading screen: set up and looking at the first hole's top view (so the grass, trees and
+	// textures there load), but standing still - no clock, no keys - until Reveal starts the top view
+	void Hold() { bHeld = true; }
+	void Reveal();
+	bool IsHeld() const { return bHeld; }
 	void FreeFly(float Dt, const FVector& Move, const FVector2D& Look, bool bFast) { Camera.FreeFly(Dt, Move, Look, bFast); }
 	void FreeLookAt(const FVector& Target, double Dist, double Height, double YawDeg) { Camera.FreeLookAt(Target, Dist, Height, YawDeg); }   // (testing)
 	FVector PinWorld() const;
@@ -314,6 +319,8 @@ private:
 	bool bScorecard = false, bScorecardAuto = false;
 	FString ReliefNote;
 	double RoundTime = 0;
+	bool bHeld = false;
+	FString HoleBannerTitle, HoleBannerSub;   // (the hole's banner, shown again on Reveal)
 	TArray<TPair<double, FString>> ExecAt;
 
 	// the driving range (FOTGRoundRangeMode)
