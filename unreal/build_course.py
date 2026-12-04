@@ -796,8 +796,10 @@ def build_ground(land):
 
         def read_c(T, o):
             # (a grass mixed in keeps half its own colour's difference from the main grass's: else, coloured
-            # to the course's green the same as it, a mix shows only in the blades - nothing from a few metres)
-            own = "" if T == "Tex" else "{o} *= sqrt(m_{T} / m_Tex);\n"
+            # to the course's green the same as it, a mix shows only in the blades - nothing from a few metres).
+            # Softened and capped: a yellow grass has next to no blue, and the plain ratio over it blew a
+            # mixed-in grass's blue up several times - cyan patches)
+            own = "" if T == "Tex" else "{o} *= clamp(sqrt((m_{T} + 0.03) / (m_Tex + 0.03)), 0.65, 1.5);\n"
             return ("float3 m_{T} = max({T}.SampleLevel(S, float2(0.5, 0.5), 15).rgb, 0.002);\n"
                     "float3 a_{T} = {T}.SampleGrad(S, UV + oa, dx, dy).rgb, b_{T} = {T}.SampleGrad(S, UV + ob, dx, dy).rgb;\n"
                     "@T {o} = lerp(a_{T}, b_{T}, smoothstep(0.2, 0.8, kf - 0.1 * dot(a_{T} - b_{T}, 1))) / m_{T};\n"
