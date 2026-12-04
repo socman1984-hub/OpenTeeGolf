@@ -584,11 +584,15 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPinned()
 	];
 	V->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
 	[
-		SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Soft).Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("Across the ground from %.1f m up - drag to move, wheel to go higher. Corner: close up."), TurfTiles)); })
+		SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Soft).Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("From %.1f m up - drag to move, wheel for higher"), TurfTiles)); })
 	];
 	V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
 	[
-		SNew(STextBlock).Font(Font(11, "Bold")).ColorAndOpacity(Gold).AutoWrapText(true).Text_Lambda([Shown]() { return FText::FromString(Shown().Caption); })
+		// (a fixed height, three lines: what it says changes as the mouse moves, and the list under it mustn't jump)
+		SNew(SBox).HeightOverride(50).Clipping(EWidgetClipping::ClipToBounds)
+		[
+			SNew(STextBlock).Font(Font(11, "Bold")).ColorAndOpacity(Gold).AutoWrapText(true).Text_Lambda([Shown]() { return FText::FromString(Shown().Caption); })
+		]
 	];
 	// how much of each: the grasses mixed into the surface last opened, a slider each (the main grass has
 	// what's left: together always 100%)

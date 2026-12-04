@@ -773,6 +773,12 @@ def build_ground(land):
                 "float kl = kn * 8, kf = frac(kl), ki = floor(kl);\n"
                 "float2 oa = sin(float2(3, 7) * ki), ob = sin(float2(3, 7) * (ki + 1));\n"
                 "float bl = smoothstep(0.2, 0.8, kf);\n"
+                # (the second, larger repeat read the same way, on its own field: read plain, its 6.75 m grid
+                # showed further off, where it's most of what's seen)
+                + noise("kn2", "U2 * 0.35 + float2(7.7, 3.3)") +
+                "float kl2 = kn2 * 8, ki2 = floor(kl2);\n"
+                "float2 oa2 = sin(float2(5, 2) * ki2), ob2 = sin(float2(5, 2) * (ki2 + 1));\n"
+                "float bl2 = smoothstep(0.2, 0.8, frac(kl2));\n"
                 "float mb = 0, mc = 0;\n"
                 "if (M2 < 1.5 || M3 < 1.5) {\n"
                 + noise("n1a", "UV * 0.12 + float2(17.3, 5.1)") + noise("n1b", "UV * 0.45 + float2(3.7, 41.9)")
@@ -795,19 +801,23 @@ def build_ground(land):
             return ("float3 m_{T} = max({T}.SampleLevel(S, float2(0.5, 0.5), 15).rgb, 0.002);\n"
                     "float3 a_{T} = {T}.SampleGrad(S, UV + oa, dx, dy).rgb, b_{T} = {T}.SampleGrad(S, UV + ob, dx, dy).rgb;\n"
                     "@T {o} = lerp(a_{T}, b_{T}, smoothstep(0.2, 0.8, kf - 0.1 * dot(a_{T} - b_{T}, 1))) / m_{T};\n"
-                    "{o} *= lerp(1, {T}.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rgb / m_{T}, Two);\n" + own).format(T=T, o=o)
+                    "if (Two > 0.01) {o} *= lerp(1, lerp({T}.SampleGrad(S, U2 + oa2, dx / 2.7, dy / 2.7).rgb, {T}.SampleGrad(S, U2 + ob2, dx / 2.7, dy / 2.7).rgb, bl2) / m_{T}, Two);\n" + own).format(T=T, o=o)
 
         def read_n(T, o):
             return ("@T {o} = lerp(lerp({T}.SampleGrad(S, UV + oa, dx, dy).rg, {T}.SampleGrad(S, UV + ob, dx, dy).rg, bl) * 2 - 1,\n"
-                    "  {T}.SampleGrad(S, U2, dx / 2.7, dy / 2.7).rg * 2 - 1, Two * 0.9);\n").format(T=T, o=o)
+                    "  lerp({T}.SampleGrad(S, U2 + oa2, dx / 2.7, dy / 2.7).rg, {T}.SampleGrad(S, U2 + ob2, dx / 2.7, dy / 2.7).rg, bl2) * 2 - 1, Two * 0.9);\n").format(T=T, o=o)
 
         def read_r(T, o):
             return "@T {o} = lerp({T}.SampleGrad(S, UV + oa, dx, dy).g, {T}.SampleGrad(S, UV + ob, dx, dy).g, bl);\n".format(T=T, o=o)
 
-        code_c = head + mixed(read_c, "float3") + "return r * W;"
+        # (and over it all, the turf a little lighter and darker in broad soft patches, 10 to 40 m - as real
+        # turf is, watered and worn unevenly: nothing repeats at any distance)
+        broad = (noise("v1", "UV * 0.06 + float2(41.3, 9.7)") + noise("v2", "UV * 0.25 + float2(13.1, 77.9)") +
+                 "r *= lerp(0.9, 1.1, v1 * 0.65 + v2 * 0.35);\n")
+        code_c = head + mixed(read_c, "float3") + broad + "return r * W;"
         # (the course editor's preview of a mix, M_TurfMixPreview: the same reads, flat on a picture)
         global _TURF_PREVIEW_CODE
-        _TURF_PREVIEW_CODE = ("float W = 1, Two = 0;\n" + head + mixed(read_c, "float3") + "return r * m_Tex;").replace(
+        _TURF_PREVIEW_CODE = ("float W = 1, Two = 0;\n" + head + mixed(read_c, "float3") + broad + "return r * m_Tex;").replace(
             "GetMaterialSharedSampler(TexSampler, View.MaterialTextureBilinearWrapedSampler)", "TexSampler")
         code_n = head + mixed(read_n, "float2") + "return float3(r, sqrt(saturate(1 - dot(r, r)))) * W;"
         code_r = head + mixed(read_r, "float") + "return lerp(0.68, 0.95, r) * W;"
