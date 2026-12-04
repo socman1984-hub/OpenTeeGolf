@@ -4,6 +4,19 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.39.0 - 4 December 2026
+- Mix your own turf: in the course editor's new Grass tab, pick the grass for the tee boxes, fairways, greens, rough and tall grass from pictures of every grass the game has, then tick Mix in under up to two more to blend them in, in natural patches about 20 m across. Sliders set how much of each, and a preview above the list shows the ground as you'd see it in a round, with the mix in its patches (drag to move, mouse wheel to look from higher or lower).
+- 28 new grasses to choose from, 45 in all.
+- The grass on the ground no longer shows a repeating pattern, near or far, and has soft lighter and darker patches like real turf.
+- Out of bounds or in the water, you choose: replay from where you hit, or take a drop. Out of bounds, the drop is near where the ball went out; in the water, where it went in. Both cost one stroke. (Not in online games.)
+- Settings > Green speed: play each course's own green speed, or set one from 7 to 13 for every course.
+- Every pond now has the new water, with calm ripples and a smooth edge where it meets the bank. The sea stays calmer as it reaches the shore.
+- A tee that a map puts in a pond or creek moves to the nearest dry ground.
+- The loading screen stays up until the first view has fully loaded, so the hole no longer appears with blurry textures or missing grass, and it shows a golf fact while you wait.
+- Course editor: Save now puts your changes in the game straight away, only the parts you changed, and choosing no mowing stripes now turns them off.
+- Courses keep tees and bunkers that sit just outside the course's mapped boundary when its holes use them (Pebble Beach's holes 1, 7 and 17 had lost their tees), and car parks show up on more courses.
+- The flight camera follows the ball more smoothly, and the shot data settings open with I.
+
 ## 0.38.0 - 30 November 2026
 - Stuck in the bushes? Press U for an unplayable lie: one stroke, and the ball is dropped within two club lengths, no nearer the hole, on clear ground away from the bushes. If there's nowhere clear that close, it goes back along the line from the hole, or failing that to where you played the last shot from. (Not in online games yet.)
 - A ball sitting in or against a bush can always be hit out: the bush it's in no longer soaks up the shot.
