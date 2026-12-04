@@ -516,8 +516,61 @@ UTexture* FOTGCourseTurf::TurfOwnPreview(const FString& Slot, FString* Folder)
 	return T;
 }
 
-// The Fab grass surfaces the game has (Content/Fab/Megascans/Surfaces/<folder>, with their 2K or 4K maps), named
-// from their folders: "Grass_Cut_ogiqw0" is "Grass cut", a second of a name "Grass cut 2"
+// The Fab grass surfaces the game has (Content/Fab/Megascans/Surfaces/<folder>, with their 2K or 4K maps), named for
+// how each looks (picked from their colour maps); one not named here from its folder: "Grass_Cut_ogiqw0" is
+// "Grass cut", a second of a name "Grass cut 2"
+static const TMap<FString, FString>& TurfTextureNames()
+{
+	static const TMap<FString, FString> N = {
+		{ TEXT("Artificial_Turf_pgbfwes0"), TEXT("Artificial turf") },
+		{ TEXT("Cut_Grass_sfenffsa"), TEXT("Mown, dark olive") },
+		{ TEXT("Grass_Cut_ogiqB0"), TEXT("Mown, pale and smooth") },
+		{ TEXT("Grass_Cut_ogiqE0"), TEXT("Mown, pale with dark flecks") },
+		{ TEXT("Grass_Cut_ogiqi0"), TEXT("Mown, olive with clippings") },
+		{ TEXT("Grass_Cut_ogiqo0"), TEXT("Mown, pale with fallen leaves") },
+		{ TEXT("Grass_Cut_ogiqr20"), TEXT("Mown, even olive") },
+		{ TEXT("Grass_Cut_ogiqw0"), TEXT("Mown, pale lime") },
+		{ TEXT("Grass_Cut_ogiqz0"), TEXT("Mown, palest lime") },
+		{ TEXT("Grass_Cut_pftoA0"), TEXT("Mown, green with broad blades") },
+		{ TEXT("Grass_Cut_pftoc0"), TEXT("Mown, green with worn spots") },
+		{ TEXT("Grass_Cut_pftoe0"), TEXT("Mown, green with a bare patch") },
+		{ TEXT("Grass_Cut_pftoh0"), TEXT("Mown, green with straw") },
+		{ TEXT("Grass_Cut_pftoj0"), TEXT("Mown, green with sandy spots") },
+		{ TEXT("Grass_Cut_pftom0"), TEXT("Mown, green and scuffed") },
+		{ TEXT("Grass_Cut_pftoo0"), TEXT("Mown, even green") },
+		{ TEXT("Grass_Cut_pftor0"), TEXT("Mown, bright green") },
+		{ TEXT("Grass_Cut_pftov0"), TEXT("Mown, green and straw mix") },
+		{ TEXT("Grass_Cut_pftox0"), TEXT("Mown, green with dark spots") },
+		{ TEXT("Grass_Cut_pjvqk0"), TEXT("Mown, dark lush green") },
+		{ TEXT("Grass_Cut_pjvtA20"), TEXT("Mown, dry and tan") },
+		{ TEXT("Grass_Cut_pjvxx0"), TEXT("Mown, deep green") },
+		{ TEXT("Grass_Cut_pjxmF0"), TEXT("Mown, light green with clippings") },
+		{ TEXT("Grass_Cut_pjxmK0"), TEXT("Mown, dry khaki") },
+		{ TEXT("Grass_Cut_pjxmz0"), TEXT("Mown, light even green") },
+		{ TEXT("Grass_Cut_pkhg40"), TEXT("Mown, khaki with green tufts") },
+		{ TEXT("Grass_Cut_pkhgf0"), TEXT("Mown, green with yellow leaves") },
+		{ TEXT("Grass_Cut_qhCjU0"), TEXT("Dormant brown") },
+		{ TEXT("Grass_pe1jvwp0"), TEXT("Grass and clover") },
+		{ TEXT("Lawn_Grass_tkynejer"), TEXT("Lawn with thatch") },
+		{ TEXT("Uncut_Grass_ngspM0"), TEXT("Long, muddy and stony") },
+		{ TEXT("Uncut_Grass_oiloS0"), TEXT("Long, lime") },
+		{ TEXT("Uncut_Grass_oilpq0"), TEXT("Long, green tufts") },
+		{ TEXT("Uncut_Grass_oilpt0"), TEXT("Long, bright green") },
+		{ TEXT("Uncut_Grass_oilpt20"), TEXT("Long, even green") },
+		{ TEXT("Uncut_Grass_pftpn0"), TEXT("Long, olive") },
+		{ TEXT("Uncut_Grass_pjvsF0"), TEXT("Sparse and dry") },
+		{ TEXT("Uncut_Grass_pjwiz0"), TEXT("Long, dark with straw") },
+		{ TEXT("Wild_Grass_oilo30"), TEXT("Wild, lime") },
+		{ TEXT("Wild_Grass_oiloL0"), TEXT("Wild, thick blades") },
+		{ TEXT("Wild_Grass_oilpd0"), TEXT("Wild, bright green") },
+		{ TEXT("Wild_Grass_pjwgW0"), TEXT("Weeds and seed heads") },
+		{ TEXT("Wild_Grass_rm5kpfp0"), TEXT("Clover and ivy") },
+		{ TEXT("Wild_Grass_sfknaeoa"), TEXT("Wild, dark and scrubby") },
+		{ TEXT("Wild_Grass_sg3jahsk"), TEXT("Wild, dark meadow") },
+	};
+	return N;
+}
+
 TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 {
 	TMap<FString, int32> Maps;
@@ -537,6 +590,7 @@ TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 	TMap<FString, int32> Seen;
 	for (const FString& F : Folders)
 	{
+		if (const FString* Named = TurfTextureNames().Find(F)) { Out.Add(TPair<FString, FString>(F, *Named)); continue; }
 		FString L = F;
 		int32 Us;
 		if (L.FindLastChar(TEXT('_'), Us)) L = L.Left(Us);
@@ -545,6 +599,8 @@ TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 		const int32 n = ++Seen.FindOrAdd(L);
 		Out.Add(TPair<FString, FString>(F, n > 1 ? FString::Printf(TEXT("%s %d"), *L, n) : L));
 	}
+	// (in the order of their names: the mown ones together, the long ones, the wild ones)
+	Out.StableSort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B) { return A.Value < B.Value; });
 	return Out;
 }
 
