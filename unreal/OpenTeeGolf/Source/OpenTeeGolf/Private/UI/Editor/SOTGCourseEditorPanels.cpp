@@ -70,9 +70,15 @@ void SOTGCourseEditor::Rebuild()
 	}
 	if (!bPicked)
 		Add(Note(TEXT("Click something on the map to pick it: a shape, a tree, a building. Shift-drag a box round found trees. The mouse wheel zooms; drag (or right-drag) moves the map.")));
+	// (built again after every click: the same tab stays scrolled where it was, not back at its top)
+	const float Was = SideScroll.IsValid() && SideScrollTab == Tab ? SideScroll->GetScrollOffset() : 0.f;
+	TSharedRef<SScrollBox> Scroll = SNew(SScrollBox) + SScrollBox::Slot()[V];
+	Scroll->SetScrollOffset(Was);
+	SideScroll = Scroll;
+	SideScrollTab = Tab;
 	Side->SetContent(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[Box(Tabs, FMargin(8, 8, 4, 4), Solid)]
-		+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[V]]);
+		+ SVerticalBox::Slot().FillHeight(1)[Scroll]);
 }
 
 TSharedRef<SWidget> SOTGCourseEditor::TopBar()
@@ -180,56 +186,154 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 				// to a tile was only its colour)
 				B->SetUVRegion(FBox2f(FVector2f(0.35f, 0.35f), FVector2f(0.63f, 0.63f)));
 				TurfBrushes.Add(K.Key, B);
+				// (and big: about 1.5 m of it, 300 px across - the blades and how it repeats)
+				TSharedPtr<FSlateBrush> Big = MakeShared<FSlateBrush>(*B);
+				Big->ImageSize = FVector2D(300, 300);
+				Big->SetUVRegion(FBox2f(FVector2f(0.2f, 0.2f), FVector2f(0.8f, 0.8f)));
+				TurfBigBrushes.Add(K.Key, Big);
 			}
-	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("The grass on the ground for each surface: click a picture. It's kept at once and shows the next time you open the course. The pictures are a close-up of each grass's pattern; the game colours it to the course's own greens. The game's own: its usual grass for that surface."))];
+	// (each surface's own grass: the picture the game draws when none is picked)
+	auto Brush = [](UTexture* T) {
+		TSharedPtr<FSlateBrush> B = MakeShared<FSlateBrush>();
+		B->SetResourceObject(T);
+		B->ImageSize = FVector2D(70, 70);
+		B->SetUVRegion(FBox2f(FVector2f(0.35f, 0.35f), FVector2f(0.63f, 0.63f)));
+		return B;
+	};
 	struct FRow { const TCHAR* Slot; const TCHAR* Label; };
 	const FRow Rows[] = { { TEXT("tee"), TEXT("Tee boxes") }, { TEXT("fairway"), TEXT("Fairways") }, { TEXT("green"), TEXT("Greens") }, { TEXT("rough"), TEXT("Rough") }, { TEXT("native"), TEXT("Tall grass (deep rough)") } };
+	if (!TurfOwnBrushes.Num())
+		for (const FRow& R : Rows)
+		{
+			FString Folder;
+			if (UTexture* T = FOTGCourseTurf::TurfOwnPreview(R.Slot, &Folder))
+			{
+				TurfTex.Emplace(T);
+				TurfOwnBrushes.Add(R.Slot, Brush(T));
+				TSharedPtr<FSlateBrush> Big = Brush(T);
+				Big->ImageSize = FVector2D(300, 300);
+				Big->SetUVRegion(FBox2f(FVector2f(0.2f, 0.2f), FVector2f(0.8f, 0.8f)));
+				TurfBigBrushes.Add(FString(TEXT("own:")) + R.Slot, Big);
+			}
+			TurfOwnFolder.Add(R.Slot, Folder);
+		}
+	auto NameOf = [Kinds](const FString& Key) { for (const TPair<FString, FString>& K : Kinds) if (K.Key == Key) return K.Value; return Key; };
+	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("The grass on the ground for each surface: open one, then click a picture. It's kept at once and shows the next time you open the course. The pictures are a close-up of each grass's pattern; the game colours it to the course's own greens. The game's own: the grass the game uses for that surface when you pick none."))];
 	for (const FRow& R : Rows)
 	{
 		const FString Slot = R.Slot;
 		FString Now;
 		const TSharedPtr<FJsonObject>* L = nullptr;
 		if (TurfJson->TryGetObjectField(Slot, L) && L && L->IsValid()) (*L)->TryGetStringField(TEXT("texture"), Now);
+		const FString OwnFolder = TurfOwnFolder.FindRef(Slot);
+		// (what the game's own is: one of the grasses, or the game's own rough)
+		const FString OwnName = !OwnFolder.IsEmpty() ? NameOf(OwnFolder) : FString(TEXT("Rough grass"));
+		const FString NowName = Now.IsEmpty() ? FString::Printf(TEXT("The game's own (%s)"), *OwnName) : NameOf(Now);
+		// the surface's header: open or close it, with what's picked - so it reads closed
+		const bool bOpen = TurfOpen.Contains(Slot);
+		V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)
+		[
+			SNew(SButton).ButtonColorAndOpacity(FLinearColor(0.16f, 0.2f, 0.17f, 1.f)).ContentPadding(FMargin(8, 5))
+			.OnClicked_Lambda([this, Slot, bOpen]() { if (bOpen) TurfOpen.Remove(Slot); else TurfOpen.Add(Slot); Changed(); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+				[
+					SNew(SBox).WidthOverride(36).HeightOverride(36)
+					[
+						TurfBrushes.Contains(Now) || (Now.IsEmpty() && TurfOwnBrushes.Contains(Slot))
+							? StaticCastSharedRef<SWidget>(SNew(SImage).Image((Now.IsEmpty() ? TurfOwnBrushes.FindRef(Slot) : TurfBrushes.FindRef(Now)).Get()))
+							: StaticCastSharedRef<SWidget>(SNullWidget::NullWidget)
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Text(R.Label, 14, Ink, "Bold")]
+					+ SVerticalBox::Slot().AutoHeight()[Text(NowName, 11, Gold)]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(bOpen ? TEXT("Close") : TEXT("Change"), 12, Soft)]
+			]
+		];
+		if (!bOpen) continue;
+		// the big picture: the grass the mouse is over, else the one in use
+		{
+			auto Shown = [this, Slot, Now]() { return TurfHoverSlot == Slot ? TurfHoverKey : Now; };
+			auto Named = [Shown, NameOf, OwnName]() { const FString K = Shown(); return K.IsEmpty() ? FString::Printf(TEXT("The game's own (%s)"), *OwnName) : NameOf(K); };
+			V->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 2)
+			[
+				SNew(SBox).WidthOverride(300).HeightOverride(300)
+				[
+					SNew(SImage).Image_Lambda([this, Shown, Slot]() -> const FSlateBrush* {
+						const FString K = Shown();
+						const TSharedPtr<FSlateBrush> B = TurfBigBrushes.FindRef(K.IsEmpty() ? FString(TEXT("own:")) + Slot : K);
+						return B.IsValid() ? B.Get() : FCoreStyle::Get().GetBrush("WhiteBrush");
+					})
+				]
+			];
+			V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft)
+				.Text_Lambda([this, Slot, Named]() { return FText::FromString((TurfHoverSlot == Slot ? TEXT("Looking at: ") : TEXT("In use: ")) + Named() + TEXT("  -  about 1.5 m of it")); })
+			];
+		}
 		TSharedRef<SWrapBox> Tiles = SNew(SWrapBox).UseAllottedSize(true);
-		auto Tile = [&](const FString& Key, const FString& Name, TSharedPtr<FSlateBrush> Brush) {
+		auto Tile = [&](const FString& Key, const FString& Name, TSharedPtr<FSlateBrush> TileBrush) {
 			const bool bOn = Key == Now;
 			Tiles->AddSlot().Padding(0, 0, 6, 6)
 			[
-				SNew(SButton).ButtonColorAndOpacity(bOn ? Gold : FLinearColor(0.2f, 0.24f, 0.22f, 1.f)).ContentPadding(FMargin(3))
-				.ToolTipText(FText::FromString(Name))
-				.OnClicked_Lambda([this, Slot, Key, File]() {
-					TSharedPtr<FJsonObject> O;
-					const TSharedPtr<FJsonObject>* Lp = nullptr;
-					if (TurfJson->TryGetObjectField(Slot, Lp) && Lp && Lp->IsValid()) O = *Lp; else { O = MakeShared<FJsonObject>(); TurfJson->SetObjectField(Slot, O); }
-					if (Key.IsEmpty()) O->RemoveField(TEXT("texture")); else O->SetStringField(TEXT("texture"), Key);
-					if (!O->Values.Num()) TurfJson->RemoveField(Slot);
-					FString Text;
-					FJsonSerializer::Serialize(TurfJson.ToSharedRef(), TJsonWriterFactory<>::Create(&Text));
-					TurfSaved = FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ? TEXT("Kept: it shows the next time you open the course.") : TEXT("Couldn't save the grass (the course's folder isn't writable).");
-					Changed();
-					return FReply::Handled();
-				})
+				// (the one in use: a thick gold frame round it, its name gold and IN USE over the picture)
+				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).Padding(bOn ? 3 : 0)
+				.BorderBackgroundColor(bOn ? FLinearColor(1.f, 0.78f, 0.15f, 1.f) : FLinearColor::Transparent)
 				[
-					SNew(SBox).WidthOverride(76)
+					SNew(SButton).ButtonColorAndOpacity(bOn ? FLinearColor(0.32f, 0.27f, 0.1f, 1.f) : FLinearColor(0.2f, 0.24f, 0.22f, 1.f)).ContentPadding(FMargin(3))
+					.ToolTipText(FText::FromString(bOn ? Name + TEXT(" (in use)") : Name))
+					.OnHovered_Lambda([this, Slot, Key]() { TurfHoverSlot = Slot; TurfHoverKey = Key; })
+					.OnUnhovered_Lambda([this, Slot]() { if (TurfHoverSlot == Slot) TurfHoverSlot.Empty(); })
+					.OnClicked_Lambda([this, Slot, Key, File]() {
+						TurfHoverSlot.Empty();
+						TSharedPtr<FJsonObject> O;
+						const TSharedPtr<FJsonObject>* Lp = nullptr;
+						if (TurfJson->TryGetObjectField(Slot, Lp) && Lp && Lp->IsValid()) O = *Lp; else { O = MakeShared<FJsonObject>(); TurfJson->SetObjectField(Slot, O); }
+						if (Key.IsEmpty()) O->RemoveField(TEXT("texture")); else O->SetStringField(TEXT("texture"), Key);
+						if (!O->Values.Num()) TurfJson->RemoveField(Slot);
+						FString Text;
+						FJsonSerializer::Serialize(TurfJson.ToSharedRef(), TJsonWriterFactory<>::Create(&Text));
+						TurfSaved = FFileHelper::SaveStringToFile(Text, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM) ? TEXT("Kept: it shows the next time you open the course.") : TEXT("Couldn't save the grass (the course's folder isn't writable).");
+						Changed();
+						return FReply::Handled();
+					})
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+						SNew(SBox).WidthOverride(76)
 						[
-							SNew(SBox).WidthOverride(70).HeightOverride(70)
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 							[
-								Brush.IsValid() ? StaticCastSharedRef<SWidget>(SNew(SImage).Image(Brush.Get()))
-									: StaticCastSharedRef<SWidget>(SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.06f, 0.1f, 0.05f)).HAlign(HAlign_Center).VAlign(VAlign_Center)[Text(TEXT("usual"), 11, Soft)])
+								SNew(SBox).WidthOverride(70).HeightOverride(70)
+								[
+									SNew(SOverlay)
+									+ SOverlay::Slot()
+									[
+										TileBrush.IsValid() ? StaticCastSharedRef<SWidget>(SNew(SImage).Image(TileBrush.Get()))
+											: StaticCastSharedRef<SWidget>(SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.06f, 0.1f, 0.05f)))
+									]
+									+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom)
+									[
+										bOn ? StaticCastSharedRef<SWidget>(SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(1.f, 0.78f, 0.15f, 1.f)).Padding(FMargin(5, 1))
+											[SNew(STextBlock).Text(FText::FromString(TEXT("IN USE"))).Font(Font(9, "Bold")).ColorAndOpacity(FLinearColor(0.08f, 0.07f, 0.03f, 1.f))])
+											: StaticCastSharedRef<SWidget>(SNullWidget::NullWidget)
+									]
+								]
 							]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(10, bOn ? "Bold" : "Regular")).ColorAndOpacity(bOn ? Gold : Soft).AutoWrapText(true).Justification(ETextJustify::Center)]
 						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SNew(STextBlock).Text(FText::FromString(Name)).Font(Font(10, bOn ? "Bold" : "Regular")).ColorAndOpacity(bOn ? Ink : Soft).AutoWrapText(true).Justification(ETextJustify::Center)]
 					]
 				]
 			];
 		};
-		Tile(FString(), TEXT("The game's own"), nullptr);
+		Tile(FString(), FString::Printf(TEXT("The game's own (%s)"), *OwnName), TurfOwnBrushes.FindRef(Slot));
 		for (const TPair<FString, FString>& K : Kinds) Tile(K.Key, K.Value, TurfBrushes.FindRef(K.Key));
-		V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)[Text(R.Label, 14, Ink, "Bold")];
-		V->AddSlot().AutoHeight()[Tiles];
+		V->AddSlot().AutoHeight().Padding(0, 4, 0, 4)[Tiles];
 	}
 	if (!TurfSaved.IsEmpty()) V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TurfSaved)];
 	return Section(TEXT("Grass"), V);

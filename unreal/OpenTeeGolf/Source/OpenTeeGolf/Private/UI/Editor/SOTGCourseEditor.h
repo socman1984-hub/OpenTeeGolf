@@ -138,6 +138,13 @@ private:
 	TMap<FString, TSharedPtr<FSlateBrush>> TurfBrushes;
 	TArray<TStrongObjectPtr<class UTexture>> TurfTex;
 	FString TurfSaved;   // (a word after a pick: saved, or why not)
+	TMap<FString, TSharedPtr<FSlateBrush>> TurfOwnBrushes;   // (each surface's own grass, as the game draws it when none is picked)
+	TMap<FString, FString> TurfOwnFolder;   // (and which of the grasses that is, when it's one of them)
+	TMap<FString, TSharedPtr<FSlateBrush>> TurfBigBrushes;   // (the big picture of each: a grass's folder, or own:<slot>)
+	FString TurfHoverSlot, TurfHoverKey;   // (the tile the mouse is over: the big picture shows it, else the one in use)
+	TSet<FString> TurfOpen;   // (the surfaces opened to their pictures: all closed to begin with)
+	TSharedPtr<class SScrollBox> SideScroll;   // (the side panel's: where it was scrolled kept when it's built again)
+	int32 SideScrollTab = -1;
 	TSharedRef<SWidget> HolePanel();
 	TSharedRef<SWidget> ShapePanel();
 	TSharedRef<SWidget> SelectionPanel();

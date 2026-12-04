@@ -334,6 +334,8 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 		auto Shot = [](const TCHAR* N) { if (GEngine) GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s"), N)); };
 		int32 WantTab = -1;
 		if (TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortesttab="), WantTab) && Tab != WantTab) { Tab = WantTab; Changed(); TestAt = FPlatformTime::Seconds() + 1; }
+		// (-editortestopen=tee: that surface's grass opened in the Grass tab)
+		else if (FString Op; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestopen="), Op) && !TurfOpen.Contains(Op)) { TurfOpen.Add(Op); Changed(); TestAt = FPlatformTime::Seconds() + 1; }
 		else if (double Z = 0; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestzoom="), Z) && Z > 0 && FMath::Abs(Canvas->Scale - Z) > 1e-3) { Canvas->Scale = Z; Changed(); TestAt = FPlatformTime::Seconds() + 1; }
 		// (-editortestat=X,Z: the map centred there, course metres)
 		else if (FString At; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestat="), At, false) && At.Contains(TEXT(","))

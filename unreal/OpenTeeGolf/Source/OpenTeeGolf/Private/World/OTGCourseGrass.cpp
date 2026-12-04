@@ -494,6 +494,23 @@ UTexture* FOTGCourseTurf::TurfPreview(const FString& Folder)
 	return TurfTextureMaps(Folder, M) ? M[0] : nullptr;
 }
 
+// The grass a surface has when none is picked: the mown ones (tees, fairways, greens) the ground material's
+// own Turf_<slot>_Colour (the Fab cut grass build_course.py starts them as), the rough and the tall grass
+// their own ground - the game's rough, baked from above (build_course.py TURF_OPT_IN)
+UTexture* FOTGCourseTurf::TurfOwnPreview(const FString& Slot, FString* Folder)
+{
+	if (Folder) Folder->Empty();
+	if (Slot == TEXT("rough") || Slot == TEXT("native")) return Load<UTexture>(TEXT("Textures/T_rough_baked_color"));
+	UMaterialInterface* M = Load<UMaterialInterface>(TEXT("M_CourseGround_Runtime"));
+	UTexture* T = nullptr;
+	if (!M || !M->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(*FString::Printf(TEXT("Turf_%s_Colour"), *Slot))), T) || !T) return nullptr;
+	// (/Game/Fab/Megascans/Surfaces/<folder>/...)
+	TArray<FString> Bits;
+	T->GetPathName().ParseIntoArray(Bits, TEXT("/"));
+	if (Folder && Bits.Num() >= 5 && Bits[1] == TEXT("Fab") && Bits[3] == TEXT("Surfaces")) *Folder = Bits[4];
+	return T;
+}
+
 // The Fab grass surfaces the game has (Content/Fab/Megascans/Surfaces/<folder>, with their 2K or 4K maps), named
 // from their folders: "Grass_Cut_ogiqw0" is "Grass cut", a second of a name "Grass cut 2"
 TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
