@@ -90,13 +90,11 @@ BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAM
 # Grass (Content/Fab, not in git - the public repo keeps the ambientCG turf above, used without it).
 # Its colour, normal and ORM maps (roughness in green): what the turf slots (TURF_SLOTS) start as;
 # the grass designer picks any of the Fab surfaces for each (OTGCourseGrass.cpp).
-# Megascans Grass Cut pjvqk0 - the most separate blades of the cut grasses the user has (compared on a
-# fairway, 2026-12-03) - else the earlier Cut Grass sfenffsa; each its 4K maps where there (the game uses
-# a surface's 4K set where it has one - make_game_assets.py fab_turf_maps, OTGCourseGrass.cpp
-# TurfTextureMaps), else its 2K ones
-FAB_TURF_SETS = ("/Game/Fab/Megascans/Surfaces/Grass_Cut_pjvqk0/High/pjvqk0_tier_1/Textures/T_pjvqk0_4K_",
-                 "/Game/Fab/Megascans/Surfaces/Grass_Cut_pjvqk0/Medium/pjvqk0_tier_2/Textures/T_pjvqk0_2K_",
-                 "/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/High/sfenffsa_tier_1/Textures/T_sfenffsa_4K_",
+# Megascans Cut Grass sfenffsa: an even speckle, nothing in it to repeat. (Grass Cut pjvqk0, tried as the
+# default for its separate blades, has pale bits of debris that showed as a grid every 2.5 m.) Its 4K maps
+# where there (the game uses a surface's 4K set where it has one - make_game_assets.py fab_turf_maps,
+# OTGCourseGrass.cpp TurfTextureMaps), else its 2K ones
+FAB_TURF_SETS = ("/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/High/sfenffsa_tier_1/Textures/T_sfenffsa_4K_",
                  "/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/Medium/sfenffsa_tier_2/Textures/T_sfenffsa_2K_")
 # The surfaces whose ground texture the grass designer picks, each its own (OTGCourseGrass.cpp
 # TurfSlots: keep the two the same): fairways, tees, greens, collars, the first cut - and the rough and

@@ -47,6 +47,8 @@ static TAutoConsoleVariable<int32> CVarEwsCoastAt(TEXT("OTG.Ews.CoastAt"), 1, TE
 static TAutoConsoleVariable<float> CVarEwsSwellTurn(TEXT("OTG.Ews.SwellTurn"), 0.f, TEXT("(testing) degrees added to the sea's swell direction"));
 static TAutoConsoleVariable<int32> CVarEwsPondPush(TEXT("OTG.Ews.PondPush"), 0, TEXT("(testing) 1: push the ponds' wave settings to the simulation after it's made"));
 static TAutoConsoleVariable<float> CVarEwsPondPatch(TEXT("OTG.Ews.PondPatch"), 40.f, TEXT("The size (m) of the ponds' wave simulation's repeating patch: smaller, finer ripples (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondSpeed(TEXT("OTG.Ews.PondSpeed"), 0.25f, TEXT("How fast the ponds' waves move (the pack's scale: 10 its ocean; read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondRipple(TEXT("OTG.Ews.PondRipple"), 0.3f, TEXT("How fast the ripples slide over the ponds, x the pack's (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 0.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
 
 namespace
@@ -327,7 +329,16 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 		SetNum(W, TEXT("Choppiness"), 6.0);
 		SetNum(W, TEXT("NormalStrength"), 0.75);
 		SetNum(W, TEXT("SwellNormalIntensity"), 0.0);
-		SetNum(W, TEXT("WaveSpeed"), 6.0);
+		// (how fast the waves play: on a pond-sized patch the pack's ocean pace, or most of it, raced -
+		// ripples flickering across the water. Measured, the water's change in 0.2 s: 0.1 barely, 0.3
+		// clearly, 0.6 and up as fast as at 6)
+		SetNum(W, TEXT("WaveSpeed"), CVarEwsPondSpeed.GetValueOnGameThread());
+		// (and the ripples and gusts the pack slides over the surface, slowed with them: RippleSpeed 3,
+		// GustDistortionSpeed 1 and GustPanningSpeed its own, times OTG.Ews.PondRipple)
+		const double Rp = CVarEwsPondRipple.GetValueOnGameThread();
+		SetNum(W, TEXT("RippleSpeed"), 3.0 * Rp);
+		SetNum(W, TEXT("GustDistortionSpeed"), 1.0 * Rp);
+		SetNum(W, TEXT("CausticsDistortionSpeed"), 0.2 * Rp);
 		// (a pond: no coast read, no foam - the grass grows to the water)
 		SetBool(W, TEXT("RunCoastMakerAtRuntime"), false);
 		SetBool(W, TEXT("UseFFTFoam"), false);
