@@ -285,8 +285,9 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	}
 	if (Before.BuildingTypes.OrderIndependentCompareEqual(After.BuildingTypes) == false) Full.Add(TEXT("building types"));
 	if (!(Before.TreesOff.Num() == After.TreesOff.Num() && Before.TreesOff.Includes(After.TreesOff))) Full.Add(TEXT("tree species"));
-	if (Before.bPhotoFairway != After.bPhotoFairway || Before.bPhotoGreen != After.bPhotoGreen || Before.bPhotoRough != After.bPhotoRough || Before.MowFairway != After.MowFairway
-		|| Before.MowGreen != After.MowGreen || !(Before.PlantsOff.Num() == After.PlantsOff.Num() && Before.PlantsOff.Includes(After.PlantsOff))
+	// (the mowing is play.json's - written below - and needs nothing more)
+	if (Before.bPhotoFairway != After.bPhotoFairway || Before.bPhotoGreen != After.bPhotoGreen || Before.bPhotoRough != After.bPhotoRough
+		|| !(Before.PlantsOff.Num() == After.PlantsOff.Num() && Before.PlantsOff.Includes(After.PlantsOff))
 		|| !(Before.PlantsExtra.Num() == After.PlantsExtra.Num() && Before.PlantsExtra.Includes(After.PlantsExtra)) || Before.PlantAmount != After.PlantAmount)
 		Full.Add(TEXT("the course's looks"));
 

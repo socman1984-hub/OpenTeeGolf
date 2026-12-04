@@ -255,8 +255,10 @@ void SOTGCourseEditor::Save(int32 Then)
 		Self->Saved = *Sent;
 		Self->bDirty = Self->ChangeList().Num() > 0;   // (changed again while it saved)
 		Self->Status = FString::Printf(TEXT("Saved %s"), *FDateTime::Now().ToString(TEXT("%H:%M:%S")));
-		if (Then == 3) { if (Self->OnClose) Self->OnClose(Self->bExported); return; }
-		if (Then == 1) Self->Quick();
+		// (every save goes in the game at once - only the parts it changed, OTGQuickUpdate - so the next
+		// round on the course has it; closing waits for that)
+		if (Then == 3) { Self->Quick(true); return; }
+		if (Then == 0 || Then == 1) Self->Quick();
 		if (Then == 2)
 		{
 			if (UOTGHelperSubsystem* H2 = Self->Helper())
@@ -269,34 +271,36 @@ void SOTGCourseEditor::Save(int32 Then)
 	});
 }
 
-void SOTGCourseEditor::Quick()
+void SOTGCourseEditor::Quick(bool bThenClose)
 {
 	UGameInstance* G = GI();
 	UOTGCourseSubsystem* C = G ? G->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
-	if (!C || bQuicking) return;
+	auto Close = [this, bThenClose]() { if (bThenClose && OnClose) OnClose(bExported); };
+	if (!C || bQuicking) { Close(); return; }
 	const FString Dir = FPaths::Combine(C->CoursesFolder(), Id);
-	if (!FPaths::FileExists(FPaths::Combine(Dir, TEXT("play.json")))) { Status = TEXT("Saved. It isn't in the game yet: put it in the game (full) once"); Changed(); return; }
+	if (!FPaths::FileExists(FPaths::Combine(Dir, TEXT("play.json")))) { Status = TEXT("Saved. It isn't in the game yet: put it in the game (full) once"); Changed(); Close(); return; }
 	bQuicking = true;
 	Status = TEXT("Saved. Updating the game…");
 	Changed();
 	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
 	const FOTGCourseSource Before = Applied, After = Src;
-	Async(EAsyncExecution::Thread, [Weak, Dir, Before, After]() {
+	Async(EAsyncExecution::Thread, [Weak, Dir, Before, After, bThenClose]() {
 		const otg::FQuickResult R = otg::QuickUpdate(Dir, Before, After);
-		AsyncTask(ENamedThreads::GameThread, [Weak, R, After]() {
+		AsyncTask(ENamedThreads::GameThread, [Weak, R, After, bThenClose]() {
+			// (the game reads the course afresh next time it's played - even if the editor's gone)
+			if (R.bOk) if (UGameInstance* G2 = GI()) if (UOTGCourseSubsystem* C2 = G2->GetSubsystem<UOTGCourseSubsystem>()) C2->LastExport = nullptr;
 			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
 			if (!Self.IsValid()) return;
 			Self->bQuicking = false;
 			if (R.bOk)
 			{
 				Self->Applied = After;
-				// (the game reads the course afresh next time it's played)
-				if (UGameInstance* G2 = GI()) if (UOTGCourseSubsystem* C2 = G2->GetSubsystem<UOTGCourseSubsystem>()) C2->LastExport = nullptr;
 				Self->Status = FString::Printf(TEXT("In the game (%.1f s)."), R.Seconds) + (R.NeedsFull.Num() ? TEXT(" Still to come with Put in the game (full): ") + FString::Join(R.NeedsFull, TEXT(", ")) : FString());
 				Self->bExported = true;
 			}
 			else Self->Status = TEXT("Saved, but the game couldn't be updated: ") + R.Message;
 			Self->Changed();
+			if (bThenClose && Self->OnClose) Self->OnClose(Self->bExported);
 		});
 	});
 }

@@ -106,8 +106,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Button(TEXT("Hole"), [this]() { FitHole(); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Button(TEXT("Course"), [this]() { FitAll(); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[SNew(SBox).WidthOverride(110)[Dropdown(bShowPhoto && PhotoBrush.IsValid(), TEXT("Shading"), TEXT("Photo"), [this](bool b) { bShowPhoto = b; Changed(); })]]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Keep your changes (the course's source). The game doesn't see them until you update it.")))[Button(TEXT("Save"), [this]() { AskSave(0); }, 14, bDirty)]]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Save, then patch the course the game plays in a few seconds: shapes, trees, tall grass, the ground. Anything it can't patch is named afterwards: that needs Put in the game (full).")))[Button(bQuicking ? TEXT("Updating the game…") : TEXT("Save and update the game"), [this]() { if (!bQuicking && !bExporting) AskSave(1); }, 14, !bQuicking && !bExporting)]]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Keep your changes and put them in the game in a few seconds - only the parts they changed: shapes, holes, trees, tall grass, the ground, mowing. Anything it can't do is named afterwards: that needs Put in the game (full).")))[Button(bQuicking ? TEXT("Saving…") : TEXT("Save"), [this]() { if (!bQuicking && !bExporting) AskSave(0); }, 14, bDirty)]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Save, then rebuild the whole course for the game from scratch (5 to 15 minutes, in the background): needed the first time, and for anything the quick update can't do.")))[Button(bExporting ? TEXT("Putting it in the game…") : TEXT("Put in the game (full)"), [this]() { if (!bExporting && !bQuicking) AskSave(2); }, 12)]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)[Button(TEXT("Close"), [this]() { AskClose(); }, 13)], FMargin(14, 8), Solid);
 }
@@ -961,7 +960,8 @@ void SOTGCourseEditor::AskSave(int32 Then)
 	if (!L.Num())
 	{
 		// (nothing new to keep: the game updated as asked, or nothing to do)
-		if (Then == 0) { Status = TEXT("Nothing has changed since it was last saved"); Changed(); }
+		// (nothing new to save: the game brought up to date with what was, if it isn't)
+		if (Then == 0) Quick();
 		else Save(Then);
 		return;
 	}

@@ -187,7 +187,8 @@ Everything the golf needs runs inside the game, in C++.
   rings out from the camera, the same odds the grass is placed with, `FGrass::Chance`). Testing:
   `OTG.Grass.Tints` logs the tinted materials and what the plants are drawn with,
   `OTG.Grass.Param <kind> <vector_param> r g b` sets one on a kind's Megascans materials.
-- Quick updates (phase 5, `otg::QuickUpdate`, the editor's "Save and update the game"): the course's
+- Quick updates (phase 5, `otg::QuickUpdate`, run by every Save in the course editor, and Save on
+  closing it; the mowing is play.json's, so it needs nothing more): the course's
   edits put in its export folder in seconds, without the web game's export - the holes (play.json,
   holes.json, with course.js's path and green radius), the play surfaces and the green/fairway/tee/
   bunker/rough masks round greens, fairways, tees and bunkers that changed (surfaceAt's rules:

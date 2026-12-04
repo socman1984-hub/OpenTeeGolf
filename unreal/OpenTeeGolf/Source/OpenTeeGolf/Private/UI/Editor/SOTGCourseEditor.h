@@ -126,7 +126,7 @@ private:
 	void ShowDialog(const FString& Title, const FString& Intro, const TArray<FString>& Lines, TArray<TPair<FString, TFunction<void()>>> Buttons);
 	void HideDialog();
 	TSharedPtr<SBox> DialogHost;
-	void Quick();
+	void Quick(bool bThenClose = false);   // (the saved edits in the game, only the parts they changed: OTGQuickUpdate)
 	FOTGCourseSource Applied;   // (the course as the game's folder has it: what the quick update compares with)
 	bool bQuicking = false;
 	TSharedRef<SWidget> TopBar();
