@@ -320,6 +320,28 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 			const FVector2D Nudge(R.FRandRange(-0.1f, 0.1f) * Size, R.FRandRange(-0.1f, 0.1f) * Size);
 			Add(X + Nudge.X, Y + Nudge.Y, Size * 1.25, R.RandRange(0, 3) * 0.5 * PI, Sc * R.FRandRange(0.8f, 1.f));
 		};
+		// Sparser than a mat a tile (fewer than 1.5 a tile's side apart): each mat spread over its own
+		// wider square, its blades as much wider - every one the same, scattered, not on a grid. On the
+		// grid, quartered at the edges, the whole squares' blades came out 5 times as wide as the
+		// quarters' beside them (16 per 100 m²), in squares with straight seams between them
+		if (S / Tile > 1.5)
+		{
+			for (int32 b = 0; b < Per; b++)
+				for (int32 a = 0; a < Per; a++)
+				{
+					const double X = CX * Cell * 100.0 + (a + 0.5 + R.FRandRange(-0.35f, 0.35f)) * S;
+					const double Y = CY * Cell * 100.0 + (b + 0.5 + R.FRandRange(-0.35f, 0.35f)) * S;
+					const float Keep = R.FRand(), Yaw = R.FRand() * 2 * PI;
+					float Sc = FMath::Lerp(K.ScaleLo, K.ScaleHi, R.FRand());
+					if (X < 0 || Y < 0 || X > Land || Y > Land) continue;
+					const float P = Chance(K, X, Y);
+					if (Keep >= P) continue;
+					// (lower towards the edge: the deep rough rises out of the rough)
+					if (K.Masks.Contains(TEXT("native"))) Sc *= FMath::Lerp(0.75f, 1.f, DeepRamp(Mask(TEXT("native"), X, Y), X, Y));
+					Add(X, Y, S * 1.3, Yaw, Sc);
+				}
+			return Out;
+		}
 		for (int32 b = 0; b < Per; b++)
 			for (int32 a = 0; a < Per; a++)
 			{

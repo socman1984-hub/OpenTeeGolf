@@ -1529,7 +1529,7 @@ $('c-location').oninput = () => { course.location = $('c-location').value; setDi
 // (each part: the game's even, groomed colours, or the photo's own)
 for (const p of SURFACE_PARTS) {
   const el = $(`c-surface-${p.id}`);
-  el.innerHTML = '<option value="game">Game colours</option><option value="photo">Aerial photo</option>';
+  el.innerHTML = '<option value="game">Game colors</option><option value="photo">Aerial photo</option>';
   el.onchange = () => { change(); course.surface = { ...course.surface, [p.id]: el.value }; setDirty(true); };
 }
 // Rough and tall grass heights: any height on a slider (saved with the nearest preset too, for

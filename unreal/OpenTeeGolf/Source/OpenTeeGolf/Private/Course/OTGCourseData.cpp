@@ -63,6 +63,15 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 		(*Mow)->TryGetStringField(TEXT("fairway"), MowFairway);
 		(*Mow)->TryGetStringField(TEXT("green"), MowGreen);
 	}
+	// (each surface's colours: the aerial photo's own, or the game's palette - the course editor's Course tab)
+	const TSharedPtr<FJsonObject>* Col = nullptr;
+	if (Play->TryGetObjectField(TEXT("colours"), Col))
+	{
+		FString V;
+		bPhotoFairway = (*Col)->TryGetStringField(TEXT("fairway"), V) && V == TEXT("photo");
+		bPhotoGreen = (*Col)->TryGetStringField(TEXT("green"), V) && V == TEXT("photo");
+		bPhotoRough = (*Col)->TryGetStringField(TEXT("rough"), V) && V == TEXT("photo");
+	}
 
 	const TSharedPtr<FJsonObject> B = Play->GetObjectField(TEXT("bounds"));
 	MinX = B->GetNumberField(TEXT("minX")); MaxX = B->GetNumberField(TEXT("maxX"));

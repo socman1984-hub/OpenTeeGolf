@@ -187,7 +187,7 @@ async function check(r) {
       <div class="form-row">
         <label>Course name<input id="b-name" value="${esc(c.groups.length > 1 && c.groups[0].name ? `${c.name} – ${c.groups[0].name}` : c.name)}"></label>
         ${groups}
-        <label>Grass colours<select id="b-surface"><option value="game">Game colours (even, groomed)</option><option value="photo">Aerial photo colours</option></select></label>
+        <label>Grass colors<select id="b-surface"><option value="game">Game colors (even, groomed)</option><option value="photo">Aerial photo colors</option></select></label>
       </div>
       <button class="primary" id="b-build">Build course</button>`;
     if ($('b-group')) {

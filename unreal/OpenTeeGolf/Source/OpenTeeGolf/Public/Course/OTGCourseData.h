@@ -92,6 +92,8 @@ public:
 	// (the course editor's mowing, play.json's: none, stripes, diagonal, checker, diamond - the game draws
 	// straight stripes for all but none; an export without it: stripes)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") FString MowFairway = TEXT("stripes");
+	// (each surface's colours from the aerial photo, not the game's palette: play.json's colours)
+	bool bPhotoFairway = false, bPhotoGreen = false, bPhotoRough = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Course") FString MowGreen = TEXT("stripes");
 	// (1 striped, 0 not: the ground's and turf's MowFairway / MowGreen)
 	float MowFairwayOn() const { return MowFairway == TEXT("none") ? 0.f : 1.f; }

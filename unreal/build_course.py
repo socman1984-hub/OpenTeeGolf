@@ -513,6 +513,8 @@ def mesh_box(meshes):
 
 # ------------------------------------------------------------------ the ground
 
+PHOTO_TURF_LUM = 0.04     # 'Aerial photo colors': the whole photo's average brightness brought to this (linear) - its fairways then about the game's turf
+PHOTO_TURF_GREY = 0.35    # and the photo's colours this far towards grey (satellite pictures' greens are lime)
 PHOTO_BLUR_MIPS = 2.0     # the photo read this many mips down (each halves it: 2 = about 2 m), so its pixels don't show as steps
 
 
@@ -675,7 +677,23 @@ def build_ground(land):
         mel.connect_material_expressions(const(0.5 + half, -1950, y + 50), "", ss, "Max")
         mel.connect_material_expressions(m[k], "R", ss, "Value")
         m[k] = ss
-    mown = op(unreal.MaterialExpressionAdd, op(unreal.MaterialExpressionAdd, m["fairway"], m["green"], -1500, 300, "", ""), m["tee"], -1300, 300, "", "")
+    # The collar right up to each green: the collar's mask is a band of its own, not a distance field
+    # from the green's outline, so its edge and the green's each crossed 0.5 a little apart - a strip a
+    # few cm wide that was neither, with none of the turf's normal, colour or low-angle shade: a lit
+    # crease, a "lip", round every green. The collar fills just that strip: the last 30 cm outside the
+    # green. (A metre of it showed on the approach as a pale band round the green's front)
+    try:
+        if "fringe" in m and "green" in m and not os.environ.get("OTG_NO_COLLAR_FILL"):
+            near = E(unreal.MaterialExpressionSmoothStep, -1700, 2950)
+            mel.connect_material_expressions(const(0.5 - 0.3 / 6.0, -1850, 2900), "", near, "Min")
+            mel.connect_material_expressions(const(0.5 - 0.15 / 6.0, -1850, 2950), "", near, "Max")
+            mel.connect_material_expressions(raw["green"], "R", near, "Value")
+            ng = E(unreal.MaterialExpressionOneMinus, -1700, 3000)
+            mel.connect_material_expressions(m["green"], "", ng, "")
+            m["fringe"] = op(unreal.MaterialExpressionMax, m["fringe"], op(unreal.MaterialExpressionMultiply, near, ng, -1600, 2950), -1500, 2950)
+    except Exception:
+        warn("The collar up to the greens skipped:" + chr(10) + traceback.format_exc())
+    mown =op(unreal.MaterialExpressionAdd, op(unreal.MaterialExpressionAdd, m["fairway"], m["green"], -1500, 300, "", ""), m["tee"], -1300, 300, "", "")
     # detail: each texture over its own average colour, weighted by its surface
     detail = None
     normal = None
@@ -991,6 +1009,44 @@ def build_ground(land):
         tint.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
         return op(unreal.MaterialExpressionMultiply, const3(colour, x - 150, y), tint, x, y, "", "RGB")
     turf = None
+    # (the course editor's "Aerial photo colors": a surface coloured as the aerial photo has it - the
+    # photo over the light and shade multiplied in below, so that isn't counted twice. PhotoColour_<k>,
+    # 1 for the photo's, 0 for the game's palette: AOTGRuntimeCourse::SetPictures)
+    # The exports' photos are bright and lime (Majestic's fairways 8 times the game's turf): brought to the
+    # game's brightness by the photo's own average (its last mip - the same texture, no more of the 64),
+    # PHOTO_TURF_LUM for the whole photo's average, and a third of the way to grey
+    photo_col = ph
+    try:
+        avg = sample(photo, big, -1800, -800, S.SAMPLERTYPE_COLOR)
+        avg.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+        avg.set_editor_property("const_mip_value", 14)
+        lw = const3((0.2126, 0.7152, 0.0722), -1700, -750)
+        alum = E(unreal.MaterialExpressionDotProduct, -1600, -800)
+        mel.connect_material_expressions(avg, "RGB", alum, "A")
+        mel.connect_material_expressions(lw, "", alum, "B")
+        k = op(unreal.MaterialExpressionDivide, const(PHOTO_TURF_LUM, -1500, -850), op(unreal.MaterialExpressionMax, alum, const(0.02, -1550, -760), -1500, -800), -1400, -820)
+        scaled = op(unreal.MaterialExpressionMultiply, ph, k, -1300, -800, "RGB", "")
+        plum = E(unreal.MaterialExpressionDotProduct, -1200, -850)
+        mel.connect_material_expressions(scaled, "", plum, "A")
+        mel.connect_material_expressions(lw, "", plum, "B")
+        grey = E(unreal.MaterialExpressionLinearInterpolate, -1100, -800)
+        mel.connect_material_expressions(scaled, "", grey, "A")
+        mel.connect_material_expressions(plum, "", grey, "B")
+        mel.connect_material_expressions(const(PHOTO_TURF_GREY, -1200, -760), "", grey, "Alpha")
+        photo_col = op(unreal.MaterialExpressionDivide, grey, shade, -1000, -750)
+    except Exception:
+        photo_col = op(unreal.MaterialExpressionDivide, ph, shade, -1300, -700, "RGB", "")
+        warn("The photo's colours toned skipped:" + chr(10) + traceback.format_exc())
+
+    def photo_or(base, k, x, y):
+        pc = E(unreal.MaterialExpressionScalarParameter, x - 150, y + 60)
+        pc.set_editor_property("parameter_name", "PhotoColour_" + k)
+        pc.set_editor_property("default_value", 0.0)
+        lp = E(unreal.MaterialExpressionLinearInterpolate, x, y)
+        mel.connect_material_expressions(base, "", lp, "A")
+        mel.connect_material_expressions(photo_col, "", lp, "B")
+        mel.connect_material_expressions(pc, "", lp, "Alpha")
+        return lp
     for i, (k, w, wout) in enumerate((("fairway", fair_tee, ""), ("green", m["green"], ""), ("rough", m["rough"], ""), ("bunker", m["bunker"], ""), ("water", m["water"], ""))):
         base = const3(TURF[k], -1300, -300 + i * 120)
         if k in ("fairway", "green", "rough"):
@@ -1000,12 +1056,13 @@ def build_ground(land):
             tint.set_editor_property("parameter_name", "TurfTint_" + k)
             tint.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
             base = op(unreal.MaterialExpressionMultiply, base, tint, -1200, -280 + i * 120, "", "RGB")
+            base = photo_or(base, k, -1150, -300 + i * 120)
         t = op(unreal.MaterialExpressionMultiply, base, w, -1100, -300 + i * 120, "", wout)
         turf = t if turf is None else op(unreal.MaterialExpressionAdd, turf, t, -900, -300 + i * 120)
     if "native" in m:
         nat = E(unreal.MaterialExpressionLinearInterpolate, -850, -250)
         mel.connect_material_expressions(turf, "", nat, "A")
-        mel.connect_material_expressions(tinted(TURF["native"], "native", -1000, -200), "", nat, "B")
+        mel.connect_material_expressions(photo_or(tinted(TURF["native"], "native", -1000, -200), "rough", -950, -200), "", nat, "B")
         # (a gradual change, not a line: from the rough's colour at the outline to the deep rough's
         # ~2.5 m in - the field's 0.5 at the outline, 3 m = 0.5 - so the rough itself is untouched)
         nss = E(unreal.MaterialExpressionSmoothStep, -1100, -150)
@@ -1018,7 +1075,7 @@ def build_ground(land):
     if "fringe" in m:
         fr = E(unreal.MaterialExpressionLinearInterpolate, -850, -350)
         mel.connect_material_expressions(turf, "", fr, "A")
-        mel.connect_material_expressions(tinted(FRINGE, "fringe", -1000, -350), "", fr, "B")
+        mel.connect_material_expressions(photo_or(tinted(FRINGE, "fringe", -1000, -350), "green", -950, -350), "", fr, "B")
         mel.connect_material_expressions(m["fringe"], "", fr, "Alpha")
         turf = fr
     # mowing stripes on the fairways, tees and greens (not the fringe)

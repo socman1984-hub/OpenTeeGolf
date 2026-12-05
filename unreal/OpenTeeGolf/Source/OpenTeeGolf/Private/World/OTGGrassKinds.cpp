@@ -110,7 +110,10 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		// ground (variety belongs in the deep rough); in place of our short meadow grass
 		if (bGs)
 		{
-			FGrassKind& G = Add(TEXT("deep_rough"), TEXT("Deep rough (Greensward)"), { TEXT("native") }, 400, 65, 90, 1.0f, 0.9f, 1.15f);
+			// (50 per 100 m²: its mats each spread over 1.4 m, wider blades scattered at all angles - wilder
+			// than the even carpet a mat a tile gave, 400; 16 spread them over 2.5 m, blades 5 times as wide,
+			// too big beside everything else. OTGGrass.cpp Place)
+			FGrassKind& G = Add(TEXT("deep_rough"), TEXT("Deep rough (Greensward)"), { TEXT("native") }, 50, 65, 90, 1.0f, 0.9f, 1.15f);
 			// (out to 90 m: as far as its step up from the rough shows; the ground and the tall plants
 			// carry it on - 140 m cost a millisecond on a course with a lot of it)
 			G.GsMats = { TEXT("Rough_20cm_Dense_Dry10"), TEXT("Rough_20cm_Medium_Dry00"), TEXT("Rough_30cm_Medium_Dry10"), TEXT("Rough_15cm_Dense_Dry10") };

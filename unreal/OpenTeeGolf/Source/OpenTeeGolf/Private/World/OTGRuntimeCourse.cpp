@@ -154,6 +154,10 @@ void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 	{
 		M->SetScalarParameterValue(TEXT("MowFairway"), Data->MowFairwayOn() * CVarMowFairway.GetValueOnGameThread());
 		M->SetScalarParameterValue(TEXT("MowGreen"), Data->MowGreenOn());
+		// (and each surface's colours: the aerial photo's, or the game's - build_course.py PhotoColour_<k>)
+		M->SetScalarParameterValue(TEXT("PhotoColour_fairway"), Data->bPhotoFairway ? 1.f : 0.f);
+		M->SetScalarParameterValue(TEXT("PhotoColour_green"), Data->bPhotoGreen ? 1.f : 0.f);
+		M->SetScalarParameterValue(TEXT("PhotoColour_rough"), Data->bPhotoRough ? 1.f : 0.f);
 	}
 }
 

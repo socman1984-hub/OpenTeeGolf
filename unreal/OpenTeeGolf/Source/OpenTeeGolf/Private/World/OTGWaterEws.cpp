@@ -41,8 +41,8 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGEws, Log, All);
 
 static TAutoConsoleVariable<int32> CVarEwsLakes(TEXT("OTG.Ews.Lakes"), 500, TEXT("Ponds drawn with Easy Waterscape, the biggest first (they share one wave simulation, the first's; read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsPondWind(TEXT("OTG.Ews.PondWind"), 5.5f, TEXT("The breeze (m/s) the ponds' ripples are made by (read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsPondHeight(TEXT("OTG.Ews.PondHeight"), 0.35f, TEXT("How far the ponds' ripples move their surface (x the simulation's; read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondWind(TEXT("OTG.Ews.PondWind"), 2.5f, TEXT("The breeze (m/s) the ponds' ripples are made by (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondHeight(TEXT("OTG.Ews.PondHeight"), 0.12f, TEXT("How far the ponds' ripples move their surface (x the simulation's; read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsRunup(TEXT("OTG.Ews.Runup"), 40.f, TEXT("How far up the beach (cm) the sea's surf runs (read as the course is built)"));
 static TAutoConsoleVariable<int32> CVarEwsCoastAt(TEXT("OTG.Ews.CoastAt"), 1, TEXT("Where the sea's coast is read from: 1 the sea's middle in the world, 0 the pack's own (which read nowhere near the course: no surf)"));
 static TAutoConsoleVariable<float> CVarEwsSwellTurn(TEXT("OTG.Ews.SwellTurn"), 0.f, TEXT("(testing) degrees added to the sea's swell direction"));
@@ -52,6 +52,8 @@ static TAutoConsoleVariable<float> CVarEwsPondSpeed(TEXT("OTG.Ews.PondSpeed"), 0
 static TAutoConsoleVariable<float> CVarEwsPondRipple(TEXT("OTG.Ews.PondRipple"), 0.3f, TEXT("How fast the ripples slide over the ponds, x the pack's (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondEdge(TEXT("OTG.Ews.PondEdge"), 100.f, TEXT("How far (cm) a pond's water runs on under its bank past its outline (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsCalm(TEXT("OTG.Ews.Calm"), 2500.f, TEXT("How far out from the shore (cm) the sea's waves are calmed (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondChop(TEXT("OTG.Ews.PondChop"), 1.5f, TEXT("How sharp the ponds' waves are: low, rounded and calm (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondNormal(TEXT("OTG.Ews.PondNormal"), 0.3f, TEXT("How strongly the ponds' waves bend their light: low, a smoother mirror (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 0.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
 
 namespace
@@ -384,8 +386,8 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 		SetNum(W, TEXT("PatchSize"), CVarEwsPondPatch.GetValueOnGameThread());
 		SetNum(W, TEXT("Amplitude"), 1.0);
 		SetNum(W, TEXT("Height Intensity"), CVarEwsPondHeight.GetValueOnGameThread());
-		SetNum(W, TEXT("Choppiness"), 6.0);
-		SetNum(W, TEXT("NormalStrength"), 0.75);
+		SetNum(W, TEXT("Choppiness"), CVarEwsPondChop.GetValueOnGameThread());
+		SetNum(W, TEXT("NormalStrength"), CVarEwsPondNormal.GetValueOnGameThread());
 		SetNum(W, TEXT("SwellNormalIntensity"), 0.0);
 		// (how fast the waves play: on a pond-sized patch the pack's ocean pace, or most of it, raced -
 		// ripples flickering across the water. Measured, the water's change in 0.2 s: 0.1 barely, 0.3

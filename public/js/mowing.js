@@ -45,8 +45,8 @@ export const courseGrass = (courseData) => {
 // The colours of the fairways, greens, tees and rough: the game's own, or the aerial photo's
 // (the photo shows through, with the game's shapes, edges, mowing stripes and grass detail on top)
 export const SURFACE_LOOKS = [
-  { id: 'game', label: 'Game colours (even, groomed)' },
-  { id: 'photo', label: 'Aerial photo colours' },
+  { id: 'game', label: 'Game colors (even, groomed)' },
+  { id: 'photo', label: 'Aerial photo colors' },
 ];
 // Each part of the course can take its colours from the game or the photo: { fairway, green,
 // rough } ('game' | 'photo'). Saved as 'photo' when every part is, as older versions read it.

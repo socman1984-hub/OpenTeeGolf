@@ -287,8 +287,8 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	if (Before.BuildingTypes.OrderIndependentCompareEqual(After.BuildingTypes) == false) Full.Add(TEXT("building types"));
 	if (!(Before.TreesOff.Num() == After.TreesOff.Num() && Before.TreesOff.Includes(After.TreesOff))) Full.Add(TEXT("tree species"));
 	// (the mowing is play.json's - written below - and needs nothing more)
-	if (Before.bPhotoFairway != After.bPhotoFairway || Before.bPhotoGreen != After.bPhotoGreen || Before.bPhotoRough != After.bPhotoRough
-		|| !(Before.PlantsOff.Num() == After.PlantsOff.Num() && Before.PlantsOff.Includes(After.PlantsOff))
+	// (the surfaces' colours, aerial photo or game, are play.json's too - written below)
+	if (!(Before.PlantsOff.Num() == After.PlantsOff.Num() && Before.PlantsOff.Includes(After.PlantsOff))
 		|| !(Before.PlantsExtra.Num() == After.PlantsExtra.Num() && Before.PlantsExtra.Includes(After.PlantsExtra)) || Before.PlantAmount != After.PlantAmount)
 		Full.Add(TEXT("the course's looks"));
 
@@ -714,6 +714,13 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		Mow->SetStringField(TEXT("fairway"), After.MowFairway);
 		Mow->SetStringField(TEXT("green"), After.MowGreen);
 		Play->SetObjectField(TEXT("mowing"), Mow);
+	}
+	{
+		const TSharedRef<FJsonObject> Col = MakeShared<FJsonObject>();
+		Col->SetStringField(TEXT("fairway"), After.bPhotoFairway ? TEXT("photo") : TEXT("game"));
+		Col->SetStringField(TEXT("green"), After.bPhotoGreen ? TEXT("photo") : TEXT("game"));
+		Col->SetStringField(TEXT("rough"), After.bPhotoRough ? TEXT("photo") : TEXT("game"));
+		Play->SetObjectField(TEXT("colours"), Col);
 	}
 	if (!WriteJson(FPaths::Combine(Dir, TEXT("holes.json")), MakeShared<FJsonValueArray>(HJ), true)) return Fail(TEXT("couldn't write its holes"));
 

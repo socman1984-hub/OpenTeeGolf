@@ -461,6 +461,8 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     altitudeM: course.altitudeM || 0, defaultStimp: course.defaultStimp || 10,
     // (the course editor's mowing: the Unreal game's stripes off where it's "none")
     mowing: course.mowing || null,
+    // (each surface's colours: "photo", the aerial photo's own; "game", the game's palette - the Unreal ground material's PhotoColour_<k>)
+    colours: { fairway: course.surface?.fairway === 'photo' ? 'photo' : 'game', green: course.surface?.green === 'photo' ? 'photo' : 'game', rough: course.surface?.rough === 'photo' ? 'photo' : 'game' },
     bounds: { minX, maxX, minZ, maxZ },
     // (the heightmap: sample i, j at x0 + i * metresPerSample, z1 - j * metresPerSample; value v at
     // heightBaseMetres + v / 65535 * heightRangeMetres)

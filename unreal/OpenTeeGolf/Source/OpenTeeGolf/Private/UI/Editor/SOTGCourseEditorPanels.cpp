@@ -130,7 +130,7 @@ TSharedRef<SWidget> SOTGCourseEditor::CoursePanel()
 	V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Green speed (stimp)"), SNew(SBox).WidthOverride(100)[SNew(SSpinBox<double>).MinValue(6).MaxValue(14).Delta(0.5).Value(Src.Stimp)
 		.OnValueCommitted_Lambda([this](double X, ETextCommit::Type) { if (X != Src.Stimp) { Change(); Src.Stimp = FMath::Clamp(X, 6.0, 14.0); Changed(); } })])];
 	auto Look = [this, &V](const FString& Label, bool* Photo) {
-		V->AddSlot().AutoHeight().Padding(0, 2)[Row(Label, Dropdown(*Photo, TEXT("Game colours (even, groomed)"), TEXT("Aerial photo colours"), [this, Photo](bool b) { if (b == *Photo) return; Change(); *Photo = b; Changed(); }))];
+		V->AddSlot().AutoHeight().Padding(0, 2)[Row(Label, Dropdown(*Photo, TEXT("Game colors (even, groomed)"), TEXT("Aerial photo colors"), [this, Photo](bool b) { if (b == *Photo) return; Change(); *Photo = b; Changed(); }))];
 	};
 	Look(TEXT("Fairways & tees"), &Src.bPhotoFairway);
 	Look(TEXT("Greens"), &Src.bPhotoGreen);
@@ -223,7 +223,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 			TurfOwnFolder.Add(R.Slot, Folder);
 		}
 	auto NameOf = [Kinds](const FString& Key) { for (const TPair<FString, FString>& K : Kinds) if (K.Key == Key) return K.Value; return Key; };
-	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("The grass on the ground for each surface: open one, then click a picture. It's kept at once and shows the next time you open the course. The pictures are a close-up of each grass's pattern; the game colours it to the course's own greens. The game's own: the grass the game uses for that surface when you pick none."))];
+	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("The grass on the ground for each surface: open one, then click a picture. It's kept at once and shows the next time you open the course. The pictures are a close-up of each grass's pattern; the game colors it to the course's own greens. The game's own: the grass the game uses for that surface when you pick none."))];
 	// (turf.json written at once after any pick)
 	auto SaveTurf = [this]() { SaveTurfFile(); Changed(); };
 	for (const FRow& R : Rows)
@@ -570,7 +570,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPinned()
 			[
 				TurfMixBrush.IsValid()
 					? StaticCastSharedRef<SWidget>(SNew(SOTGTurfView).Brush(TurfMixBrush.Get()).Pan(&TurfPan).Tiles(&TurfTiles).OnTick(Update)
-						.ToolTipText(FText::FromString(TEXT("The ground as the game lays this grass, mixed grasses in their patches (about 20 m across), seen across the ground as in the game. The game colours every grass to the course's green, so the mix shows in the blades. Drag to move over it; the mouse wheel goes higher or lower. In the corner: a close-up of the main grass."))))
+						.ToolTipText(FText::FromString(TEXT("The ground as the game lays this grass, mixed grasses in their patches (about 20 m across), seen across the ground as in the game. The game colors every grass to the course's green, so the mix shows in the blades. Drag to move over it; the mouse wheel goes higher or lower. In the corner: a close-up of the main grass."))))
 					: StaticCastSharedRef<SWidget>(Note(TEXT("(The preview needs the game's assets made again.)")))
 			]
 			+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(6)
@@ -1355,7 +1355,7 @@ TArray<FString> SOTGCourseEditor::ChangeList() const
 	}
 	for (const auto& P : A.BuildingTypes) if (!B.BuildingTypes.Contains(P.Key)) Out.Add(FString::Printf(TEXT("Building at %s: back to as found"), *P.Key));
 	// the looks
-	auto Look = [&](const TCHAR* What, bool X, bool Y) { if (X != Y) Out.Add(FString::Printf(TEXT("%s: %s"), What, Y ? TEXT("aerial photo colours") : TEXT("game colours"))); };
+	auto Look = [&](const TCHAR* What, bool X, bool Y) { if (X != Y) Out.Add(FString::Printf(TEXT("%s: %s"), What, Y ? TEXT("aerial photo colors") : TEXT("game colors"))); };
 	Look(TEXT("Fairways & tees"), A.bPhotoFairway, B.bPhotoFairway);
 	Look(TEXT("Greens"), A.bPhotoGreen, B.bPhotoGreen);
 	Look(TEXT("Rough"), A.bPhotoRough, B.bPhotoRough);
