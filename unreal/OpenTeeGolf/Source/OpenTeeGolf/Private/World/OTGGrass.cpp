@@ -228,8 +228,14 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// cm inside the outline; the blades of tufts just outside still lean over it and are cut there)
 	if (Mask(TEXT("bunker"), X, Y) > 0.5f + 0.04f / 6.f) return 0.f;
 	if (UnderBridge(X, Y)) return 0.f;
+	// (a bunker's lip: a band just outside its outline - from 30 cm out, clear of the sand its blades lean over)
+	if (K.RimM > 0)
+	{
+		const float B = Mask(TEXT("bunker"), X, Y);
+		return P * FMath::Clamp((B - (0.5f - K.RimM / 6.f)) * 12.f, 0.f, 1.f) * FMath::Clamp((0.5f - 0.3f / 6.f - B) * 24.f, 0.f, 1.f);
+	}
 	// (a mown cut's own blades: on its surface - the material folds away any past its outline)
-	if (K.bMown) return P;
+	if (K.bMown || K.bOnOwn) return P;
 	// (Greensward's mats aren't cut off by the masks as our blades are, by their material: they're kept
 	// clear of the bunkers and streams themselves, 15 cm off)
 	if (K.IsGreensward())
@@ -278,7 +284,7 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 	FRandomStream R(int32(Hash(KindI, CX, CY)));
 	// (the mown cuts' square patches tile: on the grid exactly, turned by quarter turns, only their
 	// height varied)
-	const bool bTiled = K.bMown || K.BandM > 0 || K.TileCm > 0;
+	const bool bTiled = !K.IsGolfTurf() && (K.bMown || K.BandM > 0 || K.TileCm > 0);
 	const double Tile = K.TileCm > 0 ? K.TileCm : 20.0;
 	const float Jit = bTiled ? 0.f : K.Jitter;
 	// Greensward's mats: a whole tile where all of it's in; one on an edge split in quarters, and
@@ -341,7 +347,7 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 			if (K.IsGreensward() && K.Masks.Contains(TEXT("native")))
 				Sc *= FMath::Lerp(0.8f, 1.f, DeepRamp(Mask(TEXT("native"), X, Y), X, Y));
 			// (and the rough out of the first cut: from a third of its height at the edge)
-			if (!bTiled && K.Masks.Contains(TEXT("rough")))
+			if (!bTiled && K.Masks.Contains(TEXT("rough")) && K.BandM <= 0 && K.RimM <= 0)
 				Sc *= FMath::Lerp(0.35f, 1.f, RoughRamp(K, X, Y));
 			if (K.Masks.Contains(TEXT("native")))
 			{
@@ -396,10 +402,10 @@ void otg::FGrass::Update(const FVector& Camera)
 			// little to shade, and at a low sun their square tiles came out lit or shaded tile by tile -
 			// a checkerboard across a tee. And no grass in the distance-field scene (shadows and Lumen
 			// traced against it): a tile there is a coarse block, which shades its neighbours in squares
-			ISM->SetCastShadow(!K.bMown);
+			ISM->SetCastShadow(!K.bMown && !K.bOnOwn);
 			ISM->bCastDynamicShadow = false;
 			ISM->bCastStaticShadow = false;
-			ISM->bCastContactShadow = !K.bMown;
+			ISM->bCastContactShadow = !K.bMown && !K.bOnOwn;
 			ISM->bAffectDistanceFieldLighting = false;
 			ISM->bVisibleInRayTracing = false;   // (rebuilt into the ray-tracing scene each frame, for nothing: ~1 ms)
 			// (the shrubs under the trees, though, are lit as the trees are: they cast shadows - each bush

@@ -13,6 +13,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Dom/JsonObject.h"
@@ -155,6 +156,31 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			G.Fab = { TEXT("kite_heather") };
 			G.Margin = 0.6f;
 			G.bOn = false;
+		}
+		// The golf turf pack's tufts (Content/GolfTurf/Grass, where it's in the game): each cut's own short blades
+		// near the camera, as the pack has them - its density, sizes and distances (its LGT_GT_* grass types) -
+		// over its own ground textures (build_course.py GOLF_TURF), which carry them on further off. Small
+		// cells: they're drawn only a few metres out. The first cut's in the band beside the fairways, the
+		// lip's round the bunkers; the rough's off unless the designer turns it on (our rough's blades are there)
+		if (FPackageName::DoesPackageExist(TEXT("/Game/GolfTurf/Grass/SM_GT_Tuft_Fairway")))
+		{
+			auto Gt = [&](const TCHAR* Name, const TCHAR* Label, const TCHAR* Tuft, TArray<FString> Masks, float Density, float From, float To, float SLo, float SHi, float Cell) -> FGrassKind& {
+				FGrassKind& G = Add(Name, Label, MoveTemp(Masks), Density, From, To, 1.0f, SLo, SHi);
+				G.Fab = { FString(TEXT("gt_")) + Tuft };
+				G.CellM = Cell;
+				return G;
+			};
+			Gt(TEXT("gt_green"), TEXT("Greens, golf turf tufts (6 mm)"), TEXT("Green"), { TEXT("green") }, 1000, 2, 3.5f, 0.95f, 1.05f, 4).bOnOwn = true;
+			Gt(TEXT("gt_fringe"), TEXT("Collars, golf turf tufts (1.5 cm)"), TEXT("Fringe"), { TEXT("fringe") }, 1000, 2.5f, 4.5f, 0.9f, 1.1f, 4).bOnOwn = true;
+			Gt(TEXT("gt_fairway"), TEXT("Fairways, golf turf tufts (1.6 cm)"), TEXT("Fairway"), { TEXT("fairway") }, 1000, 3, 5, 0.9f, 1.1f, 4).bOnOwn = true;
+			Gt(TEXT("gt_tee"), TEXT("Tee boxes, golf turf tufts (1.3 cm)"), TEXT("Tee"), { TEXT("tee") }, 1000, 2.5f, 4.5f, 0.9f, 1.1f, 4).bOnOwn = true;
+			Gt(TEXT("gt_semirough"), TEXT("First cut, golf turf tufts (4 cm)"), TEXT("SemiRough"), { TEXT("rough") }, 900, 8, 15, 0.85f, 1.15f, 8).BandM = 1.5f;
+			{
+				FGrassKind& G = Gt(TEXT("gt_rough"), TEXT("Rough, golf turf tufts (8 cm)"), TEXT("Rough"), { TEXT("rough") }, 1000, 13, 23, 0.85f, 1.2f, 8);
+				G.bEven = true;
+				G.bOn = false;
+			}
+			Gt(TEXT("gt_bunker_lip"), TEXT("Bunker lips, golf turf tufts (12 cm)"), TEXT("BunkerLip"), { TEXT("rough"), TEXT("fairway"), TEXT("fringe"), TEXT("tee") }, 1000, 30, 45, 0.9f, 1.4f, 16).RimM = 1.0f;
 		}
 		// the game's other tall grasses (TURF_GRASS: made, not grown unless the designer picks them)
 		Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false).bOn = false;

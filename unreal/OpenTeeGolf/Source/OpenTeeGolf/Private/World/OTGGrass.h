@@ -47,6 +47,11 @@ namespace otg
 		                               // or a KiteDemo or Greenleaf plant (kite_<name>, gv_<name>: OTGKiteDemo.h)
 		bool IsKite() const { return Fab.Num() && (Fab[0].StartsWith(TEXT("kite_")) || Fab[0].StartsWith(TEXT("gv_"))); }
 		bool IsShrub() const { return Fab.Num() && Fab[0].StartsWith(TEXT("gv_")); }   // (Greenleaf's: drawn as the trees are, no wind)
+		// (the golf turf pack's tufts - Content/GolfTurf/Grass/SM_GT_Tuft_<name>, Fab "gt_<name>": a 44 cm patch of
+		// blades each, in the pack's blade material, coloured to the palette - OTGCourseGrass.cpp GrassMeshes)
+		bool IsGolfTurf() const { return Fab.Num() && Fab[0].StartsWith(TEXT("gt_")); }
+		bool bOnOwn = false;           // (grows right to its own surface's outline, as a mown cut's blades do, but placed freely - not tiled)
+		float RimM = 0;                // (grows only in a band this many metres wide just outside the bunkers: their lips)
 		float Margin = 0;              // (m: kept this far inside its surface, clear of the mown ones - a clump is wide)
 		bool bMown = false;            // a mown cut's own blades (make_turf.py: green, collar, fairway): on its own surface, not kept off it
 		float BandM = 0;               // (the first cut: grows only this many metres out from a fairway's, tee's or collar's outline)

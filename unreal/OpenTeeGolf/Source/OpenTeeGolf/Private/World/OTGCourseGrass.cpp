@@ -54,7 +54,35 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 		// (each kind's meshes found once: the designer asks again whenever it changes something)
 		if (const TArray<TPair<UStaticMesh*, UMaterialInterface*>>* Was = GrassMeshCache.Find(K.Name)) { Have.Add(K.Name, *Was); continue; }
 		TArray<TPair<UStaticMesh*, UMaterialInterface*>>& V = Have.Add(K.Name);
-		if (K.Fab.Num())
+		if (K.IsGolfTurf())
+		{
+			// The golf turf pack's tufts: each its own blade material (its wind), copied to colour - its root and
+			// tip colours, scaled so their mean is the palette's for the surface it grows on (TintGrass) - with
+			// the pack's own mowing stripes off: the ground's are the game's (layer_mow)
+			// (its colour: its first surface's - tees as fairways; the first cut, the rough and the bunker lips the rough's)
+			const FString First = K.Masks.Num() ? K.Masks[0] : FString(TEXT("rough"));
+			const FString S = First == TEXT("tee") ? FString(TEXT("fairway")) : (First == TEXT("green") || First == TEXT("fringe") || First == TEXT("fairway")) ? First : FString(TEXT("rough"));
+			for (const FString& Tuft : K.Fab)
+			{
+				const FString N = Tuft.RightChop(3);
+				UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/GolfTurf/Grass/SM_GT_Tuft_%s.SM_GT_Tuft_%s"), *N, *N));
+				UMaterialInterface* Own = Mesh && Mesh->GetStaticMaterials().Num() ? Mesh->GetStaticMaterials()[0].MaterialInterface.Get() : nullptr;
+				if (!Mesh || !Own) { UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("Grass %s: the golf turf pack's %s tuft not in the game"), *K.Name, *N); continue; }
+				FLinearColor Root(0.043f, 0.08f, 0.017f), Tip(0.1f, 0.186f, 0.04f);
+				Own->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Root Color")), Root);
+				Own->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Tip Color")), Tip);
+				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Own, Course);
+				M->SetScalarParameterValue(TEXT("Stripe Pattern"), 0.f);
+				M->SetScalarParameterValue(TEXT("Stripe Contrast"), 0.f);
+				TurfMats.Add(M);
+				FOTGCourseTurf::FGrassTint T{ M, false, Root, Tip, FLinearColor::White };
+				T.GtSurface = S;
+				GrassTints.FindOrAdd(K.Name).Add(T);
+				TurfMeshes.Add(Mesh);
+				V.Add(TPair<UStaticMesh*, UMaterialInterface*>(Mesh, M));
+			}
+		}
+		else if (K.Fab.Num())
 		{
 			// Megascans plants: every variant of each, with its own material (Megascans' foliage
 			// material: it sways with QMPC_GlobalFoliageActor's wind, which the round sets from the
@@ -380,6 +408,17 @@ void FOTGCourseTurf::TintGrass()
 			{
 				UMaterialInstanceDynamic* M = T.M.Get();
 				if (!M) continue;
+				if (!T.GtSurface.IsEmpty())
+				{
+					// (the golf turf pack's tufts: their root and tip scaled so their mean is the palette's colour for
+					// their surface, turned as the designer turned the kind)
+					const FLinearColor P = otg::Palette::Of(T.GtSurface);
+					const FLinearColor Mean = (T.Base + T.BaseThrough) * 0.5f;
+					const FLinearColor F = FLinearColor(P.R / FMath::Max(Mean.R, 0.002f), P.G / FMath::Max(Mean.G, 0.002f), P.B / FMath::Max(Mean.B, 0.002f), 1.f) * K.TintFor(P);
+					M->SetVectorParameterValue(TEXT("Root Color"), T.Base * F);
+					M->SetVectorParameterValue(TEXT("Tip Color"), T.BaseThrough * F);
+					continue;
+				}
 				if (T.bGs)
 				{
 					// (Greensward's: its root and tip in the palette's colour for its cut, lifted to read as
@@ -470,8 +509,25 @@ TArray<FString> FOTGCourseTurf::TurfSlots()
 // (a Fab grass surface's colour, normal and ORM maps - T_<id>_4K_B, _N, _ORM when it has all three, else
 // its 2K ones (make_game_assets.py fab_turf_maps packs the same) - or none. OTG.Turf.4K 0: the 2K ones)
 static TAutoConsoleVariable<int32> CVarTurf4K(TEXT("OTG.Turf.4K"), 1, TEXT("The grass surfaces' 4K maps where they have them (0: their 2K ones; read as the course is built)"));
+// The golf turf pack (Content/GolfTurf: a surface for each part of a hole - tee, fairway, green, fringe, the
+// approach, the first cut, the rough - and the bunkers' sand): its colour, normal and packed occlusion /
+// roughness / height maps, T_GT_<name>_BC, _N, _ORH. The ground reads only the packed map's green, its
+// roughness, which sits where an ORM's does. Picked by the key "GolfTurf_<name>"
+static const TCHAR* GolfTurfPrefix = TEXT("GolfTurf_");
+static bool GolfTurfMaps(const FString& Name, UTexture* Out[3])
+{
+	static const TCHAR* Suffix[3] = { TEXT("BC"), TEXT("N"), TEXT("ORH") };
+	for (int32 i = 0; i < 3; i++)
+	{
+		const FString A = FString::Printf(TEXT("T_GT_%s_%s"), *Name, Suffix[i]);
+		Out[i] = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("/Game/GolfTurf/Textures/%s.%s"), *A, *A));
+	}
+	return Out[0] && Out[1] && Out[2];
+}
+
 static bool TurfTextureMaps(const FString& Folder, UTexture* Out[3])
 {
+	if (Folder.StartsWith(GolfTurfPrefix)) return GolfTurfMaps(Folder.RightChop(FCString::Strlen(GolfTurfPrefix)), Out);
 	UTexture* K4[3] = { nullptr, nullptr, nullptr };
 	UTexture* K2[3] = { nullptr, nullptr, nullptr };
 	for (const FAssetData& A : AssetsUnder(*(TEXT("/Game/Fab/Megascans/Surfaces/") + Folder), UTexture2D::StaticClass()))
@@ -509,10 +565,13 @@ UTexture* FOTGCourseTurf::TurfOwnPreview(const FString& Slot, FString* Folder)
 	UMaterialInterface* M = Load<UMaterialInterface>(TEXT("M_CourseGround_Runtime"));
 	UTexture* T = nullptr;
 	if (!M || !M->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(*FString::Printf(TEXT("Turf_%s_Colour"), *Slot))), T) || !T) return nullptr;
-	// (/Game/Fab/Megascans/Surfaces/<folder>/...)
+	// (/Game/Fab/Megascans/Surfaces/<folder>/..., or the golf turf pack's /Game/GolfTurf/Textures/T_GT_<name>_BC)
 	TArray<FString> Bits;
 	T->GetPathName().ParseIntoArray(Bits, TEXT("/"));
 	if (Folder && Bits.Num() >= 5 && Bits[1] == TEXT("Fab") && Bits[3] == TEXT("Surfaces")) *Folder = Bits[4];
+	const FString N = T->GetName();
+	if (Folder && Bits.Num() >= 3 && Bits[1] == TEXT("GolfTurf") && N.StartsWith(TEXT("T_GT_")) && N.EndsWith(TEXT("_BC")))
+		*Folder = GolfTurfPrefix + N.Mid(5, N.Len() - 8);
 	return T;
 }
 
@@ -601,6 +660,21 @@ TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 	}
 	// (in the order of their names: the mown ones together, the long ones, the wild ones)
 	Out.StableSort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B) { return A.Value < B.Value; });
+	// The golf turf pack's, first, in the order of a hole (those the game has)
+	static const TCHAR* Golf[][2] = {
+		{ TEXT("Tee"), TEXT("Golf turf: tee box") }, { TEXT("Fairway"), TEXT("Golf turf: fairway") },
+		{ TEXT("ForeGreen"), TEXT("Golf turf: approach") }, { TEXT("Fringe"), TEXT("Golf turf: fringe") },
+		{ TEXT("Green"), TEXT("Golf turf: green") }, { TEXT("SemiRough"), TEXT("Golf turf: first cut") },
+		{ TEXT("Rough"), TEXT("Golf turf: rough") } };
+	IAssetRegistry& AR = FAssetRegistryModule::GetRegistry();
+	TArray<TPair<FString, FString>> G;
+	for (const auto& X : Golf)
+	{
+		const FString A = FString::Printf(TEXT("T_GT_%s_BC"), X[0]);
+		if (AR.GetAssetByObjectPath(FSoftObjectPath(FString::Printf(TEXT("/Game/GolfTurf/Textures/%s.%s"), *A, *A))).IsValid())
+			G.Add(TPair<FString, FString>(GolfTurfPrefix + FString(X[0]), X[1]));
+	}
+	Out.Insert(G, 0);
 	return Out;
 }
 

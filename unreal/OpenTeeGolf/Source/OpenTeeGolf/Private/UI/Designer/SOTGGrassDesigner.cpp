@@ -265,7 +265,7 @@ TSharedRef<SWidget> SOTGGrassDesigner::KindRow(int32 I)
 		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[Text(TEXT("Its colour: a modelled plant (KiteDemo, Greenleaf) keeps its own colours"), 11, Soft)];
 		return V;
 	}
-	if (K.Fab.Num())
+	if (K.Fab.Num() && !K.IsGolfTurf())   // (the golf turf pack's tufts take any colour, as our blades do)
 		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[Text(TEXT("Its colour: a Megascans plant keeps its own hue"), 11, Soft)];
 	else
 	Colour(TEXT("Colour"), -G::HueMax, G::HueMax, &G::Hue, [](float F) {

@@ -101,6 +101,14 @@ FAB_TURF_SETS = ("/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/High/sfenffsa_
 # the tall grass, whose own ground (the rough's baked grass, its thatch close by) stays unless a texture
 # is picked for them (TURF_OPT_IN: Turf_<slot>_On)
 TURF_SLOTS = ("fairway", "tee", "green", "fringe", "cut1", "rough", "native")
+# The golf turf pack (Content/GolfTurf, not in git: T_GT_<name>_BC, _N, _ORH - its packed map's green the
+# roughness, as an ORM's): when it's there each surface starts as its own grass from it, not all as the
+# one Fab cut grass (the rough's and the tall grass's only when picked: TURF_OPT_IN), and the bunkers
+# take its sand. The course editor's Grass tab offers them as "Golf turf: ..." (OTGCourseGrass.cpp)
+GOLF_TURF = "/Game/GolfTurf/Textures/T_GT_"
+GOLF_TURF_SLOTS = {"fairway": "Fairway", "tee": "Tee", "green": "Green", "fringe": "Fringe", "cut1": "SemiRough",
+                   "rough": "Rough", "native": "Rough"}
+GOLF_TURF_SAND_MEAN = (0.513, 0.448, 0.252)   # (its sand's colour map's mean, linear)
 TURF_OPT_IN = ("rough", "native")
 # The surfaces that can mix more grasses in (the course editor's Grass tab: OTGCourseGrass.cpp ApplyTurfTexture)
 TURF_MIX_SLOTS = ("fairway", "tee", "green", "rough", "native")
@@ -549,6 +557,18 @@ def build_ground(land):
             tex["turf"] = tuple(unreal.load_asset(base + s) for s in ("B", "N", "ORM"))
             log("Mown turf: Fab cut grass to start with (%s)" % base.rsplit("/", 1)[-1])
             break
+    tex["turf_slot"] = {}
+    for slot, name in GOLF_TURF_SLOTS.items():
+        maps = [GOLF_TURF + name + s for s in ("_BC", "_N", "_ORH")]
+        if all(unreal.EditorAssetLibrary.does_asset_exist(m_) for m_ in maps):
+            tex["turf_slot"][slot] = tuple(unreal.load_asset(m_) for m_ in maps)
+    if tex["turf_slot"]:
+        log("Turf: the golf turf pack's to start with (%s)" % ", ".join(sorted(tex["turf_slot"])))
+    sand = [GOLF_TURF + "Sand" + s for s in ("_BC", "_N")]
+    if all(unreal.EditorAssetLibrary.does_asset_exist(m_) for m_ in sand):
+        tex["sand"], tex["sand_n"] = (unreal.load_asset(m_) for m_ in sand)
+        GROUND_MEAN["sand"] = GOLF_TURF_SAND_MEAN
+        log("Bunkers: the golf turf pack's sand")
     # the rough: the game's own rough grass photographed from above (bake_turf.py), when it's there -
     # the ground under the blades and on past them the same grass, not the web version's texture
     if os.path.exists(os.path.join(BED_TEXTURES, "rough_baked_color.jpg")):
@@ -847,7 +867,7 @@ def build_ground(land):
                 for n_ in (("", "2", "3") if mixes and j == 0 else ("",)):
                     p = E(unreal.MaterialExpressionTextureObjectParameter, -1900 - len(texs) * 100, y + j * 120)
                     p.set_editor_property("parameter_name", "Turf_%s_%s%s" % (slot, suffix, n_))
-                    p.set_editor_property("texture", tex["turf"][j])
+                    p.set_editor_property("texture", tex["turf_slot"].get(slot, tex["turf"])[j])
                     p.set_editor_property("sampler_type", sampler)
                     texs.append(p)
                 while len(texs) < 3:

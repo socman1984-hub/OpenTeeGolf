@@ -116,8 +116,12 @@ def course_level():
 # Easy Waterscape (a Fab pack, sold separately: OTGWaterEws.cpp) is chunk 8: its water actor and the two
 # presets the game picks (the sea's and the ponds'), found by path. Its demo levels, buoy and mountain
 # aren't drawn. A build without the pack has Tidewright's sea and ponds.
+# The golf turf pack (Content/GolfTurf: each surface's own grass and the bunkers' sand - build_course.py GOLF_TURF)
+# is chunk 9: its textures and its grass tufts (with their blade material: OTGGrassKinds.cpp gt_*) - its own
+# ground materials, landscape layers and demo levels aren't used.
 SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/Game/Megaplant_Library", 3), ("/Game/Fab", 4), ("/Game/KiteDemo", 5),
-                  ("/Game/GV_FreeShrubsPack", 6), ("/Game/UltraDynamicSky", 7), ("/Game/EasyWaterscape", 8))
+                  ("/Game/GV_FreeShrubsPack", 6), ("/Game/UltraDynamicSky", 7), ("/Game/EasyWaterscape", 8),
+                  ("/Game/GolfTurf", 9))
 # (folder: the folders its assets are named from, and which of them by class and name)
 # The Fab grass surfaces (Content/Fab/Megascans/Surfaces) cook only their 2K colour, normal and ORM maps:
 # the turf textures the grass designer picks from (build_course.py TURF_SLOTS) - not their 4K copies,
@@ -126,7 +130,9 @@ NAMED_ASSETS = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norwa
                 "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda c, n: c == "StaticMesh" and "_full_" in n),
                 "/Game/UltraDynamicSky": (("/Game/UltraDynamicSky/Blueprints",), lambda c, n: n in ("Ultra_Dynamic_Sky", "Ultra_Dynamic_Weather")),
                 "/Game/EasyWaterscape": (("/Game/EasyWaterscape/Blueprints", "/Game/EasyWaterscape/Presets"), lambda c, n: n in ("BP_EasyWaterscape", "GentleSea", "CalmLake")),
-                "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",), lambda c, n: c == "Texture2D" and n in fab_turf_maps())}
+                "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",), lambda c, n: c == "Texture2D" and n in fab_turf_maps()),
+                "/Game/GolfTurf": (("/Game/GolfTurf/Textures", "/Game/GolfTurf/Grass"),
+                                   lambda c, n: (c == "Texture2D" and n.startswith("T_GT_")) or (c == "StaticMesh" and n.startswith("SM_GT_Tuft_")))}
 FAB_SURFACE_MAP = re.compile(r"^T_(.+)_([24])K_(B|N|ORM)$")
 FAB_SURFACES = "/Game/Fab/Megascans/Surfaces"
 _fab_turf = None
@@ -444,6 +450,35 @@ def fab_surfaces():
     log("Fab grass surfaces: %d maps (%d of them 4K), %d changed" % (len(wanted), k4, n))
 
 
+GOLF_TURF_TEXTURES = "/Game/GolfTurf/Textures"
+
+
+def golf_turf_surfaces():
+    """The golf turf pack's maps (build_course.py GOLF_TURF), as fab_surfaces has the Fab ones: never streamed,
+    the colour's and bumps' mips sharpened. Left at the world's 2048 (their sources are 4K): the ground
+    starts with six of them, each its own - at 4K that alone was ~400 MB of video memory."""
+    if not eal.does_directory_exist(GOLF_TURF_TEXTURES):
+        return
+    n = total = 0
+    for path in eal.list_assets(GOLF_TURF_TEXTURES, recursive=True, include_folder=False):
+        t = eal.load_asset(path)
+        if not isinstance(t, unreal.Texture2D):
+            continue
+        total += 1
+        changed = False
+        if not t.get_editor_property("never_stream"):
+            t.set_editor_property("never_stream", True)
+            changed = True
+        mips = {"BC": unreal.TextureMipGenSettings.TMGS_SHARPEN4, "N": unreal.TextureMipGenSettings.TMGS_SHARPEN2}.get(t.get_name().rsplit("_", 1)[-1])
+        if mips is not None and t.get_editor_property("mip_gen_settings") != mips:
+            t.set_editor_property("mip_gen_settings", mips)
+            changed = True
+        if changed:
+            eal.save_loaded_asset(t)
+            n += 1
+    log("Golf turf pack: %d maps, %d changed" % (total, n))
+
+
 if not eal.does_directory_exist(FOLDER):
     eal.make_directory(FOLDER)
 grass_icons()
@@ -458,6 +493,7 @@ except Exception as e:
 fab_tints()
 gv_tints()
 fab_surfaces()
+golf_turf_surfaces()
 kite_usage()
 rain()
 # the clouds: make_sky.py
