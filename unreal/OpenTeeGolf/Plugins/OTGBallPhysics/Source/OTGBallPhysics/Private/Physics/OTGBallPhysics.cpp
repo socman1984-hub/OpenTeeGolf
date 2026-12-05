@@ -654,7 +654,9 @@ namespace otg
 			if (kind == "trunk") return { 0.3, 0.15, 0.6, 0.3 };
 			if (kind == "rock") return { 0.5, 0.2, 0.8, 0.5 };   // (hard and lively, as a cart path)
 			if (kind == "pole") return { 0.2, 0.1, 0.5, 0.5 };
-			if (kind == "bumper") return { 0.62, 0.06, 0.86, 0.6 };
+			// (the putt-putt's boards: e across the board, keep along it, spin the share of the roll into the
+			// board it keeps - see hitObstacle)
+			if (kind == "bumper") return { 0.72, 0.08, 0.95, 0.1 };
 			if (kind == "blade") return { 0.35, 0.1, 0.7, 0.5 };
 			return { 0.45, 0.1, 0.75, 0.5 }; // building
 		}
@@ -1009,7 +1011,29 @@ namespace otg
 			}
 			const Obstacle k = ObstacleFor(hit.kind);
 			const double vn = v.x * n.x + v.y * n.y + v.z * n.z;
-			if (vn < 0)
+			const double nh = std::hypot(n.x, n.z);
+			if (vn < 0 && hit.kind == "bumper" && nh > 0.5)
+			{
+				// A putt-putt board, as high as the ball's middle or more: it knocks back the speed into it (e)
+				// and keeps nearly all the speed along it. The ball's roll into the board is all but stopped
+				// against it (the contact grips) while its roll along it carries on - so a ball comes back off
+				// the board rolling, at close to the angle it went in, instead of sliding off with its old
+				// roll fighting it (that took 90% of a straight-in putt's speed and laid a bank shot flat
+				// along the board)
+				const double e = k.e + rnd() * k.eVar;
+				const V3 h{ n.x / nh, 0, n.z / nh };
+				const double vh = v.x * h.x + v.z * h.z;
+				v.x -= vh * h.x; v.z -= vh * h.z;
+				v.x *= k.keep; v.y *= k.keep; v.z *= k.keep;
+				v.x -= e * vh * h.x; v.z -= e * vh * h.z;
+				// (the roll into the board turns about the horizontal axis along it: up x h)
+				const V3 a{ h.z, 0, -h.x };
+				const double sa = spin.x * a.x + spin.z * a.z;
+				spin.x -= sa * a.x; spin.z -= sa * a.z;
+				scaleSpin(k.keep);
+				spin.x += sa * k.spin * a.x; spin.z += sa * k.spin * a.z;
+			}
+			else if (vn < 0)
 			{
 				const double e = k.e + rnd() * k.eVar;
 				v.x -= (1 + e) * vn * n.x; v.y -= (1 + e) * vn * n.y; v.z -= (1 + e) * vn * n.z;

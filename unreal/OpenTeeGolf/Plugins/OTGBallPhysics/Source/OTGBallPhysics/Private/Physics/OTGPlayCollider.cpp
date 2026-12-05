@@ -186,7 +186,12 @@ namespace otg
 		// Each plane: inside where Dist0 + Rate * t <= 0
 		double tIn = 0, tOut = 1;
 		V3 nIn{ 0, 1, 0 };
+		// (starting inside it - a ball knocked off one board into the end of the next, in a corner: out
+		// through the nearest face, not straight up, which let the ball sit in the corner or go through)
+		double nearest = -1e300;
+		V3 nOut{ 0, 1, 0 };
 		auto clip = [&](double dist0, double rate, const V3& nn) {
+			if (dist0 > nearest) { nearest = dist0; nOut = nn; }
 			if (std::fabs(rate) < 1e-15) return dist0 <= 0;
 			const double tt = -dist0 / rate;
 			if (rate < 0) { if (tt > tIn) { tIn = tt; nIn = nn; } }
@@ -210,7 +215,7 @@ namespace otg
 		if (!clip(o.y0 - a.y, -dy, V3{ 0, -1, 0 })) return false;
 		if (tIn > 1 || tOut < 0 || tIn > tOut) return false;
 		t = tIn;
-		n = nIn;
+		n = nearest <= 0 ? nOut : nIn;
 		return true;
 	}
 
