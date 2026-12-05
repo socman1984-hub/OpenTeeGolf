@@ -208,6 +208,28 @@ void SOTGCourseEditor::LoadExtras()
 			Self->Changed();
 		});
 	}
+	// the cart paths and car parks: the map's (paths.json, parking.json), when the course has none of its
+	// own yet - as if they'd come with it: in what's saved, what's in the game and every undo step alike
+	for (const TCHAR* Kind : { TEXT("cartpath"), TEXT("parking") })
+	{
+		const bool bPath = FCString::Strcmp(Kind, TEXT("cartpath")) == 0;
+		if (bPath ? Src.bPathsKnown : Src.bParkingKnown) continue;
+		UOTGHelperSubsystem* H = Helper();
+		if (!H) break;
+		TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+		const FString K = Kind;
+		H->Get(FString::Printf(TEXT("/api/courses/%s/%s"), *Id, bPath ? TEXT("paths") : TEXT("parking")), [Weak, K](int32 Code, TSharedPtr<FJsonValue> J, const FString&) {
+			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+			if (!Self.IsValid() || Code != 200 || !J.IsValid()) return;
+			const int32 Was = Self->Src.Shapes.Num();
+			if (!Self->Src.AddMapped(K, J)) return;
+			TArray<FOTGSourceShape> New(Self->Src.Shapes.GetData() + Was, Self->Src.Shapes.Num() - Was);
+			for (FOTGCourseSource* O : { &Self->Saved, &Self->Applied }) { O->Shapes.Append(New); (K == TEXT("cartpath") ? O->bPathsKnown : O->bParkingKnown) = true; }
+			for (FSnap& Sn : Self->UndoStack) Sn.Shapes.Append(New);
+			UE_LOG(LogTemp, Display, TEXT("Course editor: %d %s from the map"), New.Num(), *K);
+			Self->Changed();
+		});
+	}
 	// the buildings round the course
 	if (UOTGHelperSubsystem* H = Helper())
 	{
@@ -328,6 +350,12 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 	if (PanelKey != PanelBuilt) Rebuild();
 	// (the test)
 	FString T;
+	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id
+		&& (FParse::Param(FCommandLine::Get(), TEXT("editortestalign")) || FParse::Param(FCommandLine::Get(), TEXT("editortestrestore")) || FCString::Strifind(FCommandLine::Get(), TEXT("-editortestalign=")) || FCString::Strifind(FCommandLine::Get(), TEXT("-editortestrestore="))))
+	{
+		AlignTestStep();
+		return EActiveTimerReturnType::Continue;
+	}
 	if (TestStep == 0 && bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id) { TestStep = 1; TestAt = FPlatformTime::Seconds() + 4; }
 	if (TestStep > 0 && TestStep < 9 && FPlatformTime::Seconds() >= TestAt)
 	{

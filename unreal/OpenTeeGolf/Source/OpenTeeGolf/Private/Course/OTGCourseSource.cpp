@@ -216,6 +216,7 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 		for (const auto& KV : (*Features)->Values)
 		{
 			const FString Key(KV.Key);
+			if (Key == TEXT("cartpath") || Key == TEXT("parking")) { AddMapped(Key, KV.Value); continue; }
 			if (!FeatureKinds.Contains(Key)) { Passthrough.Add(Key, KV.Value); continue; }
 			const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
 			if (!KV.Value->TryGetArray(List)) continue;
@@ -234,6 +235,8 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 				if (const TSharedPtr<FJsonValue> Fit = F->TryGetField(TEXT("fit")))
 					S.Fit = Fit->Type == EJson::Number ? FString::FromInt(int32(Fit->AsNumber())) : Fit->AsString();
 				S.Osm = F->TryGetField(TEXT("osm"));
+				const TArray<TSharedPtr<FJsonValue>>* Or = nullptr;
+				if (F->TryGetArrayField(TEXT("orig"), Or)) S.Orig = ReadPairs(Or);
 				if (S.Pts.Num() >= 3) Shapes.Add(MoveTemp(S));
 			}
 		}
@@ -290,6 +293,8 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 			S.Kind = TEXT("penalty");
 			for (const TSharedPtr<FJsonValue>& P : *C) { FVector2D Q; if (ReadXZ(P->AsObject(), Q)) S.Pts.Add(Q); }
 			Hz->TryGetBoolField(TEXT("innerOOB"), S.bInnerOOB);
+			const TArray<TSharedPtr<FJsonValue>>* Or = nullptr;
+			if (Hz->TryGetArrayField(TEXT("orig"), Or)) S.Orig = ReadPairs(Or);
 			Shapes.Add(MoveTemp(S));
 		}
 	const TSharedPtr<FJsonObject>* Oob = nullptr;
@@ -322,6 +327,38 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 			FMemory::Memcpy(Heights.GetData(), Bytes.GetData(), Nx * Nz * sizeof(float));
 		}
 	}
+	return true;
+}
+
+bool FOTGCourseSource::AddMapped(const FString& Kind, const TSharedPtr<FJsonValue>& List)
+{
+	// cart paths: [{ width, pts, surface, orig? }]; car parks: { lots: [{ pts, surface }] } (parking.json) or [{ pts, surface, auto?, orig? }]
+	const bool bPath = Kind == TEXT("cartpath");
+	if ((bPath && bPathsKnown) || (!bPath && bParkingKnown) || !List.IsValid()) return false;
+	const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+	if (List->Type == EJson::Object) List->AsObject()->TryGetArrayField(TEXT("lots"), L);
+	else List->TryGetArray(L);
+	if (!L) return false;
+	for (const TSharedPtr<FJsonValue>& V : *L)
+	{
+		const TSharedPtr<FJsonObject> F = V.IsValid() ? V->AsObject() : nullptr;
+		if (!F.IsValid()) continue;
+		FOTGSourceShape S;
+		S.Kind = Kind;
+		const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
+		F->TryGetArrayField(TEXT("pts"), Pts);
+		S.Pts = ReadPairs(Pts);
+		// (a car park's ring closed by repeating its first point: once)
+		if (!bPath && S.Pts.Num() > 3 && S.Pts[0].Equals(S.Pts.Last(), 0.05)) S.Pts.Pop();
+		const TArray<TSharedPtr<FJsonValue>>* Or = nullptr;
+		if (F->TryGetArrayField(TEXT("orig"), Or)) S.Orig = ReadPairs(Or);
+		double W = 0;
+		if (F->TryGetNumberField(TEXT("width"), W) && W > 0) S.Width = FMath::Clamp(W, 1.0, 8.0);
+		F->TryGetStringField(TEXT("surface"), S.Surface);
+		F->TryGetBoolField(TEXT("auto"), S.bAuto);
+		if (S.Pts.Num() >= (bPath ? 2 : 3)) Shapes.Add(MoveTemp(S));
+	}
+	(bPath ? bPathsKnown : bParkingKnown) = true;
 	return true;
 }
 
@@ -481,6 +518,7 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 		Hz->SetBoolField(TEXT("noAIL"), false);
 		Hz->SetBoolField(TEXT("hasDZ"), false);
 		Hz->SetBoolField(TEXT("islandGreen"), false);
+		if (S.Orig.Num()) Hz->SetArrayField(TEXT("orig"), WritePairs(S.Orig));   // (where it was before the editor moved it)
 		HazOut.Add(MakeShared<FJsonValueObject>(Hz));
 	}
 	C->SetArrayField(TEXT("Hazards"), HazOut);
@@ -516,6 +554,8 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 			const TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
 			F->SetBoolField(TEXT("hole"), S.bInner);
 			F->SetArrayField(TEXT("pts"), WritePairs(S.Pts));
+			// (where it was before the editor first moved it: Restore original shapes)
+			if (S.Orig.Num()) F->SetArrayField(TEXT("orig"), WritePairs(S.Orig));
 			if (K == TEXT("water") && S.bFlow) { F->SetBoolField(TEXT("flow"), true); if (S.bBanks) F->SetBoolField(TEXT("banks"), true); }
 			if (K == TEXT("bunker"))
 			{
@@ -526,6 +566,26 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 				else if (!S.Fit.IsEmpty()) F->SetStringField(TEXT("fit"), S.Fit);
 				if (S.Osm.IsValid() && !S.bEdited) F->SetField(TEXT("osm"), S.Osm);
 			}
+			List.Add(MakeShared<FJsonValueObject>(F));
+		}
+		Features->SetArrayField(K, List);
+	}
+	// (the cart paths and car parks, once the editor has them: from then on the course's own - the
+	// helper serves these in place of the map's)
+	for (const TCHAR* K : { TEXT("cartpath"), TEXT("parking") })
+	{
+		const bool bPath = FCString::Strcmp(K, TEXT("cartpath")) == 0;
+		if (!(bPath ? bPathsKnown : bParkingKnown)) continue;
+		TArray<TSharedPtr<FJsonValue>> List;
+		for (const FOTGSourceShape& S : Shapes)
+		{
+			if (S.Kind != K) continue;
+			const TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+			F->SetArrayField(TEXT("pts"), WritePairs(S.Pts));
+			if (bPath) F->SetNumberField(TEXT("width"), R2(S.Width));
+			F->SetStringField(TEXT("surface"), S.Surface.IsEmpty() ? FString(TEXT("asphalt")) : S.Surface);
+			if (S.bAuto) F->SetBoolField(TEXT("auto"), true);
+			if (S.Orig.Num()) F->SetArrayField(TEXT("orig"), WritePairs(S.Orig));
 			List.Add(MakeShared<FJsonValueObject>(F));
 		}
 		Features->SetArrayField(K, List);

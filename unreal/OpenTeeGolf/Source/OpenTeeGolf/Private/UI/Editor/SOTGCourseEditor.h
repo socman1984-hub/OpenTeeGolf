@@ -109,6 +109,24 @@ public:
 	TArray<FVector2D> HoleLine(const FOTGSourceHole& H) const;
 	bool Shapes_Valid(int32 I) const { return Src.Shapes.IsValidIndex(I); }
 
+	// ---- the shapes against the course's aerial photo (SOTGCourseEditorPhoto.cpp)
+	// Auto-align: each shape (AlignWhat: all, the picked one, this hole's, or one kind) moved - and
+	// turned, sized and its edge eased a little - onto what it is in the photo: the colours inside it
+	// told from those round it, and the place found where they differ most. One undo step; where each
+	// was first is kept (FOTGSourceShape::Orig, saved) for Restore original shapes, any time after.
+	// Find car parks: paved ground in the photo that no map has, drawn as car parks.
+	FString AlignWhat = TEXT("all");
+	static const TArray<FString>& AlignChoices();
+	static FString AlignLabel(const FString& K);
+	void AutoAlign();
+	void RestoreOriginals();
+	void FindCarParks();
+	int32 OriginalsCount() const;
+	bool bPhotoBusy = false;
+	struct FPhotoPixels { TArray<uint8> Rgb; int32 N = 0; double X0 = 0, Z1 = 0, SizeM = 0; };   // (the photo, 3x3 softened: N x N, row 0 north)
+	TSharedPtr<const FPhotoPixels> PhotoPixels();
+	TSharedPtr<const FPhotoPixels> PhotoPx;
+
 private:
 	UOTGHelperSubsystem* Helper() const;
 	void Loaded();
@@ -199,5 +217,10 @@ private:
 	// (-editortest=<id>: the editor open, a screenshot; -editortestfix: a hole's par of 10 or more set to 4, saved, quit)
 	int32 TestStep = 0;
 	double TestAt = 0;
-	bool bForestTested = false, bExtraTested = false, bDialogTested = false;   // (-editortestforest=X,Z[,preset] [-editortestbiome=<biome>]: a forest marked there, an area of that biome round it)
+	bool bForestTested = false, bExtraTested = false, bDialogTested = false;
+	// (-editortestalign[=X,Z]: the map there, Auto-align, Undo, Auto-align again, Find car parks, a screenshot of each, saved;
+	// -editortestrestore[=X,Z]: the originals counted, Restore original shapes, a screenshot, saved)
+	int32 AlignTest = 0;
+	double AlignTestAt = 0;
+	void AlignTestStep();   // (-editortestforest=X,Z[,preset] [-editortestbiome=<biome>]: a forest marked there, an area of that biome round it)
 };

@@ -94,7 +94,7 @@ void SOTGCourseEditor::FinishDraw()
 {
 	TArray<FVector2D> P;
 	for (const FVector2D& Q : DrawPts) if (!P.Num() || FVector2D::Distance(P.Last(), Q) > 0.3) P.Add(Q);
-	if (P.Num() < 3) { Status = TEXT("A shape needs at least 3 points"); Changed(); return; }
+	if (ModeKind == TEXT("cartpath") ? P.Num() < 2 : P.Num() < 3) { Status = ModeKind == TEXT("cartpath") ? TEXT("A cart path needs at least 2 points") : TEXT("A shape needs at least 3 points"); Changed(); return; }
 	// (a forest, or an area of the tall grass with a biome of its own: kept in the game's folder)
 	if (ModeKind == TEXT("forest"))
 	{
@@ -128,6 +128,7 @@ void SOTGCourseEditor::FinishDraw()
 	S.Pts = P;
 	S.bEdited = true;
 	if (ModeKind == TEXT("trees")) { S.Density = AreaDensity; S.Species = AreaKind; S.HMin = AreaHMin; S.HMax = AreaHMax; }
+	if (ModeKind == TEXT("cartpath") || ModeKind == TEXT("parking")) { S.Surface = TEXT("asphalt"); S.Width = 2.4; }
 	Src.Shapes.Add(S);
 	ClearPick();
 	SelShape = Src.Shapes.Num() - 1;
@@ -229,7 +230,7 @@ void SOTGCourseEditor::SaveBiomes(const FString& Say)
 
 // The outline of a grid's cells that are in (Occ, GW x GH, row by row): their outer edges walked round,
 // the longest loop, to metres (ToM: a cell corner's), smoothed of its steps (points under Tol off the line dropped)
-static TArray<FVector2D> OutlineOf(const TArray<uint8>& Occ, int32 GW, int32 GH, TFunctionRef<FVector2D(const FIntPoint&)> ToM, double Tol)
+TArray<FVector2D> OTGEditorOutlineOf(const TArray<uint8>& Occ, int32 GW, int32 GH, TFunctionRef<FVector2D(const FIntPoint&)> ToM, double Tol)
 {
 	auto IsIn = [&](int32 I2, int32 J2) { return I2 >= 0 && J2 >= 0 && I2 < GW && J2 < GH && Occ[J2 * GW + I2]; };
 	// (each in cell's edges on an out one, going round it anticlockwise: from a corner to the next)
@@ -436,7 +437,7 @@ void SOTGCourseEditor::ForestOf(const TArray<int32>& In)
 			}
 	}
 	if (!CloseUp(Occ, GW, GH, Most)) { Status = TEXT("Those trees are too far apart for one forest (more than 40 m between groups): pick them closer, or draw one round them"); Changed(); return; }
-	TArray<FVector2D> Hull = OutlineOf(Occ, GW, GH, [&](const FIntPoint& Q) { return FVector2D(Box.Min.X + Q.X * CellM, Box.Min.Y + Q.Y * CellM); }, 4.0);
+	TArray<FVector2D> Hull = OTGEditorOutlineOf(Occ, GW, GH, [&](const FIntPoint& Q) { return FVector2D(Box.Min.X + Q.X * CellM, Box.Min.Y + Q.Y * CellM); }, 4.0);
 	if (Hull.Num() < 3) { Status = TEXT("Couldn't draw round those trees: draw the forest instead"); Changed(); return; }
 	FOTGForest F;
 	F.Name = FreeForestName(Design.Forests);
@@ -476,7 +477,7 @@ void SOTGCourseEditor::JoinForest(const FVector2D& P)
 			if (A.Contains(X, Z) || B.Contains(X, Z)) Occ[J * GW + I] = 1;
 		}
 	if (!CloseUp(Occ, GW, GH, Most)) { Status = FString::Printf(TEXT("%s and %s are more than 40 m apart: draw one round both instead"), *A.Name, *B.Name); Changed(); return; }
-	TArray<FVector2D> Hull = OutlineOf(Occ, GW, GH, [&](const FIntPoint& Q) { return FVector2D(Box.Min.X + Q.X * CellM, Box.Min.Y + Q.Y * CellM); }, 3.0);
+	TArray<FVector2D> Hull = OTGEditorOutlineOf(Occ, GW, GH, [&](const FIntPoint& Q) { return FVector2D(Box.Min.X + Q.X * CellM, Box.Min.Y + Q.Y * CellM); }, 3.0);
 	if (Hull.Num() < 3) { Status = TEXT("Couldn't draw round those two: draw one round both instead"); Changed(); return; }
 	const FString Say = FString::Printf(TEXT("%s joined to %s"), *B.Name, *A.Name);
 	Design.Forests[SelForest].Pts = Hull;
@@ -563,7 +564,7 @@ void SOTGCourseEditor::MarkPatch(const FVector2D& P)
 	for (int32 J = JMin; J <= JMax; J++)
 		for (int32 I = IMin; I <= IMax; I++)
 			if (In[J * W + I]) Occ[(J / K - GJ0) * GW + (I / K - GI0)] = 1;
-	const TArray<FVector2D> Hull = OutlineOf(Occ, GW, GH, [&](const FIntPoint& Q) { return FVector2D(X0 + (Q.X + GI0) * K * Res, Z1 - (Q.Y + GJ0) * K * Res); }, FMath::Max(1.5, K * Res * 0.75));
+	const TArray<FVector2D> Hull = OTGEditorOutlineOf(Occ, GW, GH, [&](const FIntPoint& Q) { return FVector2D(X0 + (Q.X + GI0) * K * Res, Z1 - (Q.Y + GJ0) * K * Res); }, FMath::Max(1.5, K * Res * 0.75));
 	if (Hull.Num() < 3) { Status = TEXT("Couldn't draw round that patch: draw an area instead"); Changed(); return; }
 	Biomes.Use(*Bio);
 	Biomes.Areas.Add({ Bio->Name, Hull });

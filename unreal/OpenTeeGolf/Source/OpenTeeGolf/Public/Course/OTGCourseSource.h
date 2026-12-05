@@ -29,14 +29,22 @@ struct OPENTEEGOLF_API FOTGSourceHole
 
 struct OPENTEEGOLF_API FOTGSourceShape
 {
-	FString Kind;                                 // green fairway bunker tee water penalty oob trees
-	TArray<FVector2D> Pts;
+	FString Kind;                                 // green fairway bunker tee water penalty oob trees cartpath parking
+	TArray<FVector2D> Pts;                        // (a cart path: its line, not closed)
 	bool bInner = false;                          // a cut-out (the feature's "hole")
 	bool bFlow = false, bBanks = false;           // water: a stream (and its banks fitted)
 	bool bInnerOOB = false;                       // penalty: out of bounds inside it
 	FString Fit;                                  // bunker: how it was fitted (kept)
 	TSharedPtr<FJsonValue> Osm;                   // bunker: the map's own outline (kept)
 	bool bEdited = false;                         // bunker: moved in the editor (saved as the player's)
+	// Where it was before it was first moved, reshaped or auto-aligned in the editor (saved with it as
+	// "orig", for Restore original shapes; empty: never moved)
+	TArray<FVector2D> Orig;
+	// cart paths: the path's width (m) and surface (asphalt, gravel...); car parks: their surface
+	double Width = 2.4;
+	FString Surface;
+	bool bAuto = false;                           // car park: found in the photo (not mapped, not drawn)
+	bool IsLine() const { return Kind == TEXT("cartpath"); }
 	// tree areas
 	FString Density = TEXT("medium");             // sparse medium dense
 	FString Species = TEXT("auto");
@@ -80,6 +88,11 @@ public:
 	TArray<FVector2D> RemovedTrees;
 	TArray<FOTGGrassStroke> TallGrass;
 	TMap<FString, FString> BuildingTypes;         // "x,z" -> type
+	// The cart paths and car parks: the course's own once saved from the editor (real.json's
+	// features.cartpath / features.parking), else the map's (the helper's paths.json and parking.json,
+	// added by the editor as it opens: AddMapped) - written back only once known
+	bool bPathsKnown = false, bParkingKnown = false;
+	bool AddMapped(const FString& Kind, const TSharedPtr<FJsonValue>& List);
 
 	// The course's looks (the web editor's Course panel; public/js/mowing.js, plants-data.js)
 	bool bPhotoFairway = false, bPhotoGreen = false, bPhotoRough = false;   // colours from the aerial photo

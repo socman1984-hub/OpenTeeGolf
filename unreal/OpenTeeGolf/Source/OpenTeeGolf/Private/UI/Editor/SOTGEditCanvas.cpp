@@ -25,11 +25,13 @@ namespace
 		else if (K == TEXT("water")) { Fill = Hex(0x3778af, 0.88f); Line = Hex(0x8fd0ff); }
 		else if (K == TEXT("penalty")) { Fill = Hex(0xdc3228, 0.16f); Line = Hex(0xff5a48); }
 		else if (K == TEXT("trees")) { Fill = Hex(0x287828, 0.28f); Line = Hex(0x8fe37f); }
+		else if (K == TEXT("cartpath")) { Fill = Hex(0xd8d4c8, 0.9f); Line = Hex(0x5a5a5a); }
+		else if (K == TEXT("parking")) { Fill = Hex(0x7a7a80, 0.7f); Line = Hex(0xd0d0d8); }
 		else { Fill = FLinearColor::Transparent; Line = FLinearColor::White; }
 	}
 	int32 DrawRank(const FString& K)
 	{
-		static const TArray<FString> Order = { TEXT("oob"), TEXT("trees"), TEXT("fairway"), TEXT("tee"), TEXT("green"), TEXT("bunker"), TEXT("water"), TEXT("penalty") };
+		static const TArray<FString> Order = { TEXT("oob"), TEXT("trees"), TEXT("parking"), TEXT("fairway"), TEXT("cartpath"), TEXT("tee"), TEXT("green"), TEXT("bunker"), TEXT("water"), TEXT("penalty") };
 		return Order.IndexOfByKey(K);
 	}
 	FLinearColor TeeColour(const FString& T)
@@ -59,6 +61,13 @@ namespace
 		const double L = D.SizeSquared();
 		const double T = L > 0 ? FMath::Clamp(FVector2D::DotProduct(P - A, D) / L, 0.0, 1.0) : 0.0;
 		return FVector2D::Distance(P, A + D * T);
+	}
+	// (a line's nearest distance: a cart path's)
+	double LineDist(const TArray<FVector2D>& P, const FVector2D& Q)
+	{
+		double D = TNumericLimits<double>::Max();
+		for (int32 k = 0; k + 1 < P.Num(); k++) D = FMath::Min(D, SegDist(Q, P[k], P[k + 1]));
+		return D;
 	}
 	// Ear clipping: a simple polygon's triangles (indices into P)
 	void Triangulate(const TArray<FVector2D>& P, TArray<int32>& Out)
@@ -210,6 +219,14 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		ShapeColours(Sh.Kind, Fill, Line);
 		if (Sh.bInner) Fill = FLinearColor(0.1f, 0.25f, 0.1f, 0.85f);   // (a cut-out: rough showing through)
 		if (Ed->bShowPhoto && Ed->PhotoBrush.IsValid()) Fill.A *= 0.55f;
+		if (Sh.IsLine())
+		{
+			// (a cart path: its line at its width, a dark edge either side)
+			const float Wd = FMath::Max(2.f, float(Sh.Width * Scale));
+			PolyLine(Out, L, G, Sh.Pts, Line, Wd + 2.f, false);
+			PolyLine(Out, L + 1, G, Sh.Pts, Fill, Wd, false);
+			continue;
+		}
 		PolyFill(Out, L, G, Sh.Pts, Fill);
 		PolyLine(Out, L + 1, G, Sh.Pts, Line, Sh.Kind == TEXT("oob") ? 2.f : 1.f, true);
 	}
@@ -217,12 +234,20 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 	if (Ed->Shapes_Valid(Ed->SelShape))
 	{
 		const FOTGSourceShape& Sh = S.Shapes[Ed->SelShape];
-		PolyLine(Out, L, G, Sh.Pts, FLinearColor(1, 0.85f, 0.2f, 1), 2.5f, true);
+		const bool bLine = Sh.IsLine();
+		// (where it was before it was moved: a dashed ghost - Restore original shapes puts it back)
+		if (Sh.Orig.Num() >= 2)
+		{
+			const TArray<FVector2D>& O = Sh.Orig;
+			for (int32 k = 0; k < O.Num() - (bLine ? 1 : 0); k++)
+				PolyLine(Out, L, G, TArray<FVector2D>{ O[k], O[k] * 0.4 + O[(k + 1) % O.Num()] * 0.6 }, FLinearColor(1, 1, 1, 0.6f), 1.f, false);
+		}
+		PolyLine(Out, L, G, Sh.Pts, FLinearColor(1, 0.85f, 0.2f, 1), 2.5f, !bLine);
 		// its corners (dragged), and their middles (a new corner)
 		for (int32 k = 0; k < Sh.Pts.Num(); k++)
 		{
 			Dot(Out, L + 1, G, ToScreen(Sh.Pts[k]), 4, FLinearColor::White);
-			Dot(Out, L + 1, G, ToScreen((Sh.Pts[k] + Sh.Pts[(k + 1) % Sh.Pts.Num()]) / 2), 2.5f, FLinearColor(1, 1, 1, 0.5f), false);
+			if (!bLine || k + 1 < Sh.Pts.Num()) Dot(Out, L + 1, G, ToScreen((Sh.Pts[k] + Sh.Pts[(k + 1) % Sh.Pts.Num()]) / 2), 2.5f, FLinearColor(1, 1, 1, 0.5f), false);
 		}
 		L += 3;
 	}
@@ -419,11 +444,14 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 	// the selected shape's corners, and their middles (a new corner)
 	if (Ed->Shapes_Valid(Ed->SelShape))
 	{
-		TArray<FVector2D>& P = S.Shapes[Ed->SelShape].Pts;
+		FOTGSourceShape& Sh = S.Shapes[Ed->SelShape];
+		TArray<FVector2D>& P = Sh.Pts;
+		// (its first change: where it was, kept)
+		auto Keep = [&Sh]() { if (!Sh.Orig.Num()) Sh.Orig = Sh.Pts; };
 		for (int32 k = 0; k < P.Num(); k++)
-			if (FVector2D::Distance(ToScreen(P[k]), L) < 7) { Ed->Change(); Drag = EDrag::Vertex; DragIndex = k; return Reply; }
-		for (int32 k = 0; k < P.Num(); k++)
-			if (FVector2D::Distance(ToScreen((P[k] + P[(k + 1) % P.Num()]) / 2), L) < 7) { Ed->Change(); P.Insert(W, k + 1); Drag = EDrag::Vertex; DragIndex = k + 1; return Reply; }
+			if (FVector2D::Distance(ToScreen(P[k]), L) < 7) { Ed->Change(); Keep(); Drag = EDrag::Vertex; DragIndex = k; return Reply; }
+		for (int32 k = 0; k < P.Num() - (Sh.IsLine() ? 1 : 0); k++)
+			if (FVector2D::Distance(ToScreen((P[k] + P[(k + 1) % P.Num()]) / 2), L) < 7) { Ed->Change(); Keep(); P.Insert(W, k + 1); Drag = EDrag::Vertex; DragIndex = k + 1; return Reply; }
 	}
 	// your own trees
 	if (Ed->bShowTrees)
@@ -434,7 +462,8 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 				return Reply;
 			}
 	// inside the selected shape: moved as a whole
-	if (Ed->Shapes_Valid(Ed->SelShape) && S.Shapes[Ed->SelShape].Kind != TEXT("oob") && InPoly(S.Shapes[Ed->SelShape].Pts, W))
+	if (Ed->Shapes_Valid(Ed->SelShape) && S.Shapes[Ed->SelShape].Kind != TEXT("oob")
+		&& (S.Shapes[Ed->SelShape].IsLine() ? LineDist(S.Shapes[Ed->SelShape].Pts, W) * Scale < FMath::Max(7.0, S.Shapes[Ed->SelShape].Width * Scale / 2 + 3) : InPoly(S.Shapes[Ed->SelShape].Pts, W)))
 	{
 		Drag = EDrag::Move; MoveOrig = S.Shapes[Ed->SelShape].Pts; MoveFromW = W; return Reply;
 	}
@@ -479,7 +508,7 @@ FReply SOTGEditCanvas::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 		break;
 	case EDrag::Move:
 		if (!bMoved || !Ed->Shapes_Valid(Ed->SelShape)) break;
-		if (DragLast == DragFrom) Ed->Change();
+		if (DragLast == DragFrom) { Ed->Change(); FOTGSourceShape& Sh0 = S.Shapes[Ed->SelShape]; if (!Sh0.Orig.Num()) Sh0.Orig = MoveOrig; }
 		{
 			FOTGSourceShape& Sh = S.Shapes[Ed->SelShape];
 			Sh.Pts = MoveOrig;
@@ -569,6 +598,7 @@ FReply SOTGEditCanvas::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& 
 				const FOTGSourceShape& Sh = S.Shapes[i];
 				bool bIn = false;
 				if (Sh.Kind == TEXT("oob")) { for (int32 k = 0; k < Sh.Pts.Num() && !bIn; k++) bIn = SegDist(L, ToScreen(Sh.Pts[k]), ToScreen(Sh.Pts[(k + 1) % Sh.Pts.Num()])) < 6; }
+				else if (Sh.IsLine()) bIn = LineDist(Sh.Pts, W) * Scale < FMath::Max(6.0, Sh.Width * Scale / 2 + 2);
 				else bIn = InPoly(Sh.Pts, W);
 				if (bIn) { Ed->SelShape = i; break; }
 			}

@@ -1,0 +1,713 @@
+// The course editor's shapes against the course's aerial photo (see SOTGCourseEditor.h): Auto-align,
+// Restore original shapes, Find car parks.
+//
+// Auto-align, shape by shape: points inside it and in a band round it read from the photo; what tells
+// its colours from those round it (a Fisher discriminant over the softened RGB: whatever this green, this
+// pond or this bunker looks like in this photo - no fixed idea of "sand" or "water") learned where it is
+// now; then the place it's moved to where inside and round it differ most, searched within a few metres
+// (the colours learned again there, until it stays put), then sized and turned a little, then - for the
+// crisp-edged kinds - each corner eased along its normal to the edge in the photo. A shape whose colours
+// don't stand apart (a grass bunker, a pond under trees) stays; when most of the others moved the same
+// way (the map as a whole off the photo), it goes that way too.
+
+#include "UI/Editor/SOTGCourseEditor.h"
+
+#include "UI/OTGUi.h"
+#include "Course/OTGCourseSubsystem.h"
+#include "Async/Async.h"
+#include "Async/ParallelFor.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+
+using namespace otg::ui;
+
+#include "UI/Editor/SOTGEditorShared.h"
+
+TArray<FVector2D> OTGEditorOutlineOf(const TArray<uint8>& Occ, int32 GW, int32 GH, TFunctionRef<FVector2D(const FIntPoint&)> ToM, double Tol);
+
+namespace
+{
+	using FPx = SOTGCourseEditor::FPhotoPixels;
+	const TArray<FString> AlignKinds = { TEXT("bunker"), TEXT("green"), TEXT("tee"), TEXT("fairway"), TEXT("water"), TEXT("cartpath"), TEXT("parking") };
+
+	// the softened photo's colour at a course point (0-1), bilinear
+	FVector3d At(const FPx& P, const FVector2D& Q)
+	{
+		const double M = P.SizeM / P.N;
+		const double U = FMath::Clamp((Q.X - P.X0) / M - 0.5, 0.0, P.N - 1.001), V = FMath::Clamp((P.Z1 - Q.Y) / M - 0.5, 0.0, P.N - 1.001);
+		const int32 I = int32(U), J = int32(V);
+		const double Fu = U - I, Fv = V - J;
+		const uint8* A = &P.Rgb[(int64(J) * P.N + I) * 3];
+		const uint8* B = A + int64(P.N) * 3;
+		FVector3d C;
+		for (int32 k = 0; k < 3; k++) C[k] = (FMath::Lerp(FMath::Lerp(double(A[k]), double(A[k + 3]), Fu), FMath::Lerp(double(B[k]), double(B[k + 3]), Fu), Fv)) / 255.0;
+		return C;
+	}
+	bool InP(const TArray<FVector2D>& P, const FVector2D& Q)
+	{
+		bool In = false;
+		for (int32 i = 0, j = P.Num() - 1; i < P.Num(); j = i++)
+			if ((P[i].Y > Q.Y) != (P[j].Y > Q.Y) && Q.X < (P[j].X - P[i].X) * (Q.Y - P[i].Y) / (P[j].Y - P[i].Y) + P[i].X) In = !In;
+		return In;
+	}
+	double SignedArea(const TArray<FVector2D>& P)
+	{
+		double A = 0;
+		for (int32 i = 0, j = P.Num() - 1; i < P.Num(); j = i++) A += P[j].X * P[i].Y - P[i].X * P[j].Y;
+		return A / 2;
+	}
+	FVector2D Mean(const TArray<FVector2D>& P) { FVector2D S = FVector2D::ZeroVector; for (const FVector2D& Q : P) S += Q; return S / FMath::Max(1, P.Num()); }
+	void Thin(TArray<FVector2D>& P, int32 Max) { if (P.Num() <= Max) return; TArray<FVector2D> O; const double K = double(P.Num()) / Max; for (int32 i = 0; i < Max; i++) O.Add(P[int32(i * K)]); P = MoveTemp(O); }
+
+	// A placement: turned Rot and sized S round C, then moved T
+	struct FPlace
+	{
+		FVector2D C = FVector2D::ZeroVector, T = FVector2D::ZeroVector;
+		double S = 1, Rot = 0;
+		FVector2D operator()(const FVector2D& P) const
+		{
+			const FVector2D D = (P - C) * S;
+			const double Cs = FMath::Cos(Rot), Sn = FMath::Sin(Rot);
+			return C + FVector2D(D.X * Cs - D.Y * Sn, D.X * Sn + D.Y * Cs) + T;
+		}
+	};
+
+	// What tells the inside's colours from the band's: w . (c - Out) / Sep, 0 at the band's mean, 1 at the inside's
+	struct FTell
+	{
+		FVector3d W = FVector3d::ZeroVector, Out = FVector3d::ZeroVector;
+		double Sep = 0;   // (also the Fisher ratio: how far apart they stand, in their own spread)
+		double Score(const FVector3d& C) const { return Sep > 1e-9 ? FMath::Clamp((W | (C - Out)) / Sep, 0.0, 1.0) : 0.0; }
+	};
+	FTell Learn(const FPx& P, const TArray<FVector2D>& In, const TArray<FVector2D>& Band, const FPlace& Pl)
+	{
+		auto Stats = [&](const TArray<FVector2D>& L, FVector3d& M, double Cov[3][3]) {
+			TArray<FVector3d> C;
+			C.Reserve(L.Num());
+			M = FVector3d::ZeroVector;
+			for (const FVector2D& Q : L) { C.Add(At(P, Pl(Q))); M += C.Last(); }
+			M /= FMath::Max(1, L.Num());
+			FMemory::Memzero(Cov, sizeof(double) * 9);
+			for (const FVector3d& X : C) { const FVector3d D = X - M; for (int32 a = 0; a < 3; a++) for (int32 b = 0; b < 3; b++) Cov[a][b] += D[a] * D[b]; }
+			for (int32 a = 0; a < 3; a++) for (int32 b = 0; b < 3; b++) Cov[a][b] /= FMath::Max(1, L.Num() - 1);
+		};
+		FVector3d Mi, Mo;
+		double Ci[3][3], Co[3][3], S[3][3];
+		Stats(In, Mi, Ci);
+		Stats(Band, Mo, Co);
+		for (int32 a = 0; a < 3; a++) for (int32 b = 0; b < 3; b++) S[a][b] = Ci[a][b] + Co[a][b] + (a == b ? 1e-4 : 0);
+		// (S^-1 (Mi - Mo): S is symmetric, 3 x 3)
+		const double Det = S[0][0] * (S[1][1] * S[2][2] - S[1][2] * S[2][1]) - S[0][1] * (S[1][0] * S[2][2] - S[1][2] * S[2][0]) + S[0][2] * (S[1][0] * S[2][1] - S[1][1] * S[2][0]);
+		FTell T;
+		T.Out = Mo;
+		if (FMath::Abs(Det) < 1e-18) return T;
+		double Inv[3][3];
+		Inv[0][0] = (S[1][1] * S[2][2] - S[1][2] * S[2][1]) / Det; Inv[0][1] = (S[0][2] * S[2][1] - S[0][1] * S[2][2]) / Det; Inv[0][2] = (S[0][1] * S[1][2] - S[0][2] * S[1][1]) / Det;
+		Inv[1][0] = (S[1][2] * S[2][0] - S[1][0] * S[2][2]) / Det; Inv[1][1] = (S[0][0] * S[2][2] - S[0][2] * S[2][0]) / Det; Inv[1][2] = (S[0][2] * S[1][0] - S[0][0] * S[1][2]) / Det;
+		Inv[2][0] = (S[1][0] * S[2][1] - S[1][1] * S[2][0]) / Det; Inv[2][1] = (S[0][1] * S[2][0] - S[0][0] * S[2][1]) / Det; Inv[2][2] = (S[0][0] * S[1][1] - S[0][1] * S[1][0]) / Det;
+		const FVector3d D = Mi - Mo;
+		for (int32 a = 0; a < 3; a++) T.W[a] = Inv[a][0] * D[0] + Inv[a][1] * D[1] + Inv[a][2] * D[2];
+		T.Sep = T.W | D;
+		return T;
+	}
+	double Contrast(const FPx& P, const FTell& T, const TArray<FVector2D>& In, const TArray<FVector2D>& Band, const FPlace& Pl)
+	{
+		double A = 0, B = 0;
+		for (const FVector2D& Q : In) A += T.Score(At(P, Pl(Q)));
+		for (const FVector2D& Q : Band) B += T.Score(At(P, Pl(Q)));
+		return A / FMath::Max(1, In.Num()) - B / FMath::Max(1, Band.Num());
+	}
+
+	struct FAligned
+	{
+		int32 Index = INDEX_NONE;
+		bool bOk = false, bWeak = false, bInPlace = false;
+		TArray<FVector2D> Pts;
+		FPlace Place;
+		double Fisher = 0, Before = 0, After = 0;
+	};
+
+	FAligned AlignOne(const FPx& P, const FOTGSourceShape& Sh)
+	{
+		FAligned R;
+		const bool bLine = Sh.IsLine();
+		// ---- the points read: inside and in a band round it (a cart path: along it, and either side)
+		TArray<FVector2D> In, Band;
+		const bool bCrisp = Sh.Kind == TEXT("bunker") || Sh.Kind == TEXT("tee") || bLine;
+		const TArray<double> Ring = bCrisp ? TArray<double>{ 1.0, 2.0, 3.0 } : TArray<double>{ 1.5, 3.0, 4.5 };
+		if (bLine)
+		{
+			const double H = Sh.Width / 2;
+			for (int32 k = 0; k + 1 < Sh.Pts.Num(); k++)
+			{
+				const FVector2D A = Sh.Pts[k], D = Sh.Pts[k + 1] - A;
+				const double L = D.Size();
+				if (L < 0.01) continue;
+				const FVector2D Nm(-D.Y / L, D.X / L);
+				for (double t = 0; t < L; t += 0.75)
+				{
+					const FVector2D Q = A + D * (t / L);
+					for (double o : { 0.0, H * 0.45, -H * 0.45 }) In.Add(Q + Nm * o);
+					for (double o : { H + 1.0, H + 2.0 }) { Band.Add(Q + Nm * o); Band.Add(Q - Nm * o); }
+				}
+			}
+		}
+		else
+		{
+			const double Area = FMath::Abs(SignedArea(Sh.Pts));
+			FBox2D B(ForceInit);
+			for (const FVector2D& Q : Sh.Pts) B += Q;
+			double Step = FMath::Max(0.5, FMath::Sqrt(Area / 600));
+			for (int32 Try = 0; Try < 3 && In.Num() < 12; Try++, Step /= 2)
+			{
+				In.Reset();
+				for (double y = B.Min.Y + Step / 2; y < B.Max.Y; y += Step)
+					for (double x = B.Min.X + Step / 2; x < B.Max.X; x += Step)
+						if (InP(Sh.Pts, FVector2D(x, y))) In.Add(FVector2D(x, y));
+			}
+			const double Sg = SignedArea(Sh.Pts) > 0 ? 1 : -1;
+			for (int32 k = 0; k < Sh.Pts.Num(); k++)
+			{
+				const FVector2D A = Sh.Pts[k], D = Sh.Pts[(k + 1) % Sh.Pts.Num()] - A;
+				const double L = D.Size();
+				if (L < 0.01) continue;
+				const FVector2D Out = FVector2D(D.Y, -D.X) / L * Sg;   // (outward)
+				for (double t = 0; t < L; t += FMath::Max(0.5, Step)) for (double o : Ring) Band.Add(A + D * (t / L) + Out * o);
+			}
+		}
+		Thin(In, 900);
+		Thin(Band, 1500);
+		if (In.Num() < 6 || Band.Num() < 6) return R;
+
+		// ---- the search: moved (the colours learned again where it lands, until it stays), then sized and turned
+		const FString& K = Sh.Kind;
+		const double Reach = K == TEXT("fairway") ? 12 : K == TEXT("water") || K == TEXT("parking") ? 10 : K == TEXT("tee") || bLine ? 6 : 8;
+		FPlace Pl;
+		Pl.C = Mean(bLine ? Sh.Pts : In);
+		const FTell T0 = Learn(P, In, Band, Pl);
+		FTell T = T0;
+		for (int32 It = 0; It < 3; It++)
+		{
+			if (T.Sep < 0.3) break;
+			FVector2D Best = Pl.T;
+			double BestV = Contrast(P, T, In, Band, Pl);
+			const double Coarse = In.Num() + Band.Num() > 1500 ? 1.0 : 0.5;
+			for (double dy = -Reach; dy <= Reach + 1e-6; dy += Coarse)
+				for (double dx = -Reach; dx <= Reach + 1e-6; dx += Coarse)
+				{
+					FPlace Q = Pl; Q.T = FVector2D(dx, dy);
+					const double V = Contrast(P, T, In, Band, Q);
+					if (V > BestV + 1e-6) { BestV = V; Best = Q.T; }
+				}
+			// (a finer look round the best, when the coarse steps were a metre)
+			if (Coarse > 0.5)
+				for (double dy = -1; dy <= 1 + 1e-6; dy += 0.5)
+					for (double dx = -1; dx <= 1 + 1e-6; dx += 0.5)
+					{
+						FPlace Q = Pl; Q.T = Best + FVector2D(dx, dy);
+						const double V = Contrast(P, T, In, Band, Q);
+						if (V > BestV + 1e-6) { BestV = V; Best = Q.T; }
+					}
+			const bool bStill = Best.Equals(Pl.T, 1e-3);
+			Pl.T = Best;
+			if (bStill) break;
+			T = Learn(P, In, Band, Pl);
+		}
+		if (!bLine && T.Sep >= 0.3)
+		{
+			FPlace Best = Pl;
+			double BestV = Contrast(P, T, In, Band, Pl);
+			for (double S : { 0.92, 0.96, 1.0, 1.04, 1.08 })
+				for (double Deg = -6; Deg <= 6 + 1e-6; Deg += 2)
+					for (double dy = -0.75; dy <= 0.75 + 1e-6; dy += 0.25)
+						for (double dx = -0.75; dx <= 0.75 + 1e-6; dx += 0.25)
+						{
+							FPlace Q = Pl; Q.S = S; Q.Rot = FMath::DegreesToRadians(Deg); Q.T = Pl.T + FVector2D(dx, dy);
+							const double V = Contrast(P, T, In, Band, Q);
+							if (V > BestV + 1e-6) { BestV = V; Best = Q; }
+						}
+			Pl = Best;
+		}
+		// ---- how well it stands out now, and did before (by what tells it apart where it lands)
+		T = Learn(P, In, Band, Pl);
+		R.Fisher = T.Sep;
+		R.Place = Pl;
+		R.Before = Contrast(P, T, In, Band, FPlace{ Pl.C });
+		R.After = Contrast(P, T, In, Band, Pl);
+		R.Pts.Reset();
+		for (const FVector2D& Q : Sh.Pts) R.Pts.Add(Pl(Q));
+		// ---- the edge: each corner of a bunker, green or pond eased along its normal (1.5 m at most) to
+		// where the photo's colours turn, the moves smoothed with their neighbours'
+		if (!bLine && T.Sep >= 2.5 && Sh.Pts.Num() >= 4 && (K == TEXT("bunker") || K == TEXT("green") || K == TEXT("water")))
+		{
+			const int32 N = R.Pts.Num();
+			const double Sg = SignedArea(R.Pts) > 0 ? 1 : -1;
+			TArray<FVector2D> Nm;
+			TArray<double> Off;
+			for (int32 k = 0; k < N; k++)
+			{
+				const FVector2D D = R.Pts[(k + 1) % N] - R.Pts[(k + N - 1) % N];
+				const FVector2D No = D.IsNearlyZero() ? FVector2D::ZeroVector : FVector2D(D.Y, -D.X).GetSafeNormal() * Sg;
+				Nm.Add(No);
+				double Bt = 0, Bd = 1e9;
+				double Prev = T.Score(At(P, R.Pts[k] - No * 1.5));
+				for (double t = -1.25; t <= 1.5 + 1e-6; t += 0.25)
+				{
+					const double V = T.Score(At(P, R.Pts[k] + No * t));
+					if (Prev >= 0.5 && V < 0.5)
+					{
+						const double X = t - 0.25 + 0.25 * (Prev - 0.5) / FMath::Max(1e-6, Prev - V);
+						if (FMath::Abs(X) < Bd) { Bd = FMath::Abs(X); Bt = X; }
+					}
+					Prev = V;
+				}
+				Off.Add(Bd < 1e8 ? Bt : 0.0);
+			}
+			TArray<FVector2D> Eased = R.Pts;
+			for (int32 k = 0; k < N; k++) Eased[k] += Nm[k] * FMath::Clamp((Off[(k + N - 1) % N] + 2 * Off[k] + Off[(k + 1) % N]) / 4, -1.5, 1.5);
+			// (kept if it stands out better for it)
+			auto Score = [&](const TArray<FVector2D>& Poly) {
+				double A = 0, B = 0; int32 Na = 0, Nb = 0;
+				FBox2D Bx(ForceInit); for (const FVector2D& Q : Poly) Bx += Q;
+				Bx = Bx.ExpandBy(2);
+				const double St = FMath::Max(0.4, FMath::Sqrt(Bx.GetArea() / 3000));
+				for (double y = Bx.Min.Y; y < Bx.Max.Y; y += St)
+					for (double x = Bx.Min.X; x < Bx.Max.X; x += St)
+					{
+						const double V = T.Score(At(P, FVector2D(x, y)));
+						if (InP(Poly, FVector2D(x, y))) { A += V; Na++; } else { B += 1 - V; Nb++; }
+					}
+				return (Na ? A / Na : 0) + (Nb ? B / Nb : 0);
+			};
+			if (Score(Eased) > Score(R.Pts) + 0.002) R.Pts = MoveTemp(Eased);
+		}
+		R.bWeak = R.Fisher < 1.2 || R.After < 0.35;
+		R.bInPlace = !R.bWeak && Pl.T.Size() < 0.2 && FMath::Abs(Pl.S - 1) < 0.01 && FMath::Abs(Pl.Rot) < 0.01 && R.After - R.Before < 0.02;
+		R.bOk = !R.bWeak && !R.bInPlace && R.After >= R.Before + 0.01;
+		return R;
+	}
+}
+
+// ------------------------------------------------------------------ the photo's pixels
+
+TSharedPtr<const SOTGCourseEditor::FPhotoPixels> SOTGCourseEditor::PhotoPixels()
+{
+	if (PhotoPx.IsValid()) return PhotoPx;
+	if (GameDir.IsEmpty() || PhotoSizeM <= 0) return nullptr;
+	TArray<uint8> File;
+	if (!FFileHelper::LoadFileToArray(File, *FPaths::Combine(GameDir, TEXT("photo.jpg")))) return nullptr;
+	IImageWrapperModule& M = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TSharedPtr<IImageWrapper> J = M.CreateImageWrapper(EImageFormat::JPEG);
+	TArray<uint8> Raw;
+	if (!J.IsValid() || !J->SetCompressed(File.GetData(), File.Num()) || !J->GetRaw(ERGBFormat::RGBA, 8, Raw)) return nullptr;
+	const int32 W = J->GetWidth(), H = J->GetHeight();
+	if (W != H || W < 64) return nullptr;
+	TSharedRef<FPhotoPixels> P = MakeShared<FPhotoPixels>();
+	P->N = W; P->X0 = PhotoX0; P->Z1 = PhotoZ1; P->SizeM = PhotoSizeM;
+	// (softened 3 x 3: the photo's JPEG blocks and single blades of grass out of it)
+	P->Rgb.SetNumUninitialized(int64(W) * H * 3);
+	ParallelFor(H, [&](int32 j) {
+		for (int32 i = 0; i < W; i++)
+			for (int32 k = 0; k < 3; k++)
+			{
+				int32 S = 0;
+				for (int32 dj = -1; dj <= 1; dj++)
+					for (int32 di = -1; di <= 1; di++)
+						S += Raw[(int64(FMath::Clamp(j + dj, 0, H - 1)) * W + FMath::Clamp(i + di, 0, W - 1)) * 4 + k];
+				P->Rgb[(int64(j) * W + i) * 3 + k] = uint8((S + 4) / 9);
+			}
+	});
+	PhotoPx = P;
+	return PhotoPx;
+}
+
+// ------------------------------------------------------------------ auto-align
+
+const TArray<FString>& SOTGCourseEditor::AlignChoices()
+{
+	static const TArray<FString> C = { TEXT("all"), TEXT("hole"), TEXT("picked"), TEXT("bunker"), TEXT("green"), TEXT("tee"), TEXT("fairway"), TEXT("water"), TEXT("cartpath"), TEXT("parking") };
+	return C;
+}
+
+FString SOTGCourseEditor::AlignLabel(const FString& K)
+{
+	if (K == TEXT("all")) return TEXT("Every shape");
+	if (K == TEXT("hole")) return TEXT("This hole's shapes");
+	if (K == TEXT("picked")) return TEXT("The picked shape");
+	if (K == TEXT("bunker")) return TEXT("Bunkers");
+	if (K == TEXT("green")) return TEXT("Greens");
+	if (K == TEXT("tee")) return TEXT("Tee boxes");
+	if (K == TEXT("fairway")) return TEXT("Fairways");
+	if (K == TEXT("water")) return TEXT("Water");
+	if (K == TEXT("cartpath")) return TEXT("Cart paths");
+	if (K == TEXT("parking")) return TEXT("Car parks");
+	return K;
+}
+
+int32 SOTGCourseEditor::OriginalsCount() const
+{
+	int32 N = 0;
+	for (const FOTGSourceShape& S : Src.Shapes) if (S.Orig.Num() && S.Orig != S.Pts) N++;
+	return N;
+}
+
+void SOTGCourseEditor::AutoAlign()
+{
+	if (bPhotoBusy) return;
+	const TSharedPtr<const FPhotoPixels> P = PhotoPixels();
+	if (!P.IsValid()) { Status = TEXT("Auto-align needs the course's aerial photo: put it in the game first"); Changed(); return; }
+	// which shapes
+	TArray<int32> Which;
+	TArray<FVector2D> Line;
+	if (AlignWhat == TEXT("hole") && Src.Holes.IsValidIndex(HoleI)) Line = HoleLine(Src.Holes[HoleI]);
+	auto NearHole = [&](const FOTGSourceShape& S) {
+		const FVector2D C = Mean(S.Pts);
+		for (int32 k = 0; k + 1 < Line.Num(); k++)
+		{
+			const FVector2D A = Line[k], D = Line[k + 1] - A;
+			const double T = D.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(C - A, D) / D.SizeSquared(), 0.0, 1.0) : 0.0;
+			if (FVector2D::Distance(C, A + D * T) < 70) return true;
+		}
+		return false;
+	};
+	for (int32 i = 0; i < Src.Shapes.Num(); i++)
+	{
+		const FOTGSourceShape& S = Src.Shapes[i];
+		if (S.bInner || !AlignKinds.Contains(S.Kind) || S.Pts.Num() < (S.IsLine() ? 2 : 3)) continue;
+		const bool bIn = AlignWhat == TEXT("all") || (AlignWhat == TEXT("picked") && i == SelShape) || (AlignWhat == TEXT("hole") && NearHole(S)) || AlignWhat == S.Kind;
+		if (bIn) Which.Add(i);
+	}
+	if (!Which.Num()) { Status = AlignWhat == TEXT("picked") ? TEXT("Pick a shape to align first") : TEXT("No shapes of that kind to align"); Changed(); return; }
+	bPhotoBusy = true;
+	Status = FString::Printf(TEXT("Aligning %d shapes to the photo…"), Which.Num());
+	Changed();
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	TArray<FOTGSourceShape> Shapes = Src.Shapes;
+	const bool bMany = Which.Num() >= 6;
+	Async(EAsyncExecution::Thread, [Weak, P, Shapes, Which, bMany]() {
+		const double T0 = FPlatformTime::Seconds();
+		TArray<FAligned> Res;
+		Res.SetNum(Which.Num());
+		ParallelFor(Which.Num(), [&](int32 k) { Res[k] = AlignOne(*P, Shapes[Which[k]]); Res[k].Index = Which[k]; });
+		// (two bunkers landed on the same sand: the one that moved less keeps it)
+		for (int32 a = 0; a < Res.Num(); a++)
+			for (int32 b = a + 1; b < Res.Num(); b++)
+			{
+				FAligned& A = Res[a]; FAligned& B = Res[b];
+				if (!A.bOk || !B.bOk || Shapes[A.Index].Kind != Shapes[B.Index].Kind) continue;
+				if (FVector2D::Distance(Mean(A.Pts), Mean(B.Pts)) < 2.0) (A.Place.T.Size() <= B.Place.T.Size() ? B : A).bOk = false;
+			}
+		// (the course as a whole off the photo - most moved alike: those the photo couldn't place go the same way)
+		TArray<double> Xs, Ys;
+		for (const FAligned& A : Res) if (A.bOk && Shapes[A.Index].Kind != TEXT("parking")) { Xs.Add(A.Place.T.X); Ys.Add(A.Place.T.Y); }
+		FVector2D Common = FVector2D::ZeroVector;
+		bool bCommon = false;
+		if (bMany && Xs.Num() >= 6)
+		{
+			Xs.Sort(); Ys.Sort();
+			Common = FVector2D(Xs[Xs.Num() / 2], Ys[Ys.Num() / 2]);
+			int32 Near = 0;
+			for (const FAligned& A : Res) if (A.bOk && FVector2D::Distance(A.Place.T, Common) < 1.0) Near++;
+			bCommon = Near * 2 >= Xs.Num() && Common.Size() >= 0.3;
+		}
+		AsyncTask(ENamedThreads::GameThread, [Weak, Res, Shapes, Common, bCommon, Secs = FPlatformTime::Seconds() - T0]() {
+			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			Self->bPhotoBusy = false;
+			FOTGCourseSource& S = Self->Src;
+			int32 Moved = 0, Placed = 0, InPlace = 0, Weak2 = 0, Skipped = 0;
+			bool bChanged = false;
+			auto Apply = [&](int32 I, const TArray<FVector2D>& Now, const FPlace* Pl) {
+				// (only if it's as it was when the search began: not changed since)
+				if (!S.Shapes.IsValidIndex(I) || S.Shapes[I].Pts != Shapes[I].Pts || S.Shapes[I].Kind != Shapes[I].Kind) { Skipped++; return; }
+				if (!bChanged) { Self->Change(); bChanged = true; }
+				const TArray<FVector2D> Was = S.Shapes[I].Pts;
+				FOTGSourceShape& Sh = S.Shapes[I];
+				if (!Sh.Orig.Num()) Sh.Orig = Was;
+				Sh.Pts = Now;
+				Sh.bEdited = true;
+				// (its cut-outs go with it: one the same outline - a fairway's round its green - or one inside it;
+				// and a pond's penalty area, drawn round it)
+				const double WasArea = PolyArea(Was);
+				for (FOTGSourceShape& O : S.Shapes)
+				{
+					if (&O == &Sh || O.Pts.Num() < 3) continue;
+					if (!O.bInner && Pl && Sh.Kind == TEXT("water") && O.Kind == TEXT("penalty") && O.Pts.Num() >= 3 && InP(O.Pts, Mean(Was)) && PolyArea(O.Pts) < WasArea * 2.5 && PolyArea(O.Pts) > WasArea * 0.5)
+					{
+						if (!O.Orig.Num()) O.Orig = O.Pts;
+						for (FVector2D& Q : O.Pts) Q = (*Pl)(Q);
+						continue;
+					}
+					if (!O.bInner) continue;
+					bool bSame = O.Pts.Num() == Was.Num();
+					for (int32 k = 0; bSame && k < Was.Num(); k++) bSame = FVector2D::Distance(O.Pts[k], Was[k]) < 0.6;
+					const bool bInside = !bSame && Pl && O.Kind == Sh.Kind && InP(Was, Mean(O.Pts));
+					if (!bSame && !bInside) continue;
+					if (!O.Orig.Num()) O.Orig = O.Pts;
+					if (bSame) O.Pts = Now; else for (FVector2D& Q : O.Pts) Q = (*Pl)(Q);
+					O.bEdited = true;
+				}
+			};
+			for (const FAligned& A : Res)
+			{
+				if (A.bOk) { Apply(A.Index, A.Pts, &A.Place); Moved++; }
+				else if (A.bInPlace) InPlace++;
+				else if (A.bWeak && bCommon && Shapes[A.Index].Kind != TEXT("parking"))
+				{
+					TArray<FVector2D> Now = Shapes[A.Index].Pts;
+					for (FVector2D& Q : Now) Q += Common;
+					FPlace Pl; Pl.T = Common;
+					Apply(A.Index, Now, &Pl);
+					Placed++;
+				}
+				else Weak2++;
+			}
+			FString Say = FString::Printf(TEXT("Auto-align: %d shapes moved onto the photo"), Moved);
+			if (Placed) Say += FString::Printf(TEXT(", %d more by the course's offset (%.1f m %s, %.1f m %s)"), Placed, FMath::Abs(Common.X), Common.X >= 0 ? TEXT("east") : TEXT("west"), FMath::Abs(Common.Y), Common.Y >= 0 ? TEXT("north") : TEXT("south"));
+			if (InPlace) Say += FString::Printf(TEXT(", %d already in place"), InPlace);
+			if (Weak2) Say += FString::Printf(TEXT(", %d left (no clear edge in the photo)"), Weak2);
+			if (Skipped) Say += FString::Printf(TEXT(", %d changed meanwhile and left"), Skipped);
+			Say += FString::Printf(TEXT(" (%.1f s)."), Secs);
+			if (bChanged) Say += TEXT(" Undo puts them back; Restore original shapes, any time.");
+			Self->Status = Say;
+			UE_LOG(LogTemp, Display, TEXT("Course editor: %s"), *Say);
+			for (const FAligned& A : Res)
+				UE_LOG(LogTemp, Verbose, TEXT("  %s %d: fisher %.2f, %.3f -> %.3f, moved %.2f,%.2f x%.2f %.1f deg: %s"), *Shapes[A.Index].Kind, A.Index, A.Fisher, A.Before, A.After, A.Place.T.X, A.Place.T.Y, A.Place.S, FMath::RadiansToDegrees(A.Place.Rot),
+					A.bOk ? TEXT("moved") : A.bInPlace ? TEXT("in place") : TEXT("weak"));
+			Self->Changed();
+		});
+	});
+}
+
+void SOTGCourseEditor::RestoreOriginals()
+{
+	const int32 N = OriginalsCount();
+	if (!N) { Status = TEXT("Every shape is where it was first: nothing to restore"); Changed(); return; }
+	Change();
+	for (FOTGSourceShape& S : Src.Shapes)
+	{
+		if (!S.Orig.Num()) continue;
+		S.Pts = S.Orig;
+		S.Orig.Reset();
+		S.bEdited = false;
+	}
+	Status = FString::Printf(TEXT("%d shapes back where they were first (Undo takes it back)"), N);
+	Changed();
+}
+
+// ------------------------------------------------------------------ car parks in the photo
+
+void SOTGCourseEditor::FindCarParks()
+{
+	if (bPhotoBusy) return;
+	const TSharedPtr<const FPhotoPixels> P = PhotoPixels();
+	if (!P.IsValid()) { Status = TEXT("Finding car parks needs the course's aerial photo: put it in the game first"); Changed(); return; }
+	// where to look: inside the course's boundary, else round its holes
+	TArray<FVector2D> Oob;
+	for (const FOTGSourceShape& S : Src.Shapes) if (S.Kind == TEXT("oob")) Oob = S.Pts;
+	FBox2D Area(ForceInit);
+	if (Oob.Num() >= 3) for (const FVector2D& Q : Oob) Area += Q;
+	else
+	{
+		for (const FOTGSourceHole& H : Src.Holes) { Area += H.Green; for (const auto& T : H.Tees) Area += T.Value; }
+		if (Area.bIsValid) Area = Area.ExpandBy(120);
+	}
+	if (!Area.bIsValid) { Status = TEXT("The course has no holes or boundary to look round"); Changed(); return; }
+	// what's not a car park: the shapes, the buildings (a metre round them)
+	TArray<TArray<FVector2D>> Not, Lots;
+	for (const FOTGSourceShape& S : Src.Shapes)
+	{
+		if (S.Kind == TEXT("parking")) Lots.Add(S.Pts);
+		else if (!S.bInner && (S.Kind == TEXT("green") || S.Kind == TEXT("fairway") || S.Kind == TEXT("tee") || S.Kind == TEXT("bunker") || S.Kind == TEXT("water"))) Not.Add(S.Pts);
+	}
+	TArray<TArray<FVector2D>> Roofs;
+	for (const FBuilding& B : Buildings) Roofs.Add(B.Pts);
+	bPhotoBusy = true;
+	Status = TEXT("Looking for car parks in the photo…");
+	Changed();
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	Async(EAsyncExecution::Thread, [Weak, P, Oob, Area, Not, Lots, Roofs]() {
+		// ---- a metre a cell over the area: paved (grey, not dark, not bright sand), not a shape or a roof
+		const double Cell = 1.0;
+		const int32 W = FMath::Clamp(FMath::CeilToInt32(Area.GetSize().X / Cell), 1, 4000), H = FMath::Clamp(FMath::CeilToInt32(Area.GetSize().Y / Cell), 1, 4000);
+		auto ToM = [&](double i, double j) { return FVector2D(Area.Min.X + (i + 0.5) * Cell, Area.Max.Y - (j + 0.5) * Cell); };
+		TArray<uint8> Pave;
+		Pave.SetNumZeroed(W * H);
+		ParallelFor(H, [&](int32 j) {
+			for (int32 i = 0; i < W; i++)
+			{
+				const FVector2D Q = ToM(i, j);
+				const FVector3d C = At(*P, Q);
+				const double Mx = FMath::Max3(C.X, C.Y, C.Z), Mn = FMath::Min3(C.X, C.Y, C.Z);
+				const double Lum = 0.299 * C.X + 0.587 * C.Y + 0.114 * C.Z, Sat = (Mx - Mn) / (Mx + 1e-3);
+				Pave[j * W + i] = Sat < 0.24 && Lum > 0.40 && Lum < 0.93 ? 1 : 0;
+			}
+		});
+		auto Clear = [&](const TArray<FVector2D>& Poly, double Pad) {
+			FBox2D B(ForceInit); for (const FVector2D& Q : Poly) B += Q;
+			B = B.ExpandBy(Pad);
+			const int32 I0 = FMath::Max(0, int32((B.Min.X - Area.Min.X) / Cell)), I1 = FMath::Min(W - 1, int32((B.Max.X - Area.Min.X) / Cell));
+			const int32 J0 = FMath::Max(0, int32((Area.Max.Y - B.Max.Y) / Cell)), J1 = FMath::Min(H - 1, int32((Area.Max.Y - B.Min.Y) / Cell));
+			for (int32 j = J0; j <= J1; j++) for (int32 i = I0; i <= I1; i++) if (InP(Poly, ToM(i, j)) || (Pad > 0 && InP(Poly, ToM(i, j) + FVector2D(Pad, 0)))) Pave[j * W + i] = 0;
+		};
+		for (const TArray<FVector2D>& Poly : Not) Clear(Poly, 0);
+		for (const TArray<FVector2D>& Poly : Roofs) Clear(Poly, 0);
+		// ---- the cars filled in (closed 3 m), then what's narrower than 8 m taken away - paths, roads,
+		// driveways (opened 4 m)
+		auto Grow = [&](const TArray<uint8>& In, int32 R, bool bOr) {
+			TArray<uint8> Out;
+			Out.SetNumZeroed(W * H);
+			TArray<FIntPoint> Disc;
+			for (int32 dy = -R; dy <= R; dy++) for (int32 dx = -R; dx <= R; dx++) if (dx * dx + dy * dy <= R * R) Disc.Add(FIntPoint(dx, dy));
+			ParallelFor(H, [&](int32 j) {
+				for (int32 i = 0; i < W; i++)
+				{
+					bool V = !bOr;
+					for (const FIntPoint& D : Disc)
+					{
+						const int32 X = i + D.X, Y = j + D.Y;
+						const bool C = X >= 0 && Y >= 0 && X < W && Y < H ? In[Y * W + X] != 0 : !bOr;
+						if (bOr ? C : !C) { V = bOr; break; }
+					}
+					Out[j * W + i] = V ? 1 : 0;
+				}
+			});
+			return Out;
+		};
+		TArray<uint8> M = Grow(Grow(Pave, 3, true), 3, false);
+		M = Grow(Grow(M, 4, false), 4, true);
+		// ---- each piece left: big enough (600 m2), thick enough (its area over half its edge: 5 m), in the
+		// boundary, not a car park already
+		TArray<int32> Label;
+		Label.Init(-1, W * H);
+		TArray<TArray<FVector2D>> Found;
+		for (int32 s = 0; s < W * H; s++)
+		{
+			if (!M[s] || Label[s] >= 0) continue;
+			TArray<int32> Q = { s };
+			Label[s] = s;
+			int32 Edge = 0;
+			for (int32 n = 0; n < Q.Num(); n++)
+			{
+				const int32 i = Q[n] % W, j = Q[n] / W;
+				for (const FIntPoint& D : { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) })
+				{
+					const int32 X = i + D.X, Y = j + D.Y;
+					if (X < 0 || Y < 0 || X >= W || Y >= H || !M[Y * W + X]) { Edge++; continue; }
+					if (Label[Y * W + X] < 0) { Label[Y * W + X] = s; Q.Add(Y * W + X); }
+				}
+			}
+			const double AreaM2 = Q.Num() * Cell * Cell;
+			if (AreaM2 < 600 || AreaM2 / FMath::Max(1.0, Edge * Cell / 2) < 5) continue;
+			FVector2D C = FVector2D::ZeroVector;
+			for (int32 q : Q) C += ToM(q % W, q / W);
+			C /= Q.Num();
+			if (Oob.Num() >= 3 && !InP(Oob, C)) continue;
+			int32 Taken = 0;
+			for (int32 k = 0; k < Q.Num(); k += 7) for (const TArray<FVector2D>& L : Lots) if (InP(L, ToM(Q[k] % W, Q[k] / W))) { Taken++; break; }
+			if (Taken * 7 > Q.Num() * 0.3) continue;
+			// (its outline: this piece's cells only)
+			FIntPoint Lo(W, H), Hi(-1, -1);
+			for (int32 q : Q) { Lo.X = FMath::Min(Lo.X, q % W); Lo.Y = FMath::Min(Lo.Y, q / W); Hi.X = FMath::Max(Hi.X, q % W); Hi.Y = FMath::Max(Hi.Y, q / W); }
+			const int32 GW = Hi.X - Lo.X + 1, GH = Hi.Y - Lo.Y + 1;
+			TArray<uint8> Occ;
+			Occ.SetNumZeroed(GW * GH);
+			for (int32 q : Q) Occ[(q / W - Lo.Y) * GW + (q % W - Lo.X)] = 1;
+			TArray<FVector2D> Hull = OTGEditorOutlineOf(Occ, GW, GH, [&](const FIntPoint& G) { return FVector2D(Area.Min.X + (G.X + Lo.X) * Cell, Area.Max.Y - (G.Y + Lo.Y) * Cell); }, 2.5);
+			if (Hull.Num() >= 3) Found.Add(MoveTemp(Hull));
+		}
+		AsyncTask(ENamedThreads::GameThread, [Weak, Found]() {
+			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			Self->bPhotoBusy = false;
+			if (!Found.Num()) { Self->Status = TEXT("No car parks found in the photo that aren't drawn already"); Self->Changed(); return; }
+			Self->Change();
+			Self->ClearPick();
+			for (const TArray<FVector2D>& F : Found)
+			{
+				FOTGSourceShape S;
+				S.Kind = TEXT("parking");
+				S.Pts = F;
+				S.Surface = TEXT("asphalt");
+				S.bAuto = true;
+				S.bEdited = true;
+				Self->Src.Shapes.Add(S);
+			}
+			// (the course's car parks from now on its own: the map's, and these)
+			Self->Src.bParkingKnown = true;
+			Self->SelShape = Self->Src.Shapes.Num() - Found.Num();
+			double M2 = 0;
+			for (const TArray<FVector2D>& F : Found) M2 += PolyArea(F);
+			Self->Status = FString::Printf(TEXT("Found %d car park%s in the photo (%s m²): drawn as car parks - check them, reshape or delete; Undo takes them away"),
+				Found.Num(), Found.Num() == 1 ? TEXT("") : TEXT("s"), *FText::AsNumber(FMath::RoundToInt(M2)).ToString());
+			UE_LOG(LogTemp, Display, TEXT("Course editor: %s"), *Self->Status);
+			Self->Changed();
+		});
+	});
+}
+
+// ------------------------------------------------------------------ the test
+
+void SOTGCourseEditor::AlignTestStep()
+{
+	FString At;
+	const bool bAlign = FParse::Param(FCommandLine::Get(), TEXT("editortestalign")) || FParse::Value(FCommandLine::Get(), TEXT("editortestalign="), At, false);
+	const bool bRestore = FParse::Param(FCommandLine::Get(), TEXT("editortestrestore")) || FParse::Value(FCommandLine::Get(), TEXT("editortestrestore="), At, false);
+	if ((!bAlign && !bRestore) || AlignTest >= 99 || FPlatformTime::Seconds() < AlignTestAt || bPhotoBusy || bQuicking || Status.StartsWith(TEXT("Saving"))) return;
+	auto Shot = [](const TCHAR* N) { if (GEngine) GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s"), N)); };
+	auto Wait = [this](double S) { AlignTestAt = FPlatformTime::Seconds() + S; };
+	auto Count = [this]() {
+		int32 Paths = 0, Lots = 0, Auto = 0;
+		for (const FOTGSourceShape& S : Src.Shapes) { Paths += S.IsLine(); Lots += S.Kind == TEXT("parking"); Auto += S.bAuto; }
+		return FString::Printf(TEXT("%d shapes, %d cart paths, %d car parks (%d found in the photo), %d moved from their originals, %d undo steps"), Src.Shapes.Num(), Paths, Lots, Auto, OriginalsCount(), UndoStack.Num());
+	};
+	switch (AlignTest)
+	{
+	case 0:
+		if (At.Contains(TEXT(","))) { Canvas->Cx = FCString::Atod(*At.Left(At.Find(TEXT(",")))); Canvas->Cz = FCString::Atod(*At.Mid(At.Find(TEXT(",")) + 1)); }
+		Canvas->Scale = 9; Tab = 1;
+		UE_LOG(LogTemp, Display, TEXT("editortest align: opened: %s"), *Count());
+		Changed(); AlignTest = 1; Wait(3); return;
+	case 1:
+		Shot(bRestore ? TEXT("editor_reopened") : TEXT("editor_before_align"));
+		AlignTest = 10; Wait(2); return;
+	case 10:
+		if (bRestore) { RestoreOriginals(); UE_LOG(LogTemp, Display, TEXT("editortest align: restored: %s; %s"), *Status, *Count()); AlignTest = 20; Wait(2); return; }
+		AlignWhat = TEXT("all"); AutoAlign(); AlignTest = 2; Wait(1); return;
+	case 2: UE_LOG(LogTemp, Display, TEXT("editortest align: %s; %s"), *Status, *Count()); AlignTest = 3; Wait(2); return;
+	case 3: Shot(TEXT("editor_aligned")); AlignTest = 30; Wait(2); return;
+	case 30: Undo(); UE_LOG(LogTemp, Display, TEXT("editortest align: undone: %s"), *Count()); AlignTest = 4; Wait(2); return;
+	case 4: Shot(TEXT("editor_undone")); AlignTest = 40; Wait(2); return;
+	case 40: AutoAlign(); AlignTest = 5; Wait(1); return;
+	case 5:
+	{
+		// (a cart path picked and moved 3 m, as a drag would)
+		int32 Path = INDEX_NONE;
+		double Best = 1e9;
+		const FVector2D C(Canvas->Cx, Canvas->Cz);
+		for (int32 i = 0; i < Src.Shapes.Num(); i++)
+			if (Src.Shapes[i].IsLine()) { const double D = FVector2D::Distance(Mean(Src.Shapes[i].Pts), C); if (D < Best) { Best = D; Path = i; } }
+		if (Path != INDEX_NONE) { Change(); FOTGSourceShape& S = Src.Shapes[Path]; if (!S.Orig.Num()) S.Orig = S.Pts; for (FVector2D& Q : S.Pts) Q += FVector2D(3, 0); ClearPick(); SelShape = Path; }
+		UE_LOG(LogTemp, Display, TEXT("editortest align: again: %s; cart path %d moved; %s"), *Status, Path, *Count());
+		FindCarParks(); AlignTest = 6; Wait(1); return;
+	}
+	case 6:
+	{
+		UE_LOG(LogTemp, Display, TEXT("editortest align: %s; %s"), *Status, *Count());
+		FString Lot;
+		if (FParse::Value(FCommandLine::Get(), TEXT("editortestlot="), Lot, false) && Lot.Contains(TEXT(","))) { Canvas->Cx = FCString::Atod(*Lot.Left(Lot.Find(TEXT(",")))); Canvas->Cz = FCString::Atod(*Lot.Mid(Lot.Find(TEXT(",")) + 1)); Canvas->Scale = 3; }
+		Changed(); AlignTest = 7; Wait(2); return;
+	}
+	case 7: Shot(TEXT("editor_carparks")); Save(1); AlignTest = 20; Wait(3); return;
+	case 20: Shot(bRestore ? TEXT("editor_restored") : TEXT("editor_saved")); if (bRestore) Save(1); AlignTest = 21; Wait(3); return;
+	case 21: UE_LOG(LogTemp, Display, TEXT("editortest align: done: %s; %s"), *Status, *Count()); AlignTest = 99; FPlatformMisc::RequestExit(false, TEXT("editortest")); return;
+	default: return;
+	}
+}

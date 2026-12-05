@@ -41,6 +41,48 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
 
+// The cart paths as the course editor's quick update left them (paths_edit.json: [{ pts: [[x, z]], width }],
+// course metres; OTGQuickUpdate.cpp), in the landscape's frame (cm from its north-west corner): each
+// line's points and half its width. None: the export's paths stand (its mesh)
+namespace
+{
+	struct FEditedPath { TArray<FVector2D> Pts; double HalfCm = 120; };
+	TArray<FEditedPath> EditedPaths(const UOTGCourseData* D)
+	{
+		TArray<FEditedPath> Out;
+		FString Text;
+		TSharedPtr<FJsonValue> J;
+		if (!D || !FFileHelper::LoadFileToString(Text, *FPaths::Combine(D->ExportDir, TEXT("paths_edit.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid() || J->Type != EJson::Array) return Out;
+		for (const TSharedPtr<FJsonValue>& V : J->AsArray())
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			const TArray<TSharedPtr<FJsonValue>>* P = nullptr;
+			if (!O.IsValid() || !O->TryGetArrayField(TEXT("pts"), P)) continue;
+			FEditedPath E;
+			E.HalfCm = FMath::Clamp(O->GetNumberField(TEXT("width")), 1.0, 8.0) * 50.0;
+			for (const TSharedPtr<FJsonValue>& Q : *P)
+			{
+				const TArray<TSharedPtr<FJsonValue>>& A = Q->AsArray();
+				if (A.Num() >= 2) E.Pts.Add(FVector2D((A[0]->AsNumber() - D->HeightX0) * 100.0, (D->HeightZ1 - A[1]->AsNumber()) * 100.0));
+			}
+			if (E.Pts.Num() >= 2) Out.Add(MoveTemp(E));
+		}
+		return Out;
+	}
+	double EditedPathDist(const FEditedPath& E, const FVector2D& Q)
+	{
+		double D = TNumericLimits<double>::Max();
+		for (int32 k = 0; k + 1 < E.Pts.Num(); k++)
+		{
+			const FVector2D A = E.Pts[k], Dv = E.Pts[k + 1] - A;
+			const double L = Dv.SizeSquared();
+			const double T = L > 0 ? FMath::Clamp(FVector2D::DotProduct(Q - A, Dv) / L, 0.0, 1.0) : 0.0;
+			D = FMath::Min(D, FVector2D::Distance(Q, A + Dv * T));
+		}
+		return D;
+	}
+}
+
 // The cart paths' mask (the ground's paint, and no grass on them) drawn again from their own mesh:
 // the export's is the course's surface map, a pixel a metre or so, blurred - its edges wandered in
 // and out along a path. The mesh is the path's line at its width: straight, even edges.
@@ -51,6 +93,35 @@ void FOTGCourseProps::RedrawPathMask(const otg::FGlbMesh& G)
 	if (!P || !P->W || !Course->GroundMat || G.Indices.Num() < 3 || FParse::Param(FCommandLine::Get(), TEXT("oldpaths"))) return;
 	const int32 W = P->W, H = P->H;
 	const double Px = Course->LandCm / W, Py = Course->LandCm / H, Reach = 300.0;
+	// (paths changed in the course editor: drawn from their lines - each its width, the same 0.5 edge)
+	const TArray<FEditedPath> Edited = EditedPaths(Course->Data);
+	if (Edited.Num() || FPaths::FileExists(FPaths::Combine(Course->Data->ExportDir, TEXT("paths_edit.json"))))
+	{
+		TArray<float> Sd;
+		Sd.Init(float(-Reach), W * H);
+		for (const FEditedPath& E : Edited)
+		{
+			FBox2D B(ForceInit);
+			for (const FVector2D& Q : E.Pts) B += Q;
+			B = B.ExpandBy(E.HalfCm + Reach);
+			const int32 I0 = FMath::Max(0, FMath::FloorToInt(B.Min.X / Px)), I1 = FMath::Min(W - 1, FMath::CeilToInt(B.Max.X / Px));
+			const int32 J0 = FMath::Max(0, FMath::FloorToInt(B.Min.Y / Py)), J1 = FMath::Min(H - 1, FMath::CeilToInt(B.Max.Y / Py));
+			for (int32 j = J0; j <= J1; j++)
+				for (int32 i = I0; i <= I1; i++)
+				{
+					float& V = Sd[j * W + i];
+					V = FMath::Max(V, float(E.HalfCm - EditedPathDist(E, FVector2D((i + 0.5) * Px, (j + 0.5) * Py))));
+				}
+		}
+		for (int32 q = 0; q < W * H; q++) P->Pixels[q] = uint8(FMath::Clamp(0.5 + Sd[q] / 600.0, 0.0, 1.0) * 255.0 + 0.5);
+		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, Course))
+		{
+			Course->Textures.Add(TEXT("Mask_path"), T);
+			Course->GroundMat->SetTextureParameterValue(TEXT("Mask_path"), T);
+		}
+		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Paths: the mask drawn from the course editor's %d paths"), Edited.Num());
+		return;
+	}
 	auto At = [&](int32 v) { const FVector3f& V = G.Positions[v]; return FVector2D(V.X * 100.0, V.Z * 100.0); };
 	// the outline: the edges of one triangle only (vertices matched by place: a strip's are shared or not)
 	auto Key = [&](int32 v) { const FVector2D A = At(v); return FIntPoint(FMath::RoundToInt(A.X), FMath::RoundToInt(A.Y)); };
@@ -131,6 +202,9 @@ void FOTGCourseProps::BuildProps()
 		{
 			RedrawPathMask(G);
 			const int32 Before = G.Indices.Num() / 3;
+			// (paths changed in the course editor: a bridge's deck kept only where one of them still runs)
+			const TArray<FEditedPath> Edited = EditedPaths(Course->Data);
+			const bool bEdited = Edited.Num() || FPaths::FileExists(FPaths::Combine(Course->Data->ExportDir, TEXT("paths_edit.json")));
 			TArray<int32> Keep;
 			for (int32 t = 0; t + 2 < G.Indices.Num(); t += 3)
 			{
@@ -139,6 +213,12 @@ void FOTGCourseProps::BuildProps()
 				{
 					const FVector3f& Pv = G.Positions[G.Indices[t + k]];
 					bOff = Pv.Y * 100.0 - Course->Ground.GroundAt(Pv.X * 100.0, Pv.Z * 100.0) > PathOffGroundCm;
+				}
+				if (bOff && bEdited)
+				{
+					const FVector3f Mid = (G.Positions[G.Indices[t]] + G.Positions[G.Indices[t + 1]] + G.Positions[G.Indices[t + 2]]) / 3.f;
+					const FVector2D M(Mid.X * 100.0, Mid.Z * 100.0);
+					bOff = Edited.ContainsByPredicate([&](const FEditedPath& E) { return EditedPathDist(E, M) < E.HalfCm + 100.0; });
 				}
 				if (bOff) Keep.Append(&G.Indices[t], 3);
 			}

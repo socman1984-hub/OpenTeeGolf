@@ -320,6 +320,101 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			}
 	}
 
+	// ---- cart paths drawn, moved, reshaped or taken away: the play surfaces along them (a ball on one
+	// lies on the path), and the game's own copy of them all (paths_edit.json: OTGCourseProps draws the
+	// paths' paint from it, not from the export's path model)
+	auto SameAs = [](const FOTGSourceShape& A, const FOTGSourceShape& B) { return A.Pts == B.Pts && FMath::IsNearlyEqual(A.Width, B.Width, 0.005) && A.Surface == B.Surface; };
+	auto DiffKind = [&](const TCHAR* K, TArray<const FOTGSourceShape*>& Out, TArray<const FOTGSourceShape*>& In) {
+		TArray<const FOTGSourceShape*> A, B;
+		for (const FOTGSourceShape& S : Before.Shapes) if (S.Kind == K) A.Add(&S);
+		for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == K) B.Add(&S);
+		for (const FOTGSourceShape* S : A) if (!B.ContainsByPredicate([&](const FOTGSourceShape* T) { return SameAs(*S, *T); })) Out.Add(S);
+		for (const FOTGSourceShape* S : B) if (!A.ContainsByPredicate([&](const FOTGSourceShape* T) { return SameAs(*S, *T); })) In.Add(S);
+	};
+	auto LineDist = [](const TArray<FVector2D>& P, const FVector2D& Q) {
+		double D = TNumericLimits<double>::Max();
+		for (int32 k = 0; k + 1 < P.Num(); k++)
+		{
+			const FVector2D A = P[k], Dv = P[k + 1] - P[k];
+			const double L = Dv.SizeSquared();
+			const double T = L > 0 ? FMath::Clamp(FVector2D::DotProduct(Q - A, Dv) / L, 0.0, 1.0) : 0.0;
+			D = FMath::Min(D, FVector2D::Distance(Q, A + Dv * T));
+		}
+		return D;
+	};
+	bool bPaths = false;
+	{
+		TArray<const FOTGSourceShape*> Out, In;
+		DiffKind(TEXT("cartpath"), Out, In);
+		TArray<const FOTGSourceShape*> Now;
+		for (const FOTGSourceShape& S : After.Shapes) if (S.IsLine()) Now.Add(&S);
+		bPaths = Out.Num() || In.Num();
+		for (const TArray<const FOTGSourceShape*>* L : { &Out, &In })
+			for (const FOTGSourceShape* P : *L)
+			{
+				const FBox2D B = BoxOf(P->Pts).ExpandBy(P->Width / 2 + 1);
+				const int32 I0 = FMath::Max(0, FMath::FloorToInt32((B.Min.X - SMinX) / SRes)), I1 = FMath::Min(SW - 1, FMath::CeilToInt32((B.Max.X - SMinX) / SRes));
+				const int32 J0 = FMath::Max(0, FMath::FloorToInt32((SMaxZ - B.Max.Y) / SRes)), J1 = FMath::Min(SH - 1, FMath::CeilToInt32((SMaxZ - B.Min.Y) / SRes));
+				for (int32 j = J0; j <= J1; j++)
+					for (int32 i = I0; i <= I1; i++)
+					{
+						const FVector2D Q(SMinX + (i + 0.5) * SRes, SMaxZ - (j + 0.5) * SRes);
+						uint8& C = Codes[int64(j) * SW + i];
+						if (C == None || C == Oob || C == Water) continue;
+						bool bOn = false;
+						for (const FOTGSourceShape* T : Now) if (LineDist(T->Pts, Q) < T->Width / 2) { bOn = true; break; }
+						uint8 To = C;
+						if (bOn) To = Path;
+						else if (C == Path && Out.ContainsByPredicate([&](const FOTGSourceShape* T) { return LineDist(T->Pts, Q) < T->Width / 2 + 0.6; }))
+						{
+							// (where a path was: what the shapes make it, else rough)
+							const double X = Q.X, Z = Q.Y;
+							To = Bu.Inside(X, Z) ? Sand : Gr.Inside(X, Z) ? Green : Gr.OutsideDist(X, Z, FringeM + 0.1) < FringeM ? Fringe : Te.Inside(X, Z) ? Tee
+								: Fw.Inside(X, Z) ? Fairway : Fw.OutsideDist(X, Z, FirstCutM + 0.1) < FirstCutM ? FirstCut : Rough;
+						}
+						if (To != C) { C = To; Cells++; }
+					}
+			}
+		if (bPaths)
+		{
+			TArray<TSharedPtr<FJsonValue>> L;
+			for (const FOTGSourceShape* P : Now)
+			{
+				const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+				TArray<TSharedPtr<FJsonValue>> Pts;
+				for (const FVector2D& Q : P->Pts) Pts.Add(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueNumber>(Q.X), MakeShared<FJsonValueNumber>(Q.Y) }));
+				O->SetArrayField(TEXT("pts"), Pts);
+				O->SetNumberField(TEXT("width"), P->Width);
+				O->SetStringField(TEXT("surface"), P->Surface);
+				L.Add(MakeShared<FJsonValueObject>(O));
+			}
+			if (!WriteJson(FPaths::Combine(Dir, TEXT("paths_edit.json")), MakeShared<FJsonValueArray>(L), false)) return Fail(TEXT("couldn't write its cart paths"));
+			// (and their paint, as the game draws it from them: 0.5 on the edge, 3 m = 0.5)
+			const FString File = FPaths::Combine(Dir, TEXT("layer_path.png"));
+			int32 W = 0, H = 0;
+			TArray64<uint8> Px;
+			if (!otg::ReadGreyPng(File, 8, W, H, Px) || W != H) W = H = 4096;
+			const double Ms = Span / W;
+			TArray<float> Sd;
+			Sd.Init(float(-SdfM), W * H);
+			for (const FOTGSourceShape* P : Now)
+			{
+				const FBox2D B = BoxOf(P->Pts).ExpandBy(P->Width / 2 + SdfM);
+				const int32 I0 = FMath::Max(0, FMath::FloorToInt32((B.Min.X - X0) / Ms)), I1 = FMath::Min(W - 1, FMath::CeilToInt32((B.Max.X - X0) / Ms));
+				const int32 J0 = FMath::Max(0, FMath::FloorToInt32((Z1 - B.Max.Y) / Ms)), J1 = FMath::Min(H - 1, FMath::CeilToInt32((Z1 - B.Min.Y) / Ms));
+				for (int32 j = J0; j <= J1; j++)
+					for (int32 i = I0; i <= I1; i++)
+					{
+						float& V = Sd[j * W + i];
+						V = FMath::Max(V, float(P->Width / 2 - LineDist(P->Pts, FVector2D(X0 + (i + 0.5) * Ms, Z1 - (j + 0.5) * Ms))));
+					}
+			}
+			Px.SetNumUninitialized(int64(W) * H);
+			for (int64 q = 0; q < Px.Num(); q++) Px[q] = uint8(FMath::Clamp(0.5 + Sd[q] / (2 * SdfM), 0.0, 1.0) * 255.0 + 0.5);
+			if (!WritePng(File, Px.GetData(), Px.Num(), W, H, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its cart paths' paint"));
+		}
+	}
+
 	// ---- tall grass painted or rubbed out (strokes added since: the export has the ones before)
 	bool bStrokes = After.TallGrass.Num() > Before.TallGrass.Num();
 	for (int32 k = 0; k < Before.TallGrass.Num() && bStrokes; k++)
@@ -387,6 +482,58 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		}
 		for (const TCHAR* K : { TEXT("green"), TEXT("fairway"), TEXT("tee"), TEXT("bunker"), TEXT("rough") })
 			if (!WritePng(FPaths::Combine(Dir, FString::Printf(TEXT("layer_%s.png"), K)), L[K].GetData(), L[K].Num(), M, M, ERGBFormat::Gray, 8)) return Fail(FString::Printf(TEXT("couldn't write its %s mask"), K));
+	}
+
+	// ---- car parks drawn, moved or found in the photo: their asphalt in the ground's road paint
+	// (layer_road.png: the landscape's square, 0.5 on the edge); where one was, the paint taken away
+	{
+		TArray<const FOTGSourceShape*> Out, In;
+		DiffKind(TEXT("parking"), Out, In);
+		if (Out.Num() || In.Num())
+		{
+			const FString File = FPaths::Combine(Dir, TEXT("layer_road.png"));
+			int32 W = 0, H = 0;
+			TArray64<uint8> Px;
+			if (!FPaths::FileExists(File) || !otg::ReadGreyPng(File, 8, W, H, Px) || W != H) { W = H = 4096; Px.Init(0, int64(W) * H); }
+			const double Ms = Span / W;
+			TArray<const FOTGSourceShape*> Now;
+			for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == TEXT("parking") && S.Pts.Num() >= 3) Now.Add(&S);
+			auto Field = [&](const FOTGSourceShape* S, double X, double Z) {
+				const double D = EdgeDist(S->Pts, X, Z) / Ms;
+				return FMath::Clamp(0.5 + (InPoly(S->Pts, X, Z) ? D : -D) * 0.5, 0.0, 1.0);
+			};
+			for (const TArray<const FOTGSourceShape*>* L : { &Out, &In })
+				for (const FOTGSourceShape* P : *L)
+				{
+					const FBox2D B = BoxOf(P->Pts).ExpandBy(2 * Ms + 0.5);
+					const int32 I0 = FMath::Max(0, FMath::FloorToInt32((B.Min.X - X0) / Ms)), I1 = FMath::Min(W - 1, FMath::CeilToInt32((B.Max.X - X0) / Ms));
+					const int32 J0 = FMath::Max(0, FMath::FloorToInt32((Z1 - B.Max.Y) / Ms)), J1 = FMath::Min(H - 1, FMath::CeilToInt32((Z1 - B.Min.Y) / Ms));
+					for (int32 j = J0; j <= J1; j++)
+						for (int32 i = I0; i <= I1; i++)
+						{
+							const double X = X0 + (i + 0.5) * Ms, Z = Z1 - (j + 0.5) * Ms;
+							double V = 0;
+							for (const FOTGSourceShape* T : Now) V = FMath::Max(V, Field(T, X, Z));
+							uint8& C = Px[int64(j) * W + i];
+							// (a lot that's gone: its paint off - what's left of the others and the roads kept)
+							const bool bWas = L == &Out && Field(P, X, Z) > 0;
+							const uint8 To = uint8(FMath::Clamp(FMath::RoundToInt(V * 255), 0, 255));
+							C = bWas ? To : FMath::Max(C, To);
+						}
+				}
+			if (!WritePng(File, Px.GetData(), Px.Num(), W, H, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its car parks"));
+			TArray<TSharedPtr<FJsonValue>> L;
+			for (const FOTGSourceShape* P : Now)
+			{
+				const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+				TArray<TSharedPtr<FJsonValue>> Pts;
+				for (const FVector2D& Q : P->Pts) Pts.Add(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{ MakeShared<FJsonValueNumber>(Q.X), MakeShared<FJsonValueNumber>(Q.Y) }));
+				O->SetArrayField(TEXT("pts"), Pts);
+				L.Add(MakeShared<FJsonValueObject>(O));
+			}
+			WriteJson(FPaths::Combine(Dir, TEXT("parking_edit.json")), MakeShared<FJsonValueArray>(L), false);
+			if (In.Num()) Full.Add(TEXT("cars in the car parks"));
+		}
 	}
 
 	// ---- a new or moved bunker's hollow: up to 45 cm down, easing in over its first 1.5 m

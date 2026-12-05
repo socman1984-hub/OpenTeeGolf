@@ -36,7 +36,7 @@ namespace
 {
 	UGameInstance* GI() { return GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr; }
 	constexpr double MToYd = 1.09361;
-	const TArray<FString> DrawKinds = { TEXT("green"), TEXT("fairway"), TEXT("bunker"), TEXT("tee"), TEXT("water"), TEXT("penalty"), TEXT("oob") };
+	const TArray<FString> DrawKinds = { TEXT("green"), TEXT("fairway"), TEXT("bunker"), TEXT("tee"), TEXT("water"), TEXT("penalty"), TEXT("oob"), TEXT("cartpath"), TEXT("parking") };
 	FString KindLabel(const FString& K)
 	{
 		if (K == TEXT("green")) return TEXT("Green");
@@ -49,6 +49,8 @@ namespace
 		if (K == TEXT("trees")) return TEXT("Tree area");
 		if (K == TEXT("forest")) return TEXT("Forest");
 		if (K == TEXT("biome")) return TEXT("Grass biome area");
+		if (K == TEXT("cartpath")) return TEXT("Cart path");
+		if (K == TEXT("parking")) return TEXT("Car park");
 		return K;
 	}
 	const TArray<TPair<FString, FString>>& BuildingTypes()

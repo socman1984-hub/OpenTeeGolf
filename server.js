@@ -572,6 +572,21 @@ const EZTREE = path.join(ROOT, 'node_modules', '@dgreenheck', 'ez-tree', 'build'
 const LEAFLET = path.join(ROOT, 'node_modules', 'leaflet', 'dist');
 const MARKERCLUSTER = path.join(ROOT, 'node_modules', 'leaflet.markercluster', 'dist');
 
+// The cart paths and car parks saved from the course editor (real.json features.cartpath, .parking:
+// the C++ editor's FOTGCourseSource::SaveBody), as paths.json and parking.json's lots have them; null: none saved
+const fin5 = (v) => Number.isFinite(+v) && Math.abs(+v) < 1e5;
+const okPts = (pts, min) => Array.isArray(pts) && pts.length >= min && pts.every((p) => fin5(p?.[0]) && fin5(p?.[1]));
+function ownPaths(real) {
+  const l = real?.features?.cartpath;
+  if (!Array.isArray(l)) return null;
+  return l.filter((p) => okPts(p?.pts, 2)).map((p) => ({ width: Math.min(8, Math.max(1, +p.width || 2.4)), pts: p.pts.map(([x, z]) => [+x, +z]), surface: typeof p.surface === 'string' ? p.surface : 'asphalt' }));
+}
+function ownLots(real) {
+  const l = real?.features?.parking;
+  if (!Array.isArray(l)) return null;
+  return l.filter((p) => okPts(p?.pts, 3)).map((p) => { const pts = p.pts.map(([x, z]) => [+x, +z]); return { pts: [...pts, pts[0]], surface: typeof p.surface === 'string' ? p.surface : 'asphalt' }; });
+}
+
 // Update a built course from OpenStreetMap: everything downloaded again (not from saved answers), the
 // course rebuilt in place, then its cart paths, buildings, car parks and roads fetched afresh.
 // Elevation and tree heights aren't from OpenStreetMap and are kept; the aerial photo is kept unless
@@ -583,12 +598,14 @@ async function runUpdate(id, log) {
   if (!b?.osmType || !b?.osmId) throw new Error('This course was not made with the builder, so it has no OpenStreetMap source');
   // (trees added in the editor are the player's own: they carry over)
   let keep = {};
-  try { const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8')); keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes }; } catch { /* none */ }
+  try { const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8')); keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, cartpath: old.features?.cartpath, parking: old.features?.parking }; } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
     const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id }, log);
-    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length) {
+    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
       Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {} });
+      // (and the cart paths and car parks drawn or moved in the course editor)
+      if (keep.cartpath || keep.parking) nr.features = { ...nr.features, ...(keep.cartpath ? { cartpath: keep.cartpath } : {}), ...(keep.parking ? { parking: keep.parking } : {}) };
       fs.writeFileSync(rfNew, JSON.stringify(nr));
       log('Kept the trees added in the editor.');
     }
@@ -693,6 +710,9 @@ const httpServer = http.createServer(async (req, res) => {
       const cd = readCourseData(f);
       const geo = geoFor(cd, real);
       if (!geo) return json(res, []);
+      // (the course's own once saved from the course editor - drawn, moved or aligned there - else the map's)
+      const own = ownPaths(real);
+      if (own) return json(res, own);
       const oob = (cd.pOOB?.coords || []).map((c) => [c.x, c.z]);
       return json(res, await withTask(m[1], 'paths', () => ensurePaths(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, oob, reporter(m[1], 'paths'))));
     }
@@ -747,6 +767,8 @@ const httpServer = http.createServer(async (req, res) => {
       const game = path.join(GAME_COURSES, m[1]);
       fs.mkdirSync(game, { recursive: true });
       fs.writeFileSync(path.join(game, m[2]), body);
+      // (a full export's paths and car parks are the course's as it stands: the quick update's own copies of them go)
+      if (m[2] === 'props.json') for (const n of ['paths_edit.json', 'parking_edit.json']) fs.rmSync(path.join(game, n), { force: true });
       return json(res, { ok: true, path: dir ? path.join(dir, m[2]) : null, game: path.join(game, m[2]) });
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/bunkers$/)) && req.method === 'PUT') {
@@ -807,7 +829,10 @@ const httpServer = http.createServer(async (req, res) => {
       const real = JSON.parse(fs.readFileSync(rf, 'utf8'));
       const geo = geoFor(readCourseData(f), real);
       if (!geo) return json(res, none);
-      return json(res, await withTask(m[1], 'parking', () => ensureParking(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, reporter(m[1], 'parking'))));
+      const mapped = await withTask(m[1], 'parking', () => ensureParking(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, reporter(m[1], 'parking')));
+      // (the car parks the course editor has - the map's moved, its own drawn or found in the photo - in place of the map's)
+      const own = ownLots(real);
+      return json(res, own ? { ...mapped, lots: own } : mapped);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/buildings$/))) {
       const f = courseFile(m[1]);

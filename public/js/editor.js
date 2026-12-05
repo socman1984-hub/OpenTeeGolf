@@ -161,7 +161,7 @@ async function load() {
   shapes = [];
   if (r?.features) {
     for (const [kind, list2] of Object.entries(r.features)) {
-      if (FEATURE_KINDS.includes(kind)) list2.forEach((f) => shapes.push({ kind, pts: f.pts.map((p) => [...p]), inner: !!f.hole, ...(f.flow ? { flow: true } : {}), ...(f.banks ? { banks: true } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(f.osm ? { osm: f.osm } : {}) }));
+      if (FEATURE_KINDS.includes(kind)) list2.forEach((f) => shapes.push({ kind, pts: f.pts.map((p) => [...p]), inner: !!f.hole, ...(f.flow ? { flow: true } : {}), ...(f.banks ? { banks: true } : {}), ...(f.fit ? { fit: f.fit } : {}), ...(f.osm ? { osm: f.osm } : {}), ...(f.orig ? { orig: f.orig } : {}) }));
       else passthrough[kind] = list2;
     }
   }
@@ -549,7 +549,7 @@ async function save() {
   });
   const features = { ...passthrough };
   // (bunkers saved from the editor are the player's: the game never moves them again)
-  for (const k of FEATURE_KINDS) features[k] = shapes.filter((s) => s.kind === k).map((s) => ({ hole: !!s.inner, pts: s.pts.map(([x, z]) => [r2(x), r2(z)]), ...(k === 'water' && s.flow ? { flow: true } : {}), ...(k === 'water' && s.flow && s.banks ? { banks: true } : {}), ...(k === 'bunker' && !s.inner ? { fit: 'user' } : {}) }));
+  for (const k of FEATURE_KINDS) features[k] = shapes.filter((s) => s.kind === k).map((s) => ({ hole: !!s.inner, pts: s.pts.map(([x, z]) => [r2(x), r2(z)]), ...(k === 'water' && s.flow ? { flow: true } : {}), ...(k === 'water' && s.flow && s.banks ? { banks: true } : {}), ...(k === 'bunker' && !s.inner ? { fit: 'user' } : {}), ...(s.orig ? { orig: s.orig } : {}) }));
   const treeAreas = shapes.filter((s) => s.kind === 'trees').map((s) => ({ ...areaData(s), pts: s.pts.map(([x, z]) => [r2(x), r2(z)]) }));
   const tallGrass = grassStrokes.map((s) => ({ pts: s.pts.map(([x, z]) => [r2(x), r2(z)]), r: s.r, ...(s.erase ? { clear: true } : {}) }));
   setStatus('Saving…');

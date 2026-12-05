@@ -752,9 +752,26 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 		const bool bOn = Mode == EMode::Draw && ModeKind == K;
 		W->AddSlot().Padding(0, 0, 4, 4)[Button(KindLabel(K), [this, K, bOn]() { SetMode(bOn ? EMode::None : EMode::Draw, K); }, 12, bOn)];
 	}
+	// (lining the shapes up with the aerial photo: SOTGCourseEditorPhoto.cpp)
+	const int32 NOrig = OriginalsCount();
+	TSharedRef<SVerticalBox> Ph = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)[Row(TEXT("Shapes"), Dropdown(AlignChoices(), AlignWhat, [](const FString& K) { return AlignLabel(K); }, [this](const FString& P) { AlignWhat = P; Changed(); }))]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Moves each shape - and turns, sizes and eases its edge a little - so it covers what it is in the course's aerial photo: the sand, the green, the water. Shapes the photo can't place are left. One step of Undo; their first places are kept for Restore original shapes.")))
+				[Button(bPhotoBusy ? TEXT("Working…") : TEXT("Auto-align to photo"), [this]() { AutoAlign(); }, 12)]]
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).ToolTipText(FText::FromString(TEXT("Every shape moved, reshaped or auto-aligned back where it was first - kept with the course, so this works after saving and reopening too.")))
+				[Button(FString::Printf(TEXT("Restore original shapes (%d)"), NOrig), [this]() { RestoreOriginals(); }, 12)]]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Paved ground in the photo big enough for cars (600 m² or more, inside the boundary) that isn't a car park on the map yet, drawn as car parks for you to check.")))
+			[Button(TEXT("Find car parks in the photo"), [this]() { FindCarParks(); }, 12)]]
+		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Moved shapes show where they were first as a dotted line when picked."))];
 	return Section(TEXT("Draw a shape"), SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[W]
-		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Click a shape on the map to pick it: drag its corners, drag a corner's middle for a new one, drag inside it to move it."))]);
+		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Click a shape on the map to pick it: drag its corners, drag a corner's middle for a new one, drag inside it to move it. A cart path: click along it, double-click to finish."))]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Line up with the photo"), 13, Gold, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Ph]);
 }
 
 // What the game draws a building as when the player leaves it to it (buildingtypes.js classifyBuildings,
@@ -900,7 +917,21 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 	}
 	if (!Src.Shapes.IsValidIndex(SelShape)) return SNullWidget::NullWidget;
 	FOTGSourceShape& S = Src.Shapes[SelShape];
-	TArray<FString> Kinds = DrawKinds; Kinds.Add(TEXT("trees"));
+	// (a cart path's a line: it stays one - the others are areas, any of them)
+	TArray<FString> Kinds = DrawKinds; Kinds.Add(TEXT("trees")); Kinds.Remove(TEXT("cartpath"));
+	if (S.IsLine())
+	{
+		static const TArray<FString> Surfaces = { TEXT("asphalt"), TEXT("concrete"), TEXT("gravel"), TEXT("dirt") };
+		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Width (m)"), SNew(SBox).WidthOverride(80)[SNew(SSpinBox<double>).MinValue(1).MaxValue(8).Delta(0.1).Value(S.Width)
+			.OnValueCommitted_Lambda([this](double X, ETextCommit::Type) { if (!Src.Shapes.IsValidIndex(SelShape) || FMath::IsNearlyEqual(X, Src.Shapes[SelShape].Width)) return; Change(); Src.Shapes[SelShape].Width = X; Changed(); })])];
+		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Surface"), Dropdown(Surfaces, S.Surface.IsEmpty() ? FString(TEXT("asphalt")) : S.Surface, nullptr,
+			[this](const FString& P) { if (P == Src.Shapes[SelShape].Surface) return; Change(); Src.Shapes[SelShape].Surface = P; Changed(); }))];
+		double Len = 0;
+		for (int32 k = 1; k < S.Pts.Num(); k++) Len += FVector2D::Distance(S.Pts[k - 1], S.Pts[k]);
+		V->AddSlot().AutoHeight().Padding(0, 4)[Note(FString::Printf(TEXT("%d points · %.0f m long%s"), S.Pts.Num(), Len, S.Orig.Num() ? TEXT(" · moved (its original kept)") : TEXT("")))];
+		V->AddSlot().AutoHeight().Padding(0, 4)[Button(TEXT("Delete cart path"), [this]() { DeleteSelected(); }, 12)];
+		return Section(TEXT("Cart path"), V);
+	}
 	V->AddSlot().AutoHeight()[Row(TEXT("It's a"), Dropdown(Kinds, S.Kind, [this](const FString& K) { return KindLabel(K); }, [this](const FString& P) {
 		if (P == Src.Shapes[SelShape].Kind) return;
 		Change();
@@ -931,7 +962,8 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 	}
 	if (S.Kind == TEXT("penalty"))
 		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Inside it"), Dropdown(S.bInnerOOB, TEXT("A penalty area"), TEXT("Out of bounds"), [this](bool b) { if (b == Src.Shapes[SelShape].bInnerOOB) return; Change(); Src.Shapes[SelShape].bInnerOOB = b; Changed(); }))];
-	V->AddSlot().AutoHeight().Padding(0, 4)[Note(FString::Printf(TEXT("%d points · %s m²%s"), S.Pts.Num(), *FText::AsNumber(FMath::RoundToInt(PolyArea(S.Pts))).ToString(), S.bInner ? TEXT(" · a cut-out") : TEXT("")))];
+	V->AddSlot().AutoHeight().Padding(0, 4)[Note(FString::Printf(TEXT("%d points · %s m²%s%s%s"), S.Pts.Num(), *FText::AsNumber(FMath::RoundToInt(PolyArea(S.Pts))).ToString(), S.bInner ? TEXT(" · a cut-out") : TEXT(""),
+		S.bAuto ? TEXT(" · found in the photo") : TEXT(""), S.Orig.Num() ? TEXT(" · moved (its original kept)") : TEXT("")))];
 	V->AddSlot().AutoHeight().Padding(0, 4)[Button(TEXT("Delete shape"), [this]() { DeleteSelected(); }, 12)];
 	return Section(TEXT("Shape"), V);
 }
@@ -1251,7 +1283,8 @@ TArray<FString> SOTGCourseEditor::ChangeList() const
 	}
 	// the shapes, kind by kind: those not found as they were (changed where there's one new for one gone)
 	auto SameShape = [&](const FOTGSourceShape& X, const FOTGSourceShape& Y) {
-		if (X.Kind != Y.Kind || X.Pts.Num() != Y.Pts.Num() || X.bInner != Y.bInner || X.bFlow != Y.bFlow || X.bInnerOOB != Y.bInnerOOB || X.Density != Y.Density || X.Species != Y.Species) return false;
+		if (X.Kind != Y.Kind || X.Pts.Num() != Y.Pts.Num() || X.bInner != Y.bInner || X.bFlow != Y.bFlow || X.bInnerOOB != Y.bInnerOOB || X.Density != Y.Density || X.Species != Y.Species
+			|| (X.IsLine() && (!FMath::IsNearlyEqual(X.Width, Y.Width, 0.01) || X.Surface != Y.Surface))) return false;
 		for (int32 k = 0; k < X.Pts.Num(); k++) if (!Near(X.Pts[k], Y.Pts[k])) return false;
 		return true;
 	};
