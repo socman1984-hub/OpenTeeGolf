@@ -207,14 +207,19 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	// ---- what changed
 	auto Kinds = [](const FOTGCourseSource& S, const TCHAR* K) { FKind O; for (const FOTGSourceShape& Sh : S.Shapes) if (Sh.Kind == K) O.Add(Sh); return O; };
 	TArray<FBox2D> Changed;                 // (round the shapes that changed: their old and new places)
-	TArray<const FOTGSourceShape*> NewBunkers;
+	TArray<const FOTGSourceShape*> NewBunkers, OldBunkers;   // (bunkers drawn new or moved, and where they were)
 	TSet<FString> Full;
 	auto Diff = [&](const TCHAR* K, bool bPatch) {
 		TArray<const FOTGSourceShape*> A, B;
 		for (const FOTGSourceShape& S : Before.Shapes) if (S.Kind == K) A.Add(&S);
 		for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == K) B.Add(&S);
 		bool bAny = false;
-		for (const FOTGSourceShape* S : A) if (!B.ContainsByPredicate([&](const FOTGSourceShape* T) { return Same(*S, *T); })) { bAny = true; if (bPatch) Changed.Add(BoxOf(S->Pts)); }
+		for (const FOTGSourceShape* S : A) if (!B.ContainsByPredicate([&](const FOTGSourceShape* T) { return Same(*S, *T); }))
+		{
+			bAny = true;
+			if (bPatch) Changed.Add(BoxOf(S->Pts));
+			if (FCString::Strcmp(K, TEXT("bunker")) == 0 && !S->bInner) OldBunkers.Add(S);
+		}
 		for (const FOTGSourceShape* S : B) if (!A.ContainsByPredicate([&](const FOTGSourceShape* T) { return Same(*S, *T); }))
 		{
 			bAny = true;
@@ -536,12 +541,116 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		}
 	}
 
-	// ---- a new or moved bunker's hollow: up to 45 cm down, easing in over its first 1.5 m
-	if (NewBunkers.Num())
+	// ---- a moved or removed bunker's old hollow filled in: the ground there (the bunker and 1 m round it,
+	// not where a bunker that stays is) smoothed in from the ground round it - so nothing is left dug where
+	// a bunker no longer is, the map's own hollow included, and a bunker saved again is never dug deeper
+	// (the ground as the game first had it, kept untouched beside the heightmap the first time a bunker
+	// changes it - a full put-in-the-game takes it away - so a bunker back where it was gets its own hollow)
+	TArray<uint16> FirstHts;
+	if (OldBunkers.Num() || NewBunkers.Num())
 	{
+		const FString FirstFile = FPaths::Combine(Dir, TEXT("heightmap_original.png"));
+		int32 FN = 0, FH = 0;
+		TArray64<uint8> FRaw;
+		if (FPaths::FileExists(FirstFile) && otg::ReadGreyPng(FirstFile, 16, FN, FH, FRaw) && FN == N && FH == N)
+		{
+			FirstHts.SetNumUninitialized(N * N);
+			FMemory::Memcpy(FirstHts.GetData(), FRaw.GetData(), FirstHts.Num() * sizeof(uint16));
+		}
+		else
+		{
+			FirstHts = Hts;
+			WritePng(FirstFile, Hts.GetData(), int64(Hts.Num()) * 2, N, N, ERGBFormat::Gray, 16);
+		}
+	}
+	// (a bunker back where it first was - Restore original shapes, or Undo - gets that ground back as it was,
+	// its own hollow and the 2 m round it, not a new one pressed)
+	// (its original kept and the same as it is now, or the bunker it was saved as had that original)
+	auto SamePts = [](const TArray<FVector2D>& A, const TArray<FVector2D>& B) {
+		if (A.Num() < 3 || A.Num() != B.Num()) return false;
+		for (int32 k = 0; k < A.Num(); k++) if (FVector2D::DistSquared(A[k], B[k]) > 1e-4) return false;
+		return true;
+	};
+	auto AtFirst = [&](const FOTGSourceShape& S) {
+		if (SamePts(S.Orig, S.Pts)) return true;
+		if (S.Orig.Num()) return false;
+		for (const FOTGSourceShape* O : OldBunkers) if (SamePts(O->Orig, S.Pts)) return true;
+		return false;
+	};
+	FKind Home;
+	if (FirstHts.Num()) for (const FOTGSourceShape* S : NewBunkers) if (AtFirst(*S)) Home.Add(*S);
+	const double HomeM = 2.0;
+	int32 Filled = 0;
+	FKind Keep;   // (the bunkers that stay as they were: their hollows stay)
+	for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == TEXT("bunker") && !S.bInner && !NewBunkers.Contains(&S)) Keep.Add(S);
+	if (OldBunkers.Num())
+	{
+		for (const FOTGSourceShape* S : OldBunkers)
+		{
+			FKind One; One.Add(*S);
+			const FBox2D B = BoxOf(S->Pts).ExpandBy(1.0 + 2 * Step);
+			const int32 I0 = FMath::Max(1, FMath::FloorToInt32((B.Min.X - X0) / Step)), I1 = FMath::Min(N - 2, FMath::CeilToInt32((B.Max.X - X0) / Step));
+			const int32 J0 = FMath::Max(1, FMath::FloorToInt32((Z1 - B.Max.Y) / Step)), J1 = FMath::Min(N - 2, FMath::CeilToInt32((Z1 - B.Min.Y) / Step));
+			if (I1 < I0 || J1 < J0) continue;
+			const int32 RW = I1 - I0 + 1, RH = J1 - J0 + 1;
+			TArray<int32> Region;
+			for (int32 j = J0; j <= J1; j++)
+				for (int32 i = I0; i <= I1; i++)
+				{
+					const double X = X0 + i * Step, Z = Z1 - j * Step;
+					if (One.Signed(X, Z, 1.5) <= -1.0 || Keep.Signed(X, Z, 0.5) > 0) continue;
+					if (Home.Signed(X, Z, HomeM + 0.5) > -HomeM) { Hts[j * N + i] = FirstHts[j * N + i]; continue; }
+					Region.Add(j * N + i);
+				}
+			if (Region.IsEmpty()) continue;
+			TArray<double> RHt;   // (the region's heights, relaxed to the ground round it: over-relaxed Gauss-Seidel)
+			RHt.SetNumUninitialized(Region.Num());
+			double RSum = 0; int32 REdge = 0;
+			TMap<int32, int32> RIx;
+			for (int32 k = 0; k < Region.Num(); k++) RIx.Add(Region[k], k);
+			for (int32 c : Region)
+				for (int32 o : { -1, 1, -N, N }) if (!RIx.Contains(c + o)) { RSum += Hts[c + o]; REdge++; }
+			const double RStart = REdge ? RSum / REdge : 0;
+			for (int32 k = 0; k < Region.Num(); k++) RHt[k] = RStart;
+			const int32 RIters = FMath::Clamp(4 * FMath::Max(RW, RH), 60, 600);
+			for (int32 it = 0; it < RIters; it++)
+			{
+				double RMax = 0;
+				for (int32 k = 0; k < Region.Num(); k++)
+				{
+					const int32 c = Region[k];
+					double A = 0;
+					for (int32 o : { -1, 1, -N, N }) { const int32* q = RIx.Find(c + o); A += q ? RHt[*q] : double(Hts[c + o]); }
+					const double D = A / 4 - RHt[k];
+					RHt[k] += 1.85 * D;
+					RMax = FMath::Max(RMax, FMath::Abs(D));
+				}
+				if (RMax < 0.05) break;
+			}
+			for (int32 k = 0; k < Region.Num(); k++) Hts[Region[k]] = uint16(FMath::Clamp(FMath::RoundToInt(RHt[k]), 0, 65535));
+			Filled++;
+		}
+	}
+
+	// ---- a new or moved bunker's hollow: up to 45 cm down, easing in over its first 1.5 m
+	if (NewBunkers.Num() || Filled)
+	{
+		for (int32 Pass = 0; Pass < 2; Pass++)
 		for (const FOTGSourceShape* S : NewBunkers)
 		{
 			FKind One; One.Add(*S);
+			const bool bHome = FirstHts.Num() && AtFirst(*S);
+			if (bHome != (Pass == 0)) continue;
+			if (bHome)
+			{
+				const FBox2D HB = BoxOf(S->Pts).ExpandBy(HomeM + Step);
+				const int32 HI0 = FMath::Max(0, FMath::FloorToInt32((HB.Min.X - X0) / Step)), HI1 = FMath::Min(N - 1, FMath::CeilToInt32((HB.Max.X - X0) / Step));
+				const int32 HJ0 = FMath::Max(0, FMath::FloorToInt32((Z1 - HB.Max.Y) / Step)), HJ1 = FMath::Min(N - 1, FMath::CeilToInt32((Z1 - HB.Min.Y) / Step));
+				for (int32 j = HJ0; j <= HJ1; j++)
+					for (int32 i = HI0; i <= HI1; i++)
+						if (One.Signed(X0 + i * Step, Z1 - j * Step, HomeM + 0.5) > -HomeM && Keep.Signed(X0 + i * Step, Z1 - j * Step, 1.0) <= -0.5) Hts[j * N + i] = FirstHts[j * N + i];
+				continue;
+			}
 			const FBox2D B = BoxOf(S->Pts);
 			const int32 I0 = FMath::Max(0, FMath::FloorToInt32((B.Min.X - X0) / Step)), I1 = FMath::Min(N - 1, FMath::CeilToInt32((B.Max.X - X0) / Step));
 			const int32 J0 = FMath::Max(0, FMath::FloorToInt32((Z1 - B.Max.Y) / Step)), J1 = FMath::Min(N - 1, FMath::CeilToInt32((Z1 - B.Min.Y) / Step));
@@ -553,6 +662,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 					const double Down = 0.45 * FMath::SmoothStep(0.0, 1.5, D);
 					uint16& V = Hts[j * N + i];
 					V = uint16(FMath::Clamp(int32(V) - FMath::RoundToInt(Down / Range * 65535), 0, 65535));
+					if (FirstHts.Num()) V = FMath::Min(V, FirstHts[j * N + i]);   // (where the game's own hollow was: that)
 				}
 		}
 		if (!WritePng(FPaths::Combine(Dir, Hm->GetStringField(TEXT("file"))), Hts.GetData(), int64(Hts.Num()) * 2, N, N, ERGBFormat::Gray, 16)) return Fail(TEXT("couldn't write its heightmap"));
@@ -866,7 +976,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	R.bOk = true;
 	R.NeedsFull = Full.Array();
 	R.Seconds = FPlatformTime::Seconds() - T0;
-	R.Message = FString::Printf(TEXT("%d holes, %d surface cells, %d shapes' masks (%d not in the game before), %d trees out, %d in, %d bunker hollows"), Holes.Num(), Cells, Changed.Num(), Healed, TreesOut, TreesIn, NewBunkers.Num());
+	R.Message = FString::Printf(TEXT("%d holes, %d surface cells, %d shapes' masks (%d not in the game before), %d trees out, %d in, %d bunker hollows, %d old ones filled"), Holes.Num(), Cells, Changed.Num(), Healed, TreesOut, TreesIn, NewBunkers.Num(), Filled);
 	UE_LOG(LogOTGQuick, Display, TEXT("Quick update %s: %s in %.1f s%s%s"), *Dir, *R.Message, R.Seconds, R.NeedsFull.Num() ? TEXT("; needs the full export for: ") : TEXT(""), *FString::Join(R.NeedsFull, TEXT(", ")));
 	return R;
 }

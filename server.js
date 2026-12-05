@@ -768,7 +768,7 @@ const httpServer = http.createServer(async (req, res) => {
       fs.mkdirSync(game, { recursive: true });
       fs.writeFileSync(path.join(game, m[2]), body);
       // (a full export's paths and car parks are the course's as it stands: the quick update's own copies of them go)
-      if (m[2] === 'props.json') for (const n of ['paths_edit.json', 'parking_edit.json']) fs.rmSync(path.join(game, n), { force: true });
+      if (m[2] === 'props.json') for (const n of ['paths_edit.json', 'parking_edit.json', 'heightmap_original.png']) fs.rmSync(path.join(game, n), { force: true });
       return json(res, { ok: true, path: dir ? path.join(dir, m[2]) : null, game: path.join(game, m[2]) });
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/bunkers$/)) && req.method === 'PUT') {
