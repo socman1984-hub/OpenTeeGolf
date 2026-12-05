@@ -123,9 +123,14 @@ public:
 	void FindCarParks();
 	int32 OriginalsCount() const;
 	bool bPhotoBusy = false;
-	struct FPhotoPixels { TArray<uint8> Rgb; int32 N = 0; double X0 = 0, Z1 = 0, SizeM = 0; };   // (the photo, 3x3 softened: N x N, row 0 north)
-	TSharedPtr<const FPhotoPixels> PhotoPixels();
-	TSharedPtr<const FPhotoPixels> PhotoPx;
+	struct FPhotoPixels { TSharedPtr<const TArray<uint8>> Rgb; int32 N = 0; double X0 = 0, Z1 = 0, SizeM = 0; };   // (the photo, 3x3 softened: N x N, row 0 north)
+	TSharedPtr<const FPhotoPixels> PhotoPixels();   // (where the photo is now: moved by the course's photo shift)
+	TSharedPtr<const FPhotoPixels> PhotoPx;         // (as the game's photo.jpg has it)
+	// the photo moved onto the map: the course's shift, less what the game's photo.jpg already has (photo_shift.json)
+	bool bShiftPhoto = true;
+	FVector2D PhotoApplied = FVector2D::ZeroVector;
+	FVector2D PhotoOffset() const { return Src.PhotoShift - PhotoApplied; }
+	void ReloadPhoto();
 
 private:
 	UOTGHelperSubsystem* Helper() const;
@@ -195,7 +200,7 @@ private:
 	{
 		TArray<FOTGSourceHole> Holes; TArray<FOTGSourceShape> Shapes; TArray<FOTGSourceTree> UserTrees; TArray<FVector2D> RemovedTrees;
 		TArray<FOTGGrassStroke> TallGrass; TMap<FString, FString> BuildingTypes;
-		FString Name, Location; double Stimp; bool bPF, bPG, bPR; FString MowF, MowG; float RS, NS; TSet<FString> TreesOff, PlantsOff, PlantsExtra; float PlantAmount;
+		FString Name, Location; double Stimp; bool bPF, bPG, bPR; FVector2D PhotoShift; FString MowF, MowG; float RS, NS; TSet<FString> TreesOff, PlantsOff, PlantsExtra; float PlantAmount;
 	};
 	FSnap Snap() const;
 	void Restore(const FSnap& S);

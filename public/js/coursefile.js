@@ -11,7 +11,7 @@ export const TEE_ORDER = ['Black', 'Blue', 'White', 'Green', 'Yellow', 'Red', 'J
 export const PIN_DAYS = ['Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 // mowing (optional): { fairway, green } pattern ids from mowing.js
-export function makeCourseData({ name, location = '', lat = 0, lon = 0, altitudeM = 0, holes, hazards, oob, builder, designer = 'OpenTeeGolf course builder', stimp = 10, mowing = null, grass = null, surface = null, treesOff = null, plants = null }) {
+export function makeCourseData({ name, location = '', lat = 0, lon = 0, altitudeM = 0, holes, hazards, oob, builder, designer = 'OpenTeeGolf course builder', stimp = 10, mowing = null, grass = null, surface = null, treesOff = null, plants = null, photoShift = null }) {
   const pathLen = (pts) => pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i].x, p.z - pts[i].z), 0);
   const totals = Object.fromEntries(TEE_ORDER.map((t) => [t, 0]));
   const Holes = holes.map((h) => {
@@ -43,6 +43,8 @@ export function makeCourseData({ name, location = '', lat = 0, lon = 0, altitude
     // (shrubs, flowers and grasses turned off or added in the editor, and how many)
     ...(plants && (plants.off?.length || plants.extra?.length || plants.amount !== 1) ? { Plants: { off: plants.off || [], extra: plants.extra || [], amount: plants.amount ?? 1 } } : {}),
     ...(surfaceData(typeof surface === 'string' ? courseSurface({ Surface: surface }) : surface) ? { Surface: surfaceData(typeof surface === 'string' ? courseSurface({ Surface: surface }) : surface) } : {}),
+    // (the aerial photo moved onto the map, metres east and north: the course editor's Auto-align)
+    ...(photoShift && (photoShift[0] || photoShift[1]) ? { PhotoShift: photoShift } : {}),
     altitudeV2: Math.round(altitudeM * 3.28084),
     pOOB: { pointCount: oob.length, coords: oob },
     Holes,

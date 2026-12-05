@@ -132,13 +132,8 @@ void SOTGCourseEditor::LoadExtras()
 			if (J->TryGetObjectField(TEXT("courseOrigin"), O) && J->TryGetNumberField(TEXT("sizeMetres"), PhotoSizeM))
 			{
 				PhotoX0 = (*O)->GetNumberField(TEXT("x")); PhotoZ1 = (*O)->GetNumberField(TEXT("z"));
-				if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("photo.jpg")), otg::ETexKind::Photo, 4096, GetTransientPackage()))
-				{
-					Photo.Reset(T);
-					PhotoBrush = MakeShared<FSlateBrush>();
-					PhotoBrush->SetResourceObject(T);
-					PhotoBrush->ImageSize = FVector2D(1024, 1024);
-				}
+				GameDir = Dir;
+				ReloadPhoto();
 			}
 		}
 		// (and what the game's tree designer did to them: taken out ones crossed, added ones there too)
@@ -293,6 +288,25 @@ void SOTGCourseEditor::Save(int32 Then)
 	});
 }
 
+void SOTGCourseEditor::ReloadPhoto()
+{
+	// (the game's photo.jpg, and how far it's already moved onto the map - by a quick update or the export)
+	if (GameDir.IsEmpty()) return;
+	PhotoApplied = FVector2D::ZeroVector;
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(GameDir, TEXT("photo_shift.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) && J.IsValid())
+		PhotoApplied = FVector2D(J->GetNumberField(TEXT("x")), J->GetNumberField(TEXT("z")));
+	PhotoPx.Reset();
+	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(GameDir, TEXT("photo.jpg")), otg::ETexKind::Photo, 4096, GetTransientPackage()))
+	{
+		Photo.Reset(T);
+		PhotoBrush = MakeShared<FSlateBrush>();
+		PhotoBrush->SetResourceObject(T);
+		PhotoBrush->ImageSize = FVector2D(1024, 1024);
+	}
+}
+
 void SOTGCourseEditor::Quick(bool bThenClose)
 {
 	UGameInstance* G = GI();
@@ -317,6 +331,7 @@ void SOTGCourseEditor::Quick(bool bThenClose)
 			if (R.bOk)
 			{
 				Self->Applied = After;
+				if (!(After.PhotoShift - Self->PhotoApplied).IsNearlyZero(0.005)) Self->ReloadPhoto();   // (its photo moved in the game's folder too)
 				Self->Status = FString::Printf(TEXT("In the game (%.1f s)."), R.Seconds) + (R.NeedsFull.Num() ? TEXT(" Still to come with Put in the game (full): ") + FString::Join(R.NeedsFull, TEXT(", ")) : FString());
 				Self->bExported = true;
 			}
@@ -342,7 +357,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 				{
 					if (J.IsWaiting()) Status = TEXT("Queued to be put in the game: ") + J.Message;
 					else if (J.IsRunning()) Status = FString::Printf(TEXT("Putting it in the game: %d%%  %s"), FMath::RoundToInt(J.Frac * 100), *J.Message);
-					else { bExporting = false; bExported = J.State == TEXT("done"); Status = bExported ? FString(TEXT("In the game: play it from the menu")) : TEXT("Putting it in the game didn't work: ") + J.Message; }
+					else { bExporting = false; bExported = J.State == TEXT("done"); if (bExported) ReloadPhoto(); Status = bExported ? FString(TEXT("In the game: play it from the menu")) : TEXT("Putting it in the game didn't work: ") + J.Message; }
 					if (Top.IsValid()) Top->SetContent(TopBar());
 				}
 			}

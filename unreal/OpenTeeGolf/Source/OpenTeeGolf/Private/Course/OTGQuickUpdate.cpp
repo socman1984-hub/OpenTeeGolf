@@ -668,6 +668,58 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		if (!WritePng(FPaths::Combine(Dir, Hm->GetStringField(TEXT("file"))), Hts.GetData(), int64(Hts.Num()) * 2, N, N, ERGBFormat::Gray, 16)) return Fail(TEXT("couldn't write its heightmap"));
 	}
 
+	// ---- the aerial photo moved onto the map: by the course's photo shift, less what photo.jpg already has
+	// (photo_shift.json, written with it here and by the full export, which draws it moved)
+	bool bPhotoMoved = false;
+	{
+		FVector2D Has = FVector2D::ZeroVector;
+		if (const TSharedPtr<FJsonObject> PS = ReadJsonObject(FPaths::Combine(Dir, TEXT("photo_shift.json")))) Has = FVector2D(PS->GetNumberField(TEXT("x")), PS->GetNumberField(TEXT("z")));
+		const FVector2D D = After.PhotoShift - Has;
+		double SizeM = 0;
+		TArray<uint8> Jpg;
+		if (!D.IsNearlyZero(0.005) && Meta->TryGetNumberField(TEXT("sizeMetres"), SizeM) && SizeM > 0 && FFileHelper::LoadFileToArray(Jpg, *FPaths::Combine(Dir, TEXT("photo.jpg"))))
+		{
+			IImageWrapperModule& IW = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+			TSharedPtr<IImageWrapper> J = IW.CreateImageWrapper(EImageFormat::JPEG);
+			TArray<uint8> In;
+			if (J.IsValid() && J->SetCompressed(Jpg.GetData(), Jpg.Num()) && J->GetRaw(ERGBFormat::RGBA, 8, In) && J->GetWidth() == J->GetHeight())
+			{
+				const int32 W = J->GetWidth();
+				const double K = W / SizeM, SX = D.X * K, SY = -D.Y * K;   // (pixels: right is east, down is south)
+				TArray<uint8> Out;
+				Out.SetNumUninitialized(In.Num());
+				ParallelFor(W, [&](int32 j) {
+					const double V = FMath::Clamp(j - SY, 0.0, W - 1.001);
+					const int32 J0 = FMath::FloorToInt32(V);
+					const double FV = V - J0;
+					for (int32 i = 0; i < W; i++)
+					{
+						const double U = FMath::Clamp(i - SX, 0.0, W - 1.001);
+						const int32 I0 = FMath::FloorToInt32(U);
+						const double FU = U - I0;
+						for (int32 c = 0; c < 4; c++)
+						{
+							auto Px = [&](int32 a, int32 b) { return double(In[(int64(b) * W + a) * 4 + c]); };
+							const double Val = FMath::Lerp(FMath::Lerp(Px(I0, J0), Px(I0 + 1, J0), FU), FMath::Lerp(Px(I0, J0 + 1), Px(I0 + 1, J0 + 1), FU), FV);
+							Out[(int64(j) * W + i) * 4 + c] = uint8(FMath::Clamp(FMath::RoundToInt(Val), 0, 255));
+						}
+					}
+				});
+				TSharedPtr<IImageWrapper> E = IW.CreateImageWrapper(EImageFormat::JPEG);
+				if (E.IsValid() && E->SetRaw(Out.GetData(), Out.Num(), W, W, ERGBFormat::RGBA, 8))
+				{
+					const TArray64<uint8> Enc = E->GetCompressed(90);
+					const FString File = FPaths::Combine(Dir, TEXT("photo.jpg")), Tmp = File + TEXT(".part");
+					if (FFileHelper::SaveArrayToFile(TArrayView64<const uint8>(Enc.GetData(), Enc.Num()), *Tmp) && IFileManager::Get().Move(*File, *Tmp, true, true))
+					{
+						FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\"x\": %.2f, \"z\": %.2f}"), After.PhotoShift.X, After.PhotoShift.Y), *FPaths::Combine(Dir, TEXT("photo_shift.json")));
+						bPhotoMoved = true;
+					}
+				}
+			}
+		}
+	}
+
 	// ---- the trees: removed ones out, your own and new tree areas' in (trees.json and play.json alike)
 	TArray<TSharedPtr<FJsonValue>> PlayTrees = Play->GetArrayField(TEXT("trees"));
 	const TSharedPtr<FJsonValue> TJ = ReadJsonValue(FPaths::Combine(Dir, TEXT("trees.json")));
@@ -976,7 +1028,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	R.bOk = true;
 	R.NeedsFull = Full.Array();
 	R.Seconds = FPlatformTime::Seconds() - T0;
-	R.Message = FString::Printf(TEXT("%d holes, %d surface cells, %d shapes' masks (%d not in the game before), %d trees out, %d in, %d bunker hollows, %d old ones filled"), Holes.Num(), Cells, Changed.Num(), Healed, TreesOut, TreesIn, NewBunkers.Num(), Filled);
+	R.Message = FString::Printf(TEXT("%d holes, %d surface cells, %d shapes' masks (%d not in the game before), %d trees out, %d in, %d bunker hollows, %d old ones filled%s"), Holes.Num(), Cells, Changed.Num(), Healed, TreesOut, TreesIn, NewBunkers.Num(), Filled, bPhotoMoved ? TEXT(", the photo moved") : TEXT(""));
 	UE_LOG(LogOTGQuick, Display, TEXT("Quick update %s: %s in %.1f s%s%s"), *Dir, *R.Message, R.Seconds, R.NeedsFull.Num() ? TEXT("; needs the full export for: ") : TEXT(""), *FString::Join(R.NeedsFull, TEXT(", ")));
 	return R;
 }

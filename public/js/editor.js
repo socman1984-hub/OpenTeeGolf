@@ -535,6 +535,7 @@ async function save() {
   const out = makeCourseData({
     name: course.name, location: course.location, stimp: course.stimp, mowing: { ...course.mowing }, grass: { ...course.grass }, surface: course.surface, treesOff: [...treesOff],
     plants: { off: [...plantsOff], extra: [...plantsExtra], amount: plantAmount },
+    photoShift: Array.isArray(courseData.PhotoShift) ? courseData.PhotoShift : null,
     lat: courseData.CourseLat, lon: courseData.CourseLong, altitudeM: (courseData.altitudeV2 || 0) * 0.3048,
     designer: courseData.Designer || 'OpenTeeGolf course builder',
     holes: sorted.map((h) => ({

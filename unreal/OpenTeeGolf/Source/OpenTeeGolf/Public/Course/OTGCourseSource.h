@@ -96,6 +96,7 @@ public:
 
 	// The course's looks (the web editor's Course panel; public/js/mowing.js, plants-data.js)
 	bool bPhotoFairway = false, bPhotoGreen = false, bPhotoRough = false;   // colours from the aerial photo
+	FVector2D PhotoShift = FVector2D::ZeroVector;   // how far the aerial photo is moved to sit on the map (m; X east, Y north)
 	FString MowFairway = TEXT("stripes"), MowGreen = TEXT("checker");     // none stripes diagonal checker diamond
 	float RoughScale = 0.8f, NativeScale = 1.f;                           // grass heights (0.3-1.6, 0.4-1.8)
 	TSet<FString> TreesOff;                                                // species turned off (their trees become others)

@@ -44,7 +44,7 @@ namespace
 		const double U = FMath::Clamp((Q.X - P.X0) / M - 0.5, 0.0, P.N - 1.001), V = FMath::Clamp((P.Z1 - Q.Y) / M - 0.5, 0.0, P.N - 1.001);
 		const int32 I = int32(U), J = int32(V);
 		const double Fu = U - I, Fv = V - J;
-		const uint8* A = &P.Rgb[(int64(J) * P.N + I) * 3];
+		const uint8* A = &(*P.Rgb)[(int64(J) * P.N + I) * 3];
 		const uint8* B = A + int64(P.N) * 3;
 		FVector3d C;
 		for (int32 k = 0; k < 3; k++) C[k] = (FMath::Lerp(FMath::Lerp(double(A[k]), double(A[k + 3]), Fu), FMath::Lerp(double(B[k]), double(B[k + 3]), Fu), Fv)) / 255.0;
@@ -299,7 +299,14 @@ namespace
 
 TSharedPtr<const SOTGCourseEditor::FPhotoPixels> SOTGCourseEditor::PhotoPixels()
 {
-	if (PhotoPx.IsValid()) return PhotoPx;
+	// (the pixels as the game's photo.jpg has them, read once; seen where the photo is now - moved by the
+	// course's photo shift, less what photo.jpg already has)
+	auto Now = [this]() {
+		TSharedRef<FPhotoPixels> V = MakeShared<FPhotoPixels>(*PhotoPx);
+		V->X0 += PhotoOffset().X; V->Z1 += PhotoOffset().Y;
+		return TSharedPtr<const FPhotoPixels>(V);
+	};
+	if (PhotoPx.IsValid()) return Now();
 	if (GameDir.IsEmpty() || PhotoSizeM <= 0) return nullptr;
 	TArray<uint8> File;
 	if (!FFileHelper::LoadFileToArray(File, *FPaths::Combine(GameDir, TEXT("photo.jpg")))) return nullptr;
@@ -312,7 +319,9 @@ TSharedPtr<const SOTGCourseEditor::FPhotoPixels> SOTGCourseEditor::PhotoPixels()
 	TSharedRef<FPhotoPixels> P = MakeShared<FPhotoPixels>();
 	P->N = W; P->X0 = PhotoX0; P->Z1 = PhotoZ1; P->SizeM = PhotoSizeM;
 	// (softened 3 x 3: the photo's JPEG blocks and single blades of grass out of it)
-	P->Rgb.SetNumUninitialized(int64(W) * H * 3);
+	TSharedRef<TArray<uint8>> Rgb = MakeShared<TArray<uint8>>();
+	Rgb->SetNumUninitialized(int64(W) * H * 3);
+	P->Rgb = Rgb;
 	ParallelFor(H, [&](int32 j) {
 		for (int32 i = 0; i < W; i++)
 			for (int32 k = 0; k < 3; k++)
@@ -321,11 +330,11 @@ TSharedPtr<const SOTGCourseEditor::FPhotoPixels> SOTGCourseEditor::PhotoPixels()
 				for (int32 dj = -1; dj <= 1; dj++)
 					for (int32 di = -1; di <= 1; di++)
 						S += Raw[(int64(FMath::Clamp(j + dj, 0, H - 1)) * W + FMath::Clamp(i + di, 0, W - 1)) * 4 + k];
-				P->Rgb[(int64(j) * W + i) * 3 + k] = uint8((S + 4) / 9);
+				(*Rgb)[(int64(j) * W + i) * 3 + k] = uint8((S + 4) / 9);
 			}
 	});
 	PhotoPx = P;
-	return PhotoPx;
+	return Now();
 }
 
 // ------------------------------------------------------------------ auto-align
@@ -390,20 +399,24 @@ void SOTGCourseEditor::AutoAlign()
 	Changed();
 	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
 	TArray<FOTGSourceShape> Shapes = Src.Shapes;
-	const bool bMany = Which.Num() >= 6;
-	Async(EAsyncExecution::Thread, [Weak, P, Shapes, Which, bMany]() {
+	const bool bMany = Which.Num() >= 6, bShift = bShiftPhoto && bMany;
+	Async(EAsyncExecution::Thread, [Weak, P, Shapes, Which, bMany, bShift]() {
 		const double T0 = FPlatformTime::Seconds();
 		TArray<FAligned> Res;
-		Res.SetNum(Which.Num());
-		ParallelFor(Which.Num(), [&](int32 k) { Res[k] = AlignOne(*P, Shapes[Which[k]]); Res[k].Index = Which[k]; });
-		// (two bunkers landed on the same sand: the one that moved less keeps it)
-		for (int32 a = 0; a < Res.Num(); a++)
-			for (int32 b = a + 1; b < Res.Num(); b++)
-			{
-				FAligned& A = Res[a]; FAligned& B = Res[b];
-				if (!A.bOk || !B.bOk || Shapes[A.Index].Kind != Shapes[B.Index].Kind) continue;
-				if (FVector2D::Distance(Mean(A.Pts), Mean(B.Pts)) < 2.0) (A.Place.T.Size() <= B.Place.T.Size() ? B : A).bOk = false;
-			}
+		auto Search = [&](const FPhotoPixels& Px) {
+			Res.Reset();
+			Res.SetNum(Which.Num());
+			ParallelFor(Which.Num(), [&](int32 k) { Res[k] = AlignOne(Px, Shapes[Which[k]]); Res[k].Index = Which[k]; });
+			// (two bunkers landed on the same sand: the one that moved less keeps it)
+			for (int32 a = 0; a < Res.Num(); a++)
+				for (int32 b = a + 1; b < Res.Num(); b++)
+				{
+					FAligned& A = Res[a]; FAligned& B = Res[b];
+					if (!A.bOk || !B.bOk || Shapes[A.Index].Kind != Shapes[B.Index].Kind) continue;
+					if (FVector2D::Distance(Mean(A.Pts), Mean(B.Pts)) < 2.0) (A.Place.T.Size() <= B.Place.T.Size() ? B : A).bOk = false;
+				}
+		};
+		Search(*P);
 		// (the course as a whole off the photo - most moved alike: those the photo couldn't place go the same way)
 		TArray<double> Xs, Ys;
 		for (const FAligned& A : Res) if (A.bOk && Shapes[A.Index].Kind != TEXT("parking")) { Xs.Add(A.Place.T.X); Ys.Add(A.Place.T.Y); }
@@ -417,13 +430,26 @@ void SOTGCourseEditor::AutoAlign()
 			for (const FAligned& A : Res) if (A.bOk && FVector2D::Distance(A.Place.T, Common) < 1.0) Near++;
 			bCommon = Near * 2 >= Xs.Num() && Common.Size() >= 0.3;
 		}
-		AsyncTask(ENamedThreads::GameThread, [Weak, Res, Shapes, Common, bCommon, Secs = FPlatformTime::Seconds() - T0]() {
+		// (the photo moved by that instead - the shapes stay on the ground the game built under them - and
+		// each shape then put onto the moved photo: only what's its own left to move)
+		FVector2D PhotoMove = FVector2D::ZeroVector;
+		if (bShift && bCommon)
+		{
+			FPhotoPixels Moved = *P;
+			Moved.X0 -= Common.X; Moved.Z1 -= Common.Y;
+			PhotoMove = -Common;
+			bCommon = false;
+			Search(Moved);
+		}
+		AsyncTask(ENamedThreads::GameThread, [Weak, Res, Shapes, Common, bCommon, PhotoMove, Secs = FPlatformTime::Seconds() - T0]() {
 			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
 			if (!Self.IsValid()) return;
 			Self->bPhotoBusy = false;
 			FOTGCourseSource& S = Self->Src;
 			int32 Moved = 0, Placed = 0, InPlace = 0, Weak2 = 0, Skipped = 0;
 			bool bChanged = false;
+			if (!PhotoMove.IsZero()) { Self->Change(); bChanged = true; S.PhotoShift += PhotoMove; }
+			double MovedM = 0;
 			auto Apply = [&](int32 I, const TArray<FVector2D>& Now, const FPlace* Pl) {
 				// (only if it's as it was when the search began: not changed since)
 				if (!S.Shapes.IsValidIndex(I) || S.Shapes[I].Pts != Shapes[I].Pts || S.Shapes[I].Kind != Shapes[I].Kind) { Skipped++; return; }
@@ -457,7 +483,7 @@ void SOTGCourseEditor::AutoAlign()
 			};
 			for (const FAligned& A : Res)
 			{
-				if (A.bOk) { Apply(A.Index, A.Pts, &A.Place); Moved++; }
+				if (A.bOk) { Apply(A.Index, A.Pts, &A.Place); Moved++; MovedM += A.Place.T.Size(); }
 				else if (A.bInPlace) InPlace++;
 				else if (A.bWeak && bCommon && Shapes[A.Index].Kind != TEXT("parking"))
 				{
@@ -469,13 +495,15 @@ void SOTGCourseEditor::AutoAlign()
 				}
 				else Weak2++;
 			}
-			FString Say = FString::Printf(TEXT("Auto-align: %d shapes moved onto the photo"), Moved);
+			auto Dir = [](const FVector2D& V) { return FString::Printf(TEXT("%.1f m %s, %.1f m %s"), FMath::Abs(V.X), V.X >= 0 ? TEXT("east") : TEXT("west"), FMath::Abs(V.Y), V.Y >= 0 ? TEXT("north") : TEXT("south")); };
+			FString Say = PhotoMove.IsZero() ? FString::Printf(TEXT("Auto-align: %d shapes moved onto the photo"), Moved)
+				: FString::Printf(TEXT("Auto-align: the photo moved %s onto the map; %d shapes moved onto it (%.1f m on average)"), *Dir(PhotoMove), Moved, Moved ? MovedM / Moved : 0.0);
 			if (Placed) Say += FString::Printf(TEXT(", %d more by the course's offset (%.1f m %s, %.1f m %s)"), Placed, FMath::Abs(Common.X), Common.X >= 0 ? TEXT("east") : TEXT("west"), FMath::Abs(Common.Y), Common.Y >= 0 ? TEXT("north") : TEXT("south"));
 			if (InPlace) Say += FString::Printf(TEXT(", %d already in place"), InPlace);
 			if (Weak2) Say += FString::Printf(TEXT(", %d left (no clear edge in the photo)"), Weak2);
 			if (Skipped) Say += FString::Printf(TEXT(", %d changed meanwhile and left"), Skipped);
 			Say += FString::Printf(TEXT(" (%.1f s)."), Secs);
-			if (bChanged) Say += TEXT(" Undo puts them back; Restore original shapes, any time.");
+			if (bChanged) Say += PhotoMove.IsZero() ? TEXT(" Undo puts them back; Restore original shapes, any time.") : TEXT(" Undo puts them and the photo back; Restore original shapes, any time.");
 			Self->Status = Say;
 			UE_LOG(LogTemp, Display, TEXT("Course editor: %s"), *Say);
 			for (const FAligned& A : Res)

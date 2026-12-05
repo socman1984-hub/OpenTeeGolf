@@ -610,13 +610,14 @@ async function runUpdate(id, log) {
       log('Kept the trees added in the editor.');
     }
     // (and the course's look chosen in the editor: mowing patterns, grass heights)
-    if (cd.Mowing || cd.Grass || cd.Surface || cd.TreesOff || cd.Plants) {
+    if (cd.Mowing || cd.Grass || cd.Surface || cd.TreesOff || cd.Plants || cd.PhotoShift) {
       const nd0 = readCourseData(r.dataFile);
       if (cd.TreesOff) nd0.TreesOff = cd.TreesOff;
       if (cd.Plants) nd0.Plants = cd.Plants;
       if (cd.Mowing) nd0.Mowing = cd.Mowing;
       if (cd.Grass) nd0.Grass = cd.Grass;
       if (cd.Surface) nd0.Surface = cd.Surface;
+      if (cd.PhotoShift) nd0.PhotoShift = cd.PhotoShift;
       fs.writeFileSync(r.dataFile, JSON.stringify(nd0, null, 1));
     }
     const sat = satDir(r.dataFile);
@@ -756,7 +757,7 @@ const httpServer = http.createServer(async (req, res) => {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
       return json(res, saved.version === PHOTO_TREES_VERSION ? saved : { trees: null });
     }
-    if ((m = p.match(/^\/api\/export\/([\w-]+)\/(heightmap\.png|photo\.jpg|layer_[a-z]+\.png|trees\.json|holes\.json|course\.json|tree_\d+\.glb|tree_\d+_leaves\.png|tree_\d+_bark\.jpg|tree_\d+_bark_n\.jpg|tree_models\.json|grass_tuft\.glb|water\.glb|water\.json|water_bodies\.json|sea\.glb|sea\.json|props_[a-z_]+\.glb|props\.json|play\.json|surfaces\.png|boulders\.json|farland\.json|farland_heights\.bin|far_\d\.jpg)$/)) && req.method === 'PUT') {
+    if ((m = p.match(/^\/api\/export\/([\w-]+)\/(heightmap\.png|photo\.jpg|layer_[a-z]+\.png|trees\.json|holes\.json|course\.json|tree_\d+\.glb|tree_\d+_leaves\.png|tree_\d+_bark\.jpg|tree_\d+_bark_n\.jpg|tree_models\.json|grass_tuft\.glb|water\.glb|water\.json|water_bodies\.json|sea\.glb|sea\.json|props_[a-z_]+\.glb|props\.json|play\.json|surfaces\.png|boulders\.json|farland\.json|farland_heights\.bin|far_\d\.jpg|photo_shift\.json)$/)) && req.method === 'PUT') {
       // A course exported for Unreal Engine (public/js/export-unreal.js), written to exports/<id>/
       // and to the game's own courses folder (Documents\OpenTeeGolf\Courses\<id>\)
       if (!courseFile(m[1])) return json(res, { error: 'No such course' }, 404);

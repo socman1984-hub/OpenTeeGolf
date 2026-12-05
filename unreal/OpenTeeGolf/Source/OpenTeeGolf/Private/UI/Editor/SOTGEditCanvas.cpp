@@ -205,7 +205,7 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		const FVector2D A = ToScreen(FVector2D(X0, Z1)), Bm = ToScreen(FVector2D(X0 + W, Z1 - H));
 		FSlateDrawElement::MakeBox(Out, L, G.ToPaintGeometry(Bm - A, FSlateLayoutTransform(A)), B, ESlateDrawEffect::None, Tint);
 	};
-	if (Ed->bShowPhoto && Ed->PhotoBrush.IsValid()) Picture(Ed->PhotoBrush.Get(), Ed->PhotoX0, Ed->PhotoZ1, Ed->PhotoSizeM, Ed->PhotoSizeM, FLinearColor(0.85f, 0.85f, 0.85f, 1));
+	if (Ed->bShowPhoto && Ed->PhotoBrush.IsValid()) Picture(Ed->PhotoBrush.Get(), Ed->PhotoX0 + Ed->PhotoOffset().X, Ed->PhotoZ1 + Ed->PhotoOffset().Y, Ed->PhotoSizeM, Ed->PhotoSizeM, FLinearColor(0.85f, 0.85f, 0.85f, 1));
 	else if (Ed->ShadeBrush.IsValid()) Picture(Ed->ShadeBrush.Get(), Ed->ShadeX0, Ed->ShadeZ1, Ed->ShadeW, Ed->ShadeH, FLinearColor::White);
 	L++;
 	// the shapes, in the web editor's order (selected one last)

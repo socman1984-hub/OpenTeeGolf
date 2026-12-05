@@ -135,6 +135,12 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 		auto Photo = [&](const TCHAR* K) { FString V; return (*SfO)->TryGetStringField(K, V) && V == TEXT("photo"); };
 		bPhotoFairway = Photo(TEXT("fairway")); bPhotoGreen = Photo(TEXT("green")); bPhotoRough = Photo(TEXT("rough"));
 	}
+	const TArray<TSharedPtr<FJsonValue>>* Ps = nullptr;
+	if (Course->TryGetArrayField(TEXT("PhotoShift"), Ps) && Ps->Num() == 2)
+	{
+		const double SX = (*Ps)[0]->AsNumber(), SZ = (*Ps)[1]->AsNumber();
+		if (FMath::IsFinite(SX) && FMath::IsFinite(SZ) && FMath::Abs(SX) < 200 && FMath::Abs(SZ) < 200) PhotoShift = FVector2D(SX, SZ);
+	}
 	const TSharedPtr<FJsonObject>* Mow = nullptr;
 	if (Course->TryGetObjectField(TEXT("Mowing"), Mow))
 	{
@@ -398,6 +404,8 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 	C->SetNumberField(TEXT("CourseLat"), Lat);
 	C->SetNumberField(TEXT("CourseLong"), Lon);
 	C->SetNumberField(TEXT("DefaultStimp"), Stimp);
+	if (!PhotoShift.IsNearlyZero(0.005))
+		C->SetArrayField(TEXT("PhotoShift"), { MakeShared<FJsonValueNumber>(FMath::RoundToDouble(PhotoShift.X * 100) / 100), MakeShared<FJsonValueNumber>(FMath::RoundToDouble(PhotoShift.Y * 100) / 100) });
 	// (the course's looks, as makeCourseData writes them)
 	{
 		const TSharedRef<FJsonObject> Mow = MakeShared<FJsonObject>();

@@ -654,6 +654,8 @@ export function buildCourse(courseData, real = null) {
     // Shrubs, flowers and grasses: kinds turned off or added, and how many (plants-data.js coursePlants)
     plants: coursePlants(courseData),
     surface: courseSurface(courseData),
+    // The aerial photo moved onto the map (metres east, north): drawn so in the export
+    photoShift: Array.isArray(courseData.PhotoShift) && courseData.PhotoShift.length === 2 && courseData.PhotoShift.every(Number.isFinite) ? courseData.PhotoShift : [0, 0],
     holes,
     hazards,
     oob,

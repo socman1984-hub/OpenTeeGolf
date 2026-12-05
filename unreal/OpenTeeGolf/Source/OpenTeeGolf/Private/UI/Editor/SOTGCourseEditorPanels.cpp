@@ -764,6 +764,14 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).ToolTipText(FText::FromString(TEXT("Every shape moved, reshaped or auto-aligned back where it was first - kept with the course, so this works after saving and reopening too.")))
 				[Button(FString::Printf(TEXT("Restore original shapes (%d)"), NOrig), [this]() { RestoreOriginals(); }, 12)]]
 		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Most of a course's shapes are often off the photo the same way: the photo itself is off the map. Ticked, Auto-align moves the photo by that first - the shapes stay on the ground the game built under them - and then moves each shape only by what's its own. Needs 6 shapes or more.")))
+			[Check(TEXT("Move the photo first"), bShiftPhoto, [this](bool b) { bShiftPhoto = b; Changed(); })]]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			Src.PhotoShift.IsNearlyZero(0.005) ? StaticCastSharedRef<SWidget>(SNew(SBox)) : StaticCastSharedRef<SWidget>(SNew(SBox).ToolTipText(FText::FromString(TEXT("The photo back where the map service put it (it's kept moved with the course, and moved in the game too when you save).")))
+				[Button(FString::Printf(TEXT("Put the photo back (moved %.1f m %s, %.1f m %s)"), FMath::Abs(Src.PhotoShift.X), Src.PhotoShift.X >= 0 ? TEXT("east") : TEXT("west"), FMath::Abs(Src.PhotoShift.Y), Src.PhotoShift.Y >= 0 ? TEXT("north") : TEXT("south")),
+					[this]() { Change(); Src.PhotoShift = FVector2D::ZeroVector; Status = TEXT("The photo is back where the map service put it (Undo moves it again)"); Changed(); }, 12)])
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Paved ground in the photo big enough for cars (600 m² or more, inside the boundary) that isn't a car park on the map yet, drawn as car parks for you to check.")))
 			[Button(TEXT("Find car parks in the photo"), [this]() { FindCarParks(); }, 12)]]
 		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Moved shapes show where they were first as a dotted line when picked."))];
@@ -1359,6 +1367,7 @@ TArray<FString> SOTGCourseEditor::ChangeList() const
 	Look(TEXT("Fairways & tees"), A.bPhotoFairway, B.bPhotoFairway);
 	Look(TEXT("Greens"), A.bPhotoGreen, B.bPhotoGreen);
 	Look(TEXT("Rough"), A.bPhotoRough, B.bPhotoRough);
+	if (!(A.PhotoShift - B.PhotoShift).IsNearlyZero(0.005)) Out.Add(B.PhotoShift.IsNearlyZero(0.005) ? FString(TEXT("Aerial photo: back where the map service put it")) : FString::Printf(TEXT("Aerial photo: moved %.1f m %s, %.1f m %s onto the map"), FMath::Abs(B.PhotoShift.X), B.PhotoShift.X >= 0 ? TEXT("east") : TEXT("west"), FMath::Abs(B.PhotoShift.Y), B.PhotoShift.Y >= 0 ? TEXT("north") : TEXT("south")));
 	if (A.MowFairway != B.MowFairway) Out.Add(FString::Printf(TEXT("Fairway mowing: %s -> %s"), *FOTGCourseSource::MowLabel(A.MowFairway), *FOTGCourseSource::MowLabel(B.MowFairway)));
 	if (A.MowGreen != B.MowGreen) Out.Add(FString::Printf(TEXT("Green mowing: %s -> %s"), *FOTGCourseSource::MowLabel(A.MowGreen), *FOTGCourseSource::MowLabel(B.MowGreen)));
 	if (FOTGCourseSource::RoughCm(A.RoughScale) != FOTGCourseSource::RoughCm(B.RoughScale))

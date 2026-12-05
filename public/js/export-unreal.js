@@ -181,12 +181,13 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     }
     // (the land around first, from the wider, coarser photo the game puts round the course; then
     // the course canvas, which covers [minX, maxX] x [minZ, maxZ], row 0 at maxZ)
-    const k = P / span;
+    // (both moved by the course's photo shift: the photo onto the map - the course editor's Auto-align)
+    const k = P / span, [psx, psz] = course.photoShift || [0, 0];
     if (scene.surroundCanvas && scene.surroundRect) {
       const [sx0, sz0, sx1, sz1] = scene.surroundRect;
-      g.drawImage(scene.surroundCanvas, (sx0 - x0) * k, (z1 - sz1) * k, (sx1 - sx0) * k, (sz1 - sz0) * k);
+      g.drawImage(scene.surroundCanvas, (sx0 + psx - x0) * k, (z1 - sz1 - psz) * k, (sx1 - sx0) * k, (sz1 - sz0) * k);
     }
-    g.drawImage(src, (minX - x0) * k, (z1 - maxZ) * k, W * k, H * k);
+    g.drawImage(src, (minX + psx - x0) * k, (z1 - maxZ - psz) * k, W * k, H * k);
     photoCanvas = c;
   }
 
@@ -324,7 +325,8 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     const g = c.getContext('2d');
     g.fillStyle = '#000'; g.fillRect(0, 0, M, M);
     g.imageSmoothingEnabled = true;
-    g.drawImage(oc, (o.minX - x0) / ms, (z1 - o.maxZ) / ms, (o.w * o.res) / ms, (o.h * o.res) / ms);
+    const [psx, psz] = course.photoShift || [0, 0];   // (found in the photo: moved with it)
+    g.drawImage(oc, (o.minX + psx - x0) / ms, (z1 - o.maxZ - psz) / ms, (o.w * o.res) / ms, (o.h * o.res) / ms);
     return blurredField(c, FAIRWAY_PHOTO_BLUR_M);
   })();
   // fairways, and a fringe of fairway-cut grass round every green (where it isn't green itself)
@@ -340,6 +342,8 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
   if (photoCanvas) {
     evenMownPhoto(photoCanvas, F, M, course.surface);
     await put('photo.jpg', await new Promise((r) => photoCanvas.toBlob(r, 'image/jpeg', 0.9)), 'image/jpeg');
+    const [psx, psz] = course.photoShift || [0, 0];   // (what this photo.jpg has: the quick update moves it from there)
+    await put('photo_shift.json', new Blob([JSON.stringify({ x: psx, z: psz })]), 'application/json');
   }
   await tick();
   let waterLayer = null;
