@@ -338,7 +338,35 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 					if (Keep >= P) continue;
 					// (lower towards the edge: the deep rough rises out of the rough)
 					if (K.Masks.Contains(TEXT("native"))) Sc *= FMath::Lerp(0.75f, 1.f, DeepRamp(Mask(TEXT("native"), X, Y), X, Y));
-					Add(X, Y, S * 1.3, Yaw, Sc);
+					// (a whole mat, turned, reaches metres past its middle: its corners stuck out over the
+					// ponds and paths as a sawtooth. Shrunk until its corners and sides are all clear of
+					// water, paths, roads, sand and the mown surfaces; left out if even a small one isn't)
+					auto Clear = [&](double PX, double PY)
+					{
+						for (const TCHAR* Off : { TEXT("water"), TEXT("stream"), TEXT("path"), TEXT("road"), TEXT("bunker"), TEXT("fairway"), TEXT("tee"), TEXT("fringe"), TEXT("green") })
+							if (Mask(Off, PX, PY) > 0.5f) return false;
+						// (and inside its own area: past the deep rough's edge the turned squares stood out
+						// over the rough as a sawtooth)
+						float Own = 0;
+						for (const FString& M : K.Masks) Own = FMath::Max(Own, Mask(M, PX, PY));
+						return Own >= 0.48f;
+					};
+					double Size = S * 1.3;
+					const double Cs = FMath::Cos(Yaw), Sn = FMath::Sin(Yaw);
+					for (; Size >= Tile; Size *= 0.7)
+					{
+						const double H = Size * 0.5;
+						bool bOk = true;
+						for (int32 c = 0; c < 8 && bOk; c++)
+						{
+							const double U = (c < 4 ? (c & 1 ? H : -H) : (c == 4 ? H : c == 5 ? -H : 0.0));
+							const double V = (c < 4 ? (c & 2 ? H : -H) : (c >= 6 ? (c == 6 ? H : -H) : 0.0));
+							bOk = Clear(X + U * Cs - V * Sn, Y + U * Sn + V * Cs);
+						}
+						if (bOk) break;
+					}
+					if (Size < Tile) continue;
+					Add(X, Y, Size, Yaw, Sc);
 				}
 			return Out;
 		}

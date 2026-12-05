@@ -169,6 +169,7 @@ void FOTGCourseGround::LiftPondBanks()
 	const double Step = Course->Data->MetresPerSample * 100.0;
 	const double ZScale = Course->Data->HeightRange * 100.0 / 65535.0;
 	const double Clear = 8.0;   // cm over the water a metre and a half out (it's drawn WaterLiftCm up)
+	const double BankRise = 15.0;   // cm a metre: the bank's least slope through the waterline
 	constexpr int32 Reach = 3;                  // samples out from the outline
 	int32 Lifted = 0;
 	for (const TSharedPtr<FJsonValue>& B : J->AsArray())
@@ -294,13 +295,16 @@ void FOTGCourseGround::LiftPondBanks()
 					// than 60 cm under the water - a ditch beyond the bank - left as it is)
 					// (the lift fading out from 1.5 m to 3 m: lifted to a fixed height right out to 3 m, a ridge
 					// ran along the shore where it stopped, a straight step)
-					const double Want = Level + 2.0 + Clear * FMath::SmoothStep(0.0, 1.0, D);
+					// (a steady 15 cm a metre through the waterline, not eased in: flat there - the SmoothStep's
+					// zero slope at the outline - a centimetre either way moved the waterline a metre, and the
+					// landscape's coarser squares further off drew it as a sawtooth)
+					const double Want = Level + 2.0 + FMath::Max(Clear * FMath::SmoothStep(0.0, 1.0, D), BankRise * FMath::Min(D, 1.5));
 					if (Z2 < Want && Z2 > Level - 60.0) Z2 += (Want - Z2) * (1.0 - FMath::SmoothStep(1.5, 3.0, D));
 				}
 				else if (bIn && D < 2.0)
 				{
 					// (just under the water at the outline, 20 cm under it a metre and a half in)
-					const double Cap = Level - 2.0 - 18.0 * FMath::SmoothStep(0.0, 1.5, D);
+					const double Cap = Level - 2.0 - FMath::Max(18.0 * FMath::SmoothStep(0.0, 1.5, D), BankRise * D);
 					if (Z2 > Cap && Z2 < Level + 60.0) Z2 = Cap;
 				}
 				if (FMath::Abs(Z2 - Z) > 0.5) { Hv = uint16(FMath::Clamp(FMath::RoundToDouble(Z2 / ZScale), 0.0, 65535.0)); Lifted++; }
