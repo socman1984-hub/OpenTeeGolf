@@ -635,6 +635,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	// ---- a new or moved bunker's hollow: up to 45 cm down, easing in over its first 1.5 m
 	if (NewBunkers.Num() || Filled)
 	{
+		TMap<int32, double> Downs;   // (how far down each sample goes: the deepest of the bunkers over it, once - two that overlap don't dig twice)
 		for (int32 Pass = 0; Pass < 2; Pass++)
 		for (const FOTGSourceShape* S : NewBunkers)
 		{
@@ -659,11 +660,15 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 				{
 					const double D = One.Signed(X0 + i * Step, Z1 - j * Step, 2);
 					if (D <= 0) continue;
-					const double Down = 0.45 * FMath::SmoothStep(0.0, 1.5, D);
-					uint16& V = Hts[j * N + i];
-					V = uint16(FMath::Clamp(int32(V) - FMath::RoundToInt(Down / Range * 65535), 0, 65535));
-					if (FirstHts.Num()) V = FMath::Min(V, FirstHts[j * N + i]);   // (where the game's own hollow was: that)
+					double& M = Downs.FindOrAdd(j * N + i);
+					M = FMath::Max(M, 0.45 * FMath::SmoothStep(0.0, 1.5, D));
 				}
+		}
+		for (const TPair<int32, double>& Dn : Downs)
+		{
+			uint16& V = Hts[Dn.Key];
+			V = uint16(FMath::Clamp(int32(V) - FMath::RoundToInt(Dn.Value / Range * 65535), 0, 65535));
+			if (FirstHts.Num()) V = FMath::Min(V, FirstHts[Dn.Key]);   // (where the game's own hollow was: that)
 		}
 		if (!WritePng(FPaths::Combine(Dir, Hm->GetStringField(TEXT("file"))), Hts.GetData(), int64(Hts.Num()) * 2, N, N, ERGBFormat::Gray, 16)) return Fail(TEXT("couldn't write its heightmap"));
 	}

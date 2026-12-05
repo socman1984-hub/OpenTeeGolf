@@ -710,7 +710,9 @@ void SOTGCourseEditor::AlignTestStep()
 		if (bRestore) { RestoreOriginals(); UE_LOG(LogTemp, Display, TEXT("editortest align: restored: %s; %s"), *Status, *Count()); AlignTest = 20; Wait(2); return; }
 		AlignWhat = TEXT("all"); AutoAlign(); AlignTest = 2; Wait(1); return;
 	case 2: UE_LOG(LogTemp, Display, TEXT("editortest align: %s; %s"), *Status, *Count()); AlignTest = 3; Wait(2); return;
-	case 3: Shot(TEXT("editor_aligned")); AlignTest = 30; Wait(2); return;
+	// (-editortestclean: no Undo, re-align or test move - only Auto-align, Find car parks and Save, as a player would)
+	case 3: Shot(TEXT("editor_aligned")); AlignTest = FParse::Param(FCommandLine::Get(), TEXT("editortestclean")) ? 50 : 30; Wait(2); return;
+	case 50: FindCarParks(); AlignTest = 6; Wait(1); return;
 	case 30: Undo(); UE_LOG(LogTemp, Display, TEXT("editortest align: undone: %s"), *Count()); AlignTest = 4; Wait(2); return;
 	case 4: Shot(TEXT("editor_undone")); AlignTest = 40; Wait(2); return;
 	case 40: AutoAlign(); AlignTest = 5; Wait(1); return;
