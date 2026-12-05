@@ -762,8 +762,17 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 	}
 	else
 	{
+		// (each side's colour as a dot by its name, the words in the band's light ink: the players' blue and
+		// red as text on the green band couldn't be read)
 		for (const FOTGStanding& R : Card.Standings)
-			Foot->AddSlot().AutoHeight().HAlign(HAlign_Center)[Text(FString::Printf(TEXT("%s  %s  %s"), *R.Name, *R.Value, *R.Sub), 16, R.Colour, "Bold")];
+			Foot->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 1)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+				[SNew(SBox).WidthOverride(12).HeightOverride(12)[SNew(SImage).Image(&Dot).ColorAndOpacity(R.Colour)]]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[Text(FString::Printf(TEXT("%s  %s  %s"), *R.Name, *R.Value, *R.Sub), 17, BandText, "Bold")]
+			];
 		if (!Card.Summary.IsEmpty()) Foot->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 4, 0, 0)[Text(Card.Summary, 15, Gold, "Bold")];
 	}
 	if (Card.SecondsLeft && !Card.bFinal)

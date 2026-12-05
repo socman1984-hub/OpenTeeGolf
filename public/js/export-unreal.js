@@ -334,6 +334,14 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
   F.fairway = fair.map((v, q) => Math.max(v,
     photoFair ? Math.min(photoFair[q], 1 - F.green[q], 1 - F.bunker[q], 1 - F.water[q], 1 - F.tee[q]) : 0,
     Math.min(fringe[q], 1 - F.green[q])));
+  // (the green on top of everything mown: a fairway or tee drawn over a green's edge - their outlines
+  // overlap on the map - was both at once there, and the ground material, adding the mown surfaces,
+  // drew it as a pale crescent on the green. The collar comes next, then the fairway: OTGQuickUpdate too)
+  for (let q = 0; q < M * M; q++) {
+    const ng = 1 - F.green[q];
+    if (F.fairway[q] > ng) F.fairway[q] = ng;
+    if (F.tee[q] > ng) F.tee[q] = ng;
+  }
   await tick();
   // the rough: everything the others aren't
   F.rough = new Float32Array(M * M);
@@ -490,7 +498,7 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     const { layers, boulders } = await deriveLayers({
       surfaces: play.surfaces, codes8: codes, trees: play.trees, holes, x0, z1, size: span,
       water: wgeo ? { pos: wgeo.attributes.position.array, index: wgeo.index.array } : null,
-      waterLayer, waterM: M, heights: v16, hn: N, heightRange: range, tick, status,
+      waterLayer, waterM: M, greenField: F.green, heights: v16, hn: N, heightRange: range, tick, status,
     });
     for (const l of layers) await put(l.file, await (l.channels === 3 ? pngRGB(l.data, l.w, l.h) : png8(l.data, l.w, l.h)), 'image/png');
     if (boulders) await put('boulders.json', JSON.stringify(boulders), 'application/json');

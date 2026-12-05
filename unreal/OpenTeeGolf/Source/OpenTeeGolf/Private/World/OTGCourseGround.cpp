@@ -300,12 +300,18 @@ void FOTGCourseGround::LiftPondBanks()
 					// landscape's coarser squares further off drew it as a sawtooth)
 					const double Want = Level + 2.0 + FMath::Max(Clear * FMath::SmoothStep(0.0, 1.0, D), BankRise * FMath::Min(D, 1.5));
 					if (Z2 < Want && Z2 > Level - 60.0) Z2 += (Want - Z2) * (1.0 - FMath::SmoothStep(1.5, 3.0, D));
+					// (and higher ground brought down to the slope near the water, either way exactly on it
+					// within a metre: only lifting, the ground's own bumps by the outline stood out into the
+					// water as chunks of land; past a metre, back to its own shape by 2.5 m)
+					const double Line = Level + 2.0 + BankRise * D;
+					if (Z2 > Line) Z2 = FMath::Lerp(Line, Z2, FMath::SmoothStep(1.0, 2.5, D));
 				}
 				else if (bIn && D < 2.0)
 				{
 					// (just under the water at the outline, 20 cm under it a metre and a half in)
 					const double Cap = Level - 2.0 - FMath::Max(18.0 * FMath::SmoothStep(0.0, 1.5, D), BankRise * D);
-					if (Z2 > Cap && Z2 < Level + 60.0) Z2 = Cap;
+					// (anything left over the water within a metre of the outline taken down too, however high)
+					if (Z2 > Cap && (Z2 < Level + 60.0 || D < 1.0)) Z2 = Cap;
 				}
 				if (FMath::Abs(Z2 - Z) > 0.5) { Hv = uint16(FMath::Clamp(FMath::RoundToDouble(Z2 / ZScale), 0.0, 65535.0)); Lifted++; }
 			}

@@ -475,10 +475,13 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 				{
 					const double X = X0 + (i + 0.5) * Ms, Z = Z1 - (j + 0.5) * Ms;
 					const int64 Q = int64(j) * M + i;
-					const double G = Field(Gr.Signed(X, Z, SdfM + FringeM)), T = Field(Te.Signed(X, Z, SdfM)), Bk = Field(Bu.Signed(X, Z, SdfM));
+					const double G = Field(Gr.Signed(X, Z, SdfM + FringeM)), Bk = Field(Bu.Signed(X, Z, SdfM));
+					// (the green on top of everything mown - export-unreal.js: a fairway or tee over a green's
+					// edge was both at once, a pale crescent on the green)
+					const double T = FMath::Min(Field(Te.Signed(X, Z, SdfM)), 1 - G);
 					// (the fairways, and a fringe of fairway-cut grass round every green, where it isn't green)
 					const double Fr = FMath::Clamp(0.5 + (Gr.Signed(X, Z, SdfM + FringeM) + FringeM) / (2 * SdfM), 0.0, 1.0);
-					const double F = FMath::Max(Field(Fw.Signed(X, Z, SdfM)), FMath::Min(Fr, 1 - G));
+					const double F = FMath::Min(FMath::Max(Field(Fw.Signed(X, Z, SdfM)), FMath::Min(Fr, 1 - G)), 1 - G);
 					const double Wt = L[TEXT("water")][Q] / 255.0;
 					const double Ro = 1 - FMath::Max(FMath::Max(F, G), FMath::Max(FMath::Max(T, Bk), Wt));
 					auto Put = [&](const TCHAR* K, double V) { L[K][Q] = uint8(FMath::Clamp(FMath::RoundToInt(V * 255), 0, 255)); };
@@ -937,6 +940,28 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			Fr.SetNumZeroed(S * S);
 			for (int32 q = 0; q < S * S; q++) Fr[q] = Sub[q] == Fringe ? 1.f : 0.f;
 			for (int32 k = 0; k < 3; k++) BoxBlur(Fr, S, 1);
+			// (its inner edge exactly the green's: cut from the surfaces' metre grid, the band met the green's
+			// smooth field a little apart, in steps - a thin strip that was neither, drawn as a line round
+			// every green. Within 1.5 m outside a green the collar at least 1 - the green's field, not over
+			// sand or water: derive-layers.js collarToGreen)
+			{
+				int32 GW = 0, GH = 0;
+				TArray64<uint8> Gp;
+				if (otg::ReadGreyPng(FPaths::Combine(Dir, TEXT("layer_green.png")), 8, GW, GH, Gp) && GW == GH && GW > 0)
+				{
+					const double Sc = double(GW) / S;
+					for (int32 j = 0; j < S; j++)
+					{
+						const int64 Gj = int64(FMath::Min(GW - 1, FMath::FloorToInt32((j + 0.5) * Sc))) * GW;
+						for (int32 i = 0; i < S; i++)
+						{
+							const float G = Gp[Gj + FMath::Min(GW - 1, FMath::FloorToInt32((i + 0.5) * Sc))] / 255.f;
+							const int32 q = j * S + i;
+							if (G > 0.25f && G < 1.f && Sub[q] != Sand && Sub[q] != Water && 1.f - G > Fr[q]) Fr[q] = 1.f - G;
+						}
+					}
+				}
+			}
 			const TArray<uint8> B = Bytes(Fr);
 			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_fringe.png")), B.GetData(), B.Num(), S, S, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its fringes"));
 		}

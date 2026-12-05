@@ -32,7 +32,7 @@ const BOULDER_SEED = 5;
 // north-west corner and size (metres); water: { pos, index } of water.glb (metres: x east, y up,
 // z south) or null; waterLayer: layer_water.png's bytes (M x M); heights: the heightmap's 16-bit
 // values (hn x hn) with heightRange metres; tick: yields to the page
-export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = [], x0, z1, size, water, waterLayer, waterM, heights, hn, heightRange, tick = async () => {}, status = () => {} }) {
+export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = [], x0, z1, size, water, waterLayer, waterM, greenField, heights, hn, heightRange, tick = async () => {}, status = () => {} }) {
   const out = [];
   const codes = s.codes;
   const idx = (name) => codes.indexOf(name);
@@ -89,6 +89,7 @@ export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = []
     let f = pick(table([name]));
     const share = mean(f);
     for (let k = 0; k < 3; k++) f = boxBlur(f, 1);
+    if (name === 'fringe' && greenField) collarToGreen(f, greenField, waterM, sub, table(['sand', 'water']));
     out.push({ file: `layer_${name}.png`, w: SIZE, h: SIZE, channels: 1, data: bytes(f), note: `${(100 * share).toFixed(2)}%` });
     await tick();
   }
@@ -107,6 +108,22 @@ export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = []
     if (waterLayer) boulders = placeBoulders({ w: waterAt4096(waterLayer, waterM), stream: stream.field, heights, hn, heightRange, size, mpp });
   }
   return { layers: out, boulders };
+}
+
+// The collar's inner edge exactly the green's: the fringe band, cut from the surfaces' metre grid, met the
+// green's smooth field (layer_green.png) a little apart, in steps - a thin strip that was neither, drawn as a
+// line round every green. Within 1.5 m outside a green (its field over 0.25) the collar is at least 1 - the
+// green's field, so the two cross 0.5 on the same outline - not over sand or water. (green: the green's field, gm x gm)
+function collarToGreen(f, green, gm, sub, off) {
+  const sc = gm / SIZE;
+  for (let j = 0; j < SIZE; j++) {
+    const gj = Math.min(gm - 1, Math.floor((j + 0.5) * sc)) * gm;
+    for (let i = 0; i < SIZE; i++) {
+      const g = green[gj + Math.min(gm - 1, Math.floor((i + 0.5) * sc))];
+      const q = j * SIZE + i;
+      if (g > 0.25 && g < 1 && !(sub[q] !== 255 && off[sub[q]]) && 1 - g > f[q]) f[q] = 1 - g;
+    }
+  }
 }
 
 // Box blur, radius r pixels, both ways, edges clamped (derive_layers.py's box_blur)
