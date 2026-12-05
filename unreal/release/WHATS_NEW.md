@@ -4,6 +4,12 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.39.1 - 4 December 2026
+- Fixed: after updating to 0.39.0 the fairways, cart paths and some other ground showed a grey and white checkerboard instead of grass.
+- The tee boxes, fairways, greens, collars and bunkers have their own new turf and sand.
+- A fairway's mowing stripes run one way along its whole length again, instead of changing direction partway down, and they're a little lighter. A course you changed in the course editor in 0.39.0 gets this the next time you save it there.
+- The free camera stops 1.5 m above the ground, so you can't sink it into the grass.
+
 ## 0.39.0 - 4 December 2026
 - Mix your own turf: in the course editor's new Grass tab, pick the grass for the tee boxes, fairways, greens, rough and tall grass from pictures of every grass the game has, then tick Mix in under up to two more to blend them in, in natural patches about 20 m across. Sliders set how much of each, and a preview above the list shows the ground as you'd see it in a round, with the mix in its patches (drag to move, mouse wheel to look from higher or lower).
 - 28 new grasses to choose from, 45 in all.
