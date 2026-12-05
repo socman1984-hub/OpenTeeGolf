@@ -4,6 +4,7 @@
 
 #include "Course/OTGCourseData.h"
 #include "World/OTGTreeDesign.h"
+#include "Async/ParallelFor.h"
 #include "Dom/JsonObject.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
@@ -621,13 +622,16 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		// mowing: on and near the mown surfaces, along the nearest hole's line (from its farthest tee)
 		{
 			TArray<FVector4d> Segs;   // (ax, ay, vx, vy in metres east and south of the corner)
+			TArray<int32> SegHole;    // (each stretch's hole)
+			int32 HoleN = 0;
 			for (const FOTGSourceHole& H : Holes)
 			{
 				if (!H.Tees.Num()) continue;
 				FVector2D Far = H.Tees.CreateConstIterator()->Value;
 				for (const auto& T : H.Tees) if (FVector2D::DistSquared(T.Value, H.Green) > FVector2D::DistSquared(Far, H.Green)) Far = T.Value;
 				TArray<FVector2D> P = { Far }; P.Append(H.Aims); P.Add(H.Green);
-				for (int32 k = 0; k + 1 < P.Num(); k++) Segs.Add(FVector4d(P[k].X - X0, Z1 - P[k].Y, P[k + 1].X - P[k].X, -(P[k + 1].Y - P[k].Y)));
+				const int32 HoleI = HoleN++;
+				for (int32 k = 0; k + 1 < P.Num(); k++) { Segs.Add(FVector4d(P[k].X - X0, Z1 - P[k].Y, P[k + 1].X - P[k].X, -(P[k + 1].Y - P[k].Y))); SegHole.Add(HoleI); }
 			}
 			TArray<float> Mown;
 			Mown.SetNumZeroed(S * S);
@@ -638,23 +642,67 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			for (int32 q = 0; q < S * S; q++) { RGBA[q * 4] = 255; RGBA[q * 4 + 1] = 128; RGBA[q * 4 + 2] = 128; RGBA[q * 4 + 3] = 255; }
 			auto Rnd = [](double V) { const double F = FMath::FloorToDouble(V), D = V - F; return int32(D > 0.5 || (D == 0.5 && FMath::Fmod(F, 2.0) != 0) ? F + 1 : F); };
 			if (Segs.Num())
-				for (int32 j = 0; j < S; j++)
+			{
+				// each pixel's nearest stretch of a hole's line
+				TArray<int32> Nearest;
+				Nearest.Init(-1, S * S);
+				ParallelFor(S, [&](int32 j)
+				{
 					for (int32 i = 0; i < S; i++)
 					{
 						const int32 q = j * S + i;
 						if (!(Mown[q] > 0)) continue;
 						const double Px = (i + 0.5) * Mpp, Py = (j + 0.5) * Mpp;
-						double Best = 1e18, Dx = 1, Dy = 0;
-						for (const FVector4d& Sg : Segs)
+						double Best = 1e18;
+						for (int32 s = 0; s < Segs.Num(); s++)
 						{
+							const FVector4d& Sg = Segs[s];
 							const double L2 = FMath::Max(Sg.Z * Sg.Z + Sg.W * Sg.W, 1e-6);
 							const double T = FMath::Clamp(((Px - Sg.X) * Sg.Z + (Py - Sg.Y) * Sg.W) / L2, 0.0, 1.0);
 							const double D2 = FMath::Square(Px - Sg.X - T * Sg.Z) + FMath::Square(Py - Sg.Y - T * Sg.W);
-							if (D2 < Best) { Best = D2; const double L = FMath::Sqrt(L2); Dx = Sg.Z / L; Dy = Sg.W / L; }
+							if (D2 < Best) { Best = D2; Nearest[q] = s; }
 						}
-						RGBA[q * 4] = uint8(FMath::Clamp(Rnd(127.5 + 127.5 * Dx), 0, 255));
-						RGBA[q * 4 + 1] = uint8(FMath::Clamp(Rnd(127.5 + 127.5 * Dy), 0, 255));
 					}
+				});
+				// A mower runs straight across a whole tee, fairway or green: each piece of mown grass (joined
+				// pixels nearest the same hole) takes one direction - the stretch of the hole's line most of it is
+				// nearest - as the web version's export does (derive-layers.js mowLayer). Turning wherever the
+				// line bent, the stripes broke across the fairway at every aim point
+				TArray<int32> Piece, Queue;
+				Piece.Init(-1, S * S);
+				Queue.SetNumUninitialized(S * S);
+				TArray<int32> Way;
+				for (int32 q0 = 0; q0 < S * S; q0++)
+				{
+					if (Nearest[q0] < 0 || Piece[q0] >= 0) continue;
+					const int32 Id = Way.Num(), Hole = SegHole[Nearest[q0]];
+					TMap<int32, int32> Count;
+					int32 Head = 0, Tail = 0;
+					Queue[Tail++] = q0; Piece[q0] = Id;
+					while (Head < Tail)
+					{
+						const int32 q = Queue[Head++];
+						Count.FindOrAdd(Nearest[q])++;
+						const int32 i = q % S, j = q / S;
+						for (const int32 n : { i > 0 ? q - 1 : -1, i + 1 < S ? q + 1 : -1, j > 0 ? q - S : -1, j + 1 < S ? q + S : -1 })
+						{
+							if (n < 0 || Piece[n] >= 0 || Nearest[n] < 0 || SegHole[Nearest[n]] != Hole) continue;
+							Piece[n] = Id; Queue[Tail++] = n;
+						}
+					}
+					int32 BestS = Nearest[q0], BestN = -1;
+					for (const auto& C : Count) if (C.Value > BestN || (C.Value == BestN && C.Key < BestS)) { BestN = C.Value; BestS = C.Key; }
+					Way.Add(BestS);
+				}
+				for (int32 q = 0; q < S * S; q++)
+				{
+					if (Piece[q] < 0) continue;
+					const FVector4d& Sg = Segs[Way[Piece[q]]];
+					const double L = FMath::Max(FMath::Sqrt(Sg.Z * Sg.Z + Sg.W * Sg.W), 1e-3);
+					RGBA[q * 4] = uint8(FMath::Clamp(Rnd(127.5 + 127.5 * Sg.Z / L), 0, 255));
+					RGBA[q * 4 + 1] = uint8(FMath::Clamp(Rnd(127.5 + 127.5 * Sg.W / L), 0, 255));
+				}
+			}
 			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_mow.png")), RGBA.GetData(), RGBA.Num(), S, S, ERGBFormat::RGBA, 8)) return Fail(TEXT("couldn't write its mowing"));
 		}
 	}

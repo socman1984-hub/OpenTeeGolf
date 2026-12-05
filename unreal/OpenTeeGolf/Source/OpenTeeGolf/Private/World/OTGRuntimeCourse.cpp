@@ -141,6 +141,9 @@ void AOTGRuntimeCourse::LoadPictures()
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
 }
 
+// (the fairways' stripes: how strong, against build_course.py's MOW_CONTRAST - full strength read as dark bands)
+static TAutoConsoleVariable<float> CVarMowFairway(TEXT("OTG.Mow.Fairway"), 0.6f, TEXT("The fairways' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
+
 void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 {
 	for (const auto& P : Textures) M->SetTextureParameterValue(P.Key, P.Value);
@@ -149,7 +152,7 @@ void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 	// (the mowing stripes, as the course editor has them: none, or stripes - build_course.py mow_shade)
 	if (Data)
 	{
-		M->SetScalarParameterValue(TEXT("MowFairway"), Data->MowFairwayOn());
+		M->SetScalarParameterValue(TEXT("MowFairway"), Data->MowFairwayOn() * CVarMowFairway.GetValueOnGameThread());
 		M->SetScalarParameterValue(TEXT("MowGreen"), Data->MowGreenOn());
 	}
 }

@@ -511,8 +511,8 @@ TArray<FString> FOTGCourseTurf::TurfSlots()
 static TAutoConsoleVariable<int32> CVarTurf4K(TEXT("OTG.Turf.4K"), 1, TEXT("The grass surfaces' 4K maps where they have them (0: their 2K ones; read as the course is built)"));
 // The golf turf pack (Content/GolfTurf: a surface for each part of a hole - tee, fairway, green, fringe, the
 // approach, the first cut, the rough - and the bunkers' sand): its colour, normal and packed occlusion /
-// roughness / height maps, T_GT_<name>_BC, _N, _ORH. The ground reads only the packed map's green, its
-// roughness, which sits where an ORM's does. Picked by the key "GolfTurf_<name>"
+// roughness / height maps, T_GT_<name>_BC, _N, _ORH (the ground reads only the colour and normal: its
+// roughness comes from the colour - build_course.py read_r). Picked by the key "GolfTurf_<name>"
 static const TCHAR* GolfTurfPrefix = TEXT("GolfTurf_");
 static bool GolfTurfMaps(const FString& Name, UTexture* Out[3])
 {

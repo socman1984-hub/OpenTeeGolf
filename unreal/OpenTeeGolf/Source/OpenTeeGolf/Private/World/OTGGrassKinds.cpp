@@ -161,19 +161,25 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		// near the camera, as the pack has them - its density, sizes and distances (its LGT_GT_* grass types) -
 		// over its own ground textures (build_course.py GOLF_TURF), which carry them on further off. Small
 		// cells: they're drawn only a few metres out. The first cut's in the band beside the fairways, the
-		// lip's round the bunkers; the rough's off unless the designer turns it on (our rough's blades are there)
+		// lip's round the bunkers. All off by default (see below)
 		if (FPackageName::DoesPackageExist(TEXT("/Game/GolfTurf/Grass/SM_GT_Tuft_Fairway")))
 		{
 			auto Gt = [&](const TCHAR* Name, const TCHAR* Label, const TCHAR* Tuft, TArray<FString> Masks, float Density, float From, float To, float SLo, float SHi, float Cell) -> FGrassKind& {
 				FGrassKind& G = Add(Name, Label, MoveTemp(Masks), Density, From, To, 1.0f, SLo, SHi);
 				G.Fab = { FString(TEXT("gt_")) + Tuft };
+				// (all off for now, unless a course's designer turns one on: their blades read too thick
+				// beside ours - the game's own blades grow as before)
+				G.bOn = false;
 				G.CellM = Cell;
 				return G;
 			};
-			Gt(TEXT("gt_green"), TEXT("Greens, golf turf tufts (6 mm)"), TEXT("Green"), { TEXT("green") }, 1000, 2, 3.5f, 0.95f, 1.05f, 4).bOnOwn = true;
+			// (the greens', fairways' and tee boxes' off unless a course's designer turns them on: the ground's own
+			// texture is all those need, and their blades cost frame rate for nothing seen)
+			auto Off = [](FGrassKind& G) { G.bOnOwn = true; G.bOn = false; };
+			Off(Gt(TEXT("gt_green"), TEXT("Greens, golf turf tufts (6 mm)"), TEXT("Green"), { TEXT("green") }, 1000, 2, 3.5f, 0.95f, 1.05f, 4));
 			Gt(TEXT("gt_fringe"), TEXT("Collars, golf turf tufts (1.5 cm)"), TEXT("Fringe"), { TEXT("fringe") }, 1000, 2.5f, 4.5f, 0.9f, 1.1f, 4).bOnOwn = true;
-			Gt(TEXT("gt_fairway"), TEXT("Fairways, golf turf tufts (1.6 cm)"), TEXT("Fairway"), { TEXT("fairway") }, 1000, 3, 5, 0.9f, 1.1f, 4).bOnOwn = true;
-			Gt(TEXT("gt_tee"), TEXT("Tee boxes, golf turf tufts (1.3 cm)"), TEXT("Tee"), { TEXT("tee") }, 1000, 2.5f, 4.5f, 0.9f, 1.1f, 4).bOnOwn = true;
+			Off(Gt(TEXT("gt_fairway"), TEXT("Fairways, golf turf tufts (1.6 cm)"), TEXT("Fairway"), { TEXT("fairway") }, 1000, 3, 5, 0.9f, 1.1f, 4));
+			Off(Gt(TEXT("gt_tee"), TEXT("Tee boxes, golf turf tufts (1.3 cm)"), TEXT("Tee"), { TEXT("tee") }, 1000, 2.5f, 4.5f, 0.9f, 1.1f, 4));
 			Gt(TEXT("gt_semirough"), TEXT("First cut, golf turf tufts (4 cm)"), TEXT("SemiRough"), { TEXT("rough") }, 900, 8, 15, 0.85f, 1.15f, 8).BandM = 1.5f;
 			{
 				FGrassKind& G = Gt(TEXT("gt_rough"), TEXT("Rough, golf turf tufts (8 cm)"), TEXT("Rough"), { TEXT("rough") }, 1000, 13, 23, 0.85f, 1.2f, 8);

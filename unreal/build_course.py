@@ -101,8 +101,8 @@ FAB_TURF_SETS = ("/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/High/sfenffsa_
 # the tall grass, whose own ground (the rough's baked grass, its thatch close by) stays unless a texture
 # is picked for them (TURF_OPT_IN: Turf_<slot>_On)
 TURF_SLOTS = ("fairway", "tee", "green", "fringe", "cut1", "rough", "native")
-# The golf turf pack (Content/GolfTurf, not in git: T_GT_<name>_BC, _N, _ORH - its packed map's green the
-# roughness, as an ORM's): when it's there each surface starts as its own grass from it, not all as the
+# The golf turf pack (Content/GolfTurf, not in git: T_GT_<name>_BC, _N, _ORH - the ORH unread: the ground's
+# roughness comes from the colour, read_r): when it's there each surface starts as its own grass from it, not all as the
 # one Fab cut grass (the rough's and the tall grass's only when picked: TURF_OPT_IN), and the bunkers
 # take its sand. The course editor's Grass tab offers them as "Golf turf: ..." (OTGCourseGrass.cpp)
 GOLF_TURF = "/Game/GolfTurf/Textures/T_GT_"
@@ -830,7 +830,12 @@ def build_ground(land):
                     "  lerp({T}.SampleGrad(S, U2 + oa2, dx / 2.7, dy / 2.7).rg, {T}.SampleGrad(S, U2 + ob2, dx / 2.7, dy / 2.7).rg, bl2) * 2 - 1, Two * 0.9);\n").format(T=T, o=o)
 
         def read_r(T, o):
-            return "@T {o} = lerp({T}.SampleGrad(S, UV + oa, dx, dy).g, {T}.SampleGrad(S, UV + ob, dx, dy).g, bl);\n".format(T=T, o=o)
+            # (the roughness from the grass's colour map, not its ORM: lighter than its average - lit blade tips -
+            # smoother, darker - the gaps between - rougher. Each surface's ORM read too came to 67 of a shader's
+            # 64 textures in the Nanite ground's base pass, and the whole ground failed into the default checker
+            # material in the packaged game - 0.39.0. Its own ORM's roughness only varied 0.68-0.95 anyway)
+            return ("float3 mr_{T} = max({T}.SampleLevel(S, float2(0.5, 0.5), 15).rgb, 0.002);\n"
+                    "@T {o} = saturate(1.1 - 0.6 * dot(lerp({T}.SampleGrad(S, UV + oa, dx, dy).rgb, {T}.SampleGrad(S, UV + ob, dx, dy).rgb, bl) / mr_{T}, 1.0 / 3));\n").format(T=T, o=o)
 
         # (and over it all, the turf a little lighter and darker in broad soft patches, 10 to 40 m - as real
         # turf is, watered and worn unevenly: nothing repeats at any distance)
@@ -863,13 +868,16 @@ def build_ground(land):
             off = const(2.0, -2200, y + 440)
             outs = []
             for j, (suffix, sampler, code, ot) in enumerate((("Colour", S.SAMPLERTYPE_COLOR, code_c, F3), ("Normal", S.SAMPLERTYPE_NORMAL, code_n, F3), ("ORM", S.SAMPLERTYPE_MASKS, code_r, F1))):
-                texs = []
-                for n_ in (("", "2", "3") if mixes and j == 0 else ("",)):
+                # (the roughness read from the main colour map: no ORM texture of its own - read_r)
+                texs = [colour_main] if j == 2 else []
+                for n_ in (("", "2", "3") if mixes and j == 0 else ("",) if j < 2 else ()):
                     p = E(unreal.MaterialExpressionTextureObjectParameter, -1900 - len(texs) * 100, y + j * 120)
                     p.set_editor_property("parameter_name", "Turf_%s_%s%s" % (slot, suffix, n_))
                     p.set_editor_property("texture", tex["turf_slot"].get(slot, tex["turf"])[j])
                     p.set_editor_property("sampler_type", sampler)
                     texs.append(p)
+                if j == 0:
+                    colour_main = texs[0]
                 while len(texs) < 3:
                     texs.append(texs[0])
                 m2, m3 = (mix[0], mix[1]) if j == 0 else (off, off)

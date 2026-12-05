@@ -194,6 +194,10 @@ void FOTGRoundCamera::ToggleFreeView()
 }
 
 // Move (forward, right, up: -1..1) and look (degrees) this frame
+// (the free view's lowest: about eye height over the ground - lower, it went down among the blades and
+// the ground's texture filled the screen)
+static TAutoConsoleVariable<float> CVarFreeMinM(TEXT("OTG.Camera.MinHeight"), 1.5f, TEXT("The free view's lowest over the ground, metres"));
+
 void FOTGRoundCamera::FreeFly(float Dt, const FVector& Move, const FVector2D& Look, bool bFast)
 {
 	if (!bFreeView) return;
@@ -208,7 +212,7 @@ void FOTGRoundCamera::FreeFly(float Dt, const FVector& Move, const FVector2D& Lo
 	FreePos += (R.GetUnitAxis(EAxis::X) * Move.X + R.GetUnitAxis(EAxis::Y) * Move.Y + FVector::UpVector * Move.Z) * Speed * Dt;
 	if (FMath::IsFinite(G))
 	{
-		const double MinZ = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + 40;
+		const double MinZ = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + FMath::Max(0.4f, CVarFreeMinM.GetValueOnGameThread()) * 100.0;
 		if (FreePos.Z < MinZ) FreePos.Z = MinZ;
 	}
 	// (nor under the water: AOTGRuntimeCourse::WaterTopAt)

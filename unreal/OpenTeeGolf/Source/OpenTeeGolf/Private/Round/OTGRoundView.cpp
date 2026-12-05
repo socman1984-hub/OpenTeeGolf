@@ -197,7 +197,8 @@ void FOTGRoundCamera::UpdateCamera(float Dt)
 	const double G = Round->Course.HeightAt(C.X, C.Z);
 	if (FMath::IsFinite(G))
 	{
-		const double MinZ = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + 60;
+		// (a metre: lower, following the ball in, it skimmed the grass)
+		const double MinZ = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + 100;
 		if (CamPos.Z < MinZ) CamPos.Z = MinZ;
 	}
 	// (nor under the water: there's nothing to see down there)
