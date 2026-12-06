@@ -62,8 +62,10 @@ TURF_CUTS = {
                 "patch_cm": 20, "density": 2500, "draw_m": (24, 38), "shade": (0.88, 1.12),
                 "mow": "fairway", "mow_lean": 0.35,
                 "root": (0.03, 0.046, 0.012), "tip": (0.058, 0.089, 0.023), "dry": (0.11, 0.12, 0.045), "dry_share": 0.01, "vary": 0.1},
-    "cut1": {"keep": "cut1", "square": True, "masks": ["rough"], "height_cm": (2.2, 3.4), "width_mm": (2.0, 3.0), "lean": 0.3, "blades": 340, "segs": 3, "cut": 0.6, "up": 0.94,
-             "patch_cm": 20, "density": 2500, "draw_m": (40, 60), "shade": (0.85, 1.15),
+    # (the first cut: fine, short, still - no wind, a mown 2-3 cm cut doesn't move - spaced a little apart,
+    # so they read as depth in its ground's texture, not a speckled strip: 2-3 mm wide, 340 a patch, they did)
+    "cut1": {"keep": "cut1", "square": True, "masks": ["rough"], "height_cm": (1.8, 3.0), "width_mm": (0.8, 1.3), "lean": 0.15, "blades": 220, "segs": 2, "cut": 0.6, "up": 0.94, "wind": False,
+             "patch_cm": 20, "density": 1250, "draw_m": (25, 40), "shade": (0.85, 1.15),
              "root": (0.034, 0.052, 0.014), "tip": (0.075, 0.11, 0.027), "dry": (0.11, 0.12, 0.045), "dry_share": 0.01, "vary": 0.1,
              "depth": (0.65, 0.7)},
     # the rough: longer, clumpier, pointed (it grows back between cuts), still one even green
@@ -342,11 +344,12 @@ def cut_material(kind, land_size_cm):
     mel.connect_material_expressions(const(d0, -1600, 1100), "", fade, "Min")
     mel.connect_material_expressions(const(d1, -1600, 1150), "", fade, "Max")
     mel.connect_material_expressions(dist, "", fade, "Value")
-    try:
-        wind = wind_offset(mat, lz, GRASS_BEND / hmax, 0.25, GRASS_WAVE_CM)
-    except Exception:
-        warn("Turf %s: no wind (%s)" % (kind, traceback.format_exc().splitlines()[-1]))
-        wind = const3((0, 0, 0), -1400, 1300)
+    wind = const3((0, 0, 0), -1400, 1300)   # (cfg "wind" False: still, as a short mown cut is)
+    if cfg.get("wind", True):
+        try:
+            wind = wind_offset(mat, lz, GRASS_BEND / hmax, 0.25, GRASS_WAVE_CM)
+        except Exception:
+            warn("Turf %s: no wind (%s)" % (kind, traceback.format_exc().splitlines()[-1]))
     mow = None
     if cfg.get("mow"):
         mow = param_sample(mat, "Mow", uv, -1900, 1500, S.SAMPLERTYPE_LINEAR_COLOR)

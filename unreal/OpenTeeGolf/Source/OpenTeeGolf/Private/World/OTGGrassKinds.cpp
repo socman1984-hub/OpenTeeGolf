@@ -65,12 +65,12 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		// a mown fairway reads as a smooth carpet, its separate blades as stubble)
 		Mown(TEXT("fairway"), TEXT("Fairways and tees (1.1 cm)"), { TEXT("fairway"), TEXT("tee") }, 2500, 24, 38).bOn = false;
 		{
-			// (no blades: the band keeps the rough back from the fairway's edge, and is the mown turf's
-			// ground - build_course.py's ground material, FirstCutM. Its 3 cm blades stood out close up as
-			// a speckled strip along every fairway)
-			FGrassKind& G = Add(TEXT("cut1"), TEXT("First cut (mown, no blades)"), { TEXT("rough") }, 2500, 40, 60, 1.0f, 0.9f, 1.1f);
+			// (the band that keeps the rough back from the fairway's edge, on the mown turf's ground - build_course.py's
+			// ground material, FirstCutM - with its own fine, short blades that don't move in the wind (make_turf.py
+			// cut1): depth in the ground's texture. Its material folds away any blade past its band, so none stand
+			// on the fairway. Its first 3 mm blades, 340 a patch, stood out as a speckled strip)
+			FGrassKind& G = Add(TEXT("cut1"), TEXT("First cut (2-3 cm, fine blades)"), { TEXT("rough") }, 1250, 25, 40, 1.0f, 0.9f, 1.1f);
 			G.BandM = 1.5f;
-			G.bNoBlades = true;
 		}
 		{
 			// (its 30 cm patches drawn half as wide again, as tall: as full as 2400 of them for what 940 cost -
@@ -397,6 +397,8 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 		// (a tiled Greensward kind covers its ground: how many there are is the tile's, not saved - an
 		// older grass.json's 2400 for the rough meant our 30 cm patches)
 		if (!K->IsGreensward()) Num(TEXT("density"), K->Density, 1, 20000);
+		// (the first cut's 2500, saved when it had no blades, is its old default: its fine blades, spaced out, are 1250)
+		if (Name == TEXT("cut1") && FMath::IsNearlyEqual(K->Density, 2500.f)) K->Density = 1250;
 		Num(TEXT("scaleLo"), K->ScaleLo, 0.05f, 5);
 		Num(TEXT("scaleHi"), K->ScaleHi, 0.05f, 5);
 		// (a distance saved as an old default - saved with the rest, not chosen - becomes the new one:
@@ -405,6 +407,7 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 		Num(TEXT("drawTo"), K->DrawTo, 10, 800);
 		if (Name == TEXT("fescue") && FMath::IsNearlyEqual(K->DrawTo, 450.f)) K->DrawTo = DefTo;
 		if (Name.StartsWith(TEXT("flowers_")) && FMath::IsNearlyEqual(K->DrawTo, 100.f)) K->DrawTo = DefTo;   // (blotches far off)
+		if (Name == TEXT("cut1") && FMath::IsNearlyEqual(K->DrawTo, 60.f)) K->DrawTo = DefTo;   // (its blades fade out by 40 m: the material's)
 		K->DrawFrom = K->DrawTo * From;
 		Num(TEXT("patchM"), K->PatchM, 0, 200);
 		Num(TEXT("patchLo"), K->PatchLo, 0, 1);
