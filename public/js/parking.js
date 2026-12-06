@@ -48,7 +48,11 @@ function overlap(a, b) {
   return true;
 }
 
-export function layoutParking(parking) {
+// score (optional): (lot index, its bays) => how well they fit the aerial photo - the cars it shows
+// standing in them. A lot laid out in the usual pattern (nothing mapped in it) is then tried with its
+// rows and bays slid across and along it, in steps, and the best fit kept: the bays (and their lines,
+// and the cars in them) where the photo's rows are, not wherever the pattern happened to start.
+export function layoutParking(parking, score = null) {
   const bays = [];
   if (!parking?.lots?.length) return bays;
   // A new bay may not overlap one already laid out (bays along crossing aisles would cross)
@@ -92,15 +96,30 @@ export function layoutParking(parking) {
     const period = 2 * BAY_D + AISLE;
     // Rows: one facing each way per period (the second backs onto the next period's first).
     // (u points away from the bay's aisle, as for bays along mapped aisles)
-    for (let base = v0 + 0.5; base < v1; base += period) {
-      for (const [dv, dir] of [[BAY_D / 2, -1], [BAY_D + AISLE + BAY_D / 2, 1]]) {
-        const v = base + dv;
-        for (let u = u0 + 0.5 + BAY_W / 2; u < u1; u += BAY_W) {
-          const b = { x: ux * u + vx * v, z: uz * u + vz * v, ux: vx * dir, uz: vz * dir, w: BAY_W, d: BAY_D, lot: li };
-          if (fits(b, lot)) bays.push(b);
+    const pattern = (sv, su) => {
+      const out = [];
+      for (let base = v0 + 0.5 + sv - period; base < v1; base += period) {
+        for (const [dv, dir] of [[BAY_D / 2, -1], [BAY_D + AISLE + BAY_D / 2, 1]]) {
+          const v = base + dv;
+          for (let u = u0 + 0.5 + su - BAY_W + BAY_W / 2; u < u1; u += BAY_W) {
+            const b = { x: ux * u + vx * v, z: uz * u + vz * v, ux: vx * dir, uz: vz * dir, w: BAY_W, d: BAY_D, lot: li };
+            if (fits(b, lot)) out.push(b);
+          }
         }
       }
+      return out;
+    };
+    let best = pattern(0, 0);
+    if (score) {
+      let bestScore = score(li, best);
+      for (let sv = 0; sv < period; sv += 0.5)
+        for (let su = 0; su < BAY_W; su += BAY_W / 4) {
+          if (!sv && !su) continue;
+          const t = pattern(sv, su), k = score(li, t);
+          if (k > bestScore + 1e-6) { best = t; bestScore = k; }
+        }
     }
+    bays.push(...best);
   });
   return bays;
 }

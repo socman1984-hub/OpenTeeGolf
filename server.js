@@ -757,7 +757,7 @@ const httpServer = http.createServer(async (req, res) => {
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
       return json(res, saved.version === PHOTO_TREES_VERSION ? saved : { trees: null });
     }
-    if ((m = p.match(/^\/api\/export\/([\w-]+)\/(heightmap\.png|photo\.jpg|layer_[a-z]+\.png|trees\.json|holes\.json|course\.json|tree_\d+\.glb|tree_\d+_leaves\.png|tree_\d+_bark\.jpg|tree_\d+_bark_n\.jpg|tree_models\.json|grass_tuft\.glb|water\.glb|water\.json|water_bodies\.json|sea\.glb|sea\.json|props_[a-z_]+\.glb|props\.json|play\.json|surfaces\.png|boulders\.json|farland\.json|farland_heights\.bin|far_\d\.jpg|photo_shift\.json)$/)) && req.method === 'PUT') {
+    if ((m = p.match(/^\/api\/export\/([\w-]+)\/(heightmap\.png|photo\.jpg|layer_[a-z]+\.png|trees\.json|holes\.json|course\.json|tree_\d+\.glb|tree_\d+_leaves\.png|tree_\d+_bark\.jpg|tree_\d+_bark_n\.jpg|tree_models\.json|grass_tuft\.glb|water\.glb|water\.json|water_bodies\.json|sea\.glb|sea\.json|props_[a-z_]+\.glb|props\.json|play\.json|surfaces\.png|boulders\.json|parking\.json|farland\.json|farland_heights\.bin|far_\d\.jpg|photo_shift\.json)$/)) && req.method === 'PUT') {
       // A course exported for Unreal Engine (public/js/export-unreal.js), written to exports/<id>/
       // and to the game's own courses folder (Documents\OpenTeeGolf\Courses\<id>\)
       if (!courseFile(m[1])) return json(res, { error: 'No such course' }, 404);

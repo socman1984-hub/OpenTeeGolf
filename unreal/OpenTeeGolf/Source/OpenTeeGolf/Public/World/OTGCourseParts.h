@@ -281,6 +281,7 @@ struct FOTGCourseProps
 	void RedrawPathMask(const otg::FGlbMesh& G);
 	// (the parked cars: a car pack's on the export's box cars' spots, or none - OTGCars.cpp. False: draw the boxes)
 	bool PlaceCars(const otg::FGlbMesh& G);
+	void DrawBayLines(const TArray<FVector4>& Lines, bool bExport);   // (the car parks' white bay lines: OTGCars.cpp)
 	// (the houses as Hearthline houses - OTGHouses.cpp - and the footprints they stand on, in the
 	// buildings glb's frame: the export's own blocks there go)
 	void BuildHouses();

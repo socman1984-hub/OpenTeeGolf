@@ -16,6 +16,12 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGCars, Log, All);
 
@@ -65,6 +71,115 @@ namespace
 	};
 }
 
+namespace
+{
+	// The car parks' white bay lines (glb frame, metres: x east, y south of the north-west corner): the
+	// export's parking.json - every bay's sides and the backs of its rows, the bays the cars were parked
+	// in. An older export has none: then from the cars themselves - each run of cars side by side in a row
+	// (pointing the same way, one bay's width or a few apart) lined bay by bay from its first car to its
+	// last, the empty bays between them too. -nobaylines: none.
+	constexpr double BayW = 2.6, BayD = 5.2;
+
+	TArray<FVector4> BayLines(const FString& ExportDir, const TArray<FCarSpot>& Spots, bool& bFromExport)
+	{
+		TArray<FVector4> Out;
+		bFromExport = false;
+		FString Text;
+		if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(ExportDir, TEXT("parking.json"))))
+		{
+			TSharedPtr<FJsonObject> J;
+			const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+			if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) && J.IsValid() && J->TryGetArrayField(TEXT("lines"), L))
+			{
+				for (const TSharedPtr<FJsonValue>& V : *L)
+				{
+					const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+					if (V.IsValid() && V->TryGetArray(A) && A->Num() == 4)
+						Out.Add(FVector4((*A)[0]->AsNumber(), (*A)[1]->AsNumber(), (*A)[2]->AsNumber(), (*A)[3]->AsNumber()));
+				}
+				bFromExport = true;
+				return Out;
+			}
+		}
+		// (from the cars: their rows)
+		const int32 N = Spots.Num();
+		TArray<int32> Root;
+		Root.SetNum(N);
+		for (int32 i = 0; i < N; i++) Root[i] = i;
+		auto Find = [&](int32 i) { while (Root[i] != i) i = Root[i] = Root[Root[i]]; return i; };
+		auto Dir = [&](int32 i) { return FVector2D(FMath::Cos(Spots[i].Yaw), FMath::Sin(Spots[i].Yaw)); };
+		for (int32 i = 0; i < N; i++)
+			for (int32 j = i + 1; j < N; j++)
+			{
+				const FVector2D D = Dir(i), Dj = Dir(j), Gap = Spots[j].At - Spots[i].At;
+				if (FMath::Abs(FVector2D::CrossProduct(D, Dj)) > 0.07 || Gap.SizeSquared() > 12.0 * 12.0) continue;   // (4 degrees; 4 bays)
+				const FVector2D Across(-D.Y, D.X);
+				const double Along = FVector2D::DotProduct(Gap, D), Side = FMath::Abs(FVector2D::DotProduct(Gap, Across));
+				const double Bays = Side / BayW;
+				if (FMath::Abs(Along) > 0.6 || Side < 1.8 || FMath::Abs(Bays - FMath::RoundToDouble(Bays)) > 0.2) continue;
+				Root[Find(i)] = Find(j);
+			}
+		TMap<int32, TArray<int32>> Rows;
+		for (int32 i = 0; i < N; i++) Rows.FindOrAdd(Find(i)).Add(i);
+		for (const auto& Row : Rows)
+		{
+			const TArray<int32>& R = Row.Value;
+			const FVector2D D = Dir(R[0]), Across(-D.Y, D.X), O = Spots[R[0]].At;
+			double Lo = 1e9, Hi = -1e9, Along = 0;
+			for (const int32 i : R)
+			{
+				const double T = FVector2D::DotProduct(Spots[i].At - O, Across);
+				Lo = FMath::Min(Lo, T); Hi = FMath::Max(Hi, T);
+				Along += FVector2D::DotProduct(Spots[i].At - O, D);
+			}
+			const FVector2D Mid = O + D * (Along / R.Num());
+			for (double T = Lo - BayW * 0.5; T <= Hi + BayW * 0.5 + 0.01; T += BayW)
+			{
+				const FVector2D A = Mid + Across * T - D * (BayD * 0.5), B = Mid + Across * T + D * (BayD * 0.5);
+				Out.Add(FVector4(A.X, A.Y, B.X, B.Y));
+			}
+		}
+		return Out;
+	}
+}
+
+// The lines drawn: each a strip of white paint 12 cm wide, a centimetre proud of the ground along it
+void FOTGCourseProps::DrawBayLines(const TArray<FVector4>& Lines, bool bExport)
+{
+	if (!Lines.Num()) return;
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (!Cube || !Base) return;
+	UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(Course);
+	H->SetStaticMesh(Cube);
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, Course);
+	M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.62f, 0.62f, 0.6f));   // (worn white paint on asphalt)
+	H->SetMaterial(0, M);
+	H->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	H->SetCastShadow(false);
+	H->SetMobility(EComponentMobility::Static);
+	H->SetCullDistances(0, 40000);
+	H->SetupAttachment(Course->GetRootComponent());
+	H->RegisterComponent();
+	Course->Parts.Add(H);
+	TArray<FTransform> Xf;
+	Xf.Reserve(Lines.Num());
+	for (const FVector4& L : Lines)
+	{
+		const FVector2D A(L.X * 100.0, L.Y * 100.0), B(L.Z * 100.0, L.W * 100.0);
+		const double Len = FVector2D::Distance(A, B);
+		if (Len < 10.0) continue;
+		const double Za = Course->Ground.GroundAt(A.X, A.Y), Zb = Course->Ground.GroundAt(B.X, B.Y);
+		const FVector2D Mid = (A + B) * 0.5;
+		const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(B.Y - A.Y, B.X - A.X));
+		const double Pitch = FMath::RadiansToDegrees(FMath::Atan2(Zb - Za, Len));
+		// (the cube's 1 m side: 12 cm across, 2 cm thick, its middle a centimetre over the ground)
+		Xf.Add(FTransform(FRotator(Pitch, Yaw, 0), Course->Data->LevelOrigin + FVector(Mid.X, Mid.Y, (Za + Zb) * 0.5 + 1.0), FVector(Len / 100.0, 0.12, 0.02)));
+	}
+	H->AddInstances(Xf, false);
+	UE_LOG(LogOTGCars, Display, TEXT("Car parks: %d bay lines painted (%s)"), Xf.Num(), bExport ? TEXT("the export's parking.json") : TEXT("worked out from the cars' rows"));
+}
+
 bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("boxcars"))) return false;
@@ -88,6 +203,12 @@ bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
 		C.Bottom = Course->Ground.GroundAt(C.At.X * 100.0, C.At.Y * 100.0) / 100.0;
 		Spots.Add(C);
 		Boxes.Add(s);
+	}
+	if (!FParse::Param(FCommandLine::Get(), TEXT("nobaylines")))
+	{
+		bool bExport = false;
+		const TArray<FVector4> Lines = BayLines(Course->Data->ExportDir, Spots, bExport);
+		DrawBayLines(Lines, bExport);
 	}
 	const TArray<UStaticMesh*> Pack = PackCars();
 	if (!Pack.Num())

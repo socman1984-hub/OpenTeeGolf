@@ -950,7 +950,52 @@ export class CourseScene {
     const out = { lots: [], cars: [] };
     if (!course.parking?.lots?.length) return out;
     const { minX, maxX, minZ, maxZ } = course.bounds;
-    const bays = layoutParking(course.parking).filter((b) => b.x > minX && b.x < maxX && b.z > minZ && b.z < maxZ);
+    // (with the photo: each lot's bays slid to where its cars are - a car's middle, a metre and a half
+    // by four, unlike the car park's own surface; half a bay off, each car straddles two bays and fills
+    // neither)
+    let score = null;
+    if (ctx) {
+      const seen = new Map();
+      const surface = (li) => {
+        if (seen.has(li)) return seen.get(li);
+        const lot = course.parking.lots[li], xs = lot.pts.map((p) => p[0]), zs = lot.pts.map((p) => p[1]);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+        const W = ctx.canvas.width, H = ctx.canvas.height;
+        const px0 = Math.max(0, Math.floor((x0 - minX) / res)), py0 = Math.max(0, Math.floor((maxZ - z1) / res));
+        const pw = Math.min(W - px0, Math.ceil((x1 - x0) / res) + 2), ph = Math.min(H - py0, Math.ceil((z1 - z0) / res) + 2);
+        let r = null;
+        if (pw >= 2 && ph >= 2 && (x1 - x0) * (z1 - z0) < 250000) {
+          const d = ctx.getImageData(px0, py0, pw, ph).data;
+          const at = (x, z) => {
+            const i = Math.floor((x - minX) / res) - px0, j = Math.floor((maxZ - z) / res) - py0;
+            if (i < 0 || j < 0 || i >= pw || j >= ph) return null;
+            const o = (j * pw + i) * 4;
+            return [d[o], d[o + 1], d[o + 2]];
+          };
+          const s = [], step = Math.max(1, Math.sqrt((x1 - x0) * (z1 - z0) / 4000));
+          for (let x = x0; x <= x1; x += step) for (let z = z0; z <= z1; z += step) if (pointInPoly(lot.pts, x, z)) { const c = at(x, z); if (c) s.push(c); }
+          if (s.length >= 20) r = { at, ground: [0, 1, 2].map((k) => s.map((c) => c[k]).sort((a, b) => a - b)[s.length >> 1]) };
+        }
+        seen.set(li, r);
+        return r;
+      };
+      score = (li, list) => {
+        const p = surface(li);
+        if (!p) return 0;
+        let sum = 0;
+        for (const b of list) {
+          const vx = -b.uz, vz = b.ux;
+          let dsum = 0, n = 0;
+          for (let s = -0.75; s <= 0.75; s += 0.375) for (let t = -2; t <= 2; t += 0.5) {
+            const c = p.at(b.x + vx * s + b.ux * t, b.z + vz * s + b.uz * t);
+            if (c) { dsum += Math.hypot(c[0] - p.ground[0], c[1] - p.ground[1], c[2] - p.ground[2]); n++; }
+          }
+          if (n) sum += Math.min(1, Math.max(0, (dsum / n - 18) / 20));
+        }
+        return sum;
+      };
+    }
+    const bays = layoutParking(course.parking, score).filter((b) => b.x > minX && b.x < maxX && b.z > minZ && b.z < maxZ);
     out.lots = course.parking.lots.map((lot) => ({ ...lot, bays: [], paved: /asphalt|paved|concrete/.test(lot.surface || 'asphalt') }));
     for (const b of bays) out.lots[b.lot].bays.push(b);
     const MAX_CARS = 2500;

@@ -36,6 +36,7 @@
 //                      metres from the north-west corner), coloured per vertex; props.json: each
 //                      file's kind and bounds in Unreal centimetres, to line it up
 //   holes.json         tees, pins and aim points per hole, in Unreal centimetres
+//   parking.json       the paved car parks' bay lines (see bayLines), metres from the north-west corner
 //   layer_native.png, layer_path.png, layer_fringe.png, layer_mow.png, layer_stream.png, boulders.json
 //                      what the old unreal/derive_layers.py added (see derive-layers.js), so the folder
 //                      is complete as it is: the game loads it straight from Documents\OpenTeeGolf\Courses
@@ -50,6 +51,7 @@ import { hash } from './treeplace.js';
 import { tuftGeometry } from './grass.js';
 import { pointInPoly } from './course.js';
 import { deriveLayers } from './derive-layers.js';
+import { bayCorners } from './parking.js';
 
 const SIZES = [505, 1009, 2017, 4033, 8129];
 
@@ -504,6 +506,8 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     if (boulders) await put('boulders.json', JSON.stringify(boulders), 'application/json');
     const road = roadLayer(course, scene, x0, z1, span);
     if (road) await put(road.file, await png8(road.data, road.w, road.h), 'image/png');
+    const bays = bayLines(course, scene, x0, z1);
+    if (bays) await put('parking.json', JSON.stringify(bays), 'application/json');
   }
   const meta = {
     name: course.name, id, lat: course.lat ?? null, lon: course.lon ?? null,
@@ -557,6 +561,35 @@ function roadLayer(course, scene, x0, z1, size) {
   const data = new Uint8Array(ROAD_SIZE * ROAD_SIZE);
   for (let q = 0; q < data.length; q++) data[q] = rgba[q * 4];
   return { file: 'layer_road.png', w: ROAD_SIZE, h: ROAD_SIZE, data };
+}
+
+// parking.json: the white lines of the paved car parks' bays - the bays the cars were parked in
+// (scene.js findCars: laid out from the map, slid to fit the cars in the photo) - each bay's two sides and,
+// for a row along an aisle, its back (where two rows meet back to back, the line between them).
+// { lines: [[ax, ay, bx, by], ...] } in metres, x east and y south of the landscape's north-west corner.
+// Null when the course has no paved car park with bays.
+function bayLines(course, scene, x0, z1) {
+  const lots = scene?.parking?.lots || [];
+  const lines = [], seen = new Set();
+  const key = (x, y) => `${Math.round(x * 10)},${Math.round(y * 10)}`;
+  const add = ([ax, az], [bx, bz]) => {
+    const a = [ax - x0, z1 - az], b = [bx - x0, z1 - bz];
+    const k1 = key(...a) + ':' + key(...b), k2 = key(...b) + ':' + key(...a);
+    if (seen.has(k1) || seen.has(k2)) return;
+    seen.add(k1);
+    lines.push([...a, ...b].map((v) => +v.toFixed(3)));
+  };
+  lots.forEach((lot, li) => {
+    // (the map's surface, as the road layer's: the asphalt is drawn from it)
+    const mapped = course.parking?.lots?.[li];
+    if (!lot.bays?.length || !/asphalt|paved|concrete/.test(mapped?.surface || lot.surface || 'asphalt')) return;
+    for (const b of lot.bays) {
+      const [c0, c1, c2, c3] = bayCorners(b);
+      add(c0, c3); add(c1, c2);
+      if (b.aisle !== false) add(c2, c3);
+    }
+  });
+  return lines.length ? { lines } : null;
 }
 
 // The play data's surfaces, every PLAY_RES metres, as codes into this list (0: off the course);
