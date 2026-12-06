@@ -682,12 +682,17 @@ def build_ground(land):
     # few cm wide that was neither, with none of the turf's normal, colour or low-angle shade: a lit
     # crease, a "lip", round every green. The collar fills just that strip: the last 30 cm outside the
     # green. (A metre of it showed on the approach as a pale band round the green's front)
+    # (collar_turf: the same before the green's taken off it, for the turf's weights below - they take
+    # the green off the collar themselves, f = collar x (1 - green), and taken off twice the two came to
+    # only 3/4 across the green's 15 cm edge: a dark line round every green)
+    collar_turf = m.get("fringe")
     try:
         if "fringe" in m and "green" in m and not os.environ.get("OTG_NO_COLLAR_FILL"):
             near = E(unreal.MaterialExpressionSmoothStep, -1700, 2950)
             mel.connect_material_expressions(const(0.5 - 0.3 / 6.0, -1850, 2900), "", near, "Min")
             mel.connect_material_expressions(const(0.5 - 0.15 / 6.0, -1850, 2950), "", near, "Max")
             mel.connect_material_expressions(raw["green"], "R", near, "Value")
+            collar_turf = op(unreal.MaterialExpressionMax, m["fringe"], near, -1500, 2850)
             ng = E(unreal.MaterialExpressionOneMinus, -1700, 3000)
             mel.connect_material_expressions(m["green"], "", ng, "")
             m["fringe"] = op(unreal.MaterialExpressionMax, m["fringe"], op(unreal.MaterialExpressionMultiply, near, ng, -1600, 2950), -1500, 2950)
@@ -743,7 +748,7 @@ def build_ground(land):
     try:
         one_minus = lambda x, y: op(unreal.MaterialExpressionSubtract, const(1.0, -1700, y), x, -1650, y)
         g = m["green"]
-        f = op(unreal.MaterialExpressionMultiply, m["fringe"], one_minus(g, 3100), -1600, 3100) if "fringe" in m else const(0.0, -1600, 3100)
+        f = op(unreal.MaterialExpressionMultiply, collar_turf, one_minus(g, 3100), -1600, 3100) if collar_turf is not None else const(0.0, -1600, 3100)
         gf = op(unreal.MaterialExpressionAdd, g, f, -1550, 3150)
         t = op(unreal.MaterialExpressionMultiply, m["tee"], one_minus(gf, 3200), -1600, 3200)
         gft = op(unreal.MaterialExpressionAdd, gf, t, -1550, 3250)
