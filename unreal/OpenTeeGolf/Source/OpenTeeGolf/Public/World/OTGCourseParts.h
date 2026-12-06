@@ -170,6 +170,7 @@ struct FOTGCourseWater
 	TArray<double> PondLevels;   // (each lake's water level, cm, in water_bodies.json's order: LiftPondBanks)
 	struct FCreek { TArray<FVector> Pts; TArray<double> W; bool bLink = false; };   // (bLink: laid between two ponds, PlanCreeks - the stream mask drawn for it, RedrawPondMasks)
 	TArray<FCreek> Creeks;
+	TArray<FCreek> Joins;   // (a river's gap between two of its mapped pieces, joined across: PlanCreeks - its bed painted in the masks, RedrawPondMasks)
 	using FWall = FOTGWaterWall;
 	TArray<FWall> Walls;          // (as they stand: ApplyWalls)
 	TArray<FWall> AutoWalls;      // (found on the course: PlanWaterWalls)

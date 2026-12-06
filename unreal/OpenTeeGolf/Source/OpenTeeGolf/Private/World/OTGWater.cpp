@@ -151,6 +151,62 @@ void FOTGCourseWater::PlanCreeks()
 	bCreeksPlanned = true;
 	Creeks.Reset();
 	TArray<FBody> Bodies = ReadBodies(Course->Data->ExportDir);
+	// One river mapped as two or more lines, the ends a few metres apart (the map splits a stream where a
+	// bridge or a culvert crosses it: Majestic hole 1's creek under its wooden bridge, 4 m apart): joined
+	// into one line, so its water runs on through the gap. Laid as two creeks, each faded out at its end,
+	// the gap showed a strip of grass and a bare bank across the water. The gap's bed is painted into the
+	// masks (Joins: RedrawPondMasks). Not where an end lies in or by a pond - the pond joins those.
+	Joins.Reset();
+	if (!FParse::Param(FCommandLine::Get(), TEXT("oldcreeks")))
+	{
+		auto ByLake = [&](const FVector& P) {
+			for (const FBody& L : Bodies) if (L.bLake && (Inside(L.Pts, P.X, P.Y) || DistToLine(L.Pts, P.X, P.Y, true) < 300.0)) return true;
+			return false;
+		};
+		auto Joinable = [&](const FVector& A, const FVector& Before, const FVector& B, const FVector& After, double Wd) {
+			const double D = FVector2D::Distance(FVector2D(A), FVector2D(B));
+			if (D > FMath::Max(1500.0, Wd * 1.5) || FMath::Abs(A.Z - B.Z) > 100.0) return false;
+			if (ByLake(A) || ByLake(B) || ByLake((A + B) * 0.5)) return false;
+			if (D < 300.0) return true;
+			// (running on across the gap, not doubling back: a side stream meeting another isn't the same one)
+			const FVector2D Gap = (FVector2D(B) - FVector2D(A)).GetSafeNormal();
+			return FVector2D::DotProduct((FVector2D(A) - FVector2D(Before)).GetSafeNormal(), Gap) > 0.3 && FVector2D::DotProduct(Gap, (FVector2D(After) - FVector2D(B)).GetSafeNormal()) > 0.3;
+		};
+		auto Flip = [](FBody& B) { Algo::Reverse(B.Pts); Algo::Reverse(B.W); };
+		for (bool bMore = true; bMore;)
+		{
+			bMore = false;
+			for (int32 a = 0; a < Bodies.Num() && !bMore; a++)
+				for (int32 b = 0; b < Bodies.Num() && !bMore; b++)
+				{
+					if (a == b || Bodies[a].bLake || Bodies[b].bLake || Bodies[a].Pts.Num() < 2 || Bodies[b].Pts.Num() < 2) continue;
+					FBody& A = Bodies[a];
+					FBody& B = Bodies[b];
+					// (A's last end to B's first; each line tried both ways round)
+					for (int32 Way = 0; Way < 4 && !bMore; Way++)
+					{
+						if (Way == 1 || Way == 3) Flip(B);
+						if (Way == 2) Flip(A);
+						const double Wd = FMath::Max(A.W.Last(), B.W[0]);
+						if (!Joinable(A.Pts.Last(), A.Pts.Last(1), B.Pts[0], B.Pts[1], Wd)) continue;
+						FCreek J;
+						const FVector2D In = (FVector2D(A.Pts.Last()) - FVector2D(A.Pts.Last(1))).GetSafeNormal(), Out = (FVector2D(B.Pts[1]) - FVector2D(B.Pts[0])).GetSafeNormal();
+						// (on 3 m either side, into each piece's own bed)
+						J.Pts = { A.Pts.Last() - FVector(In * 300.0, 0), A.Pts.Last(), B.Pts[0], B.Pts[0] + FVector(Out * 300.0, 0) };
+						J.W = { A.W.Last(), A.W.Last(), B.W[0], B.W[0] };
+						J.bLink = true;
+						UE_LOG(LogOTGWater, Display, TEXT("  a river's two pieces joined across a %.1f m gap at %.0f %.0f"), FVector2D::Distance(FVector2D(A.Pts.Last()), FVector2D(B.Pts[0])) / 100.0, A.Pts.Last().X, A.Pts.Last().Y);
+						Joins.Add(MoveTemp(J));
+						A.Pts.Append(B.Pts);
+						A.W.Append(B.W);
+						Bodies.RemoveAt(b);
+						bMore = true;
+					}
+					// (left as they were)
+					if (!bMore) Flip(A);
+				}
+		}
+	}
 	// the ponds and their levels (as BuildTidewright lays them: up to the bank's top)
 	TArray<const FBody*> Ponds;
 	TArray<double> PondZ;

@@ -297,6 +297,26 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		|| !(Before.PlantsExtra.Num() == After.PlantsExtra.Num() && Before.PlantsExtra.Includes(After.PlantsExtra)) || Before.PlantAmount != After.PlantAmount)
 		Full.Add(TEXT("the course's looks"));
 
+	// (each box grown to take in the whole of every green, fairway, tee and bunker whose field reaches into
+	// it, before and after: a box's edge cutting through one drew it in two pieces - the part inside drawn
+	// here, the rest as the export drew it - and where those differed its edge stepped at the box's edge, a
+	// straight seam: Majestic hole 1's collar with a notch of rough in it)
+	{
+		const double Reach = FirstCutM + SdfM + FringeM + 1;
+		TArray<FBox2D> Whole;
+		for (const FOTGCourseSource* Src : { &Before, &After })
+			for (const FOTGSourceShape& S : Src->Shapes)
+				if (S.Pts.Num() >= 3 && (S.Kind == TEXT("green") || S.Kind == TEXT("fairway") || S.Kind == TEXT("tee") || S.Kind == TEXT("bunker")))
+					Whole.Add(BoxOf(S.Pts).ExpandBy(Reach));
+		for (FBox2D& B : Changed)
+			for (bool bGrew = true; bGrew;)
+			{
+				bGrew = false;
+				const FBox2D Drawn = B.ExpandBy(FMath::Max(FirstCutM, FringeM) + SdfM + 1);
+				for (const FBox2D& S : Whole)
+					if (Drawn.Intersect(S) && !(S.Min.X >= B.Min.X && S.Min.Y >= B.Min.Y && S.Max.X <= B.Max.X && S.Max.Y <= B.Max.Y)) { B += S; bGrew = true; }
+			}
+	}
 	// ---- the play surfaces, round what changed (course.js surfaceAt, for the map's shapes)
 	const FKind Gr = Kinds(After, TEXT("green")), Fw = Kinds(After, TEXT("fairway")), Te = Kinds(After, TEXT("tee")), Bu = Kinds(After, TEXT("bunker")), Wa = Kinds(After, TEXT("water"));
 	int32 Cells = 0;

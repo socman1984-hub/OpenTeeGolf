@@ -151,7 +151,7 @@ void FOTGCourseWater::BuildSea()
 void FOTGCourseWater::RedrawPondMasks()
 {
 	otg::FPicture* P = Course->MaskPixels.Find(TEXT("water"));
-	if (!P || !P->W || !Course->GroundMat || !PondOutlines.Num() || FParse::Param(FCommandLine::Get(), TEXT("oldpondmask"))) return;
+	if (!P || !P->W || !Course->GroundMat || (!PondOutlines.Num() && !Joins.Num()) || FParse::Param(FCommandLine::Get(), TEXT("oldpondmask"))) return;
 	const int32 W = P->W, H = P->H;
 	const double Px = Course->LandCm / W, Py = Course->LandCm / H, Reach = 300.0;
 	int32 Changed = 0;
@@ -212,15 +212,33 @@ void FOTGCourseWater::RedrawPondMasks()
 	// and stream bed there. With those only cleared, no surface was left and the ground fell back to
 	// the aerial photo, the dark water of the channel: a black patch)
 	PaintRough(Course->Ground.BermCells);
-	// (the creeks laid between two ponds - PlanCreeks: in none of the export's masks - drawn into the
-	// stream and water masks and taken off the rough's: their bed painted under the water, no grass growing up
-	// through it. A distance field as the others: 0.5 on the edge, 1/6 a metre in or out)
+	// (the creeks laid between two ponds, and the gaps joined between a river's pieces - PlanCreeks: in none
+	// of the export's masks - drawn into the stream and water masks and taken off the rough's: their bed
+	// painted under the water, no grass growing up through it. A distance field as the others: 0.5 on the
+	// edge, 1/6 a metre in or out)
 	int32 LinkPx = 0;
+	TArray<const FCreek*> Linked;
+	for (const FCreek& Cr : Creeks) if (Cr.bLink) Linked.Add(&Cr);
+	for (const FCreek& Cr : Joins) Linked.Add(&Cr);
 	if (St && St->W)
-		for (const FCreek& Cr : Creeks)
+		for (const FCreek* CrP : Linked)
 		{
-			if (!Cr.bLink || Cr.Pts.Num() < 2) continue;
+			const FCreek& Cr = *CrP;
+			if (Cr.Pts.Num() < 2) continue;
 			const double Half = Cr.W[0] * 0.5;
+			// (a river's joined gap: into the mask its pieces are in - the export draws its rivers' beds in the
+			// water mask, its narrow streams' in the stream mask: the other's bed showed in another colour)
+			bool bStream = true, bWater = true;
+			if (Joins.Num() && CrP >= Joins.GetData() && CrP < Joins.GetData() + Joins.Num())
+			{
+				auto At = [&](const otg::FPicture* M, const FVector& V) {
+					const int32 i = FMath::Clamp(FMath::FloorToInt(V.X / Course->LandCm * M->W), 0, M->W - 1), j = FMath::Clamp(FMath::FloorToInt(V.Y / Course->LandCm * M->H), 0, M->H - 1);
+					return M->Pixels[j * M->W + i];
+				};
+				const int32 Sv = At(St, Cr.Pts[0]) + At(St, Cr.Pts.Last()), Wv = At(P, Cr.Pts[0]) + At(P, Cr.Pts.Last());
+				bStream = Sv >= Wv;
+				bWater = !bStream;
+			}
 			FBox2D B(ForceInit);
 			for (const FVector& V : Cr.Pts) B += FVector2D(V);
 			B = B.ExpandBy(Half + Reach);
@@ -243,9 +261,8 @@ void FOTGCourseWater::RedrawPondMasks()
 					// (only where the ground's under its water: past a pond's edge, on its bank, a dry bed showed)
 					if (D > Half + Reach || Course->Ground.GroundAt(Q.X, Q.Y) > Zw + 4.0) continue;
 					const uint8 V = uint8(FMath::Clamp(0.5 + (Half - D) / 600.0, 0.0, 1.0) * 255.0 + 0.5);
-					uint8& Sp = St->Pixels[j * St->W + i];
-					Sp = FMath::Max(Sp, V);
-					if (P->W == St->W && P->H == St->H) { uint8& Wp = P->Pixels[j * W + i]; Wp = FMath::Max(Wp, V); }   // (and the water's: a bed, not grass, under it)
+					if (bStream) { uint8& Sp = St->Pixels[j * St->W + i]; Sp = FMath::Max(Sp, V); }
+					if (bWater && P->W == St->W && P->H == St->H) { uint8& Wp = P->Pixels[j * W + i]; Wp = FMath::Max(Wp, V); }   // (and the water's: a bed, not grass, under it)
 					if (bRough) { uint8& Rp = Ro->Pixels[j * Ro->W + i]; Rp = FMath::Min(Rp, uint8(255 - V)); }
 					LinkPx++;
 				}

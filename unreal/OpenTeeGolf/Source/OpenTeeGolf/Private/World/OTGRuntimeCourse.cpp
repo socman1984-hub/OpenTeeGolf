@@ -35,6 +35,7 @@
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "Misc/Paths.h"
+#include "Algo/Sort.h"
 #include "EngineUtils.h"
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
@@ -195,6 +196,312 @@ static void SmoothCollars(TMap<FString, otg::FPicture>& Masks, double LandCm, do
 	}
 }
 
+// The bunkers with smooth, rounded edges. The export draws each one from the map's outline, a corner every
+// few metres: a straight-sided polygon of sand with pointed corners (Majestic hole 1's, six sides). Each
+// bunker's sand redrawn round: its own pixels blurred by a Gaussian as wide as suits its size (a fifth of
+// its width, up to 3 m - so a small one comes out round, a big one keeps its shape with its corners and
+// sides rounded off), cut where it keeps its area, a gentle wave along the edge so no stretch of it runs
+// straight. Back to the masks' distance field: 0.5 on the edge, 1/6 a metre in or out (a blurred edge is
+// the normal curve across it, so its inverse gives the distance). The ball's sand the same: the surfaces'
+// cells in or out of the new outline (the old outline's sand, now outside it, takes the turf round it).
+// -sharpbunkers: as exported.
+namespace
+{
+	float ErfInv(float X)
+	{
+		// (Giles' single-precision approximation)
+		float W = -FMath::Loge((1.f - X) * (1.f + X)), P;
+		if (W < 5.f)
+		{
+			W -= 2.5f;
+			P = 2.81022636e-08f; P = 3.43273939e-07f + P * W; P = -3.5233877e-06f + P * W; P = -4.39150654e-06f + P * W; P = 0.00021858087f + P * W;
+			P = -0.00125372503f + P * W; P = -0.00417768164f + P * W; P = 0.246640727f + P * W; P = 1.50140941f + P * W;
+		}
+		else
+		{
+			W = FMath::Sqrt(W) - 3.f;
+			P = -0.000200214257f; P = 0.000100950558f + P * W; P = 0.00134934322f + P * W; P = -0.00367342844f + P * W; P = 0.00573950773f + P * W;
+			P = -0.0076224613f + P * W; P = 0.00943887047f + P * W; P = 1.00167406f + P * W; P = 2.83297682f + P * W;
+		}
+		return P * X;
+	}
+	float Probit(float P) { return UE_SQRT_2 * ErfInv(2.f * FMath::Clamp(P, 1e-6f, 1.f - 1e-6f) - 1.f); }
+
+	// (a smooth wave over the ground, -1 to 1, about Cell metres between its rises)
+	float Wave(double Xm, double Ym, double Cell)
+	{
+		auto Hash = [](int32 X, int32 Y) { uint32 H = uint32(X) * 374761393u + uint32(Y) * 668265263u; H = (H ^ (H >> 13)) * 1274126177u; return float(H ^ (H >> 16)) / 4294967295.f * 2.f - 1.f; };
+		const double U = Xm / Cell, V = Ym / Cell;
+		const int32 I = FMath::FloorToInt32(U), J = FMath::FloorToInt32(V);
+		const float Fu = FMath::SmoothStep(0.f, 1.f, float(U - I)), Fv = FMath::SmoothStep(0.f, 1.f, float(V - J));
+		return FMath::Lerp(FMath::Lerp(Hash(I, J), Hash(I + 1, J), Fu), FMath::Lerp(Hash(I, J + 1), Hash(I + 1, J + 1), Fu), Fv);
+	}
+}
+
+// Straight seams across the surface masks healed. The course editor's quick update (OTGQuickUpdate.cpp)
+// draws the masks again only in boxes round what changed, and where a box's edge cut through a green whose
+// outline there differed from the export's, the green's edge stepped at the box's edge - its collar with a
+// notch of rough in it, a dark crease where they met (Majestic hole 1's, 1.2 m). Found as a run of pixels
+// along a row or column where a mask jumps further than a distance field can from one pixel to the next;
+// there, across 3 m either side of it, each side's field carried on over the seam and the two crossfaded,
+// so the outline runs from one to the other smoothly. -keepseams: as they are.
+static int32 HealSeams(TMap<FString, otg::FPicture>& Masks)
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("keepseams"))) return 0;
+	const TCHAR* Look[] = { TEXT("green"), TEXT("fairway"), TEXT("tee"), TEXT("bunker"), TEXT("rough") };
+	const TCHAR* Mend[] = { TEXT("green"), TEXT("fringe"), TEXT("fairway"), TEXT("tee"), TEXT("bunker"), TEXT("rough") };
+	const otg::FPicture* G = Masks.Find(TEXT("green"));
+	if (!G || !G->W || G->Channels != 1) return 0;
+	const int32 W = G->W, H = G->H;
+	auto Ok = [&](const otg::FPicture* P) { return P && P->W == W && P->H == H && P->Channels == 1 && P->Pixels.Num() >= W * H; };
+	// (a distance field changes 6 m over 255 - under 25 a pixel at half a metre; the seams jump 60 and more)
+	constexpr int32 Jump = 45, Run = 3, Band = 6, Pad = 8;
+	int32 Healed = 0;
+	for (int32 Axis = 0; Axis < 2; Axis++)
+	{
+		// (Axis 0: a seam between rows r and r+1, along x; 1: between columns, along y)
+		const int32 Along = Axis == 0 ? W : H, Across = Axis == 0 ? H : W;
+		auto Index = [&](int32 a, int32 c) { return Axis == 0 ? c * W + a : a * W + c; };
+		TArray<uint8> Marked;
+		for (int32 r = Band + 2; r + Band + 3 < Across; r++)
+		{
+			Marked.Init(0, Along);
+			bool bAny = false;
+			for (int32 a = 0; a < Along; a++)
+				for (const TCHAR* K : Look)
+				{
+					const otg::FPicture* P = Masks.Find(K);
+					if (!Ok(P)) continue;
+					if (FMath::Abs(int32(P->Pixels[Index(a, r)]) - int32(P->Pixels[Index(a, r + 1)])) > Jump) { Marked[a] = 1; bAny = true; break; }
+				}
+			if (!bAny) continue;
+			// (runs of Run or more, widened by Pad either way)
+			TArray<FIntPoint> Spans;
+			for (int32 a = 0; a < Along;)
+			{
+				if (!Marked[a]) { a++; continue; }
+				int32 b = a;
+				while (b < Along && Marked[b]) b++;
+				if (b - a >= Run) Spans.Add(FIntPoint(FMath::Max(0, a - Pad), FMath::Min(Along - 1, b - 1 + Pad)));
+				a = b;
+			}
+			for (const FIntPoint& Sp : Spans)
+			{
+				for (const TCHAR* K : Mend)
+				{
+					otg::FPicture* P = Masks.Find(K);
+					if (!Ok(P)) continue;
+					for (int32 a = Sp.X; a <= Sp.Y; a++)
+					{
+						auto V = [&](int32 c) { return float(P->Pixels[Index(a, c)]); };
+						// (each side's field carried on straight over the seam, from its last two pixels' slope)
+						const float Top = V(r), TopSlope = FMath::Clamp((V(r) - V(r - 2)) * 0.5f, -25.f, 25.f);
+						const float Bot = V(r + 1), BotSlope = FMath::Clamp((V(r + 3) - V(r + 1)) * 0.5f, -25.f, 25.f);
+						float Out[2 * Band + 2];
+						for (int32 k = 0; k < 2 * Band + 2; k++)
+						{
+							const int32 c = r - Band + k;
+							const float A = c <= r ? V(c) : Top + TopSlope * (c - r);
+							const float B = c >= r + 1 ? V(c) : Bot + BotSlope * (c - r - 1);
+							const float T = FMath::SmoothStep(0.f, 1.f, (k + 0.5f) / (2 * Band + 2));
+							Out[k] = FMath::Clamp(FMath::Lerp(A, B, T), 0.f, 255.f);
+						}
+						for (int32 k = 0; k < 2 * Band + 2; k++) P->Pixels[Index(a, r - Band + k)] = uint8(FMath::RoundToInt32(Out[k]));
+					}
+				}
+				Healed++;
+				UE_LOG(LogTemp, Display, TEXT("Masks: a seam healed between %s %d and %d, %s %d to %d"), Axis == 0 ? TEXT("rows") : TEXT("columns"), r, r + 1, Axis == 0 ? TEXT("columns") : TEXT("rows"), Sp.X, Sp.Y);
+			}
+		}
+	}
+	if (Healed) UE_LOG(LogTemp, Display, TEXT("Masks: %d seams from the quick update's boxes healed"), Healed);
+	return Healed;
+}
+
+static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOTGCourseData* D)
+{
+	otg::FPicture* B = Masks.Find(TEXT("bunker"));
+	if (!B || !B->W || B->Channels != 1 || B->Pixels.Num() < B->W * B->H || LandCm <= 0) return false;
+	if (FParse::Param(FCommandLine::Get(), TEXT("sharpbunkers"))) return false;
+	const double T0 = FPlatformTime::Seconds();
+	const int32 W = B->W, H = B->H;
+	const double Mpp = LandCm / 100.0 / W;
+	const TArray<uint8> Old = B->Pixels;
+	auto Dist = [&](uint8 V) { return (V / 255.f - 0.5f) * 6.f; };   // (metres in, - out)
+	// (each bunker: its pixels, joined corner to corner)
+	TArray<int32> Label;
+	Label.SetNumZeroed(W * H);
+	struct FOne { FIntRect Box; int32 Area = 0; float Inner = 0; float Sigma = 0; int32 Pad = 0; };
+	TArray<FOne> Ones;
+	TArray<int32> Stack;
+	for (int32 q0 = 0; q0 < W * H; q0++)
+	{
+		if (Old[q0] < 128 || Label[q0]) continue;
+		FOne O;
+		O.Box = FIntRect(q0 % W, q0 / W, q0 % W, q0 / W);
+		const int32 Id = Ones.Num() + 1;
+		Label[q0] = Id;
+		Stack.Reset();
+		Stack.Add(q0);
+		while (Stack.Num())
+		{
+			const int32 q = Stack.Pop(EAllowShrinking::No);
+			const int32 i = q % W, j = q / W;
+			O.Area++;
+			O.Inner = FMath::Max(O.Inner, Dist(Old[q]));
+			O.Box.Min = O.Box.Min.ComponentMin(FIntPoint(i, j));
+			O.Box.Max = O.Box.Max.ComponentMax(FIntPoint(i, j));
+			for (int32 dj = -1; dj <= 1; dj++)
+				for (int32 di = -1; di <= 1; di++)
+				{
+					const int32 x = i + di, y = j + dj;
+					if (x < 0 || y < 0 || x >= W || y >= H) continue;
+					const int32 n = y * W + x;
+					if (Old[n] >= 128 && !Label[n]) { Label[n] = Id; Stack.Add(n); }
+				}
+		}
+		// (how wide a blur: a fifth of its width, 0.6 to 3 m, no wider than its own half-width - a long thin
+		// bunker kept long)
+		const double Across = FMath::Sqrt(O.Area * Mpp * Mpp);
+		O.Sigma = float(FMath::Clamp(0.2 * Across, 0.6, 3.0));
+		O.Sigma = FMath::Min(O.Sigma, FMath::Max(0.6f, O.Inner));
+		O.Pad = FMath::CeilToInt32(3.0 * O.Sigma / Mpp) + FMath::CeilToInt32(3.5 / Mpp);
+		O.Box.Min = (O.Box.Min - FIntPoint(O.Pad)).ComponentMax(FIntPoint(0));
+		O.Box.Max = (O.Box.Max + FIntPoint(O.Pad)).ComponentMin(FIntPoint(W - 1, H - 1));
+		Ones.Add(O);
+	}
+	if (!Ones.Num()) return false;
+	// (drawn afresh round each: nothing, then each one's own field, the higher where two meet)
+	for (const FOne& O : Ones)
+		for (int32 j = O.Box.Min.Y; j <= O.Box.Max.Y; j++)
+			FMemory::Memzero(&B->Pixels[j * W + O.Box.Min.X], O.Box.Max.X - O.Box.Min.X + 1);
+	constexpr double WaveM = 0.3, WaveCell = 9.0;   // (the edge's wave: 30 cm either way, its rises about 9 m apart)
+	TArray<float> Ind, Tmp, Vals;
+	for (int32 k = 0; k < Ones.Num(); k++)
+	{
+		const FOne& O = Ones[k];
+		const int32 Id = k + 1, BW = O.Box.Width() + 1, BH = O.Box.Height() + 1;
+		// (its sand, the edge's pixels part-covered as the field has them; another bunker's left out)
+		Ind.SetNumUninitialized(BW * BH);
+		float Sum = 0;
+		for (int32 j = 0; j < BH; j++)
+			for (int32 i = 0; i < BW; i++)
+			{
+				const int32 q = (O.Box.Min.Y + j) * W + O.Box.Min.X + i;
+				const float V = (Label[q] == Id || Label[q] == 0) ? FMath::Clamp(float(Dist(Old[q]) / Mpp + 0.5), 0.f, 1.f) : 0.f;
+				Ind[j * BW + i] = V;
+				Sum += V;
+			}
+		// (blurred: across, then down)
+		const float Sp = float(O.Sigma / Mpp);
+		const int32 R = FMath::CeilToInt32(3.f * Sp);
+		TArray<float> K;
+		K.SetNumUninitialized(2 * R + 1);
+		float Ks = 0;
+		for (int32 t = -R; t <= R; t++) { K[t + R] = FMath::Exp(-0.5f * t * t / (Sp * Sp)); Ks += K[t + R]; }
+		for (float& V : K) V /= Ks;
+		Tmp.SetNumZeroed(BW * BH);
+		for (int32 j = 0; j < BH; j++)
+			for (int32 i = 0; i < BW; i++)
+			{
+				float A = 0;
+				for (int32 t = -R; t <= R; t++) { const int32 x = i + t; if (x >= 0 && x < BW) A += K[t + R] * Ind[j * BW + x]; }
+				Tmp[j * BW + i] = A;
+			}
+		for (int32 j = 0; j < BH; j++)
+			for (int32 i = 0; i < BW; i++)
+			{
+				float A = 0;
+				for (int32 t = -R; t <= R; t++) { const int32 y = j + t; if (y >= 0 && y < BH) A += K[t + R] * Tmp[y * BW + i]; }
+				Ind[j * BW + i] = A;
+			}
+		// (cut where it has the area it had)
+		Vals = Ind;
+		const int32 Keep = FMath::Clamp(FMath::RoundToInt32(Sum), 1, Vals.Num() - 1);
+		Algo::Sort(Vals, TGreater<float>());
+		const float Cut = FMath::Clamp(Vals[Keep], 0.15f, 0.85f);
+		const float CutP = Probit(Cut);
+		for (int32 j = 0; j < BH; j++)
+			for (int32 i = 0; i < BW; i++)
+			{
+				const float Bl = Ind[j * BW + i];
+				if (Bl < 1e-5f) continue;
+				const int32 x = O.Box.Min.X + i, y = O.Box.Min.Y + j;
+				// (the distance to the new edge, metres - the wave fading in on a bunker more than a few metres across)
+				float Dm = O.Sigma * (Probit(Bl) - CutP);
+				Dm += float(WaveM * FMath::Min(1.0, O.Sigma / 1.5) * Wave((x + 0.5) * Mpp, (y + 0.5) * Mpp, WaveCell));
+				const uint8 V = uint8(FMath::Clamp(FMath::RoundToInt32((0.5f + Dm / 6.f) * 255.f), 0, 255));
+				uint8& P = B->Pixels[y * W + x];
+				P = FMath::Max(P, V);
+			}
+	}
+	// (the rough given what the sand gave up, and taken off what it took: with neither there - the old outline's
+	// corners - the ground showed the aerial photo, a black wedge by the sand)
+	if (otg::FPicture* Ro = Masks.Find(TEXT("rough")); Ro && Ro->W == W && Ro->H == H && Ro->Channels == 1 && Ro->Pixels.Num() >= W * H)
+		for (const FOne& O : Ones)
+			for (int32 j = O.Box.Min.Y; j <= O.Box.Max.Y; j++)
+				for (int32 i = O.Box.Min.X; i <= O.Box.Max.X; i++)
+				{
+					const int32 q = j * W + i;
+					const int32 Was = Old[q], Now = B->Pixels[q];
+					uint8& R = Ro->Pixels[q];
+					if (Now < Was) R = uint8(FMath::Min(255, int32(R) + (Was - Now)));
+					else if (Now > Was) R = uint8(FMath::Min(int32(R), 255 - Now));
+				}
+	// the ball's sand: the surfaces' cells by the new outline
+	int32 In = 0, Out = 0;
+	if (D && D->SurfaceW > 0 && D->Surfaces.Num() >= D->SurfaceW * D->SurfaceH)
+	{
+		constexpr uint8 Sand = 11;
+		auto Turf = [](uint8 C) { return C == 3 || (C >= 4 && C <= 9 && C != 5); };   // (fringe, fairway, first cut, rough, deep rough, native: not a green, tee, path, water)
+		auto Sample = [&](const TArray<uint8>& Px, double Xc, double Yc) {
+			const double U = Xc / LandCm * W - 0.5, V = Yc / LandCm * H - 0.5;
+			const int32 i = FMath::Clamp(FMath::FloorToInt32(U), 0, W - 2), j = FMath::Clamp(FMath::FloorToInt32(V), 0, H - 2);
+			const float Fu = FMath::Clamp(float(U - i), 0.f, 1.f), Fv = FMath::Clamp(float(V - j), 0.f, 1.f);
+			return FMath::Lerp(FMath::Lerp(float(Px[j * W + i]), float(Px[j * W + i + 1]), Fu), FMath::Lerp(float(Px[(j + 1) * W + i]), float(Px[(j + 1) * W + i + 1]), Fu), Fv) / 255.f;
+		};
+		const TArray<uint8> Was = D->Surfaces;
+		const int32 SW = D->SurfaceW, SH = D->SurfaceH;
+		for (const FOne& O : Ones)
+		{
+			// (the bunker's box in the surfaces' cells)
+			auto Cell = [&](int32 i, int32 j) {
+				const double Xm = D->HeightX0 + i * Mpp, Zm = D->HeightZ1 - j * Mpp;
+				return FIntPoint(FMath::FloorToInt32((Xm - D->SurfaceMinX) / D->SurfaceRes), FMath::FloorToInt32((D->SurfaceMaxZ - Zm) / D->SurfaceRes));
+			};
+			const FIntPoint A = Cell(O.Box.Min.X, O.Box.Min.Y).ComponentMax(FIntPoint(0)), Z = Cell(O.Box.Max.X + 1, O.Box.Max.Y + 1).ComponentMin(FIntPoint(SW - 1, SH - 1));
+			for (int32 j = A.Y; j <= Z.Y; j++)
+				for (int32 i = A.X; i <= Z.X; i++)
+				{
+					const double Xm = D->SurfaceMinX + (i + 0.5) * D->SurfaceRes, Zm = D->SurfaceMaxZ - (j + 0.5) * D->SurfaceRes;
+					const double Xc = (Xm - D->HeightX0) * 100.0, Yc = (D->HeightZ1 - Zm) * 100.0;
+					const bool bNow = Sample(B->Pixels, Xc, Yc) >= 0.5f, bWas = Sample(Old, Xc, Yc) >= 0.5f;
+					uint8& C = D->Surfaces[j * SW + i];
+					if (bNow && C != Sand && Turf(C)) { C = Sand; In++; }
+					else if (!bNow && bWas && C == Sand)
+					{
+						// (the turf most round it)
+						int32 Count[16] = {};
+						for (int32 dj = -3; dj <= 3; dj++)
+							for (int32 di = -3; di <= 3; di++)
+							{
+								const int32 x = i + di, y = j + dj;
+								if (x < 0 || y < 0 || x >= SW || y >= SH) continue;
+								const uint8 N = Was[y * SW + x];
+								if (N < 16 && Turf(N)) Count[N]++;
+							}
+						uint8 Best = 7;
+						for (uint8 c = 0; c < 16; c++) if (Count[c] > Count[Best]) Best = c;
+						C = Best;
+						Out++;
+					}
+				}
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("Bunkers: %d drawn round (the ball's sand: %d cells in, %d out) in %.2f s"), Ones.Num(), In, Out, FPlatformTime::Seconds() - T0);
+	return true;
+}
+
 void AOTGRuntimeCourse::LoadPictures()
 {
 	EnsureWindCollections(GetWorld());
@@ -209,14 +516,18 @@ void AOTGRuntimeCourse::LoadPictures()
 			MaskPixels.Add(K, MoveTemp(Pix));   // (the grass reads them where it grows)
 		}
 	}
+	const bool bSeams = HealSeams(MaskPixels) > 0;
+	const bool bBunkers = RoundBunkers(MaskPixels, LandCm, Data);
+	// (the masks changed here made into textures again: the fringe's after SmoothCollars, below)
+	for (const TCHAR* K : { TEXT("green"), TEXT("fairway"), TEXT("tee"), TEXT("bunker"), TEXT("rough") })
+		if (bSeams || (bBunkers && (FCString::Strcmp(K, TEXT("bunker")) == 0 || FCString::Strcmp(K, TEXT("rough")) == 0)))
+			if (const otg::FPicture* P = MaskPixels.Find(K))
+				if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(FName(FString::Printf(TEXT("Mask_%s"), K)), T);
 	double CollarM = 0;
 	SmoothCollars(MaskPixels, LandCm, CollarM);
-	if (CollarM > 0)
-		if (UTexture2D* T = otg::MakeTexture(MaskPixels[TEXT("fringe")], otg::ETexKind::Mask, this))
-		{
-			Textures.Add(TEXT("Mask_fringe"), T);
-			UE_LOG(LogTemp, Display, TEXT("Collars: their outer edge redrawn round the greens, %.1f m wide"), CollarM);
-		}
+	if (CollarM > 0) UE_LOG(LogTemp, Display, TEXT("Collars: their outer edge redrawn round the greens, %.1f m wide"), CollarM);
+	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (CollarM > 0 || bSeams))
+		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(TEXT("Mask_fringe"), T);
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
 }
 
