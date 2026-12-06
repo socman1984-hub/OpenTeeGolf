@@ -326,11 +326,17 @@ void FOTGCourseWater::PlanCreeks()
 					const double K = 1.0 - FMath::SmoothStep(W * 0.5, W * 0.5 + 800.0, FVector2D::Distance(S, From + Dir * T));
 					if (K <= 0 || Inside(Ponds[Hi]->Pts, S.X, S.Y) || Inside(Ponds[Lo]->Pts, S.X, S.Y)) continue;
 					const double DHi = DistToLine(Ponds[Hi]->Pts, S.X, S.Y, true), DLo = DistToLine(Ponds[Lo]->Pts, S.X, S.Y, true);
-					const double Bank = FMath::Min3(PondZ[Hi] + 3.0 + 0.35 * DHi, PondZ[Lo] + 3.0 + 0.35 * DLo, PondZ[Hi] + 50.0);   // (a low rise between them, half a metre over the upper one at most)
+					// (a low rise between them, half a metre over the upper one at most - its creases rounded over a
+					// metre or two: sharp, the grass's flat tiles, each tilted to the ground at its middle, stuck out of
+					// the ground along them)
+					auto SoftMin = [](double A, double B, double Kr) { const double H = FMath::Max(Kr - FMath::Abs(A - B), 0.0) / Kr; return FMath::Min(A, B) - H * H * Kr * 0.25; };
+					const double Bank = SoftMin(SoftMin(PondZ[Hi] + 3.0 + 0.35 * DHi, PondZ[Lo] + 3.0 + 0.35 * DLo, 120.0), PondZ[Hi] + 50.0, 60.0);
 					uint16& Hv = GH[y * N + x];
 					const double Z = Hv * ZScale, Want = FMath::Lerp(Z, FMath::Max(Z, Bank), K);
 					if (Z > PondZ[Hi]) continue;   // (only the hollow, under the upper pond's water)
 					if (Want > Z + 0.5) { Hv = uint16(FMath::Clamp(FMath::CeilToDouble(Want / ZScale), 0.0, 65535.0)); Filled++; MaxUp = FMath::Max(MaxUp, Want - Z); }
+					// (and the ball's ground the same: left in the hollow, a ball there sank through the grass)
+					if (Course->Data->Heights.Num() == N * N) { uint16& Bv = Course->Data->Heights[y * N + x]; if (Want > Bv * ZScale + 0.5) Bv = uint16(FMath::Clamp(FMath::CeilToDouble(Want / ZScale), 0.0, 65535.0)); }
 					Course->Ground.FillCells.Add(FIntPoint(x, y));   // (raised or not: the hollow's ground rough)
 				}
 			Linked++;

@@ -353,6 +353,15 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 					};
 					double Size = S * 1.3;
 					const double Cs = FMath::Cos(Yaw), Sn = FMath::Sin(Yaw);
+					// (and the ground under it near its plane - tilted to the ground at its middle: on a mound or in
+					// a hollow a whole mat's sides stood in the air, a flat slab of grass with a dark edge, or sank)
+					FVector MidN;
+					const double MidZ = GroundZ(X, Y, &MidN);
+					auto Flat = [&](double PX, double PY)
+					{
+						const double Plane = MidZ - (MidN.X * (PX - X) + MidN.Y * (PY - Y)) / FMath::Max(MidN.Z, 0.2);
+						return FMath::Abs(GroundZ(PX, PY, nullptr) - Plane) <= 6.0;
+					};
 					for (; Size >= Tile; Size *= 0.7)
 					{
 						const double H = Size * 0.5;
@@ -361,7 +370,7 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 						{
 							const double U = (c < 4 ? (c & 1 ? H : -H) : (c == 4 ? H : c == 5 ? -H : 0.0));
 							const double V = (c < 4 ? (c & 2 ? H : -H) : (c >= 6 ? (c == 6 ? H : -H) : 0.0));
-							bOk = Clear(X + U * Cs - V * Sn, Y + U * Sn + V * Cs);
+							bOk = Clear(X + U * Cs - V * Sn, Y + U * Sn + V * Cs) && Flat(X + U * Cs - V * Sn, Y + U * Sn + V * Cs);
 						}
 						if (bOk) break;
 					}
