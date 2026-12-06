@@ -236,6 +236,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 			[
 				SNew(SBox).HeightOverride(1)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.10f))]
 			]
+			+ SVerticalBox::Slot().AutoHeight()[SAssignNew(SubBar, SBox)]
 			+ SVerticalBox::Slot().FillHeight(1)[SAssignNew(Body, SBox)]
 			// an update: there is one (Update now / Later), how the download's going, ready to restart
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[UpdateBar()]
@@ -413,28 +414,65 @@ TSharedRef<SWidget> SOTGMainMenu::UpdateBar()
 		];
 }
 
+void SOTGMainMenu::GoToPage(EPage P)
+{
+	Page = P;
+	KeyAction.Reset();
+	if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
+	Rebuild();
+}
+
 void SOTGMainMenu::Rebuild()
 {
-	// the tabs, the page shown lit
+	// the tabs: each a group of pages, the one shown lit
+	struct FGroup { const TCHAR* Name; TArray<TPair<const TCHAR*, EPage>> Pages; };
+	const FGroup Groups[] = {
+		{ TEXT("Play"), { { TEXT("On this computer"), EPage::Play }, { TEXT("Online"), EPage::Online } } },
+		{ TEXT("Practice"), { { TEXT("Range and putt-putt"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
+		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
+		{ TEXT("Players"), { { TEXT("Players"), EPage::Players } } },
+		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Keys"), EPage::Keys } } },
+		{ TEXT("Help"), { { TEXT("How to"), EPage::Guide }, { TEXT("What's new"), EPage::WhatsNew } } },
+	};
+	// (the course's studio and editor count as the page they were opened from)
+	const EPage Shown = Page == EPage::Studio ? EPage::Build : Page == EPage::Edit ? EditBack : Page;
+	int32 OnGroup = INDEX_NONE;
+	for (int32 G = 0; G < UE_ARRAY_COUNT(Groups); ++G)
+		if (Groups[G].Pages.ContainsByPredicate([&](const TPair<const TCHAR*, EPage>& X) { return X.Value == Shown; })) OnGroup = G;
+	if (OnGroup != INDEX_NONE) GroupLast.Add(OnGroup, Shown);
 	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
-	const TPair<FString, EPage> Pages[] = { { TEXT("Play"), EPage::Play }, { TEXT("Practice"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots }, { TEXT("Course builder"), EPage::Build }, { TEXT("How to"), EPage::Guide }, { TEXT("Players"), EPage::Players }, { TEXT("Online"), EPage::Online }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Settings"), EPage::Settings }, { TEXT("Keys"), EPage::Keys }, { TEXT("What's new"), EPage::WhatsNew } };
-	for (const auto& T : Pages)
+	for (int32 G = 0; G < UE_ARRAY_COUNT(Groups); ++G)
 	{
-		const EPage P = T.Value;
-		const bool bOn = Page == P || (P == EPage::Build && Page == EPage::Studio) || (P == EditBack && Page == EPage::Edit);
-		Tabs->AddSlot().AutoWidth().Padding(0, 0, 4, 0)
+		const bool bOn = G == OnGroup;
+		const EPage To = GroupLast.Contains(G) ? GroupLast[G] : Groups[G].Pages[0].Value;
+		Tabs->AddSlot().AutoWidth().Padding(0, 0, 6, 0)
 		[
-			SNew(SButton).ButtonStyle(&TabStyle()).ContentPadding(FMargin(14, 8, 14, 0))
-			.OnClicked_Lambda([this, P]() { Page = P; KeyAction.Reset(); if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; } Rebuild(); return FReply::Handled(); })
+			SNew(SButton).ButtonStyle(&TabStyle()).ContentPadding(FMargin(16, 8, 16, 0))
+			.OnClicked_Lambda([this, To]() { GoToPage(To); return FReply::Handled(); })
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SNew(STextBlock).Text(FText::FromString(T.Key)).Font(Font(15, "Bold")).ColorAndOpacity(bOn ? Ink : Dim)]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SNew(STextBlock).Text(FText::FromString(Groups[G].Name)).Font(Font(16, "Bold")).ColorAndOpacity(bOn ? Ink : Dim)]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
 				[
 					SNew(SBox).HeightOverride(3)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(bOn ? Accent : FLinearColor::Transparent).Padding(0)]
 				]
 			]
 		];
+	}
+	// the group's pages, as chips under the bar (not in the studio: it has the whole screen)
+	if (SubBar)
+	{
+		if (OnGroup != INDEX_NONE && Groups[OnGroup].Pages.Num() > 1 && Page != EPage::Studio)
+		{
+			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+			for (const auto& X : Groups[OnGroup].Pages)
+			{
+				const EPage P = X.Value;
+				Row->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Chip(X.Key, [this, P]() { GoToPage(P); }, P == Shown, FLinearColor::Transparent, 14)];
+			}
+			SubBar->SetContent(SNew(SBox).Padding(FMargin(0, 0, 0, 14))[Row]);
+		}
+		else SubBar->SetContent(SNullWidget::NullWidget);
 	}
 	if (TabBar) TabBar->SetContent(Tabs);
 	// (the studio's preview plot goes when it's left)

@@ -88,6 +88,12 @@ public:
 	void ShowReplayBar(const FString& Title, const FString& Small, const TArray<FReplayButton>& Buttons);
 	void HideReplayBar();
 	bool IsReplayBarShown() const;
+	// The replays list (H in a round): rows of shots, each with its buttons; a row with no buttons and
+	// bHeading a section's heading
+	struct FReplayRow { FString Title, Small; TArray<FReplayButton> Buttons; bool bHeading = false; };
+	void ShowReplayList(const FString& Title, const FString& Small, const TArray<FReplayRow>& Rows, TFunction<void()> OnClose);
+	void HideReplayList();
+	bool IsReplayListShown() const;
 	void SetKeysLine(const FString& Line);
 	void ShowShotSettings(bool bShow);
 	bool IsShotSettingsShown() const;
@@ -151,6 +157,7 @@ private:
 	TSharedPtr<SBorder> ReplayTag;
 	TSharedPtr<STextBlock> ReplayInfo;
 	TSharedPtr<SBox> ReplaySlot;
+	TSharedPtr<SBox> ListSlot;
 	TSharedRef<SWidget> PartWidget(const FString& Id) const;
 	TSharedRef<SWidget> LayoutSettings();
 	SOverlay::FOverlaySlot* TilePlace = nullptr;

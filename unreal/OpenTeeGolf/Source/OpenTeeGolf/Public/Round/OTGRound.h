@@ -133,6 +133,8 @@ public:
 	// ---- replays (FOTGRoundReplay): the last shot again (V), saved (K)
 	void ReplayLast() { Replay.StartLast(); }
 	void SaveLastShot() { Replay.SaveLast(); }
+	void ToggleReplays() { Replay.ToggleList(); }   // (H: this round's shots and the course's saved ones)
+	void ShareLastReplay() { if (Replay.RoundShots.Num()) Replay.Ask(Replay.RoundShots.Last(), Replay.RoundShots.Num() - 1, FString()); }
 	void PlaceHudPart(const FString& Part, const FString& Place);   // (OTG.Hud.Place: the settings' choice, from the console)
 	void SetReplaySpeed(double S) { Replay.Speed = FMath::Clamp(S, 0.1, 1.0); }
 	bool IsWatching() const { return Replay.bWatch; }

@@ -18,6 +18,7 @@
 #include "RenderCore.h"
 #include "RHI.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -224,6 +225,11 @@ void SOTGHud::Construct(const FArguments&)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 0, 0, 150)
 		[
 			SAssignNew(ReplaySlot, SBox).Visibility(EVisibility::Collapsed)
+		]
+		// the replays list (H): this round's shots and the course's saved ones
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0, 60, 0, 60)
+		[
+			SAssignNew(ListSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
 		// the pause menu
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
@@ -557,6 +563,63 @@ void SOTGHud::HideReplayBar()
 bool SOTGHud::IsReplayBarShown() const
 {
 	return ReplaySlot->GetVisibility() == EVisibility::Visible;
+}
+
+void SOTGHud::ShowReplayList(const FString& Title, const FString& Small, const TArray<FReplayRow>& Rows, TFunction<void()> OnClose)
+{
+	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	for (const FReplayRow& R : Rows)
+	{
+		if (R.bHeading)
+		{
+			List->AddSlot().AutoHeight().Padding(0, List->NumSlots() ? 14 : 0, 0, 6)[Text(R.Title.ToUpper(), 12, Gold, "Bold")];
+			if (!R.Small.IsEmpty()) List->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(R.Small, 13, Soft)];
+			continue;
+		}
+		TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox);
+		for (const FReplayButton& B : R.Buttons)
+		{
+			TFunction<void()> Click = B.OnClick;
+			Buttons->AddSlot().AutoWidth().Padding(6, 0, 0, 0)[Button(B.Label, [Click]() { if (Click) Click(); }, 13, B.bOn)];
+		}
+		List->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			Box(SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 12, 0)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Text(R.Title, 15, Ink, "Bold")]
+					+ SVerticalBox::Slot().AutoHeight()[Text(R.Small, 12, Soft)]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Buttons],
+				FMargin(12, 7), FLinearColor(1, 1, 1, 0.05f))
+		];
+	}
+	ListSlot->SetContent(SNew(SBox).WidthOverride(760).MaxDesiredHeight(640)
+		[
+			Box(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(Title, 20, Ink, "Bold")]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Close"), [OnClose]() { if (OnClose) OnClose(); }, 13)]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 12)[Text(Small, 13, Soft)]
+				+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[List]],
+				FMargin(20, 16), Solid)
+		]);
+	ListSlot->SetVisibility(EVisibility::Visible);
+}
+
+void SOTGHud::HideReplayList()
+{
+	ListSlot->SetVisibility(EVisibility::Collapsed);
+	ListSlot->SetContent(SNullWidget::NullWidget);
+}
+
+bool SOTGHud::IsReplayListShown() const
+{
+	return ListSlot->GetVisibility() == EVisibility::Visible;
 }
 
 void SOTGHud::SetKeysLine(const FString& Line)

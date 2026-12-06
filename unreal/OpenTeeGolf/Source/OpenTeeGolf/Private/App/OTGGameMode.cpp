@@ -1,6 +1,7 @@
 // See OTGGameMode.h.
 
 #include "App/OTGGameMode.h"
+#include "GameFramework/PlayerInput.h"
 
 #include "Components/InputComponent.h"
 #include "Engine/World.h"
@@ -199,6 +200,13 @@ AOTGRound* AOTGPlayerController::Round()
 void AOTGPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	// (the engine's debug keys, on in development builds: ; swapped this controller for its debug camera
+	// - none of the game's keys work there, and its F freezes the rendering, so the picture stops
+	// updating - and F1 to F5 turned the view into wireframe or unlit. Gone: F9's screenshot stays)
+	if (PlayerInput)
+		PlayerInput->DebugExecBindings.RemoveAll([](const FKeyBind& B) {
+			return B.Key == EKeys::Semicolon || B.Key == EKeys::F1 || B.Key == EKeys::F2 || B.Key == EKeys::F3 || B.Key == EKeys::F4 || B.Key == EKeys::F5;
+		});
 	// (the player's keys for each: the Keys page, OTGKeys.h. In the free view W A S D, Q / E and Space
 	// fly the camera: the round's keys wait, but for the few that work there too)
 	auto Bind = [this](const FKey& Key, TFunction<void(AOTGRound*)> Fn, bool bInFreeView = false) {
@@ -218,6 +226,7 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("mulligan"), [](AOTGRound* R) { R->Mulligan(); });
 	Action(TEXT("replay"), [](AOTGRound* R) { R->ReplayLast(); });
 	Action(TEXT("save_shot"), [](AOTGRound* R) { R->SaveLastShot(); });
+	Action(TEXT("replays"), [](AOTGRound* R) { R->ToggleReplays(); });
 	Action(TEXT("unplayable"), [](AOTGRound* R) { R->DropUnplayable(); });
 	Action(TEXT("menu"), [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); });
 	Action(TEXT("shot_panel"), [](AOTGRound* R) { R->ToggleShotPanel(); });

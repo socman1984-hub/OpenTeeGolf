@@ -20,7 +20,7 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | `FOTGRoundSlopeGrid` | `OTGRoundSlopeGrid.cpp` | The slope grid on the green (G). |
 | `FOTGRoundRangeMode` | `OTGRoundRange.cpp` | The driving range. |
 | `FOTGRoundNet` | `OTGRoundNet.cpp` | An online game's other players: their shots flown here (taking turns: on the round's own ball; everyone at once: their own balls and tracers), where they finished, the hole gate, the host's weather. |
-| `FOTGRoundReplay` | `OTGRoundReplay.cpp` | The last shot watched again (V) at full, half or quarter speed, saved (K), and a saved shot watched from the menu's Saved shots. |
+| `FOTGRoundReplay` | `OTGRoundReplay.cpp` | Shots watched again: the last (V) or any of this round's or the course's saved ones (the H list), paused, slowed, saved (K); online, shown to everyone - asked first, played only if all say yes, the asker controlling it and the others kept in step (`rp_*` messages); and a saved shot watched from the menu's Saved shots. |
 
 The round's own code is spread by purpose: `OTGRound.cpp` (setup, the hole, every frame),
 `OTGRoundShot.cpp` (shots), `OTGRoundInput.cpp` (the keys), `OTGRoundCommands.cpp` (the `OTG.Round.*`

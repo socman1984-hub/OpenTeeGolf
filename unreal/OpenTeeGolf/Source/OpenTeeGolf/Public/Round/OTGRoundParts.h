@@ -385,28 +385,68 @@ struct FOTGRoundReplay
 	AOTGRound* Round = nullptr;
 
 	TOptional<FOTGShotRecord> Last;     // (the last shot played here, as it would be saved)
-	FString SavedPath;                  // (Last saved already: where)
+	// every shot of this round, kept to watch again from the replays list (H) - and the file each
+	// was saved to (empty: not saved)
+	TArray<FOTGShotRecord> RoundShots;
+	TArray<FString> RoundSaved;
 	bool bOn = false;                   // (playing now)
+	bool bPaused = false;               // (held where it is: the bar's Pause)
 	bool bWatch = false;                // (a saved shot watched from the menu: the round plays nothing else)
 	FOTGShotRecord Playing;             // (what's playing)
+	int32 PlayingRound = -1;            // (... one of RoundShots: which)
+	FString PlayingFile;                // (... a saved shot: its file)
 	double Speed = 1.0;                 // (1, 0.5, 0.25)
 
-	void Record();                      // (a shot just finished: kept as Last)
-	bool CanReplay(FString* Why = nullptr) const;
+	void Record();                      // (a shot just finished: kept as Last, and in RoundShots)
+	bool CanReplay(FString* Why = nullptr) const;   // (the last shot, V)
+	bool CanPlay(FString* Why = nullptr) const;     // (any shot: the list's)
 	void Start(const FOTGShotRecord& R);
 	void StartLast();                   // (V)
+	void Play(const FOTGShotRecord& R, int32 RoundIdx, const FString& File);   // (one picked from the list)
+	void Again();                       // (what played, from the start)
+	void SetSpeed(double S);
+	void TogglePause();
+	void Skip();                        // (Enter while it plays: to where it stops)
 	void Stop();                        // (put away at once: a new shot coming)
 	void Finished();                    // (the ball's stopped: the bar)
+	void BackToRound();                 // (the bar's "Back to the round": everything put away)
 	void SaveLast();
+	void SavePlaying();
 	void ShowBar();
-	double Dt(double Dt) const { return bOn ? Dt * Speed : Dt; }
+	double Dt(double Dt) const { return bOn ? (bPaused ? 0.0 : Dt * Speed) : Dt; }
+	bool BlocksShots(FString* Why) const;   // (shared with everyone: no shots till it's done)
+
+	// the replays list (H): this round's shots and the ones saved on this course
+	void ToggleList();
+	void ShowList();
 
 	// watching a saved shot from the menu: set up as the round starts, and played once it's shown
 	bool BeginWatch(const FString& Path);
 	void Tick(float Dt);
 	double WatchIn = -1;
 
+	// ---- online: a replay shown to everyone. The one who asks (Leading) waits for every other
+	// player's yes - one no, or no answer in time, and nobody watches - then controls it: the others
+	// (Following) see the same, kept in step (its time, speed and pause sent twice a second)
+	enum class EShare : uint8 { None, Asking, Leading, Answered, Following };
+	EShare Share = EShare::None;
+	void Ask(const FOTGShotRecord& R, int32 RoundIdx, const FString& File);
+	void OnNet(const TSharedPtr<class FJsonObject>& M);
+	bool IsFollowing() const { return Share == EShare::Following || Share == EShare::Answered; }
+	void EndShare(const FString& Why);  // (over for everyone; Why told to them all)
+
 private:
+	void SendNet(const TCHAR* Kind, TFunction<void(class FJsonObject&)> Fill = nullptr) const;
+	void SendSync() const;
+	void AnswerAsk(bool bYes);
+	FString PlayerName(int32 Id) const;
+	int32 ShareId = 0, LeaderId = 0;
+	TSet<int32> Wanted, Said;           // (Asking: whose yes it waits for, and who's said it)
+	double AskLeft = 0, SyncIn = 0;
+	FOTGShotRecord Asked;               // (what's asked about, or will play)
+	int32 AskedRound = -1;
+	FString AskedFile;
+	bool bListOpen = false;
 	// (what was going on, put aside while it plays)
 	otg::ShotResult KeptRes;
 	bool bKeptHasRes = false, bKeptCarry = false, bKeptScorecard = false;

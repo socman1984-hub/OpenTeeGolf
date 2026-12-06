@@ -410,7 +410,7 @@ void AOTGRound::HoleWind(double& Mps, double& FromDeg) const
 	else FromDeg = Weather.WindFromMet; // (the course's z is north)
 }
 
-// "Wind 9 mph, into you from the left": against the way the shot is aimed
+// "Wind 9 mph headwind, left to right": against the way the shot is aimed
 FString AOTGRound::WindText() const
 {
 	double Mps, FromDeg;
@@ -418,12 +418,13 @@ FString AOTGRound::WindText() const
 	if (Mps < 0.5 * 0.44704) return TEXT("No wind");
 	double Rel = FMath::Fmod(FromDeg - FMath::RadiansToDegrees(Heading) + 540.0, 360.0) - 180.0; // (0: from straight ahead, + from the right)
 	const double A = FMath::Abs(Rel);
-	const FString SideS = Rel > 0 ? TEXT("right") : TEXT("left");
+	// (golf's words: a headwind or tailwind, and across "left to right" - the way the ball's pushed)
+	const FString Across = Rel > 0 ? TEXT("right to left") : TEXT("left to right");
 	FString Where;
-	if (A < 22.5) Where = TEXT("into you");
-	else if (A < 67.5) Where = TEXT("into you from the ") + SideS;
-	else if (A < 112.5) Where = TEXT("from the ") + SideS;
-	else if (A < 157.5) Where = TEXT("helping, from the ") + SideS;
-	else Where = TEXT("helping");
+	if (A < 22.5) Where = TEXT("headwind");
+	else if (A < 67.5) Where = TEXT("headwind, ") + Across;
+	else if (A < 112.5) Where = Across;
+	else if (A < 157.5) Where = TEXT("tailwind, ") + Across;
+	else Where = TEXT("tailwind");
 	return FString::Printf(TEXT("Wind %s %s"), *otg::units::Speed(Weather.WindMph), *Where);
 }

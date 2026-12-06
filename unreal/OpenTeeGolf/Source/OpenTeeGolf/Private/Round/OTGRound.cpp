@@ -608,6 +608,7 @@ void AOTGRound::PlaceCourseMarks()
 
 void AOTGRound::StartHole(int32 Index)
 {
+	if (Replay.Share != FOTGRoundReplay::EShare::None) Replay.EndShare(FString());
 	Replay.Stop();
 	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
 	HoleIndex = Index;

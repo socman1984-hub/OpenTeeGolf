@@ -135,5 +135,11 @@ private:
 	TMap<FString, TStrongObjectPtr<class UTexture2D>> FolderPhotos;   // (exported courses' photos, loaded from their folders)
 	TSharedPtr<class SImage> Backdrop;
 	TSharedPtr<SBox> TabBar;
+	// The top bar's tabs are groups of pages (Play: a round, Online; Settings: the game, the launch
+	// monitor, the keys...): a group with more than one shows its pages as chips under the bar
+	// (SubBar), and opens on the one last shown in it
+	TSharedPtr<SBox> SubBar;
+	TMap<int32, EPage> GroupLast;
+	void GoToPage(EPage P);
 	int32 ConfirmRemove = -1;
 };

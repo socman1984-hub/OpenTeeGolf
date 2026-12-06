@@ -84,6 +84,8 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->PlaceHudPart(A.Num() ? A[0] : FString(), A.Num() > 1 ? A[1] : FString()); }));
 	FAutoConsoleCommandWithWorldAndArgs ReplayCmd(TEXT("OTG.Round.Replay"), TEXT("Replay the last shot (the V key); OTG.Round.Replay 0.5: at half speed"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (AOTGRound* R = RoundIn(W)) { if (A.Num()) R->SetReplaySpeed(FCString::Atod(*A[0])); R->ReplayLast(); } }));
+	FAutoConsoleCommandWithWorldAndArgs ReplaysCmd(TEXT("OTG.Round.Replays"), TEXT("The replays list: this round's shots and the course's saved ones (the H key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleReplays(); }));
+	FAutoConsoleCommandWithWorldAndArgs ShareReplayCmd(TEXT("OTG.Round.ShareReplay"), TEXT("Online: ask everyone to watch the last shot's replay together"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ShareLastReplay(); }));
 	FAutoConsoleCommandWithWorldAndArgs SaveShotCmd(TEXT("OTG.Round.SaveShot"), TEXT("Save the last shot (the K key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->SaveLastShot(); }));
 	FAutoConsoleCommandWithWorldAndArgs PerfCmd(TEXT("OTG.Round.Perf"), TEXT("Frame rate and timings (the P key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->TogglePerf(); }));
 

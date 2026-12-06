@@ -140,7 +140,11 @@ void FOTGRoundHud::UpdateWindBox()
 	WindDrawnFor = ViewHeading();
 	const double ArrowRel = FromDeg + 180 - FMath::RadiansToDegrees(WindDrawnFor);
 	const double Along = FMath::Cos(FMath::DegreesToRadians(BlowRel));
-	const FString Feel = FMath::Abs(Along) < 0.4 ? TEXT("cross") : Along > 0 ? TEXT("helping") : TEXT("into you");
+	// (golf's words: headwind, tailwind, and across "left to right" or "right to left"; at an angle both)
+	const double Side = FMath::Sin(FMath::DegreesToRadians(BlowRel));   // (+: blowing to the right)
+	const FString Across = Side > 0 ? TEXT("left to right") : TEXT("right to left");
+	const FString Feel = FMath::Abs(Along) < 0.38 ? Across : FMath::Abs(Side) < 0.38 ? FString(Along > 0 ? TEXT("tailwind") : TEXT("headwind"))
+		: FString(Along > 0 ? TEXT("tailwind, ") : TEXT("headwind, ")) + Across;
 	const FString Gust = Round->Weather.GustMph > Round->Weather.WindMph + 3 ? FString::Printf(TEXT(", gusts %d"), FMath::RoundToInt(otg::units::SpeedValue(Round->Weather.GustMph))) : FString();
 	Round->Hud->Wind()->Set(ArrowRel, false, FString::Printf(TEXT("%s%s  ·  %s"), *otg::units::Speed(Round->Weather.WindMph), *Gust, *Feel), Line2);
 }

@@ -79,6 +79,7 @@ void AOTGRound::TestShot()
 	// one sized to the distance, a little off line (only on the player's turn: it's made for their
 	// club and distance)
 	if (Replay.bWatch) return;
+	if (FString Why; Replay.BlocksShots(&Why)) { HudView.Toast(Why, 2.f); return; }
 	Replay.Stop();   // (a replay playing: put away for the shot)
 	if (bRange && Phase == EPhase::Resting && !bPaused) RangeMode.NewBall();   // (the range: a new ball, and hit it)
 	if (Phase != EPhase::Ready || bPaused || !Online.MayHit())
@@ -113,6 +114,10 @@ void AOTGRound::TestShot()
 
 void AOTGRound::Continue()
 {
+	// (a replay playing: on to where it stops - someone else's shown to everyone: theirs to say)
+	if (Replay.bOn) { Replay.Skip(); return; }
+	if (Replay.IsFollowing()) return;
+	if (Replay.Share == FOTGRoundReplay::EShare::Leading) { Replay.BackToRound(); return; }
 	// (a replay's bar up: watching a saved shot, again; after the last shot's replay, closed)
 	if (!Replay.bOn && Hud && Hud->IsReplayBarShown())
 	{

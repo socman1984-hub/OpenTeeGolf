@@ -334,6 +334,7 @@ void FOTGRoundNet::Tick(float Dt)
 			FString K;
 			M->TryGetStringField(TEXT("k"), K);
 			if (K == TEXT("wx")) { if (!bHost) ApplyWeather(M); }
+			else if (K.StartsWith(TEXT("rp_"))) Round->Replay.OnNet(M);   // (a replay shown to everyone: at once)
 			else Waiting.Add(M);
 		}
 	}
@@ -345,8 +346,9 @@ void FOTGRoundNet::Tick(float Dt)
 			if (NetInt(M, TEXT("hole")) > Round->HoleIndex) { Round->NextHole(); break; }
 
 	// each player's messages in their order: one that can't be dealt with yet holds up the rest of theirs
+	// (all of them while a replay plays here: dealt with once it's done)
 	TSet<int32> Held;
-	for (int32 i = 0; i < Waiting.Num();)
+	for (int32 i = 0; i < Waiting.Num() && !Round->Replay.bOn;)
 	{
 		const TSharedPtr<FJsonObject> M = Waiting[i];
 		const int32 P = NetInt(M, TEXT("p"));

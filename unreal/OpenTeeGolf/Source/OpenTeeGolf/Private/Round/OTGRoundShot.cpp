@@ -74,6 +74,12 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		HudView.Toast(TEXT("Watching a saved shot: the menu to play"), 2.f);
 		return;
 	}
+	// (a replay being shown to everyone: no shots till it's over)
+	if (FString Why; Replay.BlocksShots(&Why))
+	{
+		HudView.Toast(Why + TEXT(": the shot wasn't played"), 2.5f);
+		return;
+	}
 	Replay.Stop();
 	// (online, taking turns: someone else's turn - their shot comes from their computer)
 	if (!Online.MayHit())
