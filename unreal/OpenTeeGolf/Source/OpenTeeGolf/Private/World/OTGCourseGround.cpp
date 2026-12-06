@@ -169,7 +169,7 @@ void FOTGCourseGround::LiftPondBanks()
 	const double Step = Course->Data->MetresPerSample * 100.0;
 	const double ZScale = Course->Data->HeightRange * 100.0 / 65535.0;
 	const double Clear = 8.0;   // cm over the water a metre and a half out (it's drawn WaterLiftCm up)
-	const double BankRise = 15.0;   // cm a metre: the bank's least slope through the waterline
+	const double BankRise = 35.0;   // cm a metre: the bank's slope through the waterline (a metre either side)
 	constexpr int32 Reach = 3;                  // samples out from the outline
 	int32 Lifted = 0;
 	for (const TSharedPtr<FJsonValue>& B : J->AsArray())
@@ -298,20 +298,27 @@ void FOTGCourseGround::LiftPondBanks()
 					// (a steady 15 cm a metre through the waterline, not eased in: flat there - the SmoothStep's
 					// zero slope at the outline - a centimetre either way moved the waterline a metre, and the
 					// landscape's coarser squares further off drew it as a sawtooth)
-					const double Want = Level + 2.0 + FMath::Max(Clear * FMath::SmoothStep(0.0, 1.0, D), BankRise * FMath::Min(D, 1.5));
+					// (one straight slope through the waterline, the water's own height - Level + WaterLiftCm -
+					// right on the outline: at 15 cm a metre, and 4 cm lower just inside it than just outside,
+					// the water's few cm of waves and the ground's triangles moved its edge half a metre either
+					// way, a sawtooth of land points along the shore)
+					const double Water = Level + WaterLiftCm;
+					const double Want = Water + BankRise * FMath::Min(D, 1.0) + Clear * FMath::Clamp(D - 1.0, 0.0, 0.5);
 					if (Z2 < Want && Z2 > Level - 60.0) Z2 += (Want - Z2) * (1.0 - FMath::SmoothStep(1.5, 3.0, D));
-					// (and higher ground brought down to the slope near the water, either way exactly on it
-					// within a metre: only lifting, the ground's own bumps by the outline stood out into the
-					// water as chunks of land; past a metre, back to its own shape by 2.5 m)
-					const double Line = Level + 2.0 + BankRise * D;
-					if (Z2 > Line) Z2 = FMath::Lerp(Line, Z2, FMath::SmoothStep(1.0, 2.5, D));
+					// (and higher ground brought down to the slope near the water, exactly on it within a metre:
+					// only lifting, the ground's own bumps by the outline stood out into the water as chunks of
+					// land; past a metre, back to its own shape by 2.5 m)
+					if (D < 1.0) Z2 = Want;
+					else if (Z2 > Want) Z2 = FMath::Lerp(Want, Z2, FMath::SmoothStep(1.0, 2.5, D));
 				}
 				else if (bIn && D < 2.0)
 				{
-					// (just under the water at the outline, 20 cm under it a metre and a half in)
-					const double Cap = Level - 2.0 - FMath::Max(18.0 * FMath::SmoothStep(0.0, 1.5, D), BankRise * D);
-					// (anything left over the water within a metre of the outline taken down too, however high)
-					if (Z2 > Cap && (Z2 < Level + 60.0 || D < 1.0)) Z2 = Cap;
+					// (the same slope on down under the water, exactly on it within a metre of the outline -
+					// however high or low the ground was - then a little steeper, at most that deep)
+					const double Water = Level + WaterLiftCm;
+					const double Cap = Water - BankRise * FMath::Min(D, 1.0) - 20.0 * FMath::Max(D - 1.0, 0.0);
+					if (D < 1.0) Z2 = Cap;
+					else if (Z2 > Cap && Z2 < Level + 60.0) Z2 = Cap;
 				}
 				if (FMath::Abs(Z2 - Z) > 0.5) { Hv = uint16(FMath::Clamp(FMath::RoundToDouble(Z2 / ZScale), 0.0, 65535.0)); Lifted++; }
 			}
