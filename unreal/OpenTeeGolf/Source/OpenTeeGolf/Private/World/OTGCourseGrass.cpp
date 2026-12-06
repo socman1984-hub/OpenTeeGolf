@@ -236,7 +236,7 @@ void FOTGCourseTurf::BuildGrass()
 }
 
 // The grass designer's changes from the console (testing, screenshots): OTG.Grass.List,
-// OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|cover|hue|saturation|brightness <value>, OTG.Grass.Add
+// OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|far|cover|hue|saturation|brightness <value>, OTG.Grass.Add
 // <Megascans folder>, OTG.Grass.Save, OTG.Grass.Reset (the game's own)
 namespace
 {
@@ -252,7 +252,7 @@ namespace
 				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%-22s %-3s %-6s density %6.0f scale %.2f-%.2f out to %3.0f m patch %4.1f m %.2f-%.2f%s"), *K.Name, K.bOn ? TEXT("on") : TEXT("off"),
 					K.Masks.Num() ? *K.Masks[0] : TEXT("-"), K.Density, K.ScaleLo, K.ScaleHi, K.DrawTo, K.PatchM, K.PatchLo, K.PatchHi, K.FarOf.IsEmpty() ? TEXT("") : TEXT(" (follows)"));
 	}));
-	FAutoConsoleCommandWithWorldAndArgs GrassSetCmd(TEXT("OTG.Grass.Set"), TEXT("OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|cover|hue|saturation|brightness <value>"), FGrassCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs GrassSetCmd(TEXT("OTG.Grass.Set"), TEXT("OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|far|cover|hue|saturation|brightness <value>"), FGrassCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		AOTGRuntimeCourse* C = CourseIn(W);
 		if (!C || A.Num() < 3) return;
 		TArray<otg::FGrassKind> K = C->GrassKinds();
@@ -270,6 +270,7 @@ namespace
 		else if (F == TEXT("patch")) G->PatchM = V;
 		else if (F == TEXT("spread")) G->Spread = FMath::Clamp(V, 0.5f, 3.f);
 		else if (F == TEXT("under")) G->bUnder = V > 0.5f;
+		else if (F == TEXT("far")) G->FarMul = FMath::Clamp(V, 0.f, 4.f);
 		else if (F == TEXT("cover")) { const float Wd = G->PatchHi - G->PatchLo, Cn = 0.27f + 0.19f * (G->bInvert ? V : 1 - V); G->PatchLo = Cn - Wd / 2; G->PatchHi = Cn + Wd / 2; }
 		else if (F == TEXT("hue") || F == TEXT("saturation") || F == TEXT("brightness"))
 		{
@@ -372,6 +373,7 @@ static TAutoConsoleVariable<float> CVarPalNativeStraw(TEXT("OTG.Palette.NativeSt
 static TAutoConsoleVariable<float> CVarPalMat(TEXT("OTG.Palette.MatLight"), 1.15f, TEXT("Greensward's mats (the deep rough) against our blades in the same colour (their dense blades shade each other: darker)"));
 static TAutoConsoleVariable<float> CVarRoughUnder(TEXT("OTG.Grass.RoughUnder"), 1.f, TEXT("The ground under the rough's blades close by, where the grass designer has it in their colour: how far (0..1)"));
 static TAutoConsoleVariable<float> CVarRoughUnderLight(TEXT("OTG.Grass.RoughUnderLight"), 0.6f, TEXT("The ground under the rough's blades: how light against the blades' colour"));
+static TAutoConsoleVariable<float> CVarRoughUnderFar(TEXT("OTG.Grass.RoughUnderFar"), 0.6f, TEXT("The ground under the rough in its blades' colour past where they're drawn: how much of it (0..1)"));
 static TAutoConsoleVariable<float> CVarRoughUnderGrey(TEXT("OTG.Grass.RoughUnderGrey"), 0.3f, TEXT("The ground under the rough's blades: how far toward grey (the blades read greyer than their colour, with the sky's sheen on them)"));
 static TAutoConsoleVariable<float> CVarPalCut1(TEXT("OTG.Palette.FirstCut"), 0.92f, TEXT("The first cut's blades against the rough's colour (darker: its short blades, lit through from the side, read lighter than their colour - at 1.04 a pale ring round every green)"));
 
@@ -401,6 +403,7 @@ void FOTGCourseTurf::TintGround()
 		const FLinearColor Under = FMath::Lerp(Blade, FLinearColor(Lum, Lum, Lum), CVarRoughUnderGrey.GetValueOnGameThread()) * CVarRoughUnderLight.GetValueOnGameThread();
 		Course->GroundMat->SetVectorParameterValue(TEXT("RoughUnderColour"), FLinearColor(Under.R, Under.G, Under.B, 1.f));
 		Course->GroundMat->SetScalarParameterValue(TEXT("RoughUnder"), R && R->bOn && R->bUnder ? CVarRoughUnder.GetValueOnGameThread() : 0.f);
+		Course->GroundMat->SetScalarParameterValue(TEXT("RoughUnderFar"), CVarRoughUnderFar.GetValueOnGameThread());
 	}
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_fringe"), otg::Palette::Factor(TEXT("fringe")));
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_native"), otg::Palette::Factor(TEXT("native")));

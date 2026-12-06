@@ -80,6 +80,9 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			G.bEven = true;
 			G.Spread = 1.6f;
 			G.bUnder = true;
+			// (half the far-off rough's 200 per 100 m² (+1.6 ms down hole 1 against none; as made +3.1, twice +6.1):
+			// the ground under the rough, in its blades' colour far off too, carries the rest of the look for nothing)
+			G.FarMul = 0.5f;
 		}
 		// (Greensward's mats grow only in the deep rough: the rough is our own blades, whose material
 		// folds them away exactly on its outline - Greensward's 50 cm mats, cut down to 12.5 cm pieces
@@ -262,6 +265,11 @@ void otg::FGrass::Derive(TArray<FGrassKind>& Kinds)
 		F.bOn = P->bOn;
 		F.Masks = P->Masks;
 		F.Density = DF->Density * P->Density / FMath::Max(1.f, DP->Density);
+		if (F.FarOf == TEXT("rough"))
+		{
+			F.Density = DF->Density * P->FarMul;
+			F.bOn = P->bOn && P->FarMul > 0;
+		}
 		const float S = (P->ScaleLo + P->ScaleHi) / FMath::Max(0.01f, DP->ScaleLo + DP->ScaleHi);
 		F.ScaleLo = DF->ScaleLo * S; F.ScaleHi = DF->ScaleHi * S;
 		F.MinDrawM = DF->MinDrawM * P->DrawTo / FMath::Max(1.f, DP->DrawTo);
@@ -320,7 +328,7 @@ namespace
 		O->SetBoolField(TEXT("invert"), K.bInvert);
 		O->SetNumberField(TEXT("margin"), K.Margin);
 		if (K.CanSpread()) O->SetNumberField(TEXT("spread"), K.Spread);
-		if (K.Name == TEXT("rough")) O->SetBoolField(TEXT("groundUnder"), K.bUnder);
+		if (K.Name == TEXT("rough")) { O->SetBoolField(TEXT("groundUnder"), K.bUnder); O->SetNumberField(TEXT("far"), K.FarMul); }
 		if (!K.IsOwnColour())
 		{
 			O->SetNumberField(TEXT("hue"), K.Hue);
@@ -414,7 +422,7 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 		Num(TEXT("patchHi"), K->PatchHi, 0, 1);
 		Num(TEXT("margin"), K->Margin, 0, 5);
 		if (K->CanSpread()) Num(TEXT("spread"), K->Spread, 0.5f, 3);
-		if (Name == TEXT("rough")) O->TryGetBoolField(TEXT("groundUnder"), K->bUnder);
+		if (Name == TEXT("rough")) { O->TryGetBoolField(TEXT("groundUnder"), K->bUnder); Num(TEXT("far"), K->FarMul, 0, 4); }
 		O->TryGetBoolField(TEXT("invert"), K->bInvert);
 		Num(TEXT("hue"), K->Hue, -FGrassKind::HueMax, FGrassKind::HueMax);
 		Num(TEXT("saturation"), K->Sat, FGrassKind::SatLo, FGrassKind::SatHi);

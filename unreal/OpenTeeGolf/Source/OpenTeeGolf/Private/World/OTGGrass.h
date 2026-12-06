@@ -46,6 +46,9 @@ namespace otg
 		// (the rough: the ground under its blades, close by, drawn in their colour - build_course.py RoughUnder -
 		// so what shows between them reads as more of the same grass, not a bare patch, the aerial photo's too)
 		bool bUnder = false;
+		// (the rough: how many of its far-off copy, rough_far, 80-400 m - times the game's, 0 none. Its own, not
+		// following how many near ones: at 939 of them it fell to 78 per 100 m², the far rough near bare)
+		float FarMul = 1;
 		// the meadow's patches: noise this many metres across, between these (and the other patches if Invert)
 		float PatchM = 0, PatchLo = 0, PatchHi = 0;
 		bool bInvert = false;

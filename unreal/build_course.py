@@ -1147,9 +1147,16 @@ def build_ground(land):
                         op(unreal.MaterialExpressionSubtract, const(1.0, -1150, 7700), near_mown, -1050, 7700), -1000, 7680)
         mel.connect_material_expressions(shaded, "", rk, "Alpha")
         turf = op(unreal.MaterialExpressionMultiply, turf, rk, -750, -350)
-        # (1 under the rough's blades close by, easing to 0 where they end: RoughUnder, below)
-        rough_near = op(unreal.MaterialExpressionMultiply, shaded,
-                        op(unreal.MaterialExpressionSubtract, const(1.0, -1100, 7750), near_k, -1000, 7750), -900, 7720)
+        # (1 under the rough's blades close by, easing to RoughUnderFar where they end: RoughUnder, below. Far
+        # off the ground carries the rough's look on where its blades - and the costly far ones - thin out)
+        ruf = E(unreal.MaterialExpressionScalarParameter, -1100, 7800)
+        ruf.set_editor_property("parameter_name", "RoughUnderFar")
+        ruf.set_editor_property("default_value", 0.0)
+        ru_fade = E(unreal.MaterialExpressionLinearInterpolate, -950, 7780)
+        mel.connect_material_expressions(const(1.0, -1100, 7860), "", ru_fade, "A")
+        mel.connect_material_expressions(ruf, "", ru_fade, "B")
+        mel.connect_material_expressions(near_k, "", ru_fade, "Alpha")
+        rough_near = op(unreal.MaterialExpressionMultiply, shaded, ru_fade, -900, 7720)
     except Exception:
         warn("Rough's shade under its blades skipped:" + chr(10) + traceback.format_exc())
     # the cart paths, in the ground itself (their own mesh can sit a touch above or below it): the

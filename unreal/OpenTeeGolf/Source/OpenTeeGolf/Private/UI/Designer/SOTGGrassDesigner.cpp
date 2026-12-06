@@ -250,6 +250,30 @@ TSharedRef<SWidget> SOTGGrassDesigner::KindRow(int32 I)
 		[
 			Check(TEXT("Ground under it in the blades' colour"), K.bUnder, [this, I](bool bOn) { if (Edit.IsValidIndex(I)) { Edit[I].bUnder = bOn; Apply(); Rebuild(); } })
 		];
+	if (K.Name == TEXT("rough"))
+	{
+		// (its far-off copy, 80-400 m: fewer, wider blades, so the rough down the fairway is grass, not flat ground)
+		TArray<FString> Fs = { TEXT("0"), TEXT("0.5"), TEXT("1"), TEXT("2"), TEXT("3") };
+		const FString Now = FString::SanitizeFloat(FMath::RoundToFloat(K.FarMul * 10) / 10, 0);
+		if (!Fs.Contains(Now)) { Fs.Add(Now); Fs.Sort([](const FString& A, const FString& B) { return FCString::Atof(*A) < FCString::Atof(*B); }); }
+		const float BaseFar = Base.FarMul;
+		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Far off (80-400 m)"), 12, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				Dropdown(Fs, Now,
+					[BaseFar](const FString& W) {
+						const float F = FCString::Atof(*W);
+						const FString L = F <= 0 ? FString(TEXT("None (flat ground)")) : F < 1 ? FString(TEXT("Light")) : F < 1.5f ? FString(TEXT("As made"))
+							: F < 2.5f ? FString(TEXT("Dense (twice as many)")) : FString::Printf(TEXT("%s times as many"), *W);
+						return FMath::IsNearlyEqual(F, BaseFar) ? L + TEXT(" (the game's)") : L;
+					},
+					[this, I](const FString& W) { if (Edit.IsValidIndex(I)) { Edit[I].FarMul = FCString::Atof(*W); Apply(); Rebuild(); } })
+			]
+		];
+	}
 	if (K.PatchM > 0)
 	{
 		Slider(TEXT("Patches"), 4, 60,
