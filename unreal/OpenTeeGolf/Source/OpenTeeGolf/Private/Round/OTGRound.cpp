@@ -63,7 +63,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -392,6 +392,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 
 void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 {
+	History.Save();   // (a round left part way: the holes finished kept)
 	if (UGameInstance* GI = GetGameInstance())
 		if (UOTGLaunchMonitorSubsystem* LM = GI->GetSubsystem<UOTGLaunchMonitorSubsystem>())
 		{
@@ -621,6 +622,7 @@ void AOTGRound::StartHole(int32 Index)
 	// (everyone at once online: this computer's player, always)
 	Turns.LoadSide(Online.bTogether ? Online.LocalSide : Turns.Game->Next([this](const otg::V3& B) { return PinDist(B); }));
 	Online.OnStartHole();
+	History.OnHoleStart();
 	PendingShot.Reset();
 	bHasRes = false;
 	Phase = EPhase::Ready;

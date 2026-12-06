@@ -153,6 +153,9 @@ void SOTGMainMenu::Construct(const FArguments&)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menusettings"))) Page = EPage::Settings;
 	// (-menushots: opens on Saved shots)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menushots"))) Page = EPage::Shots;
+	// (-menuhistory: opens on History; -historytest: made-up rounds there, each view photographed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("menuhistory"))) Page = EPage::History;
+	if (FParse::Param(FCommandLine::Get(), TEXT("historytest"))) HistoryTest();
 	// (-watchshot: the newest saved shot watched on its course at once - for testing)
 	if (FParse::Param(FCommandLine::Get(), TEXT("watchshot")))
 		if (UGameInstance* GI = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr)
@@ -429,6 +432,7 @@ void SOTGMainMenu::Rebuild()
 	const FGroup Groups[] = {
 		{ TEXT("Play"), { { TEXT("On this computer"), EPage::Play }, { TEXT("Online"), EPage::Online } } },
 		{ TEXT("Practice"), { { TEXT("Range and putt-putt"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
+		{ TEXT("History"), { { TEXT("History"), EPage::History } } },
 		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
 		{ TEXT("Players"), { { TEXT("Players"), EPage::Players } } },
 		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Keys"), EPage::Keys } } },
@@ -488,6 +492,13 @@ void SOTGMainMenu::Rebuild()
 	}
 	else if (Page == EPage::Practice) Body->SetContent(PracticePage());
 	else if (Page == EPage::Shots) Body->SetContent(ShotsPage());
+	else if (Page == EPage::History)
+	{
+		// (the round or the trends stay where they were scrolled to)
+		const float At = HistoryScroll ? HistoryScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(HistoryPage());
+		if (HistoryScroll) HistoryScroll->SetScrollOffset(At);
+	}
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
 	else if (Page == EPage::Keys) Body->SetContent(KeysPage());
@@ -580,7 +591,7 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 {
 	if (Name == TEXT("biomes") || Name == TEXT("forests")) { OpenStudio(Name == TEXT("forests")); return; }
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
-	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : EPage::Play;
+	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();
 }

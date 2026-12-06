@@ -255,6 +255,7 @@ void AOTGRound::FinishShot()
 void AOTGRound::FinishShotHere()
 {
 	Replay.Record();   // (kept to watch again: V, and to save)
+	History.OnShot();  // (and in the round's history)
 	const otg::Surface Surface = Course.SurfaceAt(Res.rest.x, Res.rest.z);
 	// (into the water: a splash and rings where it went in)
 	if (Res.result == "water" || Surface == otg::Surface::Water) WaterFx.AddRipple(World(Res.rest));
@@ -497,6 +498,7 @@ void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 	Strokes = Total;
 	Turns.SaveSide();
 	Turns.Game->HoleOut(Sd, Total, bPickedUp);
+	History.OnHoleOut(Turns.SideIdx, Total, bPickedUp);
 	Sd.Ball = Pin();
 	const FString ToPar = Total == H.Par ? TEXT("E") : FString::Printf(TEXT("%+d"), Total - H.Par);
 	const FString Who = Turns.Game->Single() ? FString() : Sd.Name + TEXT(": ");
@@ -614,6 +616,7 @@ void AOTGRound::NextHole()
 	if (HoleIndex + 1 < LastHole) return StartHole(HoleIndex + 1);
 	Phase = EPhase::Done;
 	Turns.RecordRound();
+	History.OnRoundDone();
 	HudView.ShowScorecard(true);
 	TellLaunchMonitor(false);
 	UE_LOG(LogOTGRound, Display, TEXT("Round complete"));

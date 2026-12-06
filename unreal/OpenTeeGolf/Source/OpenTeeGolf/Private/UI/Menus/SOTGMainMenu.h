@@ -22,6 +22,7 @@
 #include "Round/OTGPlayers.h"
 #include "LaunchMonitor/OTGLaunchMonitorTypes.h"
 #include "Course/OTGCourseSubsystem.h"
+#include "Round/OTGHistory.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SBox;
@@ -47,7 +48,20 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History };
+	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
+	// player and course, with the space they take, deleted one or many at a time; a round's scorecard,
+	// numbers and shots; a player's trends over their rounds
+	TSharedRef<SWidget> HistoryPage();
+	TSharedRef<SWidget> HistoryRound(TSharedPtr<const struct FOTGHistoryRound> R, const FString& Path, int64 Bytes);
+	TSharedRef<SWidget> HistoryTrends(const TArray<otg::history::FSaved>& Shown);
+	void HistoryTest();          // (-historytest: made-up rounds, each view photographed)
+	FString HistoryPath, HistoryPlayerKey, HistoryCourse;   // (the round picked; the filters: "" all)
+	int32 HistoryView = 0;       // (0 a round, 1 trends and stats)
+	int32 HistoryRoundPlayer = 0, HistoryHole = 0, HistoryShot = -1;
+	int32 HistoryConfirm = 0;    // (asking: 1 delete this round, 2 delete the ticked)
+	TSet<FString> HistoryTicked;
+	TSharedPtr<class SScrollBox> HistoryScroll;
 	void Rebuild();
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)
 	TSharedRef<SWidget> WhatsNewPage();

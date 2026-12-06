@@ -418,6 +418,7 @@ void AOTGRound::Mulligan()
 	if (!Undo || Phase != EPhase::Ready) return;
 	Ball = Undo->Ball; Strokes = Undo->Strokes; Lie = Undo->Lie; Heading = Undo->Heading;
 	Undo.Reset();
+	History.OnMulligan();   // (the shot taken back: not in the round's history either)
 	ClearTracer();
 	PlaceBall(Ball);
 	ShowAim();
