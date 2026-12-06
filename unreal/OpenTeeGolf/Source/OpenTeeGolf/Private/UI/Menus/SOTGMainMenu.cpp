@@ -2,6 +2,8 @@
 // public/index.html and players-menu.js.)
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "Round/OTGShotRecord.h"
+#include "TimerManager.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
@@ -149,6 +151,18 @@ void SOTGMainMenu::Construct(const FArguments&)
 	if (FParse::Param(FCommandLine::Get(), TEXT("howtotest"))) Page = EPage::Guide;
 	// (-menusettings: opens on the Settings page)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menusettings"))) Page = EPage::Settings;
+	// (-menushots: opens on Saved shots)
+	if (FParse::Param(FCommandLine::Get(), TEXT("menushots"))) Page = EPage::Shots;
+	// (-watchshot: the newest saved shot watched on its course at once - for testing)
+	if (FParse::Param(FCommandLine::Get(), TEXT("watchshot")))
+		if (UGameInstance* GI = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr)
+		{
+			TWeakPtr<SOTGMainMenu> Weak = SharedThis(this);
+			GI->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda([Weak]() {
+				const TArray<otg::shots::FSaved> L = otg::shots::List();
+				if (TSharedPtr<SOTGMainMenu> M = Weak.Pin(); M && L.Num()) M->WatchShot(L[0].Path);
+			}));
+		}
 	// (-menuplayers: opens on the Players page)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menuplayers")))
 	{
@@ -403,7 +417,7 @@ void SOTGMainMenu::Rebuild()
 {
 	// the tabs, the page shown lit
 	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
-	const TPair<FString, EPage> Pages[] = { { TEXT("Play"), EPage::Play }, { TEXT("Practice"), EPage::Practice }, { TEXT("Course builder"), EPage::Build }, { TEXT("How to"), EPage::Guide }, { TEXT("Players"), EPage::Players }, { TEXT("Online"), EPage::Online }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Settings"), EPage::Settings }, { TEXT("Keys"), EPage::Keys }, { TEXT("What's new"), EPage::WhatsNew } };
+	const TPair<FString, EPage> Pages[] = { { TEXT("Play"), EPage::Play }, { TEXT("Practice"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots }, { TEXT("Course builder"), EPage::Build }, { TEXT("How to"), EPage::Guide }, { TEXT("Players"), EPage::Players }, { TEXT("Online"), EPage::Online }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Settings"), EPage::Settings }, { TEXT("Keys"), EPage::Keys }, { TEXT("What's new"), EPage::WhatsNew } };
 	for (const auto& T : Pages)
 	{
 		const EPage P = T.Value;
@@ -435,6 +449,7 @@ void SOTGMainMenu::Rebuild()
 		if (OptionsScroll) OptionsScroll->SetScrollOffset(OptionsAt);
 	}
 	else if (Page == EPage::Practice) Body->SetContent(PracticePage());
+	else if (Page == EPage::Shots) Body->SetContent(ShotsPage());
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
 	else if (Page == EPage::Keys) Body->SetContent(KeysPage());
@@ -527,7 +542,7 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 {
 	if (Name == TEXT("biomes") || Name == TEXT("forests")) { OpenStudio(Name == TEXT("forests")); return; }
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
-	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : EPage::Play;
+	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();
 }

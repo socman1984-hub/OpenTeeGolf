@@ -63,7 +63,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -381,6 +381,13 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	UE_LOG(LogOTGRound, Display, TEXT("Round on %s: %d holes, %d trunks and buildings to hit; %s, %d side(s), %s tees, %s pins"), *Data->CourseName, Data->Holes.Num(), int32(Collider.Count()),
 		*Turns.Game->F.Name, Turns.Game->Sides.Num(), *TeeName, *PinName);
 	StartHole(First);
+	// (a saved shot to watch, from the menu's Saved shots: this round plays only that)
+	if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && !CS->PendingReplay.IsEmpty())
+	{
+		const FString Path = CS->PendingReplay;
+		CS->PendingReplay.Empty();
+		Replay.BeginWatch(Path);
+	}
 }
 
 void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
@@ -601,6 +608,7 @@ void AOTGRound::PlaceCourseMarks()
 
 void AOTGRound::StartHole(int32 Index)
 {
+	Replay.Stop();
 	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
 	HoleIndex = Index;
 	const FOTGHole& H = Hole();
@@ -618,6 +626,7 @@ void AOTGRound::StartHole(int32 Index)
 	ClearTracer();
 	HudView.ShowScorecard(false);
 	if (Hud) Hud->SetShotData(FString(), FString());
+	if (Hud && !Replay.bWatch) Hud->HideReplayBar();
 	// the flag, and a marker on the tee
 	const otg::V3 P = Pin();
 	PinMesh->SetWorldLocation(World(P) + FVector(0, 0, bMini ? FlagTopCm / 2 : 115));
@@ -811,12 +820,13 @@ void AOTGRound::Tick(float Dt)
 	if (bPaused) {} // (everything waits)
 	else if (Phase == EPhase::Flying)
 	{
-		AnimT += Dt;
+		AnimT += Replay.Dt(Dt);   // (a replay: at the speed picked)
 		const std::vector<otg::PathPoint>& Pts = Res.points;
 		int32 N = 0;
 		while (N < int32(Pts.size()) && Pts[N].t <= AnimT) N++;
 		otg::V3 P = Res.rest;
-		if (N < int32(Pts.size()) && N > 0)
+		if (N == 0 && !Pts.empty()) P = otg::V3{ Pts[0].x, Pts[0].y, Pts[0].z };   // (not off yet: where it starts)
+		else if (N < int32(Pts.size()) && N > 0)
 		{
 			const otg::PathPoint& A = Pts[N - 1];
 			const otg::PathPoint& B = Pts[N];
@@ -834,7 +844,7 @@ void AOTGRound::Tick(float Dt)
 		PlaceBall(P);
 		// (auto-putt: the circle green the moment the ball rolls inside it, white again if it rolls out -
 		// on the ground only, not a ball flying over it)
-		if (AutoPutting() && PuttCircle && PuttCircle->IsVisible())
+		if (AutoPutting() && !Replay.bOn && PuttCircle && PuttCircle->IsVisible())
 		{
 			const bool bIn = Dist(P, Pin()) <= AutoPuttRadiusM() && P.y - OnGround(P.x, P.z).y < 0.1;
 			if (bIn != bPuttCircleIn) { bPuttCircleIn = bIn; SetPuttCircleIn(bIn); }
@@ -848,7 +858,7 @@ void AOTGRound::Tick(float Dt)
 		// the camera: behind the ball as it sets off, then following it
 		const FVector B = BallMesh->GetComponentLocation();
 		const FVector Flat(B.X - Camera.ShotFrom.X, B.Y - Camera.ShotFrom.Y, 0);
-		const bool bPutt = LastShot.VLA < 6 && Undo && Undo->Lie == otg::Surface::Green;
+		const bool bPutt = Replay.bOn ? Replay.Playing.bPutt : LastShot.VLA < 6 && Undo && Undo->Lie == otg::Surface::Green;
 		if (bMini)
 		{
 			// (the putt-putt: up behind the ball, looking down the hole, following it round)
@@ -935,7 +945,12 @@ void AOTGRound::Tick(float Dt)
 			bFlightLookDue = true;
 		}
 		// (online: another computer's shot - where it finished comes from there)
-		if (N >= int32(Pts.size()) && !Online.HoldFinish()) FinishShot();
+		if (N >= int32(Pts.size()))
+		{
+			// (a replay: back to what was going on; else where it finished counts)
+			if (Replay.bOn) Replay.Finished();
+			else if (!Online.HoldFinish()) FinishShot();
+		}
 	}
 	else if (Phase == EPhase::Resting)
 	{
@@ -972,6 +987,7 @@ void AOTGRound::Tick(float Dt)
 		}
 		else if (!bScorecardAuto && PhaseTimer <= 0) NextHole();
 	}
+	Replay.Tick(Dt);   // (watching a saved shot: it starts once the course is shown)
 	if (Camera.OverviewLeft > 0 && !bHeld)
 	{
 		Camera.OverviewLeft -= Dt;

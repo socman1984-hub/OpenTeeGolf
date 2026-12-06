@@ -20,6 +20,7 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | `FOTGRoundSlopeGrid` | `OTGRoundSlopeGrid.cpp` | The slope grid on the green (G). |
 | `FOTGRoundRangeMode` | `OTGRoundRange.cpp` | The driving range. |
 | `FOTGRoundNet` | `OTGRoundNet.cpp` | An online game's other players: their shots flown here (taking turns: on the round's own ball; everyone at once: their own balls and tracers), where they finished, the hole gate, the host's weather. |
+| `FOTGRoundReplay` | `OTGRoundReplay.cpp` | The last shot watched again (V) at full, half or quarter speed, saved (K), and a saved shot watched from the menu's Saved shots. |
 
 The round's own code is spread by purpose: `OTGRound.cpp` (setup, the hole, every frame),
 `OTGRoundShot.cpp` (shots), `OTGRoundInput.cpp` (the keys), `OTGRoundCommands.cpp` (the `OTG.Round.*`
@@ -32,5 +33,6 @@ console commands), and the designer hooks in `OTGRoundExtras.cpp`. The tracer is
 |---|---|
 | `OTGPlayers.h` | Players' profiles, the round's setup, and `FOTGGame` (formats and scoring). |
 | `OTGWeather.h` | `FOTGWeather`: presets, custom weather and live weather (Open-Meteo); the physics plays in it. |
+| `OTGShotRecord.h` | `FOTGShotRecord`: a shot kept to watch again - its path thinned to the points the ball needs (within 1.5 cm), delta-coded and zlib-packed, about 1 KB a drive - and the Saved/Shots files. |
 | `OTGRange.h` | The driving range's level and props. |
 | `OTGMiniGolf.h` and `OTGMiniGolf*.cpp` | The putt-putt: nine holes it makes itself (the layout in `OTGMiniGolfLayout.h`). |

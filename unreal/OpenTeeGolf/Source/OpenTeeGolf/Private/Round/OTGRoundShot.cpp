@@ -68,6 +68,13 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		HudView.Toast(TEXT("Paused: the shot wasn't played"));
 		return;
 	}
+	// (watching a saved shot: nothing's played; a replay of the last shot: put away for this one)
+	if (Replay.bWatch)
+	{
+		HudView.Toast(TEXT("Watching a saved shot: the menu to play"), 2.f);
+		return;
+	}
+	Replay.Stop();
 	// (online, taking turns: someone else's turn - their shot comes from their computer)
 	if (!Online.MayHit())
 	{
@@ -167,6 +174,7 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	AimMesh->SetVisibility(false);
 	TellLaunchMonitor(false);
 	HudView.ShowShotData(false);
+	if (Hud) Hud->HideReplayBar();
 	if (Lie != otg::Surface::Tee && FxSpeed < 1)
 		HudView.Toast(FString::Printf(TEXT("From the %s: -%d%% ball speed, -%d%% spin"), *SurfaceDisplay(Lie).ToLower(), FMath::RoundToInt((1 - FxSpeed) * 100), FMath::RoundToInt((1 - FxSpin) * 100)), 3.f);
 	HudView.UpdateHudInfo();
@@ -240,6 +248,7 @@ void AOTGRound::FinishShot()
 
 void AOTGRound::FinishShotHere()
 {
+	Replay.Record();   // (kept to watch again: V, and to save)
 	const otg::Surface Surface = Course.SurfaceAt(Res.rest.x, Res.rest.z);
 	// (into the water: a splash and rings where it went in)
 	if (Res.result == "water" || Surface == otg::Surface::Water) WaterFx.AddRipple(World(Res.rest));

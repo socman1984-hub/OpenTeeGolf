@@ -16,6 +16,8 @@
 //  - FOTGRoundSlopeGrid: the slope grid on the green (OTGRoundSlopeGrid.cpp)
 //  - FOTGRoundRangeMode: the driving range (OTGRoundRange.cpp)
 //  - FOTGRoundNet: an online game's other players (OTGRoundNet.cpp; UOTGNetSubsystem)
+//  - FOTGRoundReplay: the last shot watched again, saved, and a saved shot watched from the menu
+//    (OTGRoundReplay.cpp; OTGShotRecord.h)
 // The tracer is a plugin of its own (Plugins/OTGShotTracer). They're plain structs; the objects they
 // hold are kept from the garbage collector by the round (AOTGRound::AddReferencedObjects).
 
@@ -25,6 +27,7 @@
 #include "Round/OTGPlayers.h"
 #include "Round/OTGWeather.h"
 #include "Round/OTGRange.h"
+#include "Round/OTGShotRecord.h"
 
 class AOTGRound;
 class FReferenceCollector;
@@ -369,4 +372,49 @@ private:
 	// (testing, -netbot: a test shot whenever it's this computer's player's to hit)
 	bool bBot = false;
 	double BotIn = 2;
+};
+
+// The last shot watched again (V, or the replay bar's buttons): the ball flown along its path once
+// more, the tracer and the flight camera as the first time, at full speed, half or a quarter - and
+// then saved if the player wants it (OTGShotRecord.h: a kilobyte or so). Nothing of the round changes:
+// whatever was going on (waiting to hit, the hole just finished) waits, then goes on as it was.
+// Watching a saved shot from the main menu is the same, in a round of its own that plays nothing
+// else: on its course, hole, tees and pin, in its weather (UOTGCourseSubsystem::PendingReplay).
+struct FOTGRoundReplay
+{
+	AOTGRound* Round = nullptr;
+
+	TOptional<FOTGShotRecord> Last;     // (the last shot played here, as it would be saved)
+	FString SavedPath;                  // (Last saved already: where)
+	bool bOn = false;                   // (playing now)
+	bool bWatch = false;                // (a saved shot watched from the menu: the round plays nothing else)
+	FOTGShotRecord Playing;             // (what's playing)
+	double Speed = 1.0;                 // (1, 0.5, 0.25)
+
+	void Record();                      // (a shot just finished: kept as Last)
+	bool CanReplay(FString* Why = nullptr) const;
+	void Start(const FOTGShotRecord& R);
+	void StartLast();                   // (V)
+	void Stop();                        // (put away at once: a new shot coming)
+	void Finished();                    // (the ball's stopped: the bar)
+	void SaveLast();
+	void ShowBar();
+	double Dt(double Dt) const { return bOn ? Dt * Speed : Dt; }
+
+	// watching a saved shot from the menu: set up as the round starts, and played once it's shown
+	bool BeginWatch(const FString& Path);
+	void Tick(float Dt);
+	double WatchIn = -1;
+
+private:
+	// (what was going on, put aside while it plays)
+	otg::ShotResult KeptRes;
+	bool bKeptHasRes = false, bKeptCarry = false, bKeptScorecard = false;
+	uint8 KeptPhase = 0;
+	double KeptTimer = 0, KeptAnimT = 0;
+	bool bKeptAim = false;
+	FOTGShot KeptShot;
+	otg::V3 KeptBall;
+	double KeptHeading = 0;
+	uint8 KeptLie = 0;
 };

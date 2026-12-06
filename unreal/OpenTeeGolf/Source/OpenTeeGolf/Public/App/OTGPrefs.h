@@ -95,4 +95,28 @@ namespace otg::prefs
 		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("Cartoon"), b, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+
+	// Where a part of the round's HUD shows (SOTGHud::HudParts: the hole, the wind, the minimap, who's
+	// winning, the keys): "tl" "tc" "tr" "bl" "bc" "br" (top or bottom, left, middle or right) or
+	// "off"; never set: the part's own place ([OpenTeeGolf.Hud])
+	inline FString HudPlace(const FString& Part, const FString& Default)
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf.Hud"), *Part, S, GGameUserSettingsIni);
+		static const TCHAR* Ok[] = { TEXT("tl"), TEXT("tc"), TEXT("tr"), TEXT("bl"), TEXT("bc"), TEXT("br"), TEXT("off") };
+		for (const TCHAR* O : Ok) if (S == O) return S;
+		return Default;
+	}
+	inline void SetHudPlace(const FString& Part, const FString& Place)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.Hud"), *Part, *Place, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void ResetHudPlaces()
+	{
+		if (!GConfig) return;
+		GConfig->EmptySection(TEXT("OpenTeeGolf.Hud"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 }

@@ -50,7 +50,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 void AOTGRound::AimBy(double Degrees)
 {
-	if (Phase != EPhase::Ready) return;
+	if (Phase != EPhase::Ready || Replay.bWatch) return;
 	Heading += FMath::DegreesToRadians(Degrees);
 	ShowAim();
 	Camera.AddressView(false);
@@ -78,6 +78,8 @@ void AOTGRound::TestShot()
 	// A strike as a launch monitor would send it: the club's typical one, or for a wedge (or a putt)
 	// one sized to the distance, a little off line (only on the player's turn: it's made for their
 	// club and distance)
+	if (Replay.bWatch) return;
+	Replay.Stop();   // (a replay playing: put away for the shot)
 	if (bRange && Phase == EPhase::Resting && !bPaused) RangeMode.NewBall();   // (the range: a new ball, and hit it)
 	if (Phase != EPhase::Ready || bPaused || !Online.MayHit())
 	{
@@ -111,6 +113,14 @@ void AOTGRound::TestShot()
 
 void AOTGRound::Continue()
 {
+	// (a replay's bar up: watching a saved shot, again; after the last shot's replay, closed)
+	if (!Replay.bOn && Hud && Hud->IsReplayBarShown())
+	{
+		if (Replay.bWatch) { Replay.StartLast(); return; }
+		Hud->HideReplayBar();
+		if (Phase == EPhase::Ready) return;
+	}
+	if (Replay.bWatch && !Replay.bOn && Phase == EPhase::Ready) { Replay.StartLast(); return; }
 	if (Phase == EPhase::Flying) AnimT = 1e9;
 	else if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
 	else if (Penalty.bOn && Phase == EPhase::Resting) PickPenalty(Penalty.Picked);   // (the lit choice)
@@ -234,7 +244,7 @@ void AOTGRound::CastTest()
 // Aim at a spot (course metres): the minimap, or a click on the ground
 void AOTGRound::AimAt(double X, double Z)
 {
-	if (Phase != EPhase::Ready || bPaused) return;
+	if (Phase != EPhase::Ready || bPaused || Replay.bWatch) return;
 	const double D = FMath::Sqrt((X - Ball.x) * (X - Ball.x) + (Z - Ball.z) * (Z - Ball.z));
 	if (D < 1) return;
 	Heading = HeadingTo(Ball, X, Z);
@@ -330,7 +340,7 @@ void AOTGRound::ToggleScorecard()
 // the last shot was played (stroke and distance). Not online yet: the others' games would need telling
 void AOTGRound::DropUnplayable()
 {
-	if (bRange || bMini || Phase != EPhase::Ready) return;
+	if (bRange || bMini || Phase != EPhase::Ready || Replay.bWatch) return;
 	if (Online.bOn) { HudView.Toast(TEXT("No drops in an online game yet"), 2.f); return; }
 	if (Lie == otg::Surface::Green) { HudView.Toast(TEXT("On the green: putt it"), 2.f); return; }
 	const otg::V3 P = Pin();

@@ -72,4 +72,7 @@ public:
 	bool bHasPendingSetup = false;
 	// (a tip shown once as the next round starts: the menu's How to sets it, starting a round from a lesson)
 	FString RoundTip;
+	// (a saved shot to watch - its file: the menu's Saved shots sets it, and the round that starts plays
+	// only that - FOTGRoundReplay::BeginWatch)
+	FString PendingReplay;
 };

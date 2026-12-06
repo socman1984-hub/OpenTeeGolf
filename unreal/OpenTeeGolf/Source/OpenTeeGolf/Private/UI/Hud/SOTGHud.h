@@ -1,7 +1,8 @@
-// The round's HUD, in Slate (no assets): the hole and the lie at the top left, the club, the shot
-// data along the bottom, the launch monitor's status at the bottom right, who's winning at the top
-// right (players together), banners and toasts in the middle, the keys, the scorecard, and the
-// pause menu (with the launch monitor's settings).
+// The round's HUD, in Slate (no assets): the hole and the lie at the top left, the wind and weather
+// at the top middle, who's winning (players together) and the minimap at the top right - each where
+// the player puts it (HudParts: Settings, or the shot data settings in the round) - the shot data's
+// tiles, the launch monitor's status at the bottom right, banners and toasts in the middle, the keys,
+// the scorecard, the replay's bar, and the pause menu (with the launch monitor's settings).
 
 #pragma once
 
@@ -67,6 +68,27 @@ public:
 	static const TArray<FShotItem>& ShotItems();
 	static const TArray<FString>& ShotPlaces();   // bottom top left right bottomleft bottomright
 	void SetShotValues(const TMap<FString, FString>& Values);
+	static FString ShotPlace();                     // (the tiles' place as saved: one of ShotPlaces, or "off")
+	static void SetShotPlace(const FString& Place);
+	static FString ShotPlaceLabel(const FString& Place);
+
+	// The HUD's parts the player places (otg::prefs::HudPlace): each in a corner, the top or bottom
+	// middle, or hidden. Parts in one place stack in this order
+	struct FHudPart { const TCHAR* Id; const TCHAR* Label; const TCHAR* Default; bool bOnOff; };
+	static const TArray<FHudPart>& HudParts();
+	static const TArray<FString>& HudPlaces();      // tl tc tr bl bc br off
+	static FString HudPlaceLabel(const FString& Place);
+	void LayoutHud();                               // (the parts put again where the settings have them)
+	void ReloadLayout();                            // (the settings read again - changed elsewhere - and laid out)
+
+	// A replay playing: a REPLAY tag at the top (Info under it); and once it's over, its bar - buttons
+	// along the bottom (empty: hidden)
+	void SetReplayTag(bool bShow, const FString& Info);
+	struct FReplayButton { FString Label; TFunction<void()> OnClick; bool bOn = false; };
+	void ShowReplayBar(const FString& Title, const FString& Small, const TArray<FReplayButton>& Buttons);
+	void HideReplayBar();
+	bool IsReplayBarShown() const;
+	void SetKeysLine(const FString& Line);
 	void ShowShotSettings(bool bShow);
 	bool IsShotSettingsShown() const;
 	void SetStatus(const FString& Text, bool bReady);
@@ -122,6 +144,15 @@ private:
 	TSharedPtr<SBox> LieRow, PinTag, BallTag, BallRing;
 	// the shot data's tiles and their settings
 	TSharedPtr<SBox> TileSlot, ShotSettingsSlot, SideSlot;
+	// (the places: a stack each - tl tc tr bl bc br - with the tiles' own slot at its end; and the parts)
+	TSharedPtr<SVerticalBox> Stacks[6];
+	TSharedPtr<SBox> StackTiles[6];
+	TSharedPtr<SWidget> HoleBox;
+	TSharedPtr<SBorder> ReplayTag;
+	TSharedPtr<STextBlock> ReplayInfo;
+	TSharedPtr<SBox> ReplaySlot;
+	TSharedRef<SWidget> PartWidget(const FString& Id) const;
+	TSharedRef<SWidget> LayoutSettings();
 	SOverlay::FOverlaySlot* TilePlace = nullptr;
 	TMap<FString, FString> ShotValues;
 	TSet<FString> ShotShown;

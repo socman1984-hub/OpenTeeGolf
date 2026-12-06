@@ -6,6 +6,7 @@
 #include "UI/Builder/SOTGCourseBuilder.h"
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "App/OTGPrefs.h"
+#include "UI/Hud/SOTGHud.h"
 #include "Widgets/Input/SSlider.h"
 
 #include "Engine/Engine.h"
@@ -256,6 +257,33 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		];
 		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("How distances, heights, speeds and the temperature read everywhere in the game. It changes at once."), 12, Soft)];
 		Row2(TEXT("Units"), W);
+	}
+	// where each part of the round's screen shows (SOTGHud::HudParts; the shot data's own place too) -
+	// the same choices as the round's shot data settings (I), there seen at once
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		auto Row = [&](const FString& Label, const TSharedRef<SWidget>& Pick) {
+			W->AddSlot().AutoHeight().Padding(0, 2)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(300)[Text(Label, 14, Ink)]]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).MinDesiredWidth(180)[Pick]]
+			];
+		};
+		for (const SOTGHud::FHudPart& P : SOTGHud::HudParts())
+		{
+			const FString Id = P.Id;
+			const bool bOnOff = P.bOnOff;
+			const TArray<FString> Places = bOnOff ? TArray<FString>{ FString(P.Default), FString(TEXT("off")) } : SOTGHud::HudPlaces();
+			Row(P.Label, otg::ui::Dropdown(Places, otg::prefs::HudPlace(Id, P.Default),
+				[bOnOff](const FString& Pl) { return bOnOff ? FString(Pl == TEXT("off") ? TEXT("Hidden") : TEXT("Shown")) : SOTGHud::HudPlaceLabel(Pl); },
+				[this, Id](const FString& Pl) { otg::prefs::SetHudPlace(Id, Pl); Rebuild(); }, 14));
+		}
+		Row(TEXT("The shot data (ball speed, carry...)"), otg::ui::Dropdown(SOTGHud::ShotPlaces(), SOTGHud::ShotPlace(), [](const FString& Pl) { return SOTGHud::ShotPlaceLabel(Pl); },
+			[this](const FString& Pl) { SOTGHud::SetShotPlace(Pl); Rebuild(); }, 14));
+		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Button(TEXT("Put them all back"), [this]() { otg::prefs::ResetHudPlaces(); SOTGHud::SetShotPlace(TEXT("bottom")); Rebuild(); }, 13)];
+		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("Where each part shows while you play. Parts put in the same place stack. In a round, I (shot data) changes them too, and you see it at once."), 12, Soft)];
+		Row2(TEXT("Screen layout"), W);
 	}
 	// playing: the scorecard after each hole, or straight on
 	{

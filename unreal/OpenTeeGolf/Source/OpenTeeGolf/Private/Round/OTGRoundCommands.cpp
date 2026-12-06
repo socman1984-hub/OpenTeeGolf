@@ -80,6 +80,11 @@ namespace
 			const int32 O = bPin ? 1 : 3;
 			R->FreeLookAt(bPin ? R->PinWorld() + FVector(0, 0, 200) : FVector(Arg(0, 0), Arg(1, 0), Arg(2, 0)), Arg(O, 800), Arg(O + 1, 300), Arg(O + 2, 30));
 		}));
+	FAutoConsoleCommandWithWorldAndArgs HudPlaceCmd(TEXT("OTG.Hud.Place"), TEXT("OTG.Hud.Place <hole|wind|standings|map|keys|shots> <tl|tc|tr|bl|bc|br|off; shots: bottom|top|left|right|bottomleft|bottomright|off>: where a part of the HUD shows (saved, as the settings); OTG.Hud.Place reset"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->PlaceHudPart(A.Num() ? A[0] : FString(), A.Num() > 1 ? A[1] : FString()); }));
+	FAutoConsoleCommandWithWorldAndArgs ReplayCmd(TEXT("OTG.Round.Replay"), TEXT("Replay the last shot (the V key); OTG.Round.Replay 0.5: at half speed"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) { if (A.Num()) R->SetReplaySpeed(FCString::Atod(*A[0])); R->ReplayLast(); } }));
+	FAutoConsoleCommandWithWorldAndArgs SaveShotCmd(TEXT("OTG.Round.SaveShot"), TEXT("Save the last shot (the K key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->SaveLastShot(); }));
 	FAutoConsoleCommandWithWorldAndArgs PerfCmd(TEXT("OTG.Round.Perf"), TEXT("Frame rate and timings (the P key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->TogglePerf(); }));
 
 	FAutoConsoleCommandWithWorldAndArgs TreesSetCmd(TEXT("OTG.Trees.Set"), TEXT("OTG.Trees.Set <species|all|rocks> model|size|density|on <value>"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {

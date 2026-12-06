@@ -19,6 +19,7 @@
 #include "UI/Menus/SOTGMainMenu.h"
 #include "UnrealClient.h"
 #include "App/OTGKeys.h"
+#include "Round/OTGShotRecord.h"
 #include "ContentStreaming.h"
 #include "Containers/Ticker.h"
 #include "PipelineStateCache.h"
@@ -53,6 +54,14 @@ namespace
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num()) M->ShowPage(A[0]); }));
 	FAutoConsoleCommand MenuEditCmd(TEXT("OTG.Menu.Edit"), TEXT("OTG.Menu.Edit <course id>: the course editor"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num()) M->EditCourse(A[0]); }));
+	FAutoConsoleCommand MenuWatchCmd(TEXT("OTG.Menu.WatchShot"), TEXT("OTG.Menu.WatchShot [file]: a saved shot watched on its course (no file: the newest)"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) {
+			TSharedPtr<SOTGMainMenu> M = TheMenu.Pin();
+			if (!M) return;
+			if (A.Num()) { M->WatchShot(A[0]); return; }
+			const TArray<otg::shots::FSaved> L = otg::shots::List();
+			if (L.Num()) M->WatchShot(L[0].Path);
+		}));
 	FAutoConsoleCommand ShotCmd(TEXT("OTG.Shot"), TEXT("OTG.Shot <name>: a screenshot, HUD and all, in Saved/Screenshots/<name>.png"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args) {
 			const FString Name = Args.Num() ? Args[0] : TEXT("otg");
@@ -207,6 +216,8 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("continue"), [](AOTGRound* R) { R->Continue(); });
 	Action(TEXT("scorecard"), [](AOTGRound* R) { R->ToggleScorecard(); });
 	Action(TEXT("mulligan"), [](AOTGRound* R) { R->Mulligan(); });
+	Action(TEXT("replay"), [](AOTGRound* R) { R->ReplayLast(); });
+	Action(TEXT("save_shot"), [](AOTGRound* R) { R->SaveLastShot(); });
 	Action(TEXT("unplayable"), [](AOTGRound* R) { R->DropUnplayable(); });
 	Action(TEXT("menu"), [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); });
 	Action(TEXT("shot_panel"), [](AOTGRound* R) { R->ToggleShotPanel(); });

@@ -130,6 +130,13 @@ public:
 	// with it, the ball easing onto the new path (main.js onShotUpdate)
 	void OnShotUpdate(const FOTGShot& Shot);
 
+	// ---- replays (FOTGRoundReplay): the last shot again (V), saved (K)
+	void ReplayLast() { Replay.StartLast(); }
+	void SaveLastShot() { Replay.SaveLast(); }
+	void PlaceHudPart(const FString& Part, const FString& Place);   // (OTG.Hud.Place: the settings' choice, from the console)
+	void SetReplaySpeed(double S) { Replay.Speed = FMath::Clamp(S, 0.1, 1.0); }
+	bool IsWatching() const { return Replay.bWatch; }
+
 	// ---- the driving range
 	bool IsRange() const { return bRange; }
 	void NewBall() { RangeMode.NewBall(); }   // (the range: a new ball on the mat now)
@@ -153,6 +160,7 @@ private:
 	friend struct FOTGRoundSlopeGrid;
 	friend struct FOTGRoundRangeMode;
 	friend struct FOTGRoundNet;
+	friend struct FOTGRoundReplay;
 	FOTGRoundTurns Turns;
 	FOTGRoundCamera Camera;
 	FOTGRoundHud HudView;
@@ -164,6 +172,7 @@ private:
 	FOTGRoundSlopeGrid SlopeGrid;
 	FOTGRoundRangeMode RangeMode;
 	FOTGRoundNet Online;
+	FOTGRoundReplay Replay;
 
 	// the golf
 	void StartHole(int32 Index);

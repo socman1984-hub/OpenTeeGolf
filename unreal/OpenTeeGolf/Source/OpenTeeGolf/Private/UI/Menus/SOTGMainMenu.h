@@ -5,13 +5,14 @@
 //    holes, the weather, who's playing and the game), Practice (driving range, putt-putt), Course builder (find a real course on the map and build it:
 //    SOTGCourseBuilder), Players (the profiles: name, colour, handicap, hand, tees), Launch monitor
 //    (SOTGLaunchMonitorPanel.h), Online (host a game or join one, and its lobby: UOTGNetSubsystem),
-//    Settings and What's new (each version's changes); and a button to join the Discord
+//    Saved shots (shots saved in rounds, watched again), Settings and What's new (each version's
+//    changes); and a button to join the Discord
 //
 // The pages are in files of their own: SOTGMainMenu.cpp (the frame, the tabs, the update bar),
 // SOTGMainMenuPlay.cpp (the courses and the round's setup), SOTGMainMenuPractice.cpp (Practice and
 // Players), SOTGMainMenuInfo.cpp (Settings and What's new), SOTGMainMenuOnline.cpp (Online, and the
 // window that asks what to do with a different version of the host's course), SOTGMainMenuGuide.cpp
-// (How to: making a course and changing it, step by step); their shared look:
+// (How to: making a course and changing it, step by step), SOTGMainMenuShots.cpp (Saved shots); their shared look:
 // SOTGMenuStyle.h.
 
 #pragma once
@@ -37,7 +38,7 @@ public:
 	void Construct(const FArguments& Args);
 	void Start();      // the round as set up
 	virtual bool SupportsKeyboardFocus() const override { return true; }
-	void ShowPage(const FString& Name);   // play, practice, build, howto, players, lm, settings, news
+	void ShowPage(const FString& Name);   // play, practice, shots, build, howto, players, lm, settings, news
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 	// The Practice tab's entries (Driving range, Putt-putt): each shows "Coming soon" until it's given
@@ -46,7 +47,7 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots };
 	void Rebuild();
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)
 	TSharedRef<SWidget> WhatsNewPage();
@@ -60,6 +61,11 @@ private:
 	FString GuideCourse;        // (the course a step's button opens in the editor or plays)
 	float GuideWrap = 0;        // (the steps' words' width, as last laid out)
 	TSharedRef<SWidget> PracticePage();
+	// Saved shots (SOTGMainMenuShots.cpp): the shots saved in rounds (OTGShotRecord.h), each drawn from
+	// above and the side with its numbers, renamed, deleted, or watched on its course
+	TSharedRef<SWidget> ShotsPage();
+	int32 ShotPick = 0;
+	bool bConfirmShotDelete = false;
 	TArray<FPracticeMode> PracticeModes;
 	// the Play page's course list: what's typed in the search, the order, and the rows shown
 	enum class ESort : uint8 { Name, Recent, Added };
@@ -115,6 +121,7 @@ private:
 public:
 	void EditCourse(const FString& Id) { OpenEditor(Id); }
 	void OpenGuide(int32 Lesson, int32 Step);   // (How to, on that lesson's step)
+	void WatchShot(const FString& Path);        // (a saved shot, on its course: Saved shots)
 private:
 	EPage Page = EPage::Play;
 	EPage EditBack = EPage::Play;   // (the page the editor was opened from, and goes back to)

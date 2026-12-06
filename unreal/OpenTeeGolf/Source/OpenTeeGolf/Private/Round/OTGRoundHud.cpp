@@ -194,6 +194,17 @@ void FOTGRoundHud::UpdateHudInfo()
 		const bool bLie = !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting);
 		Round->Hud->SetLie(bLie ? SurfaceDisplay(Round->Lie) : FString(), LieColour(Round->Lie));
 	}
+	// (watching a saved shot: what it was)
+	if (Round->Replay.bWatch)
+	{
+		const FOTGShotRecord& P = Round->Replay.Playing;
+		UpdateWindBox();
+		Round->Hud->SetLie(FString(), FLinearColor::White);
+		Round->Hud->SetInfo(FString::Printf(TEXT("Hole %d  ·  Par %d"), P.Hole, P.Par),
+			FString::Printf(TEXT("%sStroke %d from the %s  ·  %s"), P.Player.IsEmpty() ? TEXT("") : *(P.Player + TEXT("  ·  ")), P.Stroke, *P.Lie.ToLower(), *P.WhenText(false)),
+			P.Title.IsEmpty() ? P.Club : P.Club + TEXT("  ·  ") + P.Title);
+		return;
+	}
 	const FClub& C = Clubs[ClubIndex(Round->Club)];
 	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aim %s"), C.Name, *Round->Len(Round->AimDist));
 	UpdateWindBox();
@@ -230,9 +241,11 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 	const FString L1 = FString::Printf(TEXT("%s  ·  %.1f%s up  ·  %s  ·  %s rpm  ·  axis %s"), *otg::units::Speed(S.SpeedMph, 1), S.VLA, DEG, *Side(S.HLA),
 		*FText::AsNumber(FMath::RoundToInt(S.TotalSpin)).ToString(), *Side(S.SpinAxis));
 	FString L2;
+	// (a putt: played from the green - a replay's, as it was)
+	const bool bPuttShot = Round->Replay.bOn || Round->Replay.bWatch ? Round->Replay.Playing.bPutt : Round->Undo && Round->Undo->Lie == otg::Surface::Green;
 	if (Round->bHasRes && (Round->bCarryShown || bWithResult))
 	{
-		const bool bPutt = Round->Undo && Round->Undo->Lie == otg::Surface::Green;
+		const bool bPutt = bPuttShot;
 		L2 = bPutt ? FString::Printf(TEXT("Rolled %s"), *Round->Putt(Round->Res.total)) : FString::Printf(TEXT("Carry %s"), *Round->Len(Round->Res.carry));
 		if (bWithResult && !bPutt)
 		{
@@ -272,7 +285,7 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 	V.Add(TEXT("loft"), Cl.bValid ? Num(Cl.Loft, 1, DEG) : FString());
 	if (Round->bHasRes && (Round->bCarryShown || bWithResult))
 	{
-		const bool bPutt = Round->Undo && Round->Undo->Lie == otg::Surface::Green;
+		const bool bPutt = bPuttShot;
 		if (bPutt) V.Add(TEXT("total"), Round->Putt(Round->Res.total));
 		else
 		{

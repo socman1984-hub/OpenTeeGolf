@@ -31,13 +31,8 @@ using namespace otg::ui;
 
 void SOTGHud::Construct(const FArguments&)
 {
-	ChildSlot
-	[
-		SNew(SOverlay)
-		// the hole, the lie, the club
-		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24)
-		[
-			Box(SNew(SVerticalBox)
+	// the parts the player places (LayoutHud): the hole, the lie, the club...
+	HoleBox = Box(SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 2)[SAssignNew(CourseText, STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold).Visibility(EVisibility::Collapsed)]
 				+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Info1, STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink)]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)[SAssignNew(Info2, STextBlock).Font(Font(15)).ColorAndOpacity(Soft)]
@@ -57,8 +52,49 @@ void SOTGHud::Construct(const FArguments&)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[SAssignNew(ClubText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Gold)]
 				// (players together: who's playing, whoever is up ringed - SetPlayers)
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList, SVerticalBox).Visibility(EVisibility::Collapsed)])
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList, SVerticalBox).Visibility(EVisibility::Collapsed)]);
+	// ...the wind and the weather, who's winning (players together), the minimap
+	SAssignNew(WindBox, SOTGWind);
+	SAssignNew(StandBox, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Panel).Padding(FMargin(14, 8)).Visibility(EVisibility::Collapsed)
+	[
+		SAssignNew(StandList, SVerticalBox)
+	];
+	SAssignNew(MapBox, SBox).WidthOverride(250).HeightOverride(360)[SAssignNew(Map, SOTGMinimap)];
+	// (the shot data's tiles put on the right: a column under what's there, never behind it - a second
+	// column beside the first when they run out of room above the keys)
+	SAssignNew(SideSlot, SBox).Visibility(EVisibility::Collapsed);
+	for (int32 i = 0; i < 6; i++) SAssignNew(StackTiles[i], SBox).Visibility(EVisibility::Collapsed);
+	// the frame rate and timings (P), at the top in the middle
+	SAssignNew(PerfBox, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Panel).Padding(FMargin(12, 5)).Visibility(EVisibility::Collapsed)
+	[
+		SAssignNew(PerfText, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Mono", 12)).ColorAndOpacity(Ink)
+	];
+	// (a replay playing: a red-dotted REPLAY tag, also at the top in the middle)
+	SAssignNew(ReplayTag, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.02f, 0.03f, 0.02f, 0.8f)).Padding(FMargin(14, 6)).Visibility(EVisibility::Collapsed)
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+			[
+				SNew(SBox).WidthOverride(12).HeightOverride(12)[SNew(SImage).Image_Lambda([]() { static const FSlateRoundedBoxBrush B(FLinearColor(0.9f, 0.12f, 0.1f), 6.f); return &B; })]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(TEXT("REPLAY"), 18, Ink, "Bold")]
 		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 2, 0, 0)[SAssignNew(ReplayInfo, STextBlock).Font(Font(13)).ColorAndOpacity(Soft)]
+	];
+	ChildSlot
+	[
+		SNew(SOverlay)
+		// the places the parts go (LayoutHud): a stack in each corner and the top and bottom middle - the
+		// bottom ones above the keys
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24)[SAssignNew(Stacks[0], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 24, 0, 0)[SAssignNew(Stacks[1], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(24, 24, 24, 40)[SAssignNew(Stacks[2], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[3], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[4], SVerticalBox)]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[5], SVerticalBox)]
 		// the pin's yardage and height, over the flag (placed each frame: SetPinTag)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
 		[
@@ -107,8 +143,8 @@ void SOTGHud::Construct(const FArguments&)
 				+ SOverlay::Slot().Padding(1)[SNew(SImage).Image_Lambda([]() { static const FSlateRoundedBoxBrush B(FLinearColor::Transparent, FLinearColor(1, 1, 1, 0.95f), 2.f); return &B; })]
 			]
 		]
-		// the shot data's tiles (where the player put them: TilePlace)
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64).Expose(TilePlace)
+		// the shot data's tiles down the left side (elsewhere: at the end of their place's stack - BuildTiles)
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(24, 200, 24, 64).Expose(TilePlace)
 		[
 			SAssignNew(TileSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
@@ -116,23 +152,6 @@ void SOTGHud::Construct(const FArguments&)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
 			SAssignNew(ShotSettingsSlot, SBox).Visibility(EVisibility::Collapsed)
-		]
-		// on the right: who's winning (players together), the wind, the minimap
-		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(24)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0, 0, 0, 8)
-			[
-				SAssignNew(StandBox, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Panel).Padding(FMargin(14, 8)).Visibility(EVisibility::Collapsed)
-				[
-					SAssignNew(StandList, SVerticalBox)
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0, 0, 0, 8)[SAssignNew(WindBox, SOTGWind)]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right)[SAssignNew(MapBox, SBox).WidthOverride(250).HeightOverride(360)[SAssignNew(Map, SOTGMinimap)]]
-			// (the shot data's tiles, put on the right: under the minimap, never behind it - a second
-			// column beside the first when they run out of room above the keys)
-			+ SVerticalBox::Slot().FillHeight(1).HAlign(HAlign_Right).Padding(0, 8, 0, 40)[SAssignNew(SideSlot, SBox).Visibility(EVisibility::Collapsed)]
 		]
 		// the weather panel (L)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
@@ -143,14 +162,6 @@ void SOTGHud::Construct(const FArguments&)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(24, 60, 24, 24)
 		[
 			SAssignNew(DesignPanel, SOTGCourseDesigner).Visibility(EVisibility::Collapsed)
-		]
-		// the frame rate and timings (P)
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 24, 0, 0)
-		[
-			SAssignNew(PerfBox, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Panel).Padding(FMargin(12, 5)).Visibility(EVisibility::Collapsed)
-			[
-				SAssignNew(PerfText, STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Mono", 12)).ColorAndOpacity(Ink)
-			]
 		]
 		// the test shot panel (T)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(24, 60, 24, 24)
@@ -209,6 +220,11 @@ void SOTGHud::Construct(const FArguments&)
 		[
 			SAssignNew(ChoiceSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
+		// a replay's bar, once it's played: watch again, slower, save it
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0, 0, 0, 150)
+		[
+			SAssignNew(ReplaySlot, SBox).Visibility(EVisibility::Collapsed)
+		]
 		// the pause menu
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
@@ -216,6 +232,7 @@ void SOTGHud::Construct(const FArguments&)
 		]
 	];
 	LoadShotSettings();
+	LayoutHud();
 }
 
 // ------------------------------------------------------------------ the course, the lie, the pin
@@ -301,11 +318,7 @@ const TArray<FString>& SOTGHud::ShotPlaces()
 namespace
 {
 	const TCHAR* ShotSection = TEXT("OpenTeeGolf.ShotData");
-	FString PlaceLabel(const FString& P)
-	{
-		return P == TEXT("top") ? TEXT("Top") : P == TEXT("left") ? TEXT("Left side") : P == TEXT("right") ? TEXT("Right side")
-			: P == TEXT("bottomleft") ? TEXT("Bottom left") : P == TEXT("bottomright") ? TEXT("Bottom right") : TEXT("Bottom");
-	}
+
 }
 
 // The items in the player's order (any the saved order hasn't - new ones - after, in their own)
@@ -376,14 +389,15 @@ void SOTGHud::SetShotValues(const TMap<FString, FString>& Values)
 void SOTGHud::BuildTiles()
 {
 	if (!TilePlace) return;
-	const bool bSide = ShotWhere == TEXT("left") || ShotWhere == TEXT("right");
-	// where: along the bottom (above the keys) or the top (under the hole's box... beside it), or down a side
 	const FString& W = ShotWhere;
-	TilePlace->SetHorizontalAlignment(W == TEXT("left") || W == TEXT("bottomleft") ? HAlign_Left : W == TEXT("right") || W == TEXT("bottomright") ? HAlign_Right : HAlign_Center);
-	TilePlace->SetVerticalAlignment(W == TEXT("top") ? VAlign_Top : W == TEXT("left") ? VAlign_Center : VAlign_Bottom);
-	TilePlace->SetPadding(W == TEXT("top") ? FMargin(340, 24, 300, 24) : W == TEXT("left") ? FMargin(24, 200, 24, 64)
-		: W == TEXT("right") ? FMargin(24, 24, 24, 64) : FMargin(24, 24, 24, 64));
-	TSharedRef<SWidget> Tiles = SNullWidget::NullWidget;
+	// (emptied everywhere, then made where they go: down the left side, a column on the right, or a row
+	// at the end of a place's stack - the top or bottom middle, a bottom corner)
+	TileSlot->SetContent(SNullWidget::NullWidget);
+	TileSlot->SetVisibility(EVisibility::Collapsed);
+	SideSlot->SetContent(SNullWidget::NullWidget);
+	SideSlot->SetVisibility(EVisibility::Collapsed);
+	for (TSharedPtr<SBox>& T : StackTiles) { T->SetContent(SNullWidget::NullWidget); T->SetVisibility(EVisibility::Collapsed); }
+	if (W == TEXT("off")) return;
 	auto Tile = [](const FString& Label, const FString& Value) {
 		return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.03f, 0.06f, 0.04f, 0.8f)).Padding(FMargin(12, 5))
 		[
@@ -400,28 +414,180 @@ void SOTGHud::BuildTiles()
 			if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { V->AddSlot()[SNew(SBox).MinDesiredWidth(130)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
 		SideSlot->SetContent(V);
 		SideSlot->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
-		TileSlot->SetContent(SNullWidget::NullWidget);
-		TileSlot->SetVisibility(EVisibility::Collapsed);
 		return;
 	}
-	SideSlot->SetContent(SNullWidget::NullWidget);
-	SideSlot->SetVisibility(EVisibility::Collapsed);
-	if (bSide)
+	if (W == TEXT("left"))
 	{
 		TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 		for (const FShotItem* P : OrderedShotItems())
 			if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[SNew(SBox).MinDesiredWidth(130)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
-		Tiles = V;
+		TileSlot->SetContent(V);
+		TileSlot->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+		return;
 	}
-	else
+	TSharedRef<SHorizontalBox> H = SNew(SHorizontalBox);
+	for (const FShotItem* P : OrderedShotItems())
+		if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { H->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).MinDesiredWidth(92)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
+	const int32 At = W == TEXT("top") ? 1 : W == TEXT("bottomleft") ? 3 : W == TEXT("bottomright") ? 5 : 4;
+	StackTiles[At]->SetContent(H);
+	StackTiles[At]->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+}
+
+// ------------------------------------------------------------------ where the parts go
+
+const TArray<SOTGHud::FHudPart>& SOTGHud::HudParts()
+{
+	static const TArray<FHudPart> L = {
+		{ TEXT("hole"), TEXT("The hole, the lie and the club"), TEXT("tl"), false },
+		{ TEXT("wind"), TEXT("The wind and weather"), TEXT("tc"), false },
+		{ TEXT("standings"), TEXT("Who's winning (players together)"), TEXT("tr"), false },
+		{ TEXT("map"), TEXT("The minimap"), TEXT("tr"), false },
+		{ TEXT("keys"), TEXT("The keys along the bottom"), TEXT("bc"), true },
+	};
+	return L;
+}
+
+const TArray<FString>& SOTGHud::HudPlaces()
+{
+	static const TArray<FString> L = { TEXT("tl"), TEXT("tc"), TEXT("tr"), TEXT("bl"), TEXT("bc"), TEXT("br"), TEXT("off") };
+	return L;
+}
+
+FString SOTGHud::HudPlaceLabel(const FString& P)
+{
+	return P == TEXT("tl") ? TEXT("Top left") : P == TEXT("tc") ? TEXT("Top middle") : P == TEXT("tr") ? TEXT("Top right")
+		: P == TEXT("bl") ? TEXT("Bottom left") : P == TEXT("bc") ? TEXT("Bottom middle") : P == TEXT("br") ? TEXT("Bottom right") : TEXT("Hidden");
+}
+
+FString SOTGHud::ShotPlace()
+{
+	FString Where;
+	if (GConfig && GConfig->GetString(ShotSection, TEXT("Where"), Where, GGameUserSettingsIni) && ShotPlaces().Contains(Where)) return Where;
+	return TEXT("bottom");
+}
+
+void SOTGHud::SetShotPlace(const FString& Place)
+{
+	if (!GConfig || !ShotPlaces().Contains(Place)) return;
+	GConfig->SetString(ShotSection, TEXT("Where"), *Place, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+FString SOTGHud::ShotPlaceLabel(const FString& P)
+{
+	return P == TEXT("top") ? TEXT("Top middle") : P == TEXT("left") ? TEXT("Left side") : P == TEXT("right") ? TEXT("Right side")
+		: P == TEXT("bottomleft") ? TEXT("Bottom left") : P == TEXT("bottomright") ? TEXT("Bottom right") : P == TEXT("off") ? TEXT("Hidden") : TEXT("Bottom middle");
+}
+
+TSharedRef<SWidget> SOTGHud::PartWidget(const FString& Id) const
+{
+	if (Id == TEXT("hole")) return HoleBox.ToSharedRef();
+	if (Id == TEXT("wind")) return WindBox.ToSharedRef();
+	if (Id == TEXT("standings")) return StandBox.ToSharedRef();
+	if (Id == TEXT("map")) return MapBox.ToSharedRef();
+	return SNullWidget::NullWidget;
+}
+
+void SOTGHud::LayoutHud()
+{
+	for (TSharedPtr<SVerticalBox>& S : Stacks) S->ClearChildren();
+	auto Index = [](const FString& P) { return P == TEXT("tl") ? 0 : P == TEXT("tc") ? 1 : P == TEXT("tr") ? 2 : P == TEXT("bl") ? 3 : P == TEXT("bc") ? 4 : P == TEXT("br") ? 5 : -1; };
+	const EHorizontalAlignment Align[6] = { HAlign_Left, HAlign_Center, HAlign_Right, HAlign_Left, HAlign_Center, HAlign_Right };
+	// (the top middle: the frame rate first, and a replay's tag)
+	Stacks[1]->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 8)[PerfBox.ToSharedRef()];
+	Stacks[1]->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 8)[ReplayTag.ToSharedRef()];
+	for (const FHudPart& P : HudParts())
 	{
-		TSharedRef<SHorizontalBox> H = SNew(SHorizontalBox);
-		for (const FShotItem* P : OrderedShotItems())
-			if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { H->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).MinDesiredWidth(92)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
-		Tiles = H;
+		const FString Place = otg::prefs::HudPlace(P.Id, P.Default);
+		if (P.bOnOff)
+		{
+			if (FString(P.Id) == TEXT("keys") && Keys) Keys->SetVisibility(Place == TEXT("off") ? EVisibility::Hidden : EVisibility::HitTestInvisible);
+			continue;
+		}
+		const int32 I = Index(Place);
+		// (hidden: kept, out of every stack - the round still sets it)
+		if (I < 0) continue;
+		Stacks[I]->AddSlot().AutoHeight().HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
 	}
-	TileSlot->SetContent(Tiles);
-	TileSlot->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	for (int32 i = 0; i < 6; i++)
+	{
+		// (the right side's column of tiles fills what's left of the top right, down to the keys)
+		if (i == 2) Stacks[i]->AddSlot().FillHeight(1).HAlign(HAlign_Right)[SideSlot.ToSharedRef()];
+		Stacks[i]->AddSlot().AutoHeight().HAlign(Align[i])[StackTiles[i].ToSharedRef()];
+	}
+}
+
+void SOTGHud::ReloadLayout()
+{
+	LoadShotSettings();
+	LayoutHud();
+	BuildTiles();
+	if (IsShotSettingsShown()) BuildShotSettings();
+}
+
+void SOTGHud::SetReplayTag(bool bShow, const FString& Info)
+{
+	ReplayTag->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	ReplayInfo->SetText(FText::FromString(Info));
+	ReplayInfo->SetVisibility(Info.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+}
+
+void SOTGHud::ShowReplayBar(const FString& Title, const FString& Small, const TArray<FReplayButton>& Buttons)
+{
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (const FReplayButton& B : Buttons)
+	{
+		TFunction<void()> Click = B.OnClick;
+		Row->AddSlot().AutoWidth().Padding(4, 0)[Button(B.Label, [Click]() { if (Click) Click(); }, 15, B.bOn)];
+	}
+	ReplaySlot->SetContent(Box(SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 2)[Text(Title, 18, Ink, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 10)[Text(Small, 13, Soft)]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Row],
+		FMargin(20, 12), Solid));
+	ReplaySlot->SetVisibility(EVisibility::Visible);
+}
+
+void SOTGHud::HideReplayBar()
+{
+	ReplaySlot->SetVisibility(EVisibility::Collapsed);
+	ReplaySlot->SetContent(SNullWidget::NullWidget);
+}
+
+bool SOTGHud::IsReplayBarShown() const
+{
+	return ReplaySlot->GetVisibility() == EVisibility::Visible;
+}
+
+void SOTGHud::SetKeysLine(const FString& Line)
+{
+	Keys->SetText(FText::FromString(Line));
+}
+
+// Where each part shows, in the shot data settings: a dropdown each (the main menu's Settings has the same)
+TSharedRef<SWidget> SOTGHud::LayoutSettings()
+{
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	auto Row = [&](const FString& Label, const TSharedRef<SWidget>& Pick) {
+		V->AddSlot().AutoHeight().Padding(0, 2)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(280)[Text(Label, 14, Ink)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).MinDesiredWidth(170)[Pick]]
+		];
+	};
+	for (const FHudPart& P : HudParts())
+	{
+		const FString Id = P.Id;
+		const bool bOnOff = P.bOnOff;
+		const TArray<FString> Places = bOnOff ? TArray<FString>{ FString(P.Default), FString(TEXT("off")) } : HudPlaces();
+		Row(P.Label, otg::ui::Dropdown(Places, otg::prefs::HudPlace(Id, P.Default),
+			[bOnOff](const FString& Pl) { return bOnOff ? FString(Pl == TEXT("off") ? TEXT("Hidden") : TEXT("Shown")) : HudPlaceLabel(Pl); },
+			[this, Id](const FString& Pl) { otg::prefs::SetHudPlace(Id, Pl); LayoutHud(); BuildShotSettings(); }, 13));
+	}
+	Row(TEXT("The shot data"), otg::ui::Dropdown(ShotPlaces(), ShotWhere, [](const FString& Pl) { return ShotPlaceLabel(Pl); },
+		[this](const FString& Pl) { ShotWhere = Pl; SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13));
+	return V;
 }
 
 void SOTGHud::BuildShotSettings()
@@ -452,22 +618,19 @@ void SOTGHud::BuildShotSettings()
 	}
 	Cols->AddSlot().AutoWidth().Padding(0, 0, 24, 0)[C1];
 	Cols->AddSlot().AutoWidth()[C2];
-	TSharedRef<SHorizontalBox> Places = SNew(SHorizontalBox);
-	for (const FString& P : ShotPlaces())
-		Places->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[Button(PlaceLabel(P), [this, P]() { ShotWhere = P; SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13, ShotWhere == P)];
 	ShotSettingsSlot->SetContent(
 		Box(SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1)[Text(TEXT("Shot data"), 22, Ink, "Bold")]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Close (D)"), [this]() { ShowShotSettings(false); }, 13)]]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(FString::Printf(TEXT("Close (%s)"), *otg::keys::Names(TEXT("shot_data"))), [this]() { ShowShotSettings(false); }, 13)]]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 10)[Text(TEXT("The numbers shown after each shot, in this order (Up, Down). Ticked ones show; club numbers need a launch monitor that measures the club."), 13, Soft)]
 			+ SVerticalBox::Slot().AutoHeight()[Cols]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 4)[Text(TEXT("Where on the screen"), 15, Gold, "Bold")]
-			+ SVerticalBox::Slot().AutoHeight()[Places]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 4)[Text(TEXT("Where things show on the screen"), 15, Gold, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight()[LayoutSettings()]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)[SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Show all"), [this]() { for (const FShotItem& I : ShotItems()) ShotShown.Add(I.Id); SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13)]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Hide all"), [this]() { ShotShown.Reset(); SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13)]
-				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("As it was"), [this]() { ShotShown.Reset(); ShotOrder.Reset(); for (const FShotItem& I : ShotItems()) if (I.bDefault) ShotShown.Add(I.Id); ShotWhere = TEXT("bottom"); SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13)]],
+				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("As it was"), [this]() { ShotShown.Reset(); ShotOrder.Reset(); for (const FShotItem& I : ShotItems()) if (I.bDefault) ShotShown.Add(I.Id); ShotWhere = TEXT("bottom"); otg::prefs::ResetHudPlaces(); SaveShotSettings(); LayoutHud(); BuildTiles(); BuildShotSettings(); }, 13)]],
 			FMargin(24, 18), Solid));
 }
 
