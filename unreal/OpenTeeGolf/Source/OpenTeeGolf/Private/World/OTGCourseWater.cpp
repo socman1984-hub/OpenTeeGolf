@@ -155,6 +155,24 @@ void FOTGCourseWater::RedrawPondMasks()
 	const int32 W = P->W, H = P->H;
 	const double Px = Course->LandCm / W, Py = Course->LandCm / H, Reach = 300.0;
 	int32 Changed = 0;
+	// (the hollow filled between two ponds - PlanCreeks: rough, not the export's water or stream bed. Before
+	// the shores are drawn, which then draw over its square samples near the water: drawn after them, it left
+	// steps along the shore)
+	otg::FPicture* St = Course->MaskPixels.Find(TEXT("stream"));
+	otg::FPicture* Ro = Course->MaskPixels.Find(TEXT("rough"));
+	const double Step = Course->Data->MetresPerSample * 100.0;
+	auto PaintRough = [&](const TArray<FIntPoint>& Cells) {
+		for (const FIntPoint& C : Cells)
+			for (otg::FPicture* M : { P, St, Ro })
+			{
+				if (!M || !M->W) continue;
+				const double Mx = Course->LandCm / M->W, My = Course->LandCm / M->H;
+				const int32 I0 = FMath::Max(0, FMath::FloorToInt((C.X - 0.5) * Step / Mx)), I1 = FMath::Min(M->W - 1, FMath::CeilToInt((C.X + 0.5) * Step / Mx));
+				const int32 J0 = FMath::Max(0, FMath::FloorToInt((C.Y - 0.5) * Step / My)), J1 = FMath::Min(M->H - 1, FMath::CeilToInt((C.Y + 0.5) * Step / My));
+				for (int32 j = J0; j <= J1; j++) for (int32 i = I0; i <= I1; i++) M->Pixels[j * M->W + i] = M == Ro ? 255 : 0;
+			}
+	};
+	PaintRough(Course->Ground.FillCells);
 	for (int32 k = 0; k < PondOutlines.Num(); k++)
 	{
 		const TArray<FVector2D>& R = PondOutlines[k];
@@ -193,18 +211,7 @@ void FOTGCourseWater::RedrawPondMasks()
 	// (a berm holding a pond over a creek's channel or a ditch - HoldPonds: rough, not the export's water
 	// and stream bed there. With those only cleared, no surface was left and the ground fell back to
 	// the aerial photo, the dark water of the channel: a black patch)
-	otg::FPicture* St = Course->MaskPixels.Find(TEXT("stream"));
-	otg::FPicture* Ro = Course->MaskPixels.Find(TEXT("rough"));
-	const double Step = Course->Data->MetresPerSample * 100.0;
-	for (const FIntPoint& C : Course->Ground.BermCells)
-		for (otg::FPicture* M : { P, St, Ro })
-		{
-			if (!M || !M->W) continue;
-			const double Mx = Course->LandCm / M->W, My = Course->LandCm / M->H;
-			const int32 I0 = FMath::Max(0, FMath::FloorToInt((C.X - 0.5) * Step / Mx)), I1 = FMath::Min(M->W - 1, FMath::CeilToInt((C.X + 0.5) * Step / Mx));
-			const int32 J0 = FMath::Max(0, FMath::FloorToInt((C.Y - 0.5) * Step / My)), J1 = FMath::Min(M->H - 1, FMath::CeilToInt((C.Y + 0.5) * Step / My));
-			for (int32 j = J0; j <= J1; j++) for (int32 i = I0; i <= I1; i++) M->Pixels[j * M->W + i] = M == Ro ? 255 : 0;
-		}
+	PaintRough(Course->Ground.BermCells);
 	// (the creeks laid between two ponds - PlanCreeks: in none of the export's masks - drawn into the
 	// stream and water masks and taken off the rough's: their bed painted under the water, no grass growing up
 	// through it. A distance field as the others: 0.5 on the edge, 1/6 a metre in or out)
@@ -248,7 +255,7 @@ void FOTGCourseWater::RedrawPondMasks()
 		Course->Textures.Add(TEXT("Mask_water"), T);
 		Course->GroundMat->SetTextureParameterValue(TEXT("Mask_water"), T);
 	}
-	if (Course->Ground.BermCells.Num() || LinkPx)
+	if (Course->Ground.BermCells.Num() || Course->Ground.FillCells.Num() || LinkPx)
 		for (const TPair<const TCHAR*, otg::FPicture*> KV : { TPair<const TCHAR*, otg::FPicture*>(TEXT("Mask_stream"), St), TPair<const TCHAR*, otg::FPicture*>(TEXT("Mask_rough"), Ro) })
 			if (KV.Value && KV.Value->W)
 				if (UTexture2D* T = otg::MakeTexture(*KV.Value, otg::ETexKind::Mask, Course))

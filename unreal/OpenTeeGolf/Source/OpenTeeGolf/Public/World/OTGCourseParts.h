@@ -104,6 +104,7 @@ struct FOTGCourseGround
 	bool GroundDrawnAt(double XCm, double YCm) const;
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
+	TArray<FIntPoint> FillCells;   // (the hollow between two ponds PlanCreeks filled: rough, not the export's water or stream bed - painted before the shores, RedrawPondMasks)
 	TArray<FIntPoint> BermCells;   // (the ground's samples HoldPonds raised: dry grass, not the export's water or stream bed)
 	TArray<uint16> GroundHeights;   // (the heights the ground is drawn with: the course's, the ponds' banks lifted clear of the water)
 	TArray<bool> BankShaped;        // (the samples LiftPondBanks shaped round a pond: SettleWater leaves them be)

@@ -262,15 +262,16 @@ void FOTGCourseWater::PlanCreeks()
 	const double Step = Course->Data->MetresPerSample * 100.0;
 	const double ZScale = Course->Data->HeightRange * 100.0 / 65535.0;
 	// Two ponds side by side with nothing mapped between them (Majestic hole 1's: 9 m apart, one 1.8 m
-	// over the other), the ground between lower than the upper one's water: a short creek from one to
-	// the other, starting under the upper pond's water and running out under the lower's. (The gap
-	// showed as a dry hollow, the upper pond's sheet ending in mid-air over it.) Ground standing over
-	// the upper pond's water between them - a path, a dam - keeps them apart.
+	// over the other), the ground between lower than the upper one's water: the hollow filled with
+	// grass, each pond's bank rising from its water. (It showed as a dry hollow, the upper pond's sheet
+	// ending in mid-air over it.) Ground standing over the upper pond's water between them - a path, a
+	// dam - needs nothing.
 	auto CourseGround = [&](const FVector2D& Q) {
 		const int32 x = FMath::Clamp(FMath::RoundToInt(Q.X / Step), 0, N - 1), y = FMath::Clamp(FMath::RoundToInt(Q.Y / Step), 0, N - 1);
 		return Course->Data->Heights[y * N + x] * ZScale;
 	};
 	int32 Linked = 0;
+	Course->Ground.FillCells.Reset();
 	for (int32 a = 0; a < Ponds.Num(); a++)
 		for (int32 b = a + 1; b < Ponds.Num(); b++)
 		{
@@ -308,18 +309,33 @@ void FOTGCourseWater::PlanCreeks()
 			}
 			if (Wide < 200.0) continue;
 			const double W = FMath::Clamp(Wide, 300.0, 1200.0);
-			// (its lower end 3 cm over the lower pond: its fading end lies over the pond's edge, not under it)
-			FOTGCourseWater::FCreek C;
-			// (into each pond by its half-width and 4 m more: its whole width under or over the pond's water, its
-			// corners too, where the pond's edge curves away from it)
-			const double In = W * 0.5 + 400.0;
-			C.Pts = { FVector(From - Dir * In, PondZ[Hi]), FVector(From, PondZ[Hi]), FVector(To, PondZ[Lo] + 3.0), FVector(To + Dir * In, PondZ[Lo] + 3.0) };
-			C.W = { W, W, W, W };
-			C.bLink = true;
-			Creeks.Add(MoveTemp(C));
+			// (no creek laid there now: its water - a stream's, pale and clear - never matched the ponds' dark
+			// water, its ends showing as rectangles over them or straight lines across them. The hollow's filled
+			// with grass instead: each pond's bank rising from its water at 35 cm a metre, the lower of the two
+			// slopes taken, faded out at the hollow's sides - never lowered, the ponds themselves left alone)
+			TArray<uint16>& GH = Course->Ground.GroundHeights;
+			const FVector2D Lo2 = FVector2D::Min(From, To) - FVector2D(W * 0.5 + 900.0), Hi2 = FVector2D::Max(From, To) + FVector2D(W * 0.5 + 900.0);
+			const int32 X0 = FMath::Max(0, FMath::FloorToInt(Lo2.X / Step)), Y0 = FMath::Max(0, FMath::FloorToInt(Lo2.Y / Step));
+			const int32 X1 = FMath::Min(N - 1, FMath::CeilToInt(Hi2.X / Step)), Y1 = FMath::Min(N - 1, FMath::CeilToInt(Hi2.Y / Step));
+			int32 Filled = 0; double MaxUp = 0;
+			for (int32 y = Y0; y <= Y1; y++)
+				for (int32 x = X0; x <= X1; x++)
+				{
+					const FVector2D S(x * Step, y * Step);
+					const double T = FMath::Clamp(FVector2D::DotProduct(S - From, Dir), 0.0, Gap);
+					const double K = 1.0 - FMath::SmoothStep(W * 0.5, W * 0.5 + 800.0, FVector2D::Distance(S, From + Dir * T));
+					if (K <= 0 || Inside(Ponds[Hi]->Pts, S.X, S.Y) || Inside(Ponds[Lo]->Pts, S.X, S.Y)) continue;
+					const double DHi = DistToLine(Ponds[Hi]->Pts, S.X, S.Y, true), DLo = DistToLine(Ponds[Lo]->Pts, S.X, S.Y, true);
+					const double Bank = FMath::Min3(PondZ[Hi] + 3.0 + 0.35 * DHi, PondZ[Lo] + 3.0 + 0.35 * DLo, PondZ[Hi] + 50.0);   // (a low rise between them, half a metre over the upper one at most)
+					uint16& Hv = GH[y * N + x];
+					const double Z = Hv * ZScale, Want = FMath::Lerp(Z, FMath::Max(Z, Bank), K);
+					if (Z > PondZ[Hi]) continue;   // (only the hollow, under the upper pond's water)
+					if (Want > Z + 0.5) { Hv = uint16(FMath::Clamp(FMath::CeilToDouble(Want / ZScale), 0.0, 65535.0)); Filled++; MaxUp = FMath::Max(MaxUp, Want - Z); }
+					Course->Ground.FillCells.Add(FIntPoint(x, y));   // (raised or not: the hollow's ground rough)
+				}
 			Linked++;
-			UE_LOG(LogOTGWater, Display, TEXT("  ponds %d and %d: %.0f m apart, %.1f m between their levels - a creek %.0f m wide laid from one to the other"),
-				Hi, Lo, Gap / 100.0, (PondZ[Hi] - PondZ[Lo]) / 100.0, W / 100.0);
+			UE_LOG(LogOTGWater, Display, TEXT("  ponds %d and %d: %.0f m apart, %.1f m between their levels - the hollow between filled with grass (%d samples, up to %.0f cm)"),
+				Hi, Lo, Gap / 100.0, (PondZ[Hi] - PondZ[Lo]) / 100.0, Filled, MaxUp);
 		}
 	auto Box = [&](FBox2D B, int32& X0, int32& Y0, int32& X1, int32& Y1) {
 		X0 = FMath::Max(0, FMath::FloorToInt(B.Min.X / Step)); Y0 = FMath::Max(0, FMath::FloorToInt(B.Min.Y / Step));
@@ -387,7 +403,7 @@ void FOTGCourseWater::PlanCreeks()
 			}
 		if (Dug - Before > 50) UE_LOG(LogOTGWater, Display, TEXT("  creek: dug at %d samples round %.0f %.0f, down to %.0f cm"), Dug - Before, Sum.X / (Dug - Before), Sum.Y / (Dug - Before), MaxDown);
 	}
-	UE_LOG(LogOTGWater, Display, TEXT("Creeks: %d pieces (%d laid between ponds); %d ends joined to their ponds' levels, %d into a pond's berm over them; the ground dug at %d samples (%d left alone: the water metres under the ground there)"),
+	UE_LOG(LogOTGWater, Display, TEXT("Creeks: %d pieces (%d hollows between ponds filled); %d ends joined to their ponds' levels, %d into a pond's berm over them; the ground dug at %d samples (%d left alone: the water metres under the ground there)"),
 		Creeks.Num(), Linked, Joined, Spills, Dug, Deep);
 }
 
