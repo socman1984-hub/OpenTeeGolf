@@ -164,6 +164,7 @@ void FOTGCourseGround::LiftPondBanks()
 	const int32 N = Course->Data->HeightSamples;
 	if (GroundHeights.Num() != N * N) return;
 	BankShaped.Init(false, N * N);
+	BankBed.Init(-1e9f, N * N);
 	const TSharedPtr<FJsonValue> J = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("water_bodies.json")));
 	if (!J.IsValid() || J->Type != EJson::Array) return;
 	const double Step = Course->Data->MetresPerSample * 100.0;
@@ -271,7 +272,7 @@ void FOTGCourseGround::LiftPondBanks()
 				}
 				const double D = FMath::Sqrt(D2) * M;   // (metres from the rounded outline)
 				uint16& Hv = GroundHeights[(Y0 + y) * N + (X0 + x)];
-				if (D < 3.0) BankShaped[(Y0 + y) * N + (X0 + x)] = true;
+				if (bIn ? D < 1.0 : D < 3.0) BankShaped[(Y0 + y) * N + (X0 + x)] = true;
 				const double Z = Hv * ZScale;
 				double Z2 = Z;
 				// (the export carves the bed with a hard step along its raw outline - corners every 5 m -
@@ -311,14 +312,18 @@ void FOTGCourseGround::LiftPondBanks()
 					if (D < 1.0) Z2 = Want;
 					else if (Z2 > Want) Z2 = FMath::Lerp(Want, Z2, FMath::SmoothStep(1.0, 2.5, D));
 				}
-				else if (bIn && D < 2.0)
+				else if (bIn)
 				{
-					// (the same slope on down under the water, exactly on it within a metre of the outline -
-					// however high or low the ground was - then a little steeper, at most that deep)
+					// (the same slope on down under the water, then 30 cm a metre on down - exactly on it,
+					// however high or low the ground was, but for high ground past a metre in: an island.
+					// SettleWater then digs the bed - 1.6 m under the export's level, which can sit metres
+					// under the water's - never above this slope: the slope meets its floor, no cliff. Stopped
+					// 2 m in, then at a fixed depth, the bed beyond fell to SettleWater's floor in a cliff along
+					// the grid's squares: pale blocks under the water all along the shore)
 					const double Water = Level + WaterLiftCm;
-					const double Cap = Water - BankRise * FMath::Min(D, 1.0) - 20.0 * FMath::Max(D - 1.0, 0.0);
-					if (D < 1.0) Z2 = Cap;
-					else if (Z2 > Cap && Z2 < Level + 60.0) Z2 = Cap;
+					const double Cap = Water - BankRise * FMath::Min(D, 1.0) - 30.0 * FMath::Max(D - 1.0, 0.0);
+					if (D < 1.0 || Z2 < Level + 60.0) { Z2 = Cap; BankBed[(Y0 + y) * N + (X0 + x)] = float(Cap); }
+					else BankShaped[(Y0 + y) * N + (X0 + x)] = true;
 				}
 				if (FMath::Abs(Z2 - Z) > 0.5) { Hv = uint16(FMath::Clamp(FMath::RoundToDouble(Z2 / ZScale), 0.0, 65535.0)); Lifted++; }
 			}
@@ -818,6 +823,14 @@ void FOTGCourseGround::SettleWater()
 		// (30 cm down a sample in from the edge, then 35 cm more a metre, to 1.6 m)
 		const double DepthCm = FMath::Min(160.0, 30.0 + 35.0 * (FMath::Min(FromEdge[v], 64) - 1) * Mps);
 		const double Want = Lv * 100.0 - DepthCm;
+		// (in a pond: the bank's slope down from the shore until it meets this floor, then the floor -
+		// LiftPondBanks left the ground on the slope)
+		if (BankBed.IsValidIndex(Cell[v]) && BankBed[Cell[v]] > -1e8f)
+		{
+			const double Bed = FMath::Max(Want, double(BankBed[Cell[v]]));
+			if (FMath::Abs(Hv * ZScale - Bed) > 0.5) { Hv = uint16(FMath::Clamp(FMath::RoundToDouble(Bed / ZScale), 0.0, 65535.0)); Lowered++; }
+			continue;
+		}
 		if (Hv * ZScale > Want) { Hv = uint16(FMath::Clamp(FMath::FloorToDouble(Want / ZScale), 0.0, 65535.0)); Lowered++; }
 	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Water: %d points' levels smoothed, the ground lowered under it at %d"), Moved, Lowered);

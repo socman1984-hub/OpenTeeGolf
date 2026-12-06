@@ -181,7 +181,10 @@ void FOTGCourseWater::RedrawPondMasks()
 				if (!bIn && D > Reach) continue;
 				// (the shore just under the water - drawn dark, the water over it - only where the ground
 				// is: on a bank standing well over the water, a berm holding the pond, it showed black)
-				if (!bIn && Course->Ground.GroundAt(Q.X, Q.Y) > Level + 4.0) { P->Pixels[j * W + i] = 0; Changed++; continue; }
+				// (not within a metre of the outline: LiftPondBanks made that one even slope through the water,
+				// and cut to nothing there - right at the waterline - the field's edge followed the mask's
+				// half-metre pixels, the bed and the wet bank meeting in steps all along the shore)
+				if (!bIn && D > 100.0 && Course->Ground.GroundAt(Q.X, Q.Y) > Level + 4.0) { P->Pixels[j * W + i] = 0; Changed++; continue; }
 				const double S = (bIn ? 1.0 : -1.0) * D / 600.0;
 				P->Pixels[j * W + i] = uint8(FMath::Clamp(0.5 + S, 0.0, 1.0) * 255.0 + 0.5);
 				Changed++;
