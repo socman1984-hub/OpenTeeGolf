@@ -124,6 +124,77 @@ void AOTGRuntimeCourse::EnsureWindCollections(UWorld* W)
 			W->GetParameterCollectionInstance(C);   // (made, and added to the scene, if it isn't there)
 }
 
+// The collars round the greens with a smooth outer edge. The export cuts them from the map's metre grid,
+// so their outer edge came in steps and notches, half a metre either way (the inner edge's the green's
+// own already). Where a green has its collar, the collar's outer edge is redrawn as the green's outline
+// pushed out as wide as the course's collars are (their usual width, measured here) - the green's mask a
+// distance field, 0.5 on its outline and 1/6 a metre in or out. Where a collar ends (none on the map
+// there) it fades out over a metre or so as before. -roughcollars: as exported.
+static void SmoothCollars(TMap<FString, otg::FPicture>& Masks, double LandCm, double& OutWidthM)
+{
+	OutWidthM = 0;
+	otg::FPicture* G = Masks.Find(TEXT("green"));
+	otg::FPicture* F = Masks.Find(TEXT("fringe"));
+	if (!G || !F || G->W != F->W || G->H != F->H || G->Channels != 1 || F->Channels != 1 || !G->W || LandCm <= 0) return;
+	if (FParse::Param(FCommandLine::Get(), TEXT("roughcollars"))) return;
+	const int32 W = G->W, H = G->H;
+	const uint8* Gp = G->Pixels.GetData();
+	uint8* Fp = F->Pixels.GetData();
+	// (the collars' width: where each one's outer edge is, how far out from its green)
+	TArray<float> Widths;
+	for (int32 j = 1; j + 1 < H; j++)
+		for (int32 i = 1; i + 1 < W; i++)
+		{
+			const int32 q = j * W + i;
+			const uint8 g = Gp[q];
+			if (Fp[q] < 128 || g == 0 || g >= 115) continue;
+			if (Fp[q - 1] >= 128 && Fp[q + 1] >= 128 && Fp[q - W] >= 128 && Fp[q + W] >= 128) continue;
+			Widths.Add((0.5f - g / 255.f) * 6.f);
+		}
+	if (Widths.Num() < 200) return;
+	Widths.Sort();
+	const float Wm = FMath::Clamp(Widths[Widths.Num() / 2], 0.5f, 2.5f);
+	OutWidthM = Wm;
+	// (where there's a collar: the map's, spread a metre and a half)
+	const double Mpp = LandCm / 100.0 / W;
+	const int32 R = FMath::Max(1, FMath::RoundToInt(1.5 / Mpp));
+	TArray<float> Row, Have;
+	Row.SetNumZeroed(W * H); Have.SetNumZeroed(W * H);
+	for (int32 j = 0; j < H; j++)
+	{
+		int32 Sum = 0;
+		const int32 o = j * W;
+		for (int32 t = -R; t <= R; t++) Sum += Fp[o + FMath::Clamp(t, 0, W - 1)] >= 128;
+		for (int32 i = 0; i < W; i++)
+		{
+			Row[o + i] = float(Sum);
+			Sum += (Fp[o + FMath::Min(W - 1, i + R + 1)] >= 128) - (Fp[o + FMath::Max(0, i - R)] >= 128);
+		}
+	}
+	for (int32 i = 0; i < W; i++)
+	{
+		float Sum = 0;
+		for (int32 t = -R; t <= R; t++) Sum += Row[FMath::Clamp(t, 0, H - 1) * W + i];
+		for (int32 j = 0; j < H; j++)
+		{
+			Have[j * W + i] = Sum;
+			Sum += Row[FMath::Min(H - 1, j + R + 1) * W + i] - Row[FMath::Max(0, j - R) * W + i];
+		}
+	}
+	const float Area = float((2 * R + 1) * (2 * R + 1));
+	for (int32 q = 0; q < W * H; q++)
+	{
+		const uint8 g = Gp[q];
+		if (g == 0) continue;   // (over 3 m from any green: as it was)
+		const float P = FMath::SmoothStep(0.02f, 0.2f, Have[q] / Area);
+		if (P <= 0) continue;
+		const float Gf = g / 255.f;
+		const float Ring = FMath::Min(Gf + Wm / 6.f, 1.f - Gf);   // (0.5 on the green's outline and Wm out from it)
+		const float V = FMath::Lerp(Fp[q] / 255.f, Ring, P);
+		Fp[q] = uint8(FMath::Clamp(FMath::RoundToInt(V * 255.f), 0, 255));
+	}
+}
+
 void AOTGRuntimeCourse::LoadPictures()
 {
 	EnsureWindCollections(GetWorld());
@@ -138,6 +209,14 @@ void AOTGRuntimeCourse::LoadPictures()
 			MaskPixels.Add(K, MoveTemp(Pix));   // (the grass reads them where it grows)
 		}
 	}
+	double CollarM = 0;
+	SmoothCollars(MaskPixels, LandCm, CollarM);
+	if (CollarM > 0)
+		if (UTexture2D* T = otg::MakeTexture(MaskPixels[TEXT("fringe")], otg::ETexKind::Mask, this))
+		{
+			Textures.Add(TEXT("Mask_fringe"), T);
+			UE_LOG(LogTemp, Display, TEXT("Collars: their outer edge redrawn round the greens, %.1f m wide"), CollarM);
+		}
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
 }
 
