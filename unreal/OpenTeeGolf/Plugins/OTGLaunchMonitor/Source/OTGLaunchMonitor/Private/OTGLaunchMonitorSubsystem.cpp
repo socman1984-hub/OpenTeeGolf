@@ -236,14 +236,14 @@ void UOTGLaunchMonitorSubsystem::StartDevice()
 		const FString Kind = KindName(Connection);
 		Bridge = MakeShared<FOTGBridgeProcess>(Kind, BridgePort, Connection == EOTGConnection::Square ? SquareArgs() : TArray<FString>(), BridgeCommand, BridgeOut.ToSharedRef());
 		Frp = MakeShared<FOTGFrpController>(Bridge->Url(), Kind, DevOut.ToSharedRef());
-		Frp->SetMode(FrpModeName(), Handed == TEXT("LH") ? TEXT("lh") : TEXT("rh"));
+		Frp->SetMode(FrpModeName(), Handed == TEXT("LH") ? TEXT("lh") : TEXT("rh"), Club);
 		Bridge->Start();
 		Frp->Start();
 		break;
 	}
 	case EOTGConnection::Frp:
 		Frp = MakeShared<FOTGFrpController>(FrpUrl, TEXT("frp"), DevOut.ToSharedRef());
-		Frp->SetMode(FrpModeName(), Handed == TEXT("LH") ? TEXT("lh") : TEXT("rh"));
+		Frp->SetMode(FrpModeName(), Handed == TEXT("LH") ? TEXT("lh") : TEXT("rh"), Club);
 		Frp->Start();
 		break;
 	default:
@@ -290,7 +290,7 @@ FString UOTGLaunchMonitorSubsystem::FrpModeName() const
 	return M == TEXT("outdoor") ? TEXT("full") : M;
 }
 
-// The Square Golf bridge arms for one club when it starts
+// The Square Golf bridge's club until the game names one over FRP (its own codes)
 TArray<FString> UOTGLaunchMonitorSubsystem::SquareArgs() const
 {
 	static const TMap<FString, FString> Clubs = {
@@ -314,11 +314,8 @@ void UOTGLaunchMonitorSubsystem::PlayerChanged()
 {
 	if (OpenConnect) OpenConnect->SetPlayer(Handed, Club, DistanceYd);
 	if (Mevo) Mevo->SetMode(MevoMode());
-	if (Frp) Frp->SetMode(FrpModeName(), Handed == TEXT("LH") ? TEXT("lh") : TEXT("rh"));
-	// (the Omni putts and chips by club, not by mode: its bridge starts again when the putter is
-	// picked up or put down)
-	if (Bridge && Connection == EOTGConnection::Square && (Bridge->GetArgs().Num() && Bridge->GetArgs()[0] == TEXT("putter")) != (Club == TEXT("PT")))
-		Bridge->Restart(SquareArgs());
+	// (and the club in play: the Square Golf arms for it - it putts and chips by club, not by mode)
+	if (Frp) Frp->SetMode(FrpModeName(), Handed == TEXT("LH") ? TEXT("lh") : TEXT("rh"), Club);
 }
 
 void UOTGLaunchMonitorSubsystem::SetTurn(bool bReady)

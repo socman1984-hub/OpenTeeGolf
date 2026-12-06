@@ -186,22 +186,39 @@ void FOTGFrpController::Send(const FString& Text)
 	if (Ws && Ws->IsConnected()) Ws->Send(Text);
 }
 
-void FOTGFrpController::SetMode(const FString& InMode, const FString& InHanded)
+// The game's club code (DR, W3, H4, I7, PW, PT...) as FRP's (DR, 3W, 4H, 7I, PW, PT); empty if unknown
+static FString FrpClub(const FString& Code)
 {
-	FString NextMode = Mode, NextHanded = Handed;
+	const FString C = Code.ToUpper();
+	for (const TCHAR* Same : { TEXT("DR"), TEXT("MD"), TEXT("PW"), TEXT("GW"), TEXT("SW"), TEXT("LW"), TEXT("PT") })
+		if (C == Same) return C;
+	if (C.Len() == 2 && (C[0] == TEXT('W') || C[0] == TEXT('H') || C[0] == TEXT('I')) && C[1] >= TEXT('1') && C[1] <= TEXT('9'))
+		return FString::Chr(C[1]) + FString::Chr(C[0]);
+	return FString();
+}
+
+void FOTGFrpController::SetMode(const FString& InMode, const FString& InHanded, const FString& InClub)
+{
+	FString NextMode = Mode, NextHanded = Handed, NextClub = ClubCode;
 	if (InMode == TEXT("full") || InMode == TEXT("putting") || InMode == TEXT("chipping")) NextMode = InMode;
 	if (InHanded == TEXT("rh") || InHanded == TEXT("lh")) NextHanded = InHanded;
-	if (NextMode == Mode && NextHanded == Handed) return;
+	if (!FrpClub(InClub).IsEmpty()) NextClub = FrpClub(InClub);
+	if (NextMode == Mode && NextHanded == Handed && NextClub == ClubCode) return;
 	Mode = NextMode;
 	Handed = NextHanded;
-	if (bInit)
-	{
-		const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
-		O->SetStringField(TEXT("kind"), TEXT("set_detection_mode"));
-		if (!Mode.IsEmpty()) O->SetStringField(TEXT("mode"), Mode);
-		if (!Handed.IsEmpty()) O->SetStringField(TEXT("handed"), Handed);
-		Send(Json(O));
-	}
+	ClubCode = NextClub;
+	if (bInit) SendMode();
+}
+
+void FOTGFrpController::SendMode()
+{
+	if (Mode.IsEmpty() && Handed.IsEmpty() && ClubCode.IsEmpty()) return;
+	const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+	O->SetStringField(TEXT("kind"), TEXT("set_detection_mode"));
+	if (!Mode.IsEmpty()) O->SetStringField(TEXT("mode"), Mode);
+	if (!Handed.IsEmpty()) O->SetStringField(TEXT("handed"), Handed);
+	if (!ClubCode.IsEmpty()) O->SetStringField(TEXT("club"), ClubCode);
+	Send(Json(O));
 }
 
 void FOTGFrpController::OnConnected(int32 G)
@@ -260,14 +277,7 @@ void FOTGFrpController::Handle(const TSharedPtr<FJsonObject>& Msg)
 		Msg->TryGetStringField(TEXT("version"), Version);
 		UE_LOG(LogOTGLM, Display, TEXT("FRP: connected to %s (FRP %s)"), *Url, *Version);
 		Status([](FOTGLMDeviceState& S) { S.State = TEXT("connected"); S.Text = TEXT("Connected"); S.Error.Reset(); S.bConnected = true; });
-		if (!Mode.IsEmpty() || !Handed.IsEmpty())
-		{
-			const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
-			O->SetStringField(TEXT("kind"), TEXT("set_detection_mode"));
-			if (!Mode.IsEmpty()) O->SetStringField(TEXT("mode"), Mode);
-			if (!Handed.IsEmpty()) O->SetStringField(TEXT("handed"), Handed);
-			Send(Json(O));
-		}
+		SendMode();
 		return;
 	}
 	if (Kind == TEXT("alert"))

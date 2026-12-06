@@ -62,7 +62,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Getting the launch monitor bridges failed.' }
 $bridgesOut = Join-Path $stage 'bridges'
 New-Item -ItemType Directory -Force $bridgesOut | Out-Null
 Copy-Item (Join-Path $Root 'bridges\tenover-frp-linux-x86_64'), (Join-Path $Root 'bridges\allsquare-frp-linux-x86_64') $bridgesOut
-foreach ($b in @(@('10over', 'v0.2.0'), @('allsquare', 'v0.2.0'))) {
+foreach ($b in @(@('10over', 'v0.2.0'), @('allsquare', 'v0.3.0'))) {
   Invoke-WebRequest "https://raw.githubusercontent.com/divotmaker/$($b[0])/$($b[1])/LICENSE-MIT" -OutFile (Join-Path $bridgesOut "$($b[0])-LICENSE-MIT.txt") -UseBasicParsing
 }
 

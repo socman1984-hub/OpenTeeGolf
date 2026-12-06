@@ -86,6 +86,11 @@ MUD_TINT = (0.95, 0.9, 0.85)
 BANK_M = 0.9
 BANK_DARK = 0.7
 BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAME_TEXTURES)), "unreal", "textures"))
+# The cart paths' and car parks' asphalt (Content/AsphaltMat's set 4: fine stones, even wear), at 2048
+# and as light on average as the web version's asphalt_color.jpg was, so PATH_TINT and ROAD_TINT (and the
+# /0.208 they're divided by) still give the same shade; its normal map on the paths' own meshes
+ASPHALT_COLOR = os.path.join(BED_TEXTURES, "asphalt_color.jpg")
+ASPHALT_NORMAL = os.path.join(BED_TEXTURES, "asphalt_normal.jpg")
 # The mown turf's ground (fairways, tees, greens) from Fab when it's in the project: Megascans Cut
 # Grass (Content/Fab, not in git - the public repo keeps the ambientCG turf above, used without it).
 # Its colour, normal and ORM maps (roughness in green): what the turf slots (TURF_SLOTS) start as;
@@ -129,7 +134,9 @@ TURF_SHADE = (0.9, 1.1)
 # are read from the rock texture's lightness seen much larger: its linear lightness is about 0.07
 # to 0.12, so it's weighted up to about 0.27..0.46 (median 0.35), the range the thresholds use
 PATCH_LUM_W = (1.17, 1.56, 1.17)
-PATH_TINT = (0.36, 0.355, 0.33)
+# The cart paths: asphalt too, a little lighter than the car parks' (worn by carts and sun), so they
+# still read against the grass (they were concrete-light, 0.36, before the asphalt pack)
+PATH_TINT = (0.10, 0.098, 0.093)
 # The public roads and paved car parks (layer_road.png): dark asphalt, as the web version paints them
 ROAD_TINT = (0.062, 0.061, 0.058)
 # Mowing stripes on the fairways, tees and greens: bands along each hole's line of play
@@ -1163,7 +1170,7 @@ def build_ground(land):
     # game's concrete grain, as the paths' mesh has it
     if "path" in m:
         try:
-            asphalt = import_texture(os.path.join(GAME_TEXTURES, "asphalt_color.jpg"), "T_asphalt_color")
+            asphalt = import_texture(ASPHALT_COLOR, "T_asphalt_color")
             pa = sample(asphalt, coords(3.0 / meta["metresPerSample"], 6400), -1300, 6400, S.SAMPLERTYPE_COLOR)
             pc = op(unreal.MaterialExpressionMultiply, pa, const3(tuple(c / 0.208 for c in PATH_TINT), -1300, 6500), -1150, 6400, "RGB", "")
             paved = E(unreal.MaterialExpressionLinearInterpolate, -700, -500)
@@ -1177,7 +1184,7 @@ def build_ground(land):
     # the same grain as the paths' a little larger, dark
     if "road" in m:
         try:
-            asphalt = import_texture(os.path.join(GAME_TEXTURES, "asphalt_color.jpg"), "T_asphalt_color")
+            asphalt = import_texture(ASPHALT_COLOR, "T_asphalt_color")
             ra = sample(asphalt, coords(4.0 / meta["metresPerSample"], 6700), -1300, 6700, S.SAMPLERTYPE_COLOR)
             rc = op(unreal.MaterialExpressionMultiply, ra, const3(tuple(c / 0.208 for c in ROAD_TINT), -1300, 6800), -1150, 6700, "RGB", "")
             road = E(unreal.MaterialExpressionLinearInterpolate, -650, -500)
@@ -1208,6 +1215,14 @@ def build_ground(land):
         amount = am
     except Exception:
         warn("Mown turf's own colour skipped:\n" + traceback.format_exc())
+    if "path" in m:
+        # (on a cart path, the asphalt alone too: the photo's path, often pale concrete or the grass
+        # over it, showed through most of it)
+        pa_ = E(unreal.MaterialExpressionLinearInterpolate, -725, -100)
+        mel.connect_material_expressions(amount, "", pa_, "A")
+        mel.connect_material_expressions(const(1.0, -825, -50), "", pa_, "B")
+        mel.connect_material_expressions(m["path"], "", pa_, "Alpha")
+        amount = pa_
     if "road" in m:
         # (on a road, the asphalt alone: none of the photo's own green under it)
         ra_ = E(unreal.MaterialExpressionLinearInterpolate, -700, -100)
@@ -3344,7 +3359,7 @@ def line_up(meshes, info):
 
 
 def prop_material(kind):
-    """Paths: asphalt (or gravel) with the game's asphalt grain; everything else its own colours
+    """Paths: asphalt (or gravel) with the game's asphalt grain and its normal map; everything else its own colours
     (per vertex, from the game)."""
     name = "M_Prop_" + kind
     mat = new_material(name)
@@ -3357,8 +3372,8 @@ def prop_material(kind):
         return c
 
     if kind.startswith("path"):
-        tint = (0.36, 0.355, 0.33) if kind == "path" else (0.42, 0.355, 0.27)
-        tex = import_texture(os.path.join(GAME_TEXTURES, "asphalt_color.jpg"), "T_asphalt_color")
+        tint = PATH_TINT if kind == "path" else (0.42, 0.355, 0.27)
+        tex = import_texture(ASPHALT_COLOR, "T_asphalt_color")
         wp = E(unreal.MaterialExpressionWorldPosition, -1200, 0)
         xy = E(unreal.MaterialExpressionComponentMask, -1000, 0)
         xy.set_editor_property("r", True)
@@ -3370,6 +3385,14 @@ def prop_material(kind):
         t = E(unreal.MaterialExpressionTextureSample, -600, 0)
         t.set_editor_property("texture", tex)
         mel.connect_material_expressions(div, "", t, "UVs")
+        try:
+            nt = E(unreal.MaterialExpressionTextureSample, -600, 500)
+            nt.set_editor_property("texture", import_texture(ASPHALT_NORMAL, "T_asphalt_normal", "normal"))
+            nt.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+            mel.connect_material_expressions(div, "", nt, "UVs")
+            mel.connect_material_property(nt, "RGB", unreal.MaterialProperty.MP_NORMAL)
+        except Exception:
+            warn("Path asphalt's normal map skipped:" + chr(10) + traceback.format_exc())
         c = E(unreal.MaterialExpressionConstant3Vector, -600, 250)
         c.set_editor_property("constant", unreal.LinearColor(tint[0] / 0.208, tint[1] / 0.208, tint[2] / 0.208, 1))
         mul = E(unreal.MaterialExpressionMultiply, -400, 0)

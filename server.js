@@ -439,15 +439,14 @@ function startMevo() {
 // (searching, connecting, ready) until the controller has connected to it.
 const BRIDGE_PORT = +(process.env.BRIDGE_PORT || 5881);
 let relay = null; // { frp, bridge, kind }
-const frpMode = () => ({ mode: mevoMode() === 'outdoor' ? 'full' : mevoMode(), handed: player.Handed === 'LH' ? 'lh' : 'rh' });
-// The Square Golf bridge arms for one club when it starts: it's started again when the putter is
-// picked up or put down (the Omni putts and chips by club, not by mode)
+// (the club in play too: the Square Golf arms for it - it putts and chips by club, not by mode)
+const frpMode = () => ({ mode: mevoMode() === 'outdoor' ? 'full' : mevoMode(), handed: player.Handed === 'LH' ? 'lh' : 'rh', club: player.Club });
+// The Square Golf bridge's club until the game names one (its own codes)
 const SQUARE_CLUB = { DR: 'driver', W3: '3w', W5: '3w', H4: '3h', I4: '4i', I5: '5i', I6: '6i', I7: '7i', I8: '8i', I9: '9i', PW: 'pw', GW: 'gw', SW: 'sw', LW: 'lw', PT: 'putter' };
 const squareArgs = () => [SQUARE_CLUB[player.Club] || 'driver'];
 function relayPlayerChanged() {
   if (!relay) return;
   relay.frp.setMode(frpMode());
-  if (relay.kind === 'square' && (relay.bridge.args[0] === 'putter') !== (player.Club === 'PT')) relay.bridge.restart(squareArgs());
 }
 function startRelay() {
   if (relay) {

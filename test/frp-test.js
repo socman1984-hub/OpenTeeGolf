@@ -2,7 +2,7 @@
 // simulated device: handshake, telemetry, shots (in either event order, missing parts, unknown
 // shots), detection mode commands and reconnecting.
 // Usage: node test/frp-test.js
-import { FrpController, frpToBallData, unitValue } from '../lib/frp.js';
+import { FrpController, frpToBallData, frpClub, unitValue } from '../lib/frp.js';
 import { BRIDGES, BridgeProcess } from '../lib/bridges.js';
 import { fakeFrp } from './fake-frp.js';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +52,11 @@ const nModes = dev.got.filter((m) => m.kind === 'set_detection_mode').length;
 frp.setMode({ mode: 'chipping', handed: 'lh' });
 await wait(100);
 check(dev.got.filter((m) => m.kind === 'set_detection_mode').length === nModes, "doesn't repeat an unchanged mode");
+frp.setMode({ club: 'I7' });
+check(await until(() => dev.got.some((m) => m.kind === 'set_detection_mode' && m.club === '7I' && m.mode === 'chipping')), "sends the club in play in FRP's code (I7 as 7I)");
+frp.setMode({ club: 'PT' });
+check(await until(() => dev.got.some((m) => m.kind === 'set_detection_mode' && m.club === 'PT')), 'sends a new club (the putter)');
+check(frpClub('W3') === '3W' && frpClub('H4') === '4H' && frpClub('DR') === 'DR' && frpClub('LW') === 'LW' && frpClub('XX') === null, "the game's club codes in FRP's");
 
 dev.shot();
 check(await until(() => shots.length === 1), 'a shot arrives after shot_finished');

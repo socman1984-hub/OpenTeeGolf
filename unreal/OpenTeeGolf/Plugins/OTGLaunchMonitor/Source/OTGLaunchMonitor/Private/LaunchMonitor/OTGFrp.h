@@ -31,13 +31,15 @@ public:
 	void Start();
 	void Stop();
 	void Tick(double Now);
-	// Detection mode (full | putting | chipping) and handedness (rh | lh); devices that can't switch ignore it
-	void SetMode(const FString& Mode, const FString& Handed);
+	// Detection mode (full | putting | chipping), handedness (rh | lh) and the club in play (the game's
+	// code: DR, W3, I7, PT...); devices that can't use one ignore it. The Square Golf arms for the club
+	void SetMode(const FString& Mode, const FString& Handed, const FString& Club = FString());
 
 private:
 	void Connect();
 	void Retry();
 	void Send(const FString& Json);
+	void SendMode();
 	void Handle(const TSharedPtr<FJsonObject>& Msg);
 	void OnConnected(int32 Gen);
 	void OnError(const FString& Error, int32 Gen);
@@ -51,7 +53,7 @@ private:
 	int32 Gen = 0, Tries = 0;
 	bool bRunning = false, bOpened = false, bInit = false;
 	double RetryAt = 0;
-	FString Mode, Handed;
+	FString Mode, Handed, ClubCode;
 	struct FShotParts
 	{
 		int32 Number = -1;
@@ -70,7 +72,7 @@ public:
 	~FOTGBridgeProcess();
 	void Start();
 	void Stop();
-	void Restart(const TArray<FString>& NewArgs); // (the Square Golf bridge arms for one club)
+	void Restart(const TArray<FString>& NewArgs);
 	void Tick(double Now);
 	FString Url() const { return FString::Printf(TEXT("ws://127.0.0.1:%d/frp"), Port); }
 	const TArray<FString>& GetArgs() const { return Args; }
