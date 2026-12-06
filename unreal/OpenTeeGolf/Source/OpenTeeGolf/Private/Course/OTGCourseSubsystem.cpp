@@ -169,7 +169,10 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 					if (APlayerController* P2 = W->GetFirstPlayerController())
 						if (P2->PlayerCameraManager)
 							UE_LOG(LogOTGCourses, Display, TEXT("Screenshot from %s looking %s"), *P2->PlayerCameraManager->GetCameraLocation().ToString(), *P2->PlayerCameraManager->GetCameraRotation().ToString());
-				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots/otg_shot.png"), FParse::Param(FCommandLine::Get(), TEXT("shotui")), false);
+				// (-shotname=<name>: Screenshots/<name>.png - two sessions' runs at once don't take each other's)
+				FString ShotName = TEXT("otg_shot");
+				FParse::Value(FCommandLine::Get(), TEXT("shotname="), ShotName);
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots") / (ShotName + TEXT(".png")), FParse::Param(FCommandLine::Get(), TEXT("shotui")), false);
 				FTimerHandle Quit;
 				GetGameInstance()->GetTimerManager().SetTimer(Quit, FTimerDelegate::CreateWeakLambda(this, [this]() {
 					if (UWorld* W = GetGameInstance()->GetWorld()) UKismetSystemLibrary::QuitGame(W, nullptr, EQuitPreference::Quit, false);

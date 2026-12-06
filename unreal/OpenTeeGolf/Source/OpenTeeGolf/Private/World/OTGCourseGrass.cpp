@@ -371,7 +371,7 @@ static TAutoConsoleVariable<float> CVarPalNative(TEXT("OTG.Palette.Native"), 0.9
 static TAutoConsoleVariable<float> CVarPalNativeStraw(TEXT("OTG.Palette.NativeStraw"), 0.25f, TEXT("The deep rough: how far from the rough's green to its own straw colour (0..1)"));
 static TAutoConsoleVariable<float> CVarPalMat(TEXT("OTG.Palette.MatLight"), 1.15f, TEXT("Greensward's mats (the deep rough) against our blades in the same colour (their dense blades shade each other: darker)"));
 static TAutoConsoleVariable<float> CVarRoughUnder(TEXT("OTG.Grass.RoughUnder"), 1.f, TEXT("The ground under the rough's blades close by, where the grass designer has it in their colour: how far (0..1)"));
-static TAutoConsoleVariable<float> CVarRoughUnderLight(TEXT("OTG.Grass.RoughUnderLight"), 0.75f, TEXT("The ground under the rough's blades: how light against the blades' colour"));
+static TAutoConsoleVariable<float> CVarRoughUnderLight(TEXT("OTG.Grass.RoughUnderLight"), 0.6f, TEXT("The ground under the rough's blades: how light against the blades' colour"));
 static TAutoConsoleVariable<float> CVarRoughUnderGrey(TEXT("OTG.Grass.RoughUnderGrey"), 0.3f, TEXT("The ground under the rough's blades: how far toward grey (the blades read greyer than their colour, with the sky's sheen on them)"));
 static TAutoConsoleVariable<float> CVarPalCut1(TEXT("OTG.Palette.FirstCut"), 0.92f, TEXT("The first cut's blades against the rough's colour (darker: its short blades, lit through from the side, read lighter than their colour - at 1.04 a pale ring round every green)"));
 

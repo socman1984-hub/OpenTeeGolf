@@ -75,7 +75,8 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		{
 			// (its 30 cm patches drawn half as wide again, as tall: as full as 2400 of them for what 940 cost -
 			// the GPU's time tracks how many there are, not how wide. And the ground under it in its colour)
-			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2400, 70, 100, 1.0f, 0.85f, 1.2f);
+			// (jittered a little under half a spacing: fully, some clumps met and left oval bare holes between them)
+			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2400, 70, 100, 0.6f, 0.85f, 1.2f);
 			G.bEven = true;
 			G.Spread = 1.6f;
 			G.bUnder = true;

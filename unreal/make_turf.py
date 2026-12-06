@@ -69,9 +69,11 @@ TURF_CUTS = {
     # the rough: longer, clumpier, pointed (it grows back between cuts), still one even green
     # (each blade its own: lighter or darker, yellower or bluer, a few dry; lit as blades, not as a
     # surface - "up" 0.92 lit every blade as the ground, an even flat green - with a waxy sheen and
-    # dark down among the roots. At one even green, one width and one shade it looked painted)
+    # dark down among the roots. At one even green, one width and one shade it looked painted. A fifth of
+    # its blades in tufts, the rest even across the patch: with over half in tufts the rough showed bare
+    # ground between them, oval holes from a little way off)
     "rough": {"keep": "rough", "masks": ["rough"], "height_cm": (7.0, 16.0), "width_mm": (3.5, 7.5), "lean": 0.55, "blades": 300, "segs": 5, "up": 0.6,
-              "patch_cm": 30, "density": 2400, "draw_m": (70, 100), "clumps": 6, "clump_cm": 4.5, "clump_mix": 0.55,
+              "patch_cm": 30, "density": 2400, "draw_m": (70, 100), "clumps": 6, "clump_cm": 4.5, "clump_mix": 0.2,
               "root": (0.022, 0.036, 0.011), "tip": (0.085, 0.122, 0.038), "dry": (0.14, 0.13, 0.06), "dry_share": 0.06, "vary": 0.22,
               "hue": 1.0, "ao_root": 0.3, "rough": 0.48, "spec": 0.5, "sss": 1.8, "depth": (0.55, 0.7)},
 }

@@ -162,7 +162,7 @@ namespace otg
 		int32 BiomeSize = 0;
 		TMap<UMaterialInterface*, UMaterialInterface*> Swaps;
 		float Mask(const FString& Name, double X, double Y) const;
-		double GroundZ(double X, double Y, FVector* OutNormal) const;
+		double GroundZ(double X, double Y, FVector* OutNormal = nullptr) const;
 		// (the heights the ground is drawn with, when the course has its own - the ponds' banks lifted
 		// clear of the water: on the course's heights the blades there stood under the bank, buried, and a
 		// bare strip ran round every pond)
