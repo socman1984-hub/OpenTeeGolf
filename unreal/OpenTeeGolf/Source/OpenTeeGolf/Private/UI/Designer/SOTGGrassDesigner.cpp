@@ -221,6 +221,35 @@ TSharedRef<SWidget> SOTGGrassDesigner::KindRow(int32 I)
 		[](const otg::FGrassKind& X) { return X.DrawTo; },
 		[](otg::FGrassKind& X, float F) { const float R = X.DrawTo > 0 ? X.DrawFrom / X.DrawTo : 0.7f; X.DrawTo = FMath::RoundToFloat(F); X.DrawFrom = X.DrawTo * R; },
 		[](const otg::FGrassKind& X) { return FString::Printf(TEXT("%d m"), FMath::RoundToInt(X.DrawTo)); });
+	// (how wide each clump spreads its blades, as tall: fuller ground for next to nothing - more of them costs
+	// frame rate. A choice, so it's clear what there is)
+	if (K.CanSpread())
+	{
+		TArray<FString> Ws = { TEXT("1"), TEXT("1.25"), TEXT("1.5"), TEXT("1.6"), TEXT("1.8"), TEXT("2"), TEXT("2.5") };
+		const FString Now = FString::SanitizeFloat(FMath::RoundToFloat(K.Spread * 100) / 100, 0);
+		if (!Ws.Contains(Now)) { Ws.Add(Now); Ws.Sort([](const FString& A, const FString& B) { return FCString::Atof(*A) < FCString::Atof(*B); }); }
+		const float BaseSpread = Base.Spread;
+		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Clump width"), 12, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				Dropdown(Ws, Now,
+					[BaseSpread](const FString& W) {
+						const float F = FCString::Atof(*W);
+						const FString L = FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("As made")) : FString::Printf(TEXT("%s times as wide"), *W);
+						return FMath::IsNearlyEqual(F, BaseSpread) ? L + TEXT(" (the game's)") : L;
+					},
+					[this, I](const FString& W) { if (Edit.IsValidIndex(I)) { Edit[I].Spread = FCString::Atof(*W); Apply(); Rebuild(); } })
+			]
+		];
+	}
+	if (K.Name == TEXT("rough"))
+		V->AddSlot().AutoHeight().Padding(130, 4, 0, 0).HAlign(HAlign_Left)
+		[
+			Check(TEXT("Ground under it in the blades' colour"), K.bUnder, [this, I](bool bOn) { if (Edit.IsValidIndex(I)) { Edit[I].bUnder = bOn; Apply(); Rebuild(); } })
+		];
 	if (K.PatchM > 0)
 	{
 		Slider(TEXT("Patches"), 4, 60,

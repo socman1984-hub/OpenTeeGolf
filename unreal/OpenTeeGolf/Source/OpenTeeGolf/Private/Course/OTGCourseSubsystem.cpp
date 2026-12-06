@@ -27,6 +27,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
+#include "Containers/Ticker.h"
+#include "RHI.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGCourses, Log, All);
 
@@ -145,6 +147,22 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			// (-shotwait=<s>: longer before the picture - grass changed by -shotcmd takes a while to grow)
 			float Wait = 5;
 			FParse::Value(FCommandLine::Get(), TEXT("shotwait="), Wait);
+			// (the GPU's time a frame over the last 3 s before the picture, in the log: what a change costs)
+			{
+				const double From = FPlatformTime::Seconds() + FMath::Max(0.f, Wait - 3.f), To = FPlatformTime::Seconds() + Wait;
+				TSharedRef<TArray<double>> Ms = MakeShared<TArray<double>>();
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([From, To, Ms](float) {
+					const double Now = FPlatformTime::Seconds();
+					if (Now >= From) Ms->Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)));
+					if (Now < To) return true;
+					TArray<double> S = *Ms;
+					S.Sort();
+					double Sum = 0;
+					for (double V : S) Sum += V;
+					UE_LOG(LogOTGCourses, Display, TEXT("Shot GPU: %.2f ms mean, %.2f median over %d frames"), S.Num() ? Sum / S.Num() : 0.0, S.Num() ? S[S.Num() / 2] : 0.0, S.Num());
+					return false;
+				}));
+			}
 			FTimerHandle Later;
 			GetGameInstance()->GetTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this]() {
 				if (UWorld* W = GetGameInstance()->GetWorld())

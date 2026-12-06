@@ -72,7 +72,14 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			G.BandM = 1.5f;
 			G.bNoBlades = true;
 		}
-		Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2400, 70, 100, 1.0f, 0.85f, 1.2f).bEven = true;
+		{
+			// (its 30 cm patches drawn half as wide again, as tall: as full as 2400 of them for what 940 cost -
+			// the GPU's time tracks how many there are, not how wide. And the ground under it in its colour)
+			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2400, 70, 100, 1.0f, 0.85f, 1.2f);
+			G.bEven = true;
+			G.Spread = 1.6f;
+			G.bUnder = true;
+		}
 		// (Greensward's mats grow only in the deep rough: the rough is our own blades, whose material
 		// folds them away exactly on its outline - Greensward's 50 cm mats, cut down to 12.5 cm pieces
 		// at an edge, left a staircase round the tees and bunkers, and read darker or lighter than the
@@ -311,6 +318,8 @@ namespace
 		O->SetNumberField(TEXT("patchHi"), K.PatchHi);
 		O->SetBoolField(TEXT("invert"), K.bInvert);
 		O->SetNumberField(TEXT("margin"), K.Margin);
+		if (K.CanSpread()) O->SetNumberField(TEXT("spread"), K.Spread);
+		if (K.Name == TEXT("rough")) O->SetBoolField(TEXT("groundUnder"), K.bUnder);
 		if (!K.IsOwnColour())
 		{
 			O->SetNumberField(TEXT("hue"), K.Hue);
@@ -400,6 +409,8 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 		Num(TEXT("patchLo"), K->PatchLo, 0, 1);
 		Num(TEXT("patchHi"), K->PatchHi, 0, 1);
 		Num(TEXT("margin"), K->Margin, 0, 5);
+		if (K->CanSpread()) Num(TEXT("spread"), K->Spread, 0.5f, 3);
+		if (Name == TEXT("rough")) O->TryGetBoolField(TEXT("groundUnder"), K->bUnder);
 		O->TryGetBoolField(TEXT("invert"), K->bInvert);
 		Num(TEXT("hue"), K->Hue, -FGrassKind::HueMax, FGrassKind::HueMax);
 		Num(TEXT("saturation"), K->Sat, FGrassKind::SatLo, FGrassKind::SatHi);

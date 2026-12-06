@@ -236,7 +236,7 @@ void FOTGCourseTurf::BuildGrass()
 }
 
 // The grass designer's changes from the console (testing, screenshots): OTG.Grass.List,
-// OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|cover|hue|saturation|brightness <value>, OTG.Grass.Add
+// OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|cover|hue|saturation|brightness <value>, OTG.Grass.Add
 // <Megascans folder>, OTG.Grass.Save, OTG.Grass.Reset (the game's own)
 namespace
 {
@@ -252,7 +252,7 @@ namespace
 				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%-22s %-3s %-6s density %6.0f scale %.2f-%.2f out to %3.0f m patch %4.1f m %.2f-%.2f%s"), *K.Name, K.bOn ? TEXT("on") : TEXT("off"),
 					K.Masks.Num() ? *K.Masks[0] : TEXT("-"), K.Density, K.ScaleLo, K.ScaleHi, K.DrawTo, K.PatchM, K.PatchLo, K.PatchHi, K.FarOf.IsEmpty() ? TEXT("") : TEXT(" (follows)"));
 	}));
-	FAutoConsoleCommandWithWorldAndArgs GrassSetCmd(TEXT("OTG.Grass.Set"), TEXT("OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|cover|hue|saturation|brightness <value>"), FGrassCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs GrassSetCmd(TEXT("OTG.Grass.Set"), TEXT("OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|cover|hue|saturation|brightness <value>"), FGrassCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		AOTGRuntimeCourse* C = CourseIn(W);
 		if (!C || A.Num() < 3) return;
 		TArray<otg::FGrassKind> K = C->GrassKinds();
@@ -268,6 +268,8 @@ namespace
 		else if (F == TEXT("vary")) { G->ScaleLo = Mid * (1 - V); G->ScaleHi = Mid * (1 + V); }
 		else if (F == TEXT("out")) { const float R = G->DrawTo > 0 ? G->DrawFrom / G->DrawTo : 0.7f; G->DrawTo = V; G->DrawFrom = V * R; }
 		else if (F == TEXT("patch")) G->PatchM = V;
+		else if (F == TEXT("spread")) G->Spread = FMath::Clamp(V, 0.5f, 3.f);
+		else if (F == TEXT("under")) G->bUnder = V > 0.5f;
 		else if (F == TEXT("cover")) { const float Wd = G->PatchHi - G->PatchLo, Cn = 0.27f + 0.19f * (G->bInvert ? V : 1 - V); G->PatchLo = Cn - Wd / 2; G->PatchHi = Cn + Wd / 2; }
 		else if (F == TEXT("hue") || F == TEXT("saturation") || F == TEXT("brightness"))
 		{
@@ -368,6 +370,9 @@ static TAutoConsoleVariable<float> CVarPalRoughRed(TEXT("OTG.Palette.RoughRed"),
 static TAutoConsoleVariable<float> CVarPalNative(TEXT("OTG.Palette.Native"), 0.9f, TEXT("The deep rough's ground: x its own straw-green"));
 static TAutoConsoleVariable<float> CVarPalNativeStraw(TEXT("OTG.Palette.NativeStraw"), 0.25f, TEXT("The deep rough: how far from the rough's green to its own straw colour (0..1)"));
 static TAutoConsoleVariable<float> CVarPalMat(TEXT("OTG.Palette.MatLight"), 1.15f, TEXT("Greensward's mats (the deep rough) against our blades in the same colour (their dense blades shade each other: darker)"));
+static TAutoConsoleVariable<float> CVarRoughUnder(TEXT("OTG.Grass.RoughUnder"), 1.f, TEXT("The ground under the rough's blades close by, where the grass designer has it in their colour: how far (0..1)"));
+static TAutoConsoleVariable<float> CVarRoughUnderLight(TEXT("OTG.Grass.RoughUnderLight"), 0.75f, TEXT("The ground under the rough's blades: how light against the blades' colour"));
+static TAutoConsoleVariable<float> CVarRoughUnderGrey(TEXT("OTG.Grass.RoughUnderGrey"), 0.3f, TEXT("The ground under the rough's blades: how far toward grey (the blades read greyer than their colour, with the sky's sheen on them)"));
 static TAutoConsoleVariable<float> CVarPalCut1(TEXT("OTG.Palette.FirstCut"), 0.92f, TEXT("The first cut's blades against the rough's colour (darker: its short blades, lit through from the side, read lighter than their colour - at 1.04 a pale ring round every green)"));
 
 // The ground's colour on every surface: the palette's, turned by the grass designer's colours - the
@@ -386,6 +391,17 @@ void FOTGCourseTurf::TintGround()
 	if (Grass.IsValid())
 		if (const otg::FGrassKind* R = Grass->Kinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("rough"); })) RoughLook = R->TintFor(TurfGreen);
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_rough"), otg::Palette::Factor(TEXT("rough")) * RoughLook);
+	// (the ground under the rough's blades, close by: their colour - the palette's rough, turned as the designer
+	// turned them - as they read, lit: greyer and darker than the flat ground in the same colour. Over the aerial
+	// photo's colours too, which are nothing like the blades')
+	{
+		const otg::FGrassKind* R = Grass.IsValid() ? Grass->Kinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("rough"); }) : nullptr;
+		const FLinearColor Blade = otg::Palette::Of(TEXT("rough")) * RoughLook * FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f);
+		const float Lum = Blade.R * 0.2126f + Blade.G * 0.7152f + Blade.B * 0.0722f;
+		const FLinearColor Under = FMath::Lerp(Blade, FLinearColor(Lum, Lum, Lum), CVarRoughUnderGrey.GetValueOnGameThread()) * CVarRoughUnderLight.GetValueOnGameThread();
+		Course->GroundMat->SetVectorParameterValue(TEXT("RoughUnderColour"), FLinearColor(Under.R, Under.G, Under.B, 1.f));
+		Course->GroundMat->SetScalarParameterValue(TEXT("RoughUnder"), R && R->bOn && R->bUnder ? CVarRoughUnder.GetValueOnGameThread() : 0.f);
+	}
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_fringe"), otg::Palette::Factor(TEXT("fringe")));
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_native"), otg::Palette::Factor(TEXT("native")));
 	// (the first cut's band, the mown turf's ground: as wide as the grass has it, 0 when it's off)

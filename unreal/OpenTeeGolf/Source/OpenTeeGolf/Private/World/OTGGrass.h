@@ -39,6 +39,13 @@ namespace otg
 		float Density = 0;             // patches per 100 m2
 		float DrawFrom = 0, DrawTo = 0; // m: fading out between them
 		float Jitter = 1, ScaleLo = 0.85f, ScaleHi = 1.2f;
+		// (its patches spread this much wider than made, as tall as before: our own blades, not tiled - the
+		// rough's 30 cm clumps over 40 cm cover its ground without more of them)
+		float Spread = 1;
+		bool CanSpread() const { return !Fab.Num() && !bMown && BandM <= 0 && TileCm <= 0 && FarOf.IsEmpty() && !bNoBlades; }
+		// (the rough: the ground under its blades, close by, drawn in their colour - build_course.py RoughUnder -
+		// so what shows between them reads as more of the same grass, not a bare patch, the aerial photo's too)
+		bool bUnder = false;
 		// the meadow's patches: noise this many metres across, between these (and the other patches if Invert)
 		float PatchM = 0, PatchLo = 0, PatchHi = 0;
 		bool bInvert = false;

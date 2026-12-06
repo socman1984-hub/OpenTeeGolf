@@ -1122,6 +1122,7 @@ def build_ground(land):
     except Exception:
         near_mown = None
         warn("Near the mown cuts skipped:" + chr(10) + traceback.format_exc())
+    rough_near = None
     # (the ground under the rough's blades, near enough for them to be drawn: in their shade - darker,
     # fading back to the rough's own colour where the blades thin away. Seen between the blades as the
     # same bright green as the far rough, the rough looked thin and painted)
@@ -1146,6 +1147,9 @@ def build_ground(land):
                         op(unreal.MaterialExpressionSubtract, const(1.0, -1150, 7700), near_mown, -1050, 7700), -1000, 7680)
         mel.connect_material_expressions(shaded, "", rk, "Alpha")
         turf = op(unreal.MaterialExpressionMultiply, turf, rk, -750, -350)
+        # (1 under the rough's blades close by, easing to 0 where they end: RoughUnder, below)
+        rough_near = op(unreal.MaterialExpressionMultiply, shaded,
+                        op(unreal.MaterialExpressionSubtract, const(1.0, -1100, 7750), near_k, -1000, 7750), -900, 7720)
     except Exception:
         warn("Rough's shade under its blades skipped:" + chr(10) + traceback.format_exc())
     # the cart paths, in the ground itself (their own mesh can sit a touch above or below it): the
@@ -1208,6 +1212,32 @@ def build_ground(land):
     mel.connect_material_expressions(ph, "RGB", graded, "A")
     mel.connect_material_expressions(turf, "", graded, "B")
     mel.connect_material_expressions(amount, "", graded, "Alpha")
+    # The ground under the rough's blades, close by, in the blades' own colour (RoughUnderColour, the
+    # game's - OTGCourseGrass.cpp TintGround), RoughUnder of the way: seen between the blades, the ground
+    # in its own green (or the aerial photo's) read as bare patches. Lit by the photo's light and shade,
+    # as the turf is; back to the course's own colour where the blades end
+    if rough_near is not None:
+        try:
+            ru = E(unreal.MaterialExpressionScalarParameter, -900, 7850)
+            ru.set_editor_property("parameter_name", "RoughUnder")
+            ru.set_editor_property("default_value", 0.0)
+            ruc = E(unreal.MaterialExpressionVectorParameter, -900, 7950)
+            ruc.set_editor_property("parameter_name", "RoughUnderColour")
+            ruc.set_editor_property("default_value", unreal.LinearColor(0.045, 0.066, 0.018, 1))
+            under_c = op(unreal.MaterialExpressionMultiply, ruc, shade, -750, 7950, "RGB", "")
+            ug = E(unreal.MaterialExpressionLinearInterpolate, -550, -250)
+            mel.connect_material_expressions(graded, "", ug, "A")
+            mel.connect_material_expressions(under_c, "", ug, "B")
+            # (not on the paths, roads, sand or water the rough's mask runs under)
+            ua = op(unreal.MaterialExpressionMultiply, rough_near, ru, -750, 7850)
+            for j, k_ in enumerate(("path", "road", "bunker", "water")):
+                if k_ in m:
+                    ua = op(unreal.MaterialExpressionMultiply, ua,
+                            op(unreal.MaterialExpressionSubtract, const(1.0, -900, 8050 + j * 60), m[k_], -800, 8050 + j * 60, "", ""), -700, 8050 + j * 60)
+            mel.connect_material_expressions(ua, "", ug, "Alpha")
+            graded = ug
+        except Exception:
+            warn("The ground under the rough in its blades' colour skipped:" + chr(10) + traceback.format_exc())
     base = op(unreal.MaterialExpressionMultiply, graded, mix, -400, 0)
     wetk = E(unreal.MaterialExpressionSaturate, -600, 150)
     mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply,
