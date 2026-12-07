@@ -86,11 +86,16 @@ MUD_TINT = (0.95, 0.9, 0.85)
 BANK_M = 0.9
 BANK_DARK = 0.7
 BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAME_TEXTURES)), "unreal", "textures"))
-# The cart paths' and car parks' asphalt (Content/AsphaltMat's set 4: fine stones, even wear), at 2048
-# and as light on average as the web version's asphalt_color.jpg was, so PATH_TINT and ROAD_TINT (and the
-# /0.208 they're divided by) still give the same shade; its normal map on the paths' own meshes
+# The car parks' asphalt (Content/AsphaltMat's set 4: fine stones, even wear) and the cart paths'
+# (Content/Asphalt_Rough_01: newer, finer, even - set 4 read as a dusty dirt track close up), at 2048 and
+# as light on average as the web version's asphalt_color.jpg was, so PATH_TINT and ROAD_TINT (and the
+# /0.208 they're divided by) still give the same shade. One normal map for both (Asphalt_Rough_01's, its
+# fine relief): the ground material is near its 64 textures
 ASPHALT_COLOR = os.path.join(BED_TEXTURES, "asphalt_color.jpg")
+PATH_ASPHALT_COLOR = os.path.join(BED_TEXTURES, "path_asphalt_color.jpg")
 ASPHALT_NORMAL = os.path.join(BED_TEXTURES, "asphalt_normal.jpg")
+# (metres a copy of it covers: its stones a centimetre or two across; larger, they read as flakes)
+ASPHALT_TILE_M = 1.5
 # The mown turf's ground (fairways, tees, greens) from Fab when it's in the project: Megascans Cut
 # Grass (Content/Fab, not in git - the public repo keeps the ambientCG turf above, used without it).
 # Its colour, normal and ORM maps (roughness in green): what the turf slots (TURF_SLOTS) start as;
@@ -977,17 +982,20 @@ def build_ground(land):
     # (water: no detail, flat)
     detail = op(unreal.MaterialExpressionAdd, detail, m["water"], -900, 2700, "", "")
     normal = op(unreal.MaterialExpressionAdd, normal, op(unreal.MaterialExpressionMultiply, const3((0, 0, 1), -1200, 3000), m["water"], -1100, 3000, "", ""), -900, 2950)
-    # (roads: none of the rough's grain or relief under the asphalt - its own grain is in its colour)
-    if "road" in m:
-        rd = E(unreal.MaterialExpressionLinearInterpolate, -800, 2700)
+    # (roads and cart paths: none of the rough's grain, thatch or relief under the asphalt - its own
+    # grain is in its colour; on the paths, close up, the thatch read as straw strewn over them)
+    for j, k_ in enumerate(("road", "path")):
+        if k_ not in m:
+            continue
+        rd = E(unreal.MaterialExpressionLinearInterpolate, -800 + j * 50, 2700)
         mel.connect_material_expressions(detail, "", rd, "A")
-        mel.connect_material_expressions(const(1.0, -900, 2750), "", rd, "B")
-        mel.connect_material_expressions(m["road"], "", rd, "Alpha")
+        mel.connect_material_expressions(const(1.0, -900, 2750 + j * 40), "", rd, "B")
+        mel.connect_material_expressions(m[k_], "", rd, "Alpha")
         detail = rd
-        rn = E(unreal.MaterialExpressionLinearInterpolate, -800, 2950)
+        rn = E(unreal.MaterialExpressionLinearInterpolate, -800 + j * 50, 2950)
         mel.connect_material_expressions(normal, "", rn, "A")
-        mel.connect_material_expressions(const3((0, 0, 1), -900, 3000), "", rn, "B")
-        mel.connect_material_expressions(m["road"], "", rn, "Alpha")
+        mel.connect_material_expressions(const3((0, 0, 1), -900, 3000 + j * 40), "", rn, "B")
+        mel.connect_material_expressions(m[k_], "", rn, "Alpha")
         normal = rn
     mix = E(unreal.MaterialExpressionLinearInterpolate, -700, 1000)
     mel.connect_material_expressions(const(1.0, -900, 950), "", mix, "A")
@@ -1166,13 +1174,47 @@ def build_ground(land):
         rough_near = op(unreal.MaterialExpressionMultiply, shaded, ru_fade, -900, 7720)
     except Exception:
         warn("Rough's shade under its blades skipped:" + chr(10) + traceback.format_exc())
+    paved_uv = {}
+
+    def asphalt_grain(y, src=None, name="T_asphalt_color", band=(0.13, 0.27)):
+        """The asphalt's colour, its repeats hidden: two copies at sizes that never line up (ASPHALT_TILE_M
+        and 1.57 times it), mixed by a third seen far larger (patches tens of metres across), which also
+        lightens and darkens it a little - one copy alone made a grid of the same marks over a car park.
+        Built once (paths and roads share it); paved_uv["uv"] is the fine copy's, for the normal map"""
+        if name in paved_uv:
+            return paved_uv[name]
+        asphalt = import_texture(src or ASPHALT_COLOR, name)
+        mps = meta["metresPerSample"]
+        if "uv" not in paved_uv:
+            paved_uv["uv"] = coords(ASPHALT_TILE_M / mps, y)
+        a = sample(asphalt, paved_uv["uv"], -1500, y, S.SAMPLERTYPE_COLOR)
+        b = sample(asphalt, coords(ASPHALT_TILE_M * 1.57 / mps, y + 120), -1500, y + 120, S.SAMPLERTYPE_COLOR)
+        big = sample(asphalt, coords(ASPHALT_TILE_M * 23.3 / mps, y + 240), -1500, y + 240, S.SAMPLERTYPE_COLOR)
+        k = E(unreal.MaterialExpressionSmoothStep, -1350, y + 240)
+        # (band: the texture's own spread of lightness, linear, about its 10th to 90th percentile)
+        mel.connect_material_expressions(const(band[0], -1450, y + 300), "", k, "Min")
+        mel.connect_material_expressions(const(band[1], -1450, y + 340), "", k, "Max")
+        lum = E(unreal.MaterialExpressionComponentMask, -1400, y + 240)
+        lum.set_editor_property("g", True)
+        mel.connect_material_expressions(big, "RGB", lum, "")
+        mel.connect_material_expressions(lum, "", k, "Value")
+        mix = E(unreal.MaterialExpressionLinearInterpolate, -1300, y)
+        mel.connect_material_expressions(a, "RGB", mix, "A")
+        mel.connect_material_expressions(b, "RGB", mix, "B")
+        mel.connect_material_expressions(k, "", mix, "Alpha")
+        shade = E(unreal.MaterialExpressionLinearInterpolate, -1300, y + 200)
+        mel.connect_material_expressions(const(0.86, -1400, y + 380), "", shade, "A")
+        mel.connect_material_expressions(const(1.12, -1400, y + 420), "", shade, "B")
+        mel.connect_material_expressions(k, "", shade, "Alpha")
+        paved_uv[name] = op(unreal.MaterialExpressionMultiply, mix, shade, -1250, y)
+        return paved_uv[name]
+
     # the cart paths, in the ground itself (their own mesh can sit a touch above or below it): the
     # game's concrete grain, as the paths' mesh has it
     if "path" in m:
         try:
-            asphalt = import_texture(ASPHALT_COLOR, "T_asphalt_color")
-            pa = sample(asphalt, coords(3.0 / meta["metresPerSample"], 6400), -1300, 6400, S.SAMPLERTYPE_COLOR)
-            pc = op(unreal.MaterialExpressionMultiply, pa, const3(tuple(c / 0.208 for c in PATH_TINT), -1300, 6500), -1150, 6400, "RGB", "")
+            pa = asphalt_grain(6400, PATH_ASPHALT_COLOR, "T_path_asphalt_color", (0.16, 0.235))
+            pc = op(unreal.MaterialExpressionMultiply, pa, const3(tuple(c / 0.208 for c in PATH_TINT), -1300, 6500), -1150, 6400)
             paved = E(unreal.MaterialExpressionLinearInterpolate, -700, -500)
             mel.connect_material_expressions(turf, "", paved, "A")
             mel.connect_material_expressions(pc, "", paved, "B")
@@ -1184,9 +1226,8 @@ def build_ground(land):
     # the same grain as the paths' a little larger, dark
     if "road" in m:
         try:
-            asphalt = import_texture(ASPHALT_COLOR, "T_asphalt_color")
-            ra = sample(asphalt, coords(4.0 / meta["metresPerSample"], 6700), -1300, 6700, S.SAMPLERTYPE_COLOR)
-            rc = op(unreal.MaterialExpressionMultiply, ra, const3(tuple(c / 0.208 for c in ROAD_TINT), -1300, 6800), -1150, 6700, "RGB", "")
+            ra = asphalt_grain(6700)
+            rc = op(unreal.MaterialExpressionMultiply, ra, const3(tuple(c / 0.208 for c in ROAD_TINT), -1300, 6800), -1150, 6700)
             road = E(unreal.MaterialExpressionLinearInterpolate, -650, -500)
             mel.connect_material_expressions(turf, "", road, "A")
             mel.connect_material_expressions(rc, "", road, "B")
@@ -1432,6 +1473,21 @@ def build_ground(land):
         wet = None
         warn("Wet ground skipped:\n" + traceback.format_exc())
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    # On the paths and car parks the asphalt's own relief, not the turf's: under the asphalt's colour
+    # the turf's normal map read as grass blades close up
+    if "uv" in paved_uv:
+        try:
+            paved = m["path"] if "path" in m else m["road"]
+            if "path" in m and "road" in m:
+                paved = op(unreal.MaterialExpressionMax, m["path"], m["road"], -500, 6900)
+            an = sample(import_texture(ASPHALT_NORMAL, "T_asphalt_normal", "normal"), paved_uv["uv"], -1300, 6900, S.SAMPLERTYPE_NORMAL)
+            pn = E(unreal.MaterialExpressionLinearInterpolate, -200, 300)
+            mel.connect_material_expressions(normal, "", pn, "A")
+            mel.connect_material_expressions(an, "RGB", pn, "B")
+            mel.connect_material_expressions(paved, "", pn, "Alpha")
+            normal = pn
+        except Exception:
+            warn("Asphalt relief skipped:" + chr(10) + traceback.format_exc())
     mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
     # roughness: dull ground, the mown turf a little less so where its blades lie flat (the grass's own map)
     rough_out = const(0.88, -400, 400)
@@ -3373,7 +3429,7 @@ def prop_material(kind):
 
     if kind.startswith("path"):
         tint = PATH_TINT if kind == "path" else (0.42, 0.355, 0.27)
-        tex = import_texture(ASPHALT_COLOR, "T_asphalt_color")
+        tex = import_texture(PATH_ASPHALT_COLOR if kind == "path" else ASPHALT_COLOR, "T_path_asphalt_color" if kind == "path" else "T_asphalt_color")
         wp = E(unreal.MaterialExpressionWorldPosition, -1200, 0)
         xy = E(unreal.MaterialExpressionComponentMask, -1000, 0)
         xy.set_editor_property("r", True)
@@ -3381,7 +3437,7 @@ def prop_material(kind):
         mel.connect_material_expressions(wp, "", xy, "")
         div = E(unreal.MaterialExpressionDivide, -800, 0)
         mel.connect_material_expressions(xy, "", div, "A")
-        mel.connect_material_expressions(const(300.0, -1000, 150), "", div, "B")
+        mel.connect_material_expressions(const(ASPHALT_TILE_M * 100.0, -1000, 150), "", div, "B")
         t = E(unreal.MaterialExpressionTextureSample, -600, 0)
         t.set_editor_property("texture", tex)
         mel.connect_material_expressions(div, "", t, "UVs")

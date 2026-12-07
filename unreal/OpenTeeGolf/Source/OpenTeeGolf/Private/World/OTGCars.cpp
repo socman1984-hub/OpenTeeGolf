@@ -77,10 +77,11 @@ namespace
 	// export's parking.json - every bay's sides and the backs of its rows, the bays the cars were parked
 	// in. An older export has none: then from the cars themselves - each run of cars side by side in a row
 	// (pointing the same way, one bay's width or a few apart) lined bay by bay from its first car to its
-	// last, the empty bays between them too. -nobaylines: none.
+	// last, the empty bays between them too, and on past both ends while the bays are on the car park's
+	// asphalt (Paved: the road paint) and clear of other rows' cars. -nobaylines: none.
 	constexpr double BayW = 2.6, BayD = 5.2;
 
-	TArray<FVector4> BayLines(const FString& ExportDir, const TArray<FCarSpot>& Spots, bool& bFromExport)
+	TArray<FVector4> BayLines(const FString& ExportDir, const TArray<FCarSpot>& Spots, TFunctionRef<bool(const FVector2D&)> Paved, bool& bFromExport)
 	{
 		TArray<FVector4> Out;
 		bFromExport = false;
@@ -133,6 +134,20 @@ namespace
 				Along += FVector2D::DotProduct(Spots[i].At - O, D);
 			}
 			const FVector2D Mid = O + D * (Along / R.Num());
+			// (an empty bay at T, its middle T across the row: its corners and middle on the asphalt, a
+			// little in from the edge, and no car of another row in it)
+			auto Free = [&](double T)
+			{
+				const FVector2D C = Mid + Across * T;
+				for (const double U : { -0.45, 0.45 })
+					for (const double V : { -0.45, 0.0, 0.45 })
+						if (!Paved(C + Across * (U * BayW) + D * (V * BayD))) return false;
+				for (int32 k = 0; k < N; k++)
+					if (Find(k) != Row.Key && FVector2D::DistSquared(Spots[k].At, C) < 3.0 * 3.0) return false;
+				return true;
+			};
+			for (int32 k = 0; k < 60 && Free(Lo - BayW); k++) Lo -= BayW;
+			for (int32 k = 0; k < 60 && Free(Hi + BayW); k++) Hi += BayW;
 			for (double T = Lo - BayW * 0.5; T <= Hi + BayW * 0.5 + 0.01; T += BayW)
 			{
 				const FVector2D A = Mid + Across * T - D * (BayD * 0.5), B = Mid + Across * T + D * (BayD * 0.5);
@@ -207,7 +222,16 @@ bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
 	if (!FParse::Param(FCommandLine::Get(), TEXT("nobaylines")))
 	{
 		bool bExport = false;
-		const TArray<FVector4> Lines = BayLines(Course->Data->ExportDir, Spots, bExport);
+		// (the car parks' asphalt: the road paint, a distance field - over half inside, 0.5 on the edge)
+		const otg::FPicture* Road = Course->MaskPixels.Find(TEXT("road"));
+		auto Paved = [&](const FVector2D& Q)
+		{
+			if (!Road || !Road->W || !Road->Pixels.Num()) return false;
+			const int32 I = FMath::FloorToInt(Q.X * 100.0 / (Course->LandCm / Road->W)), J = FMath::FloorToInt(Q.Y * 100.0 / (Course->LandCm / Road->H));
+			if (I < 0 || J < 0 || I >= Road->W || J >= Road->H) return false;
+			return Road->Pixels[(J * Road->W + I) * Road->Channels] > 140;
+		};
+		const TArray<FVector4> Lines = BayLines(Course->Data->ExportDir, Spots, Paved, bExport);
 		DrawBayLines(Lines, bExport);
 	}
 	const TArray<UStaticMesh*> Pack = PackCars();
