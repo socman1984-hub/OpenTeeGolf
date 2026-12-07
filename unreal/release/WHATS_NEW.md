@@ -4,6 +4,21 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.40.0 - 6 December 2026
+- Round history: every round you play is kept, shot by shot. The menu's new History tab shows each round's scorecard, stats, strokes gained for each part of your game, and every hole's shots drawn over the aerial photo. Pick a player to see their trends: a handicap-like index, score, putts, greens, fairways and driving over time, club gapping, best and hardest holes, and personal bests. It shows how much space the rounds take, and you can delete any of them.
+- With a launch monitor, each shot's ball and club data (ball speed, launch, spin, club speed and the rest) is kept with it and shown in History, and a table gives your averages with every club. Tick Full swings only to leave out chips and pitches.
+- Watch a shot again: V replays your last shot at full, half or quarter speed, and K saves it. In a round, H lists the round's shots and the ones saved on that course. Online, you can show a replay to everyone: it plays if they all say yes. The menu's Saved shots page lists your saved shots to watch again on the course.
+- Screen layout: in Settings, or the I panel during a round, put the hole info, wind, standings, minimap and shot data in any corner or edge, or hide them. The wind now shows at the top middle and reads headwind, tailwind, left to right or right to left.
+- The menu's tabs are grouped into six: Play, Practice, Course builder, Players, Settings and Help.
+- Square Golf: the Square now follows the club you pick in the game, instead of staying on the club it connected with.
+- Play a round goes straight to the loading page instead of sitting for several seconds first, and a spinner keeps turning while the course is built.
+- New asphalt on car parks and cart paths, and every parking bay has its white lines, empty ones too.
+- Fuller rough with no bare patches, right up to the first cut, and it still looks like rough far down the hole. The first cut has its own short blades.
+- Bunkers have round, natural edges, the collars round the greens a smooth one, and no dark line or pale lip shows where a green meets its collar.
+- Ponds have smooth shorelines with no pale blocks under the water by the shore, and calmer water. A creek mapped in pieces is joined up across the gaps, and two ponds side by side no longer have a creek between them.
+- Fixed: pressing ; could leave you stuck in a frozen free view with no keys working.
+- Course editor: cart paths can be picked, moved and reshaped. Auto-align moves the shapes, and the aerial photo, to line up with what's in the photo, and Restore puts them back. Find car parks outlines paved lots the map is missing. Each surface can take the aerial photo's colours or the game's, and moving a bunker fills in its old hollow.
+
 ## 0.39.1 - 4 December 2026
 - Fixed: after updating to 0.39.0 the fairways, cart paths and some other ground showed a grey and white checkerboard instead of grass.
 - The tee boxes, fairways, greens, collars and bunkers have their own new turf and sand.
