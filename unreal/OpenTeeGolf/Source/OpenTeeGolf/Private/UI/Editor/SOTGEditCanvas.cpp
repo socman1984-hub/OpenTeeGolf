@@ -350,7 +350,18 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		const bool bOn = h == Ed->HoleI;
 		PolyLine(Out, L, G, Ed->HoleLine(H), bOn ? FLinearColor(1, 1, 1, 0.9f) : FLinearColor(1, 1, 1, 0.35f), bOn ? 2.f : 1.f, false);
 		Label(Out, L + 1, G, ToScreen(H.Green) + FVector2D(8, -18), FString::FromInt(H.Number), bOn ? FLinearColor::Yellow : FLinearColor::White);
-		if (!bOn) continue;
+		if (!bOn)
+		{
+			// (the other holes' tees too, small and faint with their hole's number: the round puts
+			// markers on every tee of every hole, so one left in the wrong place has to be findable)
+			for (const auto& T : H.Tees)
+			{
+				FLinearColor C = TeeColour(T.Key); C.A = 0.55f;
+				Dot(Out, L + 2, G, ToScreen(T.Value), 4, C);
+				Label(Out, L + 2, G, ToScreen(T.Value) + FVector2D(6, -8), FString::FromInt(H.Number), FLinearColor(1, 1, 1, 0.55f));
+			}
+			continue;
+		}
 		for (const auto& T : H.Tees) Dot(Out, L + 3, G, ToScreen(T.Value), 6, TeeColour(T.Key));
 		for (const FVector2D& A : H.Aims) Dot(Out, L + 3, G, ToScreen(A), 5, FLinearColor(1, 0.85f, 0.29f, 1));
 		Dot(Out, L + 3, G, ToScreen(H.Green), 6, FLinearColor(1, 1, 1, 0.25f));
@@ -440,6 +451,20 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 		for (const auto& T : H.Tees) if (Near(T.Value)) Hit = TEXT("tee:") + T.Key;
 		if (Hit.IsEmpty() && Near(H.Green)) Hit = TEXT("green");
 		if (!Hit.IsEmpty()) { Drag = EDrag::Handle; DragHandle = Hit; return Reply; }
+	}
+	// another hole's tee: that hole picked, and the tee in hand (to move it, or delete it from the panel)
+	for (int32 h = 0; h < S.Holes.Num(); h++)
+	{
+		if (h == Ed->HoleI) continue;
+		for (const auto& T : S.Holes[h].Tees)
+			if (FVector2D::Distance(ToScreen(T.Value), L) < 7)
+			{
+				Ed->HoleI = h;
+				Ed->SetStatus(FString::Printf(TEXT("Hole %d's %s tee"), S.Holes[h].Number, *T.Key));
+				Ed->Changed();
+				Drag = EDrag::Handle; DragHandle = TEXT("tee:") + T.Key;
+				return Reply;
+			}
 	}
 	// the selected shape's corners, and their middles (a new corner)
 	if (Ed->Shapes_Valid(Ed->SelShape))

@@ -215,7 +215,7 @@ struct FOTGCourseTrees
 	void MarkForests(const TArray<int32>& Which);
 	// The trees standing in a strip From to To (the level's cm; HalfWidth either side) hidden from view - only from
 	// view: the ball's trees are the course data's - and the ones hidden before shown again. From == To: none hidden
-	void SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm);
+	void SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm, double HalfWidthFarCm = -1);   // (Far: the strip widening to it at To - a wedge, the view's spread)
 	static bool CanSeeThrough(class UMeshComponent* C);
 	void UpdateMarks();   // (each frame: the marks gone once the designer stops marking; the marker bobbing)
 	void AddReferencedObjects(FReferenceCollector& Collector);

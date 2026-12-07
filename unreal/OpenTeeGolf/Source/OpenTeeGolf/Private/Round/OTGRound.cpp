@@ -588,7 +588,12 @@ void AOTGRound::PlaceCourseMarks()
 		for (const auto& TT : H.Tees)
 		{
 			const otg::V3 At = OnGround(TT.Value.X, TT.Value.Z);
-			const double Hd = HeadingTo(At, H.GreenCenter.X, H.GreenCenter.Z);
+			// (square to the line of play: to the first aim point that's well out in front - a dogleg's
+			// corner - else the green)
+			double TX = H.GreenCenter.X, TZ = H.GreenCenter.Z;
+			for (const FVector& A : H.Aims)
+				if (FMath::Square(A.X - At.x) + FMath::Square(A.Z - At.z) > 40.0 * 40.0) { TX = A.X; TZ = A.Z; break; }
+			const double Hd = HeadingTo(At, TX, TZ);
 			const double FX = FMath::Sin(Hd), FZ = FMath::Cos(Hd);   // (towards the green, course x / z)
 			for (const double Sd : { -2.5, 2.5 })
 			{
@@ -809,7 +814,10 @@ void AOTGRound::Tick(float Dt)
 		{
 			const FVector Bw = World(Ball);
 			const FVector Dir(FMath::Sin(Heading), -FMath::Cos(Heading), 0);
-			SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 4000, 400);
+			// (the hole's overview, from high behind the tee: everything in the view's spread from the
+			// camera to 20 m past the ball - the trees round and behind the tee that hide the hole)
+			if (Camera.OverviewLeft > 0) SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 2000, 600, 2800);
+			else SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 4000, 400);
 		}
 		else SeeRC->SeeThrough(FVector::ZeroVector, FVector::ZeroVector, 0);
 	}

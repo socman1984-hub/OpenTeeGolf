@@ -683,8 +683,9 @@ void FOTGCourseTrees::MarkPicked(const FOTGPicked& P)
 	PickCone->SetVisibility(true);
 }
 
-void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm)
+void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double HalfWidthCm, double HalfWidthFarCm)
 {
+	if (HalfWidthFarCm < 0) HalfWidthFarCm = HalfWidthCm;
 	// (how see-through: the settings' - Plants in the way. Changed: every faded one drawn so at once)
 	const float Amount = otg::prefs::SeeThroughAmount();
 	if (!FMath::IsNearlyEqual(Amount, SeeThroughNow))
@@ -706,14 +707,14 @@ void FOTGCourseTrees::SeeThrough(const FVector& From, const FVector& To, double 
 		for (UHierarchicalInstancedStaticMeshComponent* C : Redo) C->MarkRenderStateDirty();
 	}
 	// (worked out again only when the strip moves more than a metre)
-	const FString Key = From.Equals(To, 1.0) ? FString() : FString::Printf(TEXT("%.0f %.0f %.0f %.0f %.0f"), From.X / 100, From.Y / 100, To.X / 100, To.Y / 100, HalfWidthCm / 100);
+	const FString Key = From.Equals(To, 1.0) ? FString() : FString::Printf(TEXT("%.0f %.0f %.0f %.0f %.0f %.0f"), From.X / 100, From.Y / 100, To.X / 100, To.Y / 100, HalfWidthCm / 100, HalfWidthFarCm / 100);
 	if (Key == SeeThroughKey) return;
 	SeeThroughKey = Key;
 	const FVector2D A(From), B(To);
 	auto InStrip = [&](const FDrawn& D) {
 		const FVector2D P(D.Base), AB = B - A;
 		const double T = FMath::Clamp(FVector2D::DotProduct(P - A, AB) / FMath::Max(AB.SizeSquared(), 1.0), 0.0, 1.0);
-		return FVector2D::Distance(P, A + AB * T) < HalfWidthCm + D.R * 0.5;
+		return FVector2D::Distance(P, A + AB * T) < FMath::Lerp(HalfWidthCm, HalfWidthFarCm, T) + D.R * 0.5;
 	};
 	TSet<int32> Want, WantBushes;
 	if (!Key.IsEmpty())
