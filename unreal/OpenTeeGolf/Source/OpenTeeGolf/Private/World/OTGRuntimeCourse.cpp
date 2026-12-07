@@ -528,6 +528,143 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 	return true;
 }
 
+// A fairway patch round a green - the map's fairway drawn as a pad round the green, or a lobe of it
+// on one side (Snoqualmie Falls' 16th) - made the green's collar, so the green reads green, collar,
+// first cut, rough as every green does, not green, collar, a striped ring or lobe of fairway, first
+// cut, rough. Found among the fairway mask's pieces (over 0.5): one joined to a green (the export's
+// 1.5 m collar ring of fairway cut round every green is in the fairway mask, so each green's pieces
+// meet it) and no more than three times the green's area - a fairway that runs up to the green is far
+// more, and stays. Each piece's soft edge goes with it (shared out first come, first served between
+// pieces); there the collar's mask is raised to the fairway's, and the ball's fairway cells made
+// fringe. The fairway mask stays: the ground takes the collar over the fairway and keeps the stripes
+// off it, and the fairway's ring round the green fills the strip at the green's edge that the green
+// and the collar each only half cover (cleared, it showed the rough there as a dark line).
+// -fairwaypads: as exported.
+static bool FringePads(TMap<FString, otg::FPicture>& Masks, double LandCm, UOTGCourseData* D)
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("fairwaypads"))) return false;
+	otg::FPicture* Fa = Masks.Find(TEXT("fairway"));
+	otg::FPicture* G = Masks.Find(TEXT("green"));
+	otg::FPicture* Fr = Masks.Find(TEXT("fringe"));
+	if (!Fa || !G || !Fr || LandCm <= 0) return false;
+	const int32 W = Fa->W, H = Fa->H;
+	if (!W || !H || G->W != W || G->H != H || Fr->W != W || Fr->H != H || Fa->Channels != 1 || G->Channels != 1 || Fr->Channels != 1) return false;
+	const double T0 = FPlatformTime::Seconds();
+	const uint8* Fp = Fa->Pixels.GetData();
+	const uint8* Gp = G->Pixels.GetData();
+	uint8* Rp = Fr->Pixels.GetData();
+	const double Mpp = LandCm / 100.0 / W, PixM2 = Mpp * Mpp;
+	const int32 N = W * H;
+
+	// (the fairway's pieces, and the greens', 4-connected)
+	auto Label = [&](TArray<int32>& Lab, TFunctionRef<bool(int32)> In) {
+		Lab.Init(-1, N);
+		TArray<int32> Stack;
+		int32 Count = 0;
+		for (int32 q0 = 0; q0 < N; q0++)
+		{
+			if (Lab[q0] >= 0 || !In(q0)) continue;
+			Lab[q0] = Count;
+			Stack.Add(q0);
+			while (Stack.Num())
+			{
+				const int32 q = Stack.Pop(EAllowShrinking::No);
+				const int32 i = q % W, j = q / W;
+				auto Try = [&](int32 n) { if (Lab[n] < 0 && In(n)) { Lab[n] = Count; Stack.Add(n); } };
+				if (i > 0) Try(q - 1);
+				if (i + 1 < W) Try(q + 1);
+				if (j > 0) Try(q - W);
+				if (j + 1 < H) Try(q + W);
+			}
+			Count++;
+		}
+		return Count;
+	};
+	TArray<int32> FLab, GLab;
+	const int32 NF = Label(FLab, [&](int32 q) { return Fp[q] >= 128; });
+	const int32 NG = Label(GLab, [&](int32 q) { return Gp[q] >= 128; });
+	if (!NF || !NG) return false;
+
+	struct FPiece { int64 Area = 0, GreenPx = 0; bool bPad = false; };
+	TArray<FPiece> P;
+	P.SetNum(NF);
+	for (int32 q = 0; q < N; q++) if (FLab[q] >= 0) P[FLab[q]].Area++;
+	// (each green the piece round it: the fairway piece most of its edge touches, within 2 pixels)
+	TArray<TMap<int32, int32>> Touch;
+	Touch.SetNum(NG);
+	TArray<int64> GArea; GArea.SetNumZeroed(NG);
+	for (int32 j = 0; j < H; j++)
+		for (int32 i = 0; i < W; i++)
+		{
+			const int32 q = j * W + i, g = GLab[q];
+			if (g < 0) continue;
+			GArea[g]++;
+			for (const FIntPoint& Dd : { FIntPoint(2, 0), FIntPoint(-2, 0), FIntPoint(0, 2), FIntPoint(0, -2) })
+			{
+				const int32 x = i + Dd.X, y = j + Dd.Y;
+				if (x < 0 || y < 0 || x >= W || y >= H) continue;
+				if (const int32 f = FLab[y * W + x]; f >= 0) Touch[g].FindOrAdd(f)++;
+			}
+		}
+	for (int32 g = 0; g < NG; g++)
+	{
+		int32 Best = -1, Most = 0;
+		for (const auto& T : Touch[g]) if (T.Value > Most) { Most = T.Value; Best = T.Key; }
+		if (Best < 0) continue;
+		FPiece& Pc = P[Best];
+		Pc.GreenPx += GArea[g];
+	}
+	int32 Pads = 0;
+	double PadM2 = 0;
+	for (FPiece& Pc : P)
+	{
+		Pc.bPad = Pc.GreenPx > 0 && Pc.Area <= 3 * Pc.GreenPx;
+		if (Pc.bPad) { Pads++; PadM2 += Pc.Area * PixM2; }
+	}
+	if (!Pads) return false;
+
+	// (each piece's soft edge, over 0, shared out between them as they grow into it)
+	TArray<int32> Queue;
+	Queue.Reserve(N / 8);
+	for (int32 q = 0; q < N; q++) if (FLab[q] >= 0) Queue.Add(q);
+	for (int32 k = 0; k < Queue.Num(); k++)
+	{
+		const int32 q = Queue[k], f = FLab[q];
+		const int32 i = q % W, j = q / W;
+		auto Try = [&](int32 n) { if (FLab[n] < 0 && Fp[n] > 0) { FLab[n] = f; Queue.Add(n); } };
+		if (i > 0) Try(q - 1);
+		if (i + 1 < W) Try(q + 1);
+		if (j > 0) Try(q - W);
+		if (j + 1 < H) Try(q + W);
+	}
+	for (int32 q = 0; q < N; q++)
+		if (FLab[q] >= 0 && P[FLab[q]].bPad)
+		{
+			Rp[q] = FMath::Max(Rp[q], Fp[q]);
+		}
+
+	// (the ball's lie: fairway there now fringe)
+	int32 Cells = 0;
+	if (D && D->Surfaces.Num() == D->SurfaceW * D->SurfaceH)
+	{
+		constexpr uint8 Fairway = 4, Fringe = 3;
+		for (int32 j = 0; j < D->SurfaceH; j++)
+			for (int32 i = 0; i < D->SurfaceW; i++)
+			{
+				uint8& C = D->Surfaces[j * D->SurfaceW + i];
+				if (C != Fairway) continue;
+				const double Xm = D->SurfaceMinX + (i + 0.5) * D->SurfaceRes, Zm = D->SurfaceMaxZ - (j + 0.5) * D->SurfaceRes;
+				const int32 u = FMath::RoundToInt32((Xm - D->HeightX0) * 100.0 / LandCm * W - 0.5);
+				const int32 v = FMath::RoundToInt32((D->HeightZ1 - Zm) * 100.0 / LandCm * H - 0.5);
+				if (u < 0 || v < 0 || u >= W || v >= H) continue;
+				const int32 f = FLab[v * W + u];
+				if (f >= 0 && P[f].bPad) { C = Fringe; Cells++; }
+			}
+	}
+	UE_LOG(LogTemp, Display, TEXT("Fairway pads round greens made collar: %d (%.0f m2; the ball's lie %d cells) in %.2f s"), Pads, PadM2, Cells, FPlatformTime::Seconds() - T0);
+	return true;
+}
+
 void AOTGRuntimeCourse::LoadPictures()
 {
 	EnsureWindCollections(GetWorld());
@@ -553,7 +690,8 @@ void AOTGRuntimeCourse::LoadPictures()
 	bool bCollars = false;
 	SmoothCollars(MaskPixels, LandCm, CollarM, bCollars);
 	if (CollarM > 0) UE_LOG(LogTemp, Display, TEXT("Collars: their outer edge redrawn round the greens, %.1f m wide"), CollarM);
-	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (bCollars || bSeams))
+	const bool bPads = FringePads(MaskPixels, LandCm, Data);
+	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (bCollars || bSeams || bPads))
 		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(TEXT("Mask_fringe"), T);
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
 }
