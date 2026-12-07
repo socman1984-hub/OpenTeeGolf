@@ -1084,6 +1084,62 @@ namespace otg
 			}
 		};
 		auto heightOr = [&](double x, double z, double fallback) { const double h = course.HeightAt(x, z); return std::isnan(h) ? fallback : h; };
+		// A ball caught up off the ground - come down through a crown onto a trunk's top, or onto a flat
+		// roof: only the ground ends a flight, so it bounced there in ever smaller hops for the whole minute
+		// the flight may last, then lay in the air (and the next swing from up there caught again; to the
+		// player, the round stuck). Lodged: on things, not the ground, and within 30 cm of one spot for
+		// 3/4 s. It drops off the nearest side it can clear - over the edge, then down to the ground
+		V3 lodgeAt{ 0, 0, 0 };
+		double lodgeT = -1;
+		auto dropOffLodged = [&]() {
+			const double fx = p.x - origin.x, fz = p.z - origin.z, fl = std::hypot(fx, fz);
+			const double a0 = fl > 1e-6 ? std::atan2(fz, fx) : 0;
+			V3 to = p;
+			bool found = false;
+			for (const double r : { 0.6, 1.0, 1.6, 2.5, 4.0, 6.0, 9.0, 13.0, 18.0 })
+			{
+				for (int k = 0; k < 8 && !found; k++)
+				{
+					// (forward first - the way it was going - then either side, then back)
+					const double a = a0 + (k % 2 ? 1 : -1) * ((k + 1) / 2) * (kPi / 4);
+					const V3 side{ p.x + std::cos(a) * r, p.y + 0.02, p.z + std::sin(a) * r };
+					const double g = course.HeightAt(side.x, side.z);
+					if (std::isnan(g)) continue;
+					Hit h;
+					if (collider && collider->Cast(V3{ p.x, p.y + 0.02, p.z }, side, true, h)) continue;
+					const V3 down{ side.x, g + 0.01, side.z };
+					if (collider && collider->Cast(side, down, true, h)) continue;
+					to = V3{ side.x, g, side.z };
+					found = true;
+				}
+				if (found) break;
+			}
+			if (!found) to = V3{ p.x, heightOr(p.x, p.z, p.y), p.z };
+			// (rolled off over a fifth of a second, then fallen)
+			const V3 from = p;
+			for (int k = 1; k <= 12; k++)
+			{
+				t += 1.0 / 60;
+				const double f = k / 12.0;
+				p.x = from.x + (to.x - from.x) * f; p.z = from.z + (to.z - from.z) * f; p.y = from.y + 0.02 * std::sin(f * kPi);
+				push();
+			}
+			const double fall = std::max(0.0, from.y - to.y);
+			const double fallT = std::sqrt(2 * fall / of::G);
+			const int nf = std::max(1, static_cast<int>(std::ceil(fallT * 60)));
+			for (int k = 1; k <= nf; k++)
+			{
+				const double tt = fallT * k / nf;
+				t += fallT / nf;
+				p.y = std::max(to.y, from.y - 0.5 * of::G * tt * tt);
+				push();
+			}
+			p = to;
+			v = vec(0, 0, 0);
+			air = false;
+			treeState.hits.push_back("lodged");
+			push();
+		};
 
 		for (int step = 0; step < 120 * 60; step++)
 		{
@@ -1099,7 +1155,21 @@ namespace otg
 					Hit hit;
 					if (collider->Cast(prev, p, false, hit))
 					{
-						if (hit.kind != "terrain") { hitObstacle(hit); push(); continue; }
+						if (hit.kind != "terrain")
+						{
+							hitObstacle(hit);
+							push();
+							if (lodgeT < 0 || hypot3(p.x - lodgeAt.x, p.y - lodgeAt.y, p.z - lodgeAt.z) > 0.3) { lodgeAt = p; lodgeT = t; }
+							else if (t - lodgeT > 0.75)
+							{
+								dropOffLodged();
+								const Surface ls = course.SurfaceAt(p.x, p.z);
+								if (ls == Surface::Water) { result = "water"; res.hasWaterEntry = true; res.waterEntry = lastDry; }
+								else if (ls == Surface::None) result = "oob";
+								break;
+							}
+							continue;
+						}
 						const V3 n = course.NormalAt(hit.point.x, hit.point.z);
 						if (v.x * n.x + v.y * n.y + v.z * n.z < 0)
 						{
@@ -1111,6 +1181,7 @@ namespace otg
 				}
 				if (!opts.movers.empty()) { Hit mh; if (moverHit(mh)) { hitObstacle(mh); push(); continue; } }
 				treeStep();
+				if (lodgeT >= 0 && hypot3(p.x - lodgeAt.x, p.y - lodgeAt.y, p.z - lodgeAt.z) > 0.3) lodgeT = -1;   // (moving on: not lodged)
 				apex = std::max(apex, p.y);
 				double ground = course.HeightAt(p.x, p.z);
 				if (std::isnan(ground)) { result = "oob"; push(); break; }

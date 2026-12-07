@@ -296,6 +296,15 @@ void AOTGRound::FinishShotHere()
 		OfferPenaltyChoice(Title, { { TEXT("Drop where it went in (+1)"), Ball, Strokes }, { TEXT("Replay from where you hit (+1)"), PrevBall, Strokes } }, 0);
 	}
 	else Ball = Res.rest;
+	// (never left up in the air - caught on something the physics didn't drop it off: on the ground under it)
+	{
+		const otg::V3 G = OnGround(Ball.x, Ball.z);
+		if (Ball.y > G.y + 0.3)
+		{
+			UE_LOG(LogOTGRound, Warning, TEXT("The ball finished %.1f m up off the ground: put down under it"), Ball.y - G.y);
+			Ball = G;
+		}
+	}
 	Lie = Course.SurfaceAt(Ball.x, Ball.z);
 	if (!Playable(Lie)) Lie = otg::Surface::Rough;
 	// Free relief from a cart path: the nearest spot off the path, no nearer the hole
@@ -314,7 +323,7 @@ void AOTGRound::FinishShotHere()
 	{
 		const otg::Surface Landed = Res.hasCarryPoint ? Course.SurfaceAt(Res.carryPoint.x, Res.carryPoint.z) : otg::Surface::None;
 		auto Has = [&](const char* K) { for (const std::string& H : Res.treeHits) if (H == K) return true; return false; };
-		const FString Tree = Has("pole") ? TEXT("Off the flagstick! ") : Has("building") ? TEXT("Off the building! ") : Has("trunk") ? TEXT("Off the trunk! ")
+		const FString Tree = Has("lodged") ? TEXT("Caught up there, then dropped down! ") : Has("pole") ? TEXT("Off the flagstick! ") : Has("building") ? TEXT("Off the building! ") : Has("trunk") ? TEXT("Off the trunk! ")
 			: Has("rock") ? TEXT("Off a rock! ") : Has("stem") ? TEXT("Stopped in a bush! ") : Has("bush") ? TEXT("Through a bush. ")
 			: Has("branch") ? TEXT("Hit a branch! ") : Has("leaves") ? TEXT("Clipped the leaves. ") : TEXT("");
 		if (bMini) { if (Has("blade")) HudView.Toast(TEXT("Blocked by the windmill!"), 2.5f); }

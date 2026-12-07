@@ -184,6 +184,48 @@ export function simulateShot(course, origin, shot, opts) {
     p[0] = hit.point[0] + n[0] * 0.005; p[1] = hit.point[1] + n[1] * 0.005; p[2] = hit.point[2] + n[2] * 0.005;
     treeState.hits.push(hit.kind);
   };
+  // A ball caught up off the ground - on a trunk's top or a flat roof - hopped there for the flight's
+  // whole minute, then lay in the air. Lodged (on things within 30 cm of one spot for 3/4 s): it drops
+  // off the nearest side it can clear, then down to the ground (OTGBallPhysics.cpp dropOffLodged)
+  const lodge = { at: null, t: -1 };
+  const dropOffLodged = () => {
+    const fx = p[0] - origin.x, fz = p[2] - origin.z;
+    const a0 = Math.hypot(fx, fz) > 1e-6 ? Math.atan2(fz, fx) : 0;
+    let to = null;
+    for (const r of [0.6, 1.0, 1.6, 2.5, 4.0, 6.0, 9.0, 13.0, 18.0]) {
+      for (let k = 0; k < 8 && !to; k++) {
+        const a = a0 + (k % 2 ? 1 : -1) * Math.floor((k + 1) / 2) * (Math.PI / 4);
+        const side = [p[0] + Math.cos(a) * r, p[1] + 0.02, p[2] + Math.sin(a) * r];
+        const g = course.heightAt(side[0], side[2]);
+        if (g === null) continue;
+        if (collider && collider.cast([p[0], p[1] + 0.02, p[2]], side, 'obstacle')) continue;
+        if (collider && collider.cast(side, [side[0], g + 0.01, side[2]], 'obstacle')) continue;
+        to = [side[0], g, side[2]];
+      }
+      if (to) break;
+    }
+    if (!to) to = [p[0], course.heightAt(p[0], p[2]) ?? p[1], p[2]];
+    const from = [p[0], p[1], p[2]];
+    for (let k = 1; k <= 12; k++) {
+      t += 1 / 60;
+      const f = k / 12;
+      p[0] = from[0] + (to[0] - from[0]) * f; p[2] = from[2] + (to[2] - from[2]) * f; p[1] = from[1] + 0.02 * Math.sin(f * Math.PI);
+      push();
+    }
+    const fallT = Math.sqrt(2 * Math.max(0, from[1] - to[1]) / OF.G);
+    const nf = Math.max(1, Math.ceil(fallT * 60));
+    for (let k = 1; k <= nf; k++) {
+      const tt = fallT * k / nf;
+      t += fallT / nf;
+      p[1] = Math.max(to[1], from[1] - 0.5 * OF.G * tt * tt);
+      push();
+    }
+    p[0] = to[0]; p[1] = to[1]; p[2] = to[2];
+    v[0] = v[1] = v[2] = 0;
+    phase = 'roll';
+    treeState.hits.push('lodged');
+    push();
+  };
   // Animate the ball rolling to the middle of the cup and dropping below the surface
   const dropIntoCup = () => {
     const x0 = p[0], z0 = p[2], y0 = p[1];
@@ -210,7 +252,19 @@ export function simulateShot(course, origin, shot, opts) {
       let landed = false, spent = 1;
       if (collider) {
         const hit = collider.cast(prev, p);
-        if (hit && hit.kind !== 'terrain') { hitObstacle(hit); push(); continue; }
+        if (hit && hit.kind !== 'terrain') {
+          hitObstacle(hit);
+          push();
+          if (lodge.t < 0 || Math.hypot(p[0] - lodge.at[0], p[1] - lodge.at[1], p[2] - lodge.at[2]) > 0.3) { lodge.at = [p[0], p[1], p[2]]; lodge.t = t; }
+          else if (t - lodge.t > 0.75) {
+            dropOffLodged();
+            const ls = course.surfaceAt(p[0], p[2]);
+            if (ls === 'water') { result = 'water'; waterEntry = { ...lastDry }; }
+            else if (course.heightAt(p[0], p[2]) === null) result = 'oob';
+            break;
+          }
+          continue;
+        }
         if (hit) {
           const n = course.normalAt(hit.point[0], hit.point[2]);
           if (v[0] * n[0] + v[1] * n[1] + v[2] * n[2] < 0) {
@@ -222,6 +276,7 @@ export function simulateShot(course, origin, shot, opts) {
       }
       if (movers) { const mh = moverHit(); if (mh) { hitObstacle(mh); push(); continue; } }
       treeStep();
+      if (lodge.t >= 0 && Math.hypot(p[0] - lodge.at[0], p[1] - lodge.at[1], p[2] - lodge.at[2]) > 0.3) lodge.t = -1;   // (moving on: not lodged)
       apex = Math.max(apex, p[1]);
       let ground = course.heightAt(p[0], p[2]);
       if (ground === null) { result = 'oob'; push(); break; }

@@ -345,6 +345,7 @@ void AOTGRound::ToggleScorecard()
 // the last shot was played (stroke and distance). Not online yet: the others' games would need telling
 void AOTGRound::DropUnplayable()
 {
+	if (Phase == EPhase::Flying && !bRange && !bMini && !Replay.bWatch) { HudView.Toast(TEXT("The ball's still moving: Enter skips to where it stops"), 2.5f); return; }
 	if (bRange || bMini || Phase != EPhase::Ready || Replay.bWatch) return;
 	if (Online.bOn) { HudView.Toast(TEXT("No drops in an online game yet"), 2.f); return; }
 	if (Lie == otg::Surface::Green) { HudView.Toast(TEXT("On the green: putt it"), 2.f); return; }
@@ -424,6 +425,7 @@ void AOTGRound::Mulligan()
 {
 	if (bRange) return RangeMode.NewBall();
 	if (Online.bOn) { HudView.Toast(TEXT("No mulligans in an online game"), 2.f); return; }
+	if (Undo && Phase == EPhase::Flying) { HudView.Toast(TEXT("The ball's still moving: Enter skips to where it stops"), 2.5f); return; }
 	if (!Undo || Phase != EPhase::Ready) return;
 	Ball = Undo->Ball; Strokes = Undo->Strokes; Lie = Undo->Lie; Heading = Undo->Heading;
 	Undo.Reset();
