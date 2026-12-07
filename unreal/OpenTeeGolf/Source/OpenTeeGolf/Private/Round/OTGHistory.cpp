@@ -17,7 +17,7 @@
 namespace
 {
 	constexpr uint32 HistRoundMagic = 0x484754F4;   // (a round file's first bytes, once opened)
-	constexpr uint8 HistRoundVersion = 1;
+	constexpr uint8 HistRoundVersion = 2;   // (2: which launch monitor numbers were sent, the loft, the monitor's carry)
 	constexpr uint32 HistZMagic = 0x5A47544F;      // "OTGZ": squeezed (as the shot files)
 
 	using HistSurf = otg::Surface;
@@ -77,7 +77,7 @@ namespace
 		if (Ar.IsLoading()) H.Scores.SetNum(FMath::Clamp(N, 0, 64));
 		for (FOTGHistoryScore& S : H.Scores) HistScoreIO(Ar, S);
 	}
-	void HistShotIO(FArchive& Ar, FOTGHistoryShot& S)
+	void HistShotIO(FArchive& Ar, FOTGHistoryShot& S, uint8 Ver)
 	{
 		uint8 End = uint8(S.End);
 		Ar << S.Player << S.Side << S.Hole << S.Stroke << S.Penalty << S.Lie << S.Landed << S.Ended << End << S.Club;
@@ -85,6 +85,8 @@ namespace
 		Ar << S.BallMph << S.Vla << S.Hla << S.BackSpin << S.SideSpin << S.TotalSpin << S.SpinAxis;
 		Ar << S.bClubData;
 		if (S.bClubData) Ar << S.ClubMph << S.Aoa << S.Face << S.Path << S.Smash;
+		if (Ver >= 2) Ar << S.Has << S.Source << S.Loft << S.LmCarryYd;
+		else if (Ar.IsLoading()) S.Has = OTGShotData::Ball | (S.bClubData ? uint16(OTGShotData::Club & ~OTGShotData::Loft) : 0);
 		Ar << S.Carry << S.Total << S.Offline << S.Apex << S.FromPin << S.ToPin << S.Heading << S.Start << S.Rest << S.Secs << S.CarryT;
 		// the flight: the first point as it is, then centimetres and milliseconds from the one before
 		// (from the one before as written, so the roundings never add up)
@@ -129,7 +131,7 @@ namespace
 			}
 		}
 	}
-	void HistRoundIO(FArchive& Ar, FOTGHistoryRound& R)
+	void HistRoundIO(FArchive& Ar, FOTGHistoryRound& R, uint8 Ver)
 	{
 		Ar << R.CourseId << R.CourseName << R.Tee << R.Pin << R.Format << R.FormatName;
 		uint8 Flags = (R.bHandicaps ? 1 : 0) | (R.bOnline ? 2 : 0) | (R.bFinished ? 4 : 0) | (R.bAutoPutt ? 8 : 0);
@@ -148,7 +150,7 @@ namespace
 		}
 		for (FOTGHistoryPlayer& P : R.Players) HistPlayerIO(Ar, P);
 		for (FOTGHistoryHole& H : R.Holes) HistHoleIO(Ar, H);
-		for (FOTGHistoryShot& S : R.Shots) { if (Ar.IsError()) return; HistShotIO(Ar, S); }
+		for (FOTGHistoryShot& S : R.Shots) { if (Ar.IsError()) return; HistShotIO(Ar, S, Ver); }
 	}
 
 	FString HistFileStamp(const FDateTime& D) { return D.ToString(TEXT("%Y%m%d-%H%M%S")); }
@@ -259,7 +261,12 @@ bool FOTGHistoryRound::ToShotRecord(int32 Idx, FOTGShotRecord& Out) const
 	R.Shot.SpeedMph = S.BallMph; R.Shot.VLA = S.Vla; R.Shot.HLA = S.Hla; R.Shot.BackSpin = S.BackSpin; R.Shot.SideSpin = S.SideSpin;
 	R.Shot.TotalSpin = S.TotalSpin; R.Shot.SpinAxis = S.SpinAxis;
 	R.Shot.Club.bValid = S.bClubData;
-	R.Shot.Club.SpeedMph = S.ClubMph; R.Shot.Club.AngleOfAttack = S.Aoa; R.Shot.Club.FaceToTarget = S.Face; R.Shot.Club.Path = S.Path; R.Shot.Club.SmashFactor = S.Smash;
+	auto ClubNum = [&](float V, uint16 Bit) { return S.Sent(Bit) ? double(V) : double(NAN); };
+	R.Shot.Club.SpeedMph = ClubNum(S.ClubMph, OTGShotData::ClubSpeed); R.Shot.Club.AngleOfAttack = ClubNum(S.Aoa, OTGShotData::Attack);
+	R.Shot.Club.FaceToTarget = ClubNum(S.Face, OTGShotData::Face); R.Shot.Club.Path = ClubNum(S.Path, OTGShotData::Path);
+	R.Shot.Club.Loft = ClubNum(S.Loft, OTGShotData::Loft); R.Shot.Club.SmashFactor = ClubNum(S.Smash, OTGShotData::Smash);
+	R.Shot.LmCarryYd = S.Sent(OTGShotData::LmCarry) ? S.LmCarryYd : -1;
+	R.Shot.Source = S.Source;
 	R.Carry = S.Carry; R.Total = S.Total; R.Offline = S.Offline; R.Apex = S.Apex;
 	R.bPutt = S.IsPutt();
 	R.WeatherKey = WeatherKey; R.WeatherLabel = WeatherLabel; R.WindMph = WindMph; R.TempC = TempC;
@@ -293,7 +300,7 @@ TArray<uint8> otg::history::Encode(const FOTGHistoryRound& InR)
 	uint32 M = HistRoundMagic;
 	uint8 V = HistRoundVersion;
 	W << M << V;
-	HistRoundIO(W, R);
+	HistRoundIO(W, R, V);
 	const int32 Bound = FCompression::CompressMemoryBound(NAME_Zlib, Raw.Num());
 	TArray<uint8> Out;
 	Out.SetNumUninitialized(8 + Bound);
@@ -324,7 +331,7 @@ bool otg::history::Decode(const TArray<uint8>& Bytes, FOTGHistoryRound& Out)
 	Rd << M << V;
 	if (M != HistRoundMagic || V == 0 || V > HistRoundVersion) return false;
 	FOTGHistoryRound R;
-	HistRoundIO(Rd, R);
+	HistRoundIO(Rd, R, V);
 	if (Rd.IsError()) return false;
 	Out = MoveTemp(R);
 	return true;
@@ -628,6 +635,7 @@ void otg::history::MakeTestRounds(const TArray<TPair<FString, FString>>& InCours
 							Off = Gauss() * Miss * 0.6;
 						}
 						S.BallMph = 2 + D * 0.55; S.Vla = 1.5f; S.TotalSpin = 150; S.BackSpin = 150;
+						S.Has = OTGShotData::Ball; S.Source = TEXT("test");
 					}
 					else
 					{
@@ -649,10 +657,21 @@ void otg::history::MakeTestRounds(const TArray<TPair<FString, FString>>& InCours
 						const double Fr = Carry / FMath::Max(1.0, Full);
 						S.BallMph = Pick->Mph * FMath::Sqrt(FMath::Max(0.05, Fr)) * G.Power;
 						S.Vla = Pick->Vla + Gauss(); S.TotalSpin = Pick->Spin * (0.9 + 0.2 * Rng.GetFraction());
-						S.SpinAxis = Off / FMath::Max(1.0, Total) * 300; S.Hla = Off / FMath::Max(1.0, Total) * 25;
+						S.SpinAxis = Off / FMath::Max(1.0, Total) * 120; S.Hla = Off / FMath::Max(1.0, Total) * 25;
 						S.BackSpin = S.TotalSpin * FMath::Cos(FMath::DegreesToRadians(S.SpinAxis)); S.SideSpin = S.TotalSpin * FMath::Sin(FMath::DegreesToRadians(S.SpinAxis));
-						S.bClubData = Pick == &HistBag[0];
-						if (S.bClubData) { S.ClubMph = S.BallMph / 1.46f; S.Smash = 1.46f; S.Aoa = 1.5f; S.Face = S.Hla * 0.8f; S.Path = S.Hla - S.SpinAxis * 0.1f; }
+						// (Alex's launch monitor sends the club too, and its own carry; Sam's only the ball)
+						S.Has = OTGShotData::Ball; S.Source = TEXT("test");
+						if (p == 0)
+						{
+							const int32 Ci = int32(Pick - HistBag);
+							S.Smash = float(1.47 - 0.021 * Ci + 0.02 * Gauss()); S.ClubMph = S.BallMph / S.Smash;
+							S.Aoa = float(Ci == 0 ? 1.5 + Gauss() : Ci <= 3 ? -1.5 + Gauss() : -3.5 - 0.15 * Ci + Gauss());
+							S.Loft = S.Vla * 1.22f + 0.6f + float(Gauss() * 0.6);
+							S.Face = S.Hla * 0.85f; S.Path = S.Face - S.SpinAxis / 2.4f;
+							S.LmCarryYd = float(Carry * 1.09361 * (1 + 0.025 * Gauss()));
+							S.Has |= OTGShotData::Club | OTGShotData::LmCarry;
+						}
+						S.bClubData = (S.Has & OTGShotData::Club) != 0;
 						Apex = Carry * (0.06 + Pick->Vla / 400.0);
 					}
 					FVector2D Rest = Ball + Dir * Total + Right * Off;

@@ -170,8 +170,15 @@ void FOTGRoundHistory::OnShot()
 	S.Club = R->Club;
 	const FOTGShot& L = R->LastShot;
 	S.BallMph = L.SpeedMph; S.Vla = L.VLA; S.Hla = L.HLA; S.BackSpin = L.BackSpin; S.SideSpin = L.SideSpin; S.TotalSpin = L.TotalSpin; S.SpinAxis = L.SpinAxis;
-	S.bClubData = L.Club.bValid && FMath::IsFinite(L.Club.SpeedMph);
-	if (S.bClubData) { S.ClubMph = L.Club.SpeedMph; S.Aoa = L.Club.AngleOfAttack; S.Face = L.Club.FaceToTarget; S.Path = L.Club.Path; S.Smash = L.Club.SmashFactor; }
+	// only the numbers the launch monitor sent (its club numbers NaN when not measured)
+	S.Has = OTGShotData::Ball;
+	if (L.LmCarryYd >= 0) { S.Has |= OTGShotData::LmCarry; S.LmCarryYd = float(L.LmCarryYd); }
+	auto ClubNum = [&](double V, uint16 Bit, float& Out) { if (L.Club.bValid && FMath::IsFinite(V)) { S.Has |= Bit; Out = float(V); } else Out = 0; };
+	ClubNum(L.Club.SpeedMph, OTGShotData::ClubSpeed, S.ClubMph); ClubNum(L.Club.AngleOfAttack, OTGShotData::Attack, S.Aoa);
+	ClubNum(L.Club.FaceToTarget, OTGShotData::Face, S.Face); ClubNum(L.Club.Path, OTGShotData::Path, S.Path);
+	ClubNum(L.Club.Loft, OTGShotData::Loft, S.Loft); ClubNum(L.Club.SmashFactor, OTGShotData::Smash, S.Smash);
+	S.bClubData = (S.Has & OTGShotData::Club) != 0;
+	S.Source = L.Source;
 	S.Carry = Res.carry; S.Total = Res.total; S.Offline = Res.offline; S.Apex = Res.apex;
 	S.FromPin = HistFlat(R->PrevBall, Pn);
 	S.ToPin = S.End == EOTGShotEnd::Holed ? 0.f : float(HistFlat(Res.rest, Pn));

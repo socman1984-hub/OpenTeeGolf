@@ -18,6 +18,12 @@
 #include <limits>
 
 #include "UI/Menus/SOTGMenuStyle.h"
+#include "Course/OTGTextures.h"
+#include "Engine/Texture2D.h"
+#include "UObject/StrongObjectPtr.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonSerializer.h"
+#include "Dom/JsonObject.h"
 
 namespace
 {
@@ -32,6 +38,33 @@ namespace
 	FString HPct(int32 A, int32 B) { return B ? FString::Printf(TEXT("%d%%"), FMath::RoundToInt(100.0 * A / B)) : FString(TEXT("-")); }
 	FString HSized(int64 B) { return B < 1024 ? FString::Printf(TEXT("%lld bytes"), B) : B < 1024 * 1024 ? FString::Printf(TEXT("%.1f KB"), B / 1024.0) : FString::Printf(TEXT("%.2f MB"), B / 1048576.0); }
 	FString HSg(double V) { return FMath::Abs(V) < 0.05 ? FString(TEXT("0.0")) : FString::Printf(TEXT("%+.1f"), V); }
+	// degrees with a side (+ right): "1.3° R", "0.0°"
+	FString HDegLR(double D) { return FMath::Abs(D) < 0.05 ? FString(TEXT("0.0°")) : FString::Printf(TEXT("%.1f° %s"), FMath::Abs(D), D > 0 ? TEXT("R") : TEXT("L")); }
+	FString HDegSigned(double D) { return FString::Printf(TEXT("%s%.1f°"), D > 0.05 ? TEXT("+") : D < -0.05 ? TEXT("-") : TEXT(""), FMath::Abs(D)); }
+	FString HRpm(double R) { return FText::AsNumber(FMath::RoundToInt(R)).ToString(); }
+	// A shot's launch monitor numbers, only those it sent: the ball's, then the club's ("" none)
+	void HShotData(const FOTGHistoryShot& S, FString& Ball, FString& Club)
+	{
+		using namespace OTGShotData;
+		TArray<FString> B, C;
+		if (S.Sent(BallSpeed)) B.Add(FString::Printf(TEXT("ball %s"), *otg::units::Speed(S.BallMph, 1)));
+		if (S.Sent(Launch)) B.Add(FString::Printf(TEXT("launch %.1f°"), S.Vla));
+		if (S.Sent(Direction)) B.Add(FString::Printf(TEXT("direction %s"), *HDegLR(S.Hla)));
+		if (S.Sent(TotalSpin)) B.Add(FString::Printf(TEXT("spin %s rpm"), *HRpm(S.TotalSpin)));
+		if (S.Sent(BackSpin) && S.Sent(SideSpin)) B.Add(FMath::Abs(S.SideSpin) < 5 ? FString::Printf(TEXT("back %s, side 0"), *HRpm(S.BackSpin)) : FString::Printf(TEXT("back %s, side %s %s"), *HRpm(S.BackSpin), *HRpm(FMath::Abs(S.SideSpin)), S.SideSpin > 0 ? TEXT("R") : TEXT("L")));
+		else if (S.Sent(BackSpin)) B.Add(FString::Printf(TEXT("back %s"), *HRpm(S.BackSpin)));
+		if (S.Sent(SpinAxis)) B.Add(FString::Printf(TEXT("axis %s"), *HDegLR(S.SpinAxis)));
+		if (S.Sent(LmCarry)) B.Add(FString::Printf(TEXT("monitor's carry %s"), *otg::units::Distance(S.LmCarryYd / 1.09361)));
+		if (S.Sent(ClubSpeed)) C.Add(FString::Printf(TEXT("club %s"), *otg::units::Speed(S.ClubMph, 1)));
+		if (S.Sent(Smash)) C.Add(FString::Printf(TEXT("smash %.2f"), S.Smash));
+		if (S.Sent(Attack)) C.Add(FString::Printf(TEXT("attack %s"), *HDegSigned(S.Aoa)));
+		if (S.Sent(Path)) C.Add(FString::Printf(TEXT("path %s"), *HDegLR(S.Path)));
+		if (S.Sent(Face)) C.Add(FString::Printf(TEXT("face %s"), *HDegLR(S.Face)));
+		if (S.Sent(Face) && S.Sent(Path)) C.Add(FString::Printf(TEXT("face to path %s"), *HDegSigned(S.Face - S.Path)));
+		if (S.Sent(Loft)) C.Add(FString::Printf(TEXT("loft %.1f°"), S.Loft));
+		Ball = FString::Join(B, TEXT("  ·  "));
+		Club = FString::Join(C, TEXT("  ·  "));
+	}
 	FString HSide(double Off) { return FMath::Abs(Off) < 0.5 ? FString(TEXT("straight")) : FString::Printf(TEXT("%s %s"), *otg::units::Distance(FMath::Abs(Off)), Off > 0 ? TEXT("right") : TEXT("left")); }
 	FString HLieName(uint8 L)
 	{
@@ -212,23 +245,61 @@ namespace
 		float LabelW = 130, NoteW = 220;
 	};
 
+	// ---------------------------------------------------------------- a course's aerial photo, where it lies
+	// (an exported course's photo.jpg: its top-left corner at course.json's courseOrigin, sizeMetres
+	// across - as the game lays it on the ground. One kept: the course last looked at)
+	struct FHistPhoto
+	{
+		FString Dir;
+		TStrongObjectPtr<UTexture2D> Tex;
+		TSharedPtr<FSlateBrush> Brush;
+		double X0 = 0, Z1 = 0, SizeM = 0;
+	};
+	TSharedPtr<const FHistPhoto> HPhotoOf(const FString& Dir)
+	{
+		static TSharedPtr<const FHistPhoto> Last;
+		static FString Tried;
+		if (Dir.IsEmpty()) return nullptr;
+		if (Last.IsValid() && Last->Dir == Dir) return Last;
+		if (Tried == Dir) return nullptr;   // (no photo there: not tried again each time the page is drawn)
+		Tried = Dir;
+		FString Text;
+		TSharedPtr<FJsonObject> J;
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		double Size = 0;
+		if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(Dir, TEXT("course.json"))) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid()
+			|| !J->TryGetObjectField(TEXT("courseOrigin"), O) || !J->TryGetNumberField(TEXT("sizeMetres"), Size) || Size <= 0) return nullptr;
+		UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("photo.jpg")), otg::ETexKind::Photo, 4096, GetTransientPackage());
+		if (!T) return nullptr;
+		TSharedRef<FHistPhoto> P = MakeShared<FHistPhoto>();
+		P->Dir = Dir; P->Tex.Reset(T);
+		P->X0 = (*O)->GetNumberField(TEXT("x")); P->Z1 = (*O)->GetNumberField(TEXT("z")); P->SizeM = Size;
+		P->Brush = MakeShared<FSlateBrush>();
+		P->Brush->SetResourceObject(T);
+		P->Brush->ImageSize = FVector2D(1024, 1024);
+		Last = P;
+		return Last;
+	}
+
 	// ---------------------------------------------------------------- a hole from above, its shots on it
 	class SOTGHoleMap : public SLeafWidget
 	{
 	public:
 		SLATE_BEGIN_ARGS(SOTGHoleMap) {}
 		SLATE_END_ARGS()
-		void Construct(const FArguments&, TSharedPtr<const FOTGHistoryRound> InR, int32 InHole, int32 InPick)
+		void Construct(const FArguments&, TSharedPtr<const FOTGHistoryRound> InR, int32 InHole, int32 InPick, TSharedPtr<const FHistPhoto> InPhoto)
 		{
-			R = InR; Hole = InHole; Pick = InPick;
+			R = InR; Hole = InHole; Pick = InPick; Photo = InPhoto;
+			SetClipping(EWidgetClipping::ClipToBounds);
 		}
 		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(260, 420); }
 		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
 		{
-			const FHistPaint P{ G, Out, Layer };
+			// (the photo at Layer, the rest above it)
+			const FHistPaint P0{ G, Out, Layer }, P{ G, Out, Layer + 1 };
 			const FVector2D Size = G.GetLocalSize();
-			P.Box(FVector2D(0, 0), Size, FLinearColor(0.05f, 0.12f, 0.07f, 0.65f));
-			if (!R.IsValid() || !R->Holes.IsValidIndex(Hole)) return Layer + 3;
+			if (!Photo.IsValid()) P0.Box(FVector2D(0, 0), Size, FLinearColor(0.05f, 0.12f, 0.07f, 0.65f));
+			if (!R.IsValid() || !R->Holes.IsValidIndex(Hole)) return Layer + 4;
 			const FOTGHistoryHole& H = R->Holes[Hole];
 			// (the hole's frame: the tee at the bottom, the pin up the middle)
 			const FVector2D Tee(H.Tee.X, H.Tee.Z), Pin(H.Pin.X, H.Pin.Z);
@@ -249,11 +320,21 @@ namespace
 					Box += Frame(R->Shots[i].Rest);
 				}
 			Box = Box.ExpandBy(25.0);
-			// (across drawn up to 3 times wider than along: a hole is long and narrow, and the misses show)
+			// (across drawn up to 3 times wider than along: a hole is long and narrow, and the misses show -
+			// but true to scale on the aerial photo, so each shot is where it really finished)
 			const double K = FMath::Min((Size.Y - 20) / FMath::Max(1.0, Box.GetSize().Y), (Size.X - 20) / FMath::Max(1.0, Box.GetSize().X));
-			const double KX = FMath::Min(K * 3, (Size.X - 20) / FMath::Max(1.0, Box.GetSize().X));
+			const double KX = Photo.IsValid() ? K : FMath::Min(K * 3, (Size.X - 20) / FMath::Max(1.0, Box.GetSize().X));
 			const FVector2D Mid((Box.Min.X + Box.Max.X) / 2, (Box.Min.Y + Box.Max.Y) / 2);
 			auto At = [&](const FVector2D& F) { return Size / 2 + FVector2D((F.X - Mid.X) * KX, -(F.Y - Mid.Y) * K); };
+			if (Photo.IsValid())
+			{
+				// (the photo turned so the tee's at the bottom: its top-left corner placed, the rest turned round it)
+				const FVector2D Corner = At(Frame(FVector3f(Photo->X0, 0, Photo->Z1)));
+				const float Px = float(Photo->SizeM * K);
+				const float Angle = float(FMath::Atan2(-Up.X, Up.Y));
+				FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(FVector2f(Px, Px), FSlateLayoutTransform(FVector2f(Corner)), FSlateRenderTransform(FQuat2f(Angle)), FVector2f(0, 0)),
+					Photo->Brush.Get(), ESlateDrawEffect::None, FLinearColor(0.72f, 0.72f, 0.72f, 1));
+			}
 			// (the green, round the pin; the tee; distance lines every 50 yards / metres from the tee)
 			const double Step = otg::units::Metric() ? 50.0 : 45.72;
 			for (double D = Step; D < H.LengthM + 30; D += Step)
@@ -294,11 +375,12 @@ namespace
 				else P.Dot(E, bOn ? 4.5f : 3.f, bOn ? Ink : C);
 				if (!S.IsPutt()) P.Words(FString::FromInt(S.Stroke), E + FVector2D(6, -7), bOn ? Ink : Soft, 9);
 			}
-			return Layer + 4;
+			return Layer + 5;
 		}
 	private:
 		TSharedPtr<const FOTGHistoryRound> R;
 		int32 Hole = 0, Pick = -1;
+		TSharedPtr<const FHistPhoto> Photo;
 	};
 
 	// one number with its label, in a pill (as on Saved shots)
@@ -704,6 +786,13 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 				: FString::Printf(TEXT("%s, %s to the pin"), *HLieName(S.Ended), S.Ended == uint8(otg::Surface::Green) ? *otg::units::Short(S.ToPin) : *otg::units::Distance(S.ToPin));
 			const double* G = Gained.Find(i);
 			const bool bOn = i == HistoryShot;
+			FString BallData, ClubData;
+			HShotData(S, BallData, ClubData);
+			TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(Who + How, 12, Ink)]
+				+ SVerticalBox::Slot().AutoHeight()[Text(Ended, 10, Dim)];
+			if (!BallData.IsEmpty()) Lines->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Para(BallData, 10, HBlue)];
+			if (!ClubData.IsEmpty()) Lines->AddSlot().AutoHeight()[Para(ClubData, 10, HAmber)];
 			ShotList->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
 			[
 				SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(10, 5))
@@ -713,9 +802,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 					+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[SNew(SBox).WidthOverride(22)[Text(FString::FromInt(S.Stroke), 13, Accent, "Bold")]]
 					+ SHorizontalBox::Slot().FillWidth(1)
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight()[Text(Who + How, 12, Ink)]
-						+ SVerticalBox::Slot().AutoHeight()[Text(Ended + (S.IsPutt() ? FString() : FString::Printf(TEXT("  ·  %s ball, %.1f° up, %s rpm"), *otg::units::Speed(S.BallMph), S.Vla, *FText::AsNumber(FMath::RoundToInt(S.TotalSpin)).ToString())), 10, Dim)]
+						Lines
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)[Text(G ? HSg(*G) : FString(), 12, G ? (*G >= 0 ? HGood : HBad) : Dim, "Bold")]
 				]
@@ -742,14 +829,19 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 		TSharedRef<SWidget> HolePick = otg::ui::Dropdown(HoleOpts, FString::FromInt(HistoryHole),
 			[RP](const FString& K) { const int32 h = FCString::Atoi(*K); const FOTGHistoryHole& X = RP->Holes[h]; return FString::Printf(TEXT("Hole %d  ·  par %d  ·  %s"), X.Number, X.Par, *otg::units::Distance(X.LengthM)); },
 			[this](const FString& K) { HistoryHole = FCString::Atoi(*K); HistoryShot = -1; Rebuild(); }, 13);
-		V->AddSlot().AutoHeight()[HSection(TEXT("Shot by shot"), TEXT("Every shot of the hole from above: the flight in each player's colour, the roll paler, where it stopped a dot, the water and out of bounds a cross - drawn wider than it is, so the misses show. On the right, each shot's strokes gained."),
+		// (the course's aerial photo under the shots, if it's an exported course with one)
+		const FOTGCourseInfo* CourseInfo = CourseList.FindByPredicate([&](const FOTGCourseInfo& I) { return I.Id == RP->CourseId; });
+		const TSharedPtr<const FHistPhoto> Photo = HPhotoOf(CourseInfo ? CourseInfo->ExportDir : FString());
+		V->AddSlot().AutoHeight()[HSection(TEXT("Shot by shot"), Photo.IsValid()
+			? TEXT("Every shot of the hole on the course's aerial photo, to scale: the flight in each player's colour, the roll paler, where it stopped a dot, the water and out of bounds a cross. On the right, each shot's strokes gained.")
+			: TEXT("Every shot of the hole from above: the flight in each player's colour, the roll paler, where it stopped a dot, the water and out of bounds a cross - drawn wider than it is, so the misses show. On the right, each shot's strokes gained."),
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth()[HolePick]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)[Text(H.Scores.IsValidIndex(P) && H.Scores[P].Strokes >= 0 ? FString::Printf(TEXT("%s: %d (%s)"), *Name, H.Scores[P].Strokes, *HToPar(H.Scores[P].Strokes - H.Par)) : FString(), 13, Soft)]]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(0.38f).Padding(0, 0, 12, 0)[SNew(SBox).HeightOverride(440)[SNew(SOTGHoleMap, RP, HistoryHole, HistoryShot)]]
+				+ SHorizontalBox::Slot().FillWidth(0.38f).Padding(0, 0, 12, 0)[SNew(SBox).HeightOverride(440)[SNew(SOTGHoleMap, RP, HistoryHole, HistoryShot, Photo)]]
 				+ SHorizontalBox::Slot().FillWidth(0.62f)[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[ShotList] + SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[ShotBtns]]
 			])];
 	}
@@ -846,6 +938,10 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryTrends(const TArray<otg::history::FSave
 	FBucket Buckets[] = { { TEXT("0-3 ft"), 3 }, { TEXT("3-6 ft"), 6 }, { TEXT("6-10 ft"), 10 }, { TEXT("10-20 ft"), 20 }, { TEXT("20-40 ft"), 40 }, { TEXT("40 ft +"), 1e9 } };
 	struct FClubAgg { FString Code; TArray<double> Carry, Total, Off; };
 	TMap<FString, FClubAgg> Clubs;
+	// each club's launch monitor numbers (metres, mph, degrees, rpm; + right)
+	enum class ELm : uint8 { Speed, Launch, Dir, Spin, Back, Side, Axis, Carry, Total, Off, Apex, LmCarry, ClubSpeed, Smash, Attack, Path, Face, FaceToPath, Loft, Num };
+	struct FLmAgg { FString Code; int32 Shots = 0; TArray<double> V[int32(ELm::Num)]; };
+	TMap<FString, FLmAgg> Lm;
 	struct FHoleAgg { FString Course; int32 Number = 0, Par = 0, N = 0, Over = 0; };
 	TMap<FString, FHoleAgg> HoleAgg;
 	for (const FHistRow& Rw : Rows)
@@ -863,6 +959,28 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryTrends(const TArray<otg::history::FSave
 			const FOTGHistoryShot& S = R.Shots[i];
 			if (S.Player != Rw.P) continue;
 			if (R.Holes.IsValidIndex(S.Hole) && R.Holes[S.Hole].Scores.IsValidIndex(Rw.P) && R.Holes[S.Hole].Scores[Rw.P].bShared) continue;
+			// (the launch monitor's numbers, each club: full swings only, or every shot; the putter every putt)
+			if (!S.Club.IsEmpty() || S.IsPutt())
+			{
+				const FString Code = S.IsPutt() ? FString(TEXT("PT")) : S.Club;
+				const double Full = otg::history::ClubCarryYd(Code) / 1.09361;
+				const bool bFull = S.IsPutt() || (Full > 0 && S.Carry >= Full * 0.6 && (Code != TEXT("DR") || S.Lie == uint8(otg::Surface::Tee)));
+				if (bFull || !bHistoryFullSwings)
+				{
+					FLmAgg& A = Lm.FindOrAdd(Code);
+					A.Code = Code;
+					A.Shots++;
+					auto Put = [&](ELm K, uint16 Bit, double X) { if (!Bit || S.Sent(Bit)) A.V[int32(K)].Add(X); };
+					Put(ELm::Speed, OTGShotData::BallSpeed, S.BallMph); Put(ELm::Launch, OTGShotData::Launch, S.Vla); Put(ELm::Dir, OTGShotData::Direction, S.Hla);
+					Put(ELm::Spin, OTGShotData::TotalSpin, S.TotalSpin); Put(ELm::Back, OTGShotData::BackSpin, S.BackSpin); Put(ELm::Side, OTGShotData::SideSpin, S.SideSpin);
+					Put(ELm::Axis, OTGShotData::SpinAxis, S.SpinAxis);
+					if (!S.IsPutt()) { Put(ELm::Carry, 0, S.Carry); Put(ELm::Apex, 0, S.Apex); Put(ELm::LmCarry, OTGShotData::LmCarry, S.LmCarryYd / 1.09361); }
+					Put(ELm::Total, 0, S.Total); Put(ELm::Off, 0, S.Offline);
+					Put(ELm::ClubSpeed, OTGShotData::ClubSpeed, S.ClubMph); Put(ELm::Smash, OTGShotData::Smash, S.Smash); Put(ELm::Attack, OTGShotData::Attack, S.Aoa);
+					Put(ELm::Path, OTGShotData::Path, S.Path); Put(ELm::Face, OTGShotData::Face, S.Face); Put(ELm::Loft, OTGShotData::Loft, S.Loft);
+					if (S.Sent(OTGShotData::Face | OTGShotData::Path)) A.V[int32(ELm::FaceToPath)].Add(S.Face - S.Path);
+				}
+			}
 			if (S.IsPutt())
 			{
 				const double Ft = S.FromPin * 3.28084;
@@ -1064,6 +1182,102 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryTrends(const TArray<otg::history::FSave
 		}
 	}
 
+	// ---- the launch monitor's numbers, averaged for each club: the ball's, then the club's (where it sent them)
+	{
+		TArray<const FLmAgg*> L;
+		for (const auto& X : Lm) L.Add(&X.Value);
+		L.Sort([](const FLmAgg& A, const FLmAgg& B) { return otg::history::ClubOrder(A.Code) < otg::history::ClubOrder(B.Code); });
+		auto Mu = [](const TArray<double>& A) { double S = 0; for (double X : A) S += X; return A.Num() ? S / A.Num() : 0; };
+		auto Sd = [&](const TArray<double>& A) { const double M = Mu(A); double S = 0; for (double X : A) S += (X - M) * (X - M); return A.Num() > 1 ? FMath::Sqrt(S / (A.Num() - 1)) : 0; };
+		// a column: its heading, its unit, and how a value and its spread are written
+		struct FCol { ELm K; FString Head, Unit; TFunction<FString(double)> Val; TFunction<FString(double)> Spread; float W; };
+		const FString DU = otg::units::DistanceUnit(), SU = otg::units::SpeedUnit();
+		auto Num = [](int32 Places) { return [Places](double X) { return FString::Printf(TEXT("%.*f"), Places, X); }; };
+		auto Dist = [](double M) { return FString::Printf(TEXT("%.0f"), otg::units::DistanceValue(M)); };
+		auto DistLR = [](double M) { const double D = otg::units::DistanceValue(FMath::Abs(M)); return D < 0.5 ? FString(TEXT("0")) : FString::Printf(TEXT("%.0f %s"), D, M > 0 ? TEXT("R") : TEXT("L")); };
+		auto Spd = [](double Mph) { return FString::Printf(TEXT("%.1f"), otg::units::SpeedValue(Mph)); };
+		auto Rpm = [](double R) { return HRpm(R); };
+		auto RpmLR = [](double R) { return FMath::Abs(R) < 5 ? FString(TEXT("0")) : FString::Printf(TEXT("%s %s"), *HRpm(FMath::Abs(R)), R > 0 ? TEXT("R") : TEXT("L")); };
+		auto DegLR = [](double D) { return HDegLR(D); };
+		auto DegS = [](double D) { return HDegSigned(D); };
+		auto Deg = [](double D) { return FString::Printf(TEXT("%.1f°"), D); };
+		auto SdDeg = [](double D) { return FString::Printf(TEXT("±%.1f°"), D); };
+		auto SdDist = [](double M) { return FString::Printf(TEXT("±%.0f"), otg::units::DistanceValue(M)); };
+		auto SdSpd = [](double Mph) { return FString::Printf(TEXT("±%.1f"), otg::units::SpeedValue(Mph)); };
+		auto SdRpm = [](double R) { return TEXT("±") + HRpm(R); };
+		const TArray<FCol> BallCols = {
+			{ ELm::Speed, TEXT("Ball speed"), SU, Spd, SdSpd, 78 }, { ELm::Launch, TEXT("Launch"), TEXT("up"), Deg, SdDeg, 66 },
+			{ ELm::Dir, TEXT("Direction"), TEXT("start"), DegLR, SdDeg, 72 }, { ELm::Spin, TEXT("Spin"), TEXT("rpm"), Rpm, SdRpm, 70 },
+			{ ELm::Back, TEXT("Back spin"), TEXT("rpm"), Rpm, SdRpm, 82 }, { ELm::Side, TEXT("Side spin"), TEXT("rpm"), RpmLR, SdRpm, 74 },
+			{ ELm::Axis, TEXT("Spin axis"), TEXT("tilt"), DegLR, SdDeg, 70 }, { ELm::Carry, TEXT("Carry"), DU, Dist, SdDist, 60 },
+			{ ELm::Total, TEXT("Total"), DU, Dist, SdDist, 60 }, { ELm::Off, TEXT("Offline"), DU, DistLR, SdDist, 64 },
+			{ ELm::Apex, TEXT("Height"), DU, Dist, SdDist, 60 }, { ELm::LmCarry, TEXT("Monitor's carry"), DU, Dist, SdDist, 112 },
+		};
+		const TArray<FCol> ClubCols = {
+			{ ELm::ClubSpeed, TEXT("Club speed"), SU, Spd, SdSpd, 84 }, { ELm::Smash, TEXT("Smash"), TEXT("ball / club"), Num(2), [](double D) { return FString::Printf(TEXT("±%.2f"), D); }, 76 },
+			{ ELm::Attack, TEXT("Attack"), TEXT("+ up"), DegS, SdDeg, 70 }, { ELm::Path, TEXT("Path"), TEXT("R in-to-out"), DegLR, SdDeg, 84 },
+			{ ELm::Face, TEXT("Face"), TEXT("to target"), DegLR, SdDeg, 76 }, { ELm::FaceToPath, TEXT("Face to path"), TEXT("+ open"), DegS, SdDeg, 88 },
+			{ ELm::Loft, TEXT("Loft"), TEXT("at impact"), Deg, SdDeg, 70 },
+		};
+		auto Table = [&](const TArray<FCol>& Cols, bool bClub) -> TSharedPtr<SWidget>
+		{
+			TSharedRef<SVerticalBox> T = SNew(SVerticalBox);
+			auto Cell = [](const TSharedRef<SWidget>& W, float Wd) { return SNew(SBox).WidthOverride(Wd).Padding(FMargin(0, 0, 6, 0))[W]; };
+			TSharedRef<SHorizontalBox> Head = SNew(SHorizontalBox);
+			Head->AddSlot().AutoWidth()[Cell(SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[Text(TEXT("Club"), 11, Dim, "Bold")], 116)];
+			Head->AddSlot().AutoWidth()[Cell(SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[Text(TEXT("Shots"), 11, Dim, "Bold")], 46)];
+			for (const FCol& C : Cols)
+				Head->AddSlot().AutoWidth()[Cell(SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[Text(C.Head, 11, Dim, "Bold")] + SVerticalBox::Slot().AutoHeight()[Text(C.Unit, 9, Dim)], C.W)];
+			T->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Head];
+			int32 Rows_ = 0;
+			for (const FLmAgg* A : L)
+			{
+				int32 Most = 0;
+				for (const FCol& C : Cols) Most = FMath::Max(Most, A->V[int32(C.K)].Num());
+				if (!Most || (bClub && A->Code == TEXT("PT") && !A->V[int32(ELm::ClubSpeed)].Num())) continue;
+				TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+				Row->AddSlot().AutoWidth()[Cell(Text(otg::history::ClubName(A->Code), 12, Ink, "Bold"), 116)];
+				Row->AddSlot().AutoWidth()[Cell(Text(FString::FromInt(Most), 12, Dim), 46)];
+				for (const FCol& C : Cols)
+				{
+					const TArray<double>& X = A->V[int32(C.K)];
+					TSharedRef<SVerticalBox> Cl = SNew(SVerticalBox);
+					if (!X.Num()) Cl->AddSlot().AutoHeight()[Text(TEXT("-"), 12, HFaint)];
+					else
+					{
+						Cl->AddSlot().AutoHeight()[Text(C.Val(Mu(X)), 12, Ink)];
+						FString Sub = X.Num() > 1 ? C.Spread(Sd(X)) : FString();
+						if (X.Num() != Most) Sub += FString::Printf(TEXT("%s(%d)"), Sub.IsEmpty() ? TEXT("") : TEXT(" "), X.Num());
+						if (!Sub.IsEmpty()) Cl->AddSlot().AutoHeight()[Text(Sub, 9, Dim)];
+					}
+					Row->AddSlot().AutoWidth()[Cell(Cl, C.W)];
+				}
+				T->AddSlot().AutoHeight().Padding(0, 0, 0, 5)[Row];
+				Rows_++;
+			}
+			if (!Rows_) return nullptr;
+			return SNew(SScrollBox).Orientation(Orient_Horizontal) + SScrollBox::Slot()[T];
+		};
+		const TSharedPtr<SWidget> BallT = Table(BallCols, false), ClubT = Table(ClubCols, true);
+		const TSharedRef<SWidget> FullTick = otg::ui::Check(TEXT("Full swings only (the putter: every putt)"), bHistoryFullSwings, [this](bool b) { bHistoryFullSwings = b; Rebuild(); }, 12);
+		if (BallT)
+		{
+			TSharedRef<SVerticalBox> B = SNew(SVerticalBox);
+			B->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[FullTick];
+			B->AddSlot().AutoHeight()[Caps(TEXT("The ball"))];
+			B->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[BallT.ToSharedRef()];
+			if (ClubT)
+			{
+				B->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[Caps(TEXT("The club"))];
+				B->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ClubT.ToSharedRef()];
+			}
+			else B->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[Para(TEXT("No club numbers yet: the launch monitor used sent only the ball's."), 11, Dim)];
+			V->AddSlot().AutoHeight()[HSection(TEXT("Launch monitor averages by club"),
+				TEXT("Every number the launch monitor sent, averaged for each club, with its spread under it (two-thirds of shots fall within it), and how many shots it comes from when that's fewer than the club's. L and R: left and right of the target; height is the top of the flight."),
+				B)];
+		}
+	}
+
 	// ---- best and worst holes, each course
 	{
 		TMap<FString, TArray<FHoleAgg>> ByCourse;
@@ -1177,9 +1391,13 @@ void SOTGMainMenu::HistoryTest()
 		case 11: Shot(TEXT("history_trends3")); break;
 		case 12: Scroll(2100); break;
 		case 13: Shot(TEXT("history_trends4")); break;
-		case 14: Scroll(-1); break;
+		case 14: Scroll(2800); break;
 		case 15: Shot(TEXT("history_trends5")); break;
-		case 16:
+		case 16: Scroll(3500); break;
+		case 17: Shot(TEXT("history_trends6")); break;
+		case 18: Scroll(-1); break;
+		case 19: Shot(TEXT("history_trends7")); break;
+		case 20:
 		{
 			// (deleting several: two ticked, the question asked)
 			HistoryView = 0;
@@ -1191,8 +1409,8 @@ void SOTGMainMenu::HistoryTest()
 			Scroll(0);
 			break;
 		}
-		case 17: Shot(TEXT("history_delete")); break;
-		case 19: FPlatformMisc::RequestExit(false, TEXT("historytest")); return EActiveTimerReturnType::Stop;
+		case 21: Shot(TEXT("history_delete")); break;
+		case 23: FPlatformMisc::RequestExit(false, TEXT("historytest")); return EActiveTimerReturnType::Stop;
 		default: break;
 		}
 		return EActiveTimerReturnType::Continue;

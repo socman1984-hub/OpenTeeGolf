@@ -37,6 +37,18 @@ struct FOTGHistoryPlayer
 
 enum class EOTGShotEnd : uint8 { Rest, Holed, Water, Oob };
 
+// The launch monitor's numbers a shot has (FOTGHistoryShot::Has): only those it sent
+namespace OTGShotData
+{
+	enum : uint16
+	{
+		BallSpeed = 1 << 0, Launch = 1 << 1, Direction = 1 << 2, TotalSpin = 1 << 3, BackSpin = 1 << 4, SideSpin = 1 << 5, SpinAxis = 1 << 6, LmCarry = 1 << 7,
+		ClubSpeed = 1 << 8, Attack = 1 << 9, Face = 1 << 10, Path = 1 << 11, Loft = 1 << 12, Smash = 1 << 13,
+		Ball = BallSpeed | Launch | Direction | TotalSpin | BackSpin | SideSpin | SpinAxis,
+		Club = ClubSpeed | Attack | Face | Path | Loft | Smash,
+	};
+}
+
 struct FOTGHistoryShot
 {
 	uint8 Player = 0, Side = 0;
@@ -48,8 +60,12 @@ struct FOTGHistoryShot
 	FString Club;            // (its code: DR, I7, PT...)
 	// the launch monitor's numbers
 	float BallMph = 0, Vla = 0, Hla = 0, BackSpin = 0, SideSpin = 0, TotalSpin = 0, SpinAxis = 0;
-	bool bClubData = false;
-	float ClubMph = 0, Aoa = 0, Face = 0, Path = 0, Smash = 0;
+	bool bClubData = false;  // (any club number sent)
+	float ClubMph = 0, Aoa = 0, Face = 0, Path = 0, Smash = 0, Loft = 0;
+	float LmCarryYd = 0;     // (the launch monitor's own carry)
+	uint16 Has = 0;          // (which numbers the launch monitor sent: OTGShotData; older files: all the ball's, and the club's but loft if any)
+	FString Source;          // (the launch monitor: mevo, r10, square, frp, launch-monitor, test)
+	bool Sent(uint16 Bits) const { return (Has & Bits) == Bits; }
 	// how it went (metres: Offline + right) and how far from the pin before and after
 	float Carry = 0, Total = 0, Offline = 0, Apex = 0, FromPin = 0, ToPin = 0;
 	float Heading = 0;       // (the aim: radians, 0 north, + east)

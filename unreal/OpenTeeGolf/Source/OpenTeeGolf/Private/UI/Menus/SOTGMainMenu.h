@@ -60,6 +60,7 @@ private:
 	int32 HistoryView = 0;       // (0 a round, 1 trends and stats)
 	int32 HistoryRoundPlayer = 0, HistoryHole = 0, HistoryShot = -1;
 	int32 HistoryConfirm = 0;    // (asking: 1 delete this round, 2 delete the ticked)
+	bool bHistoryFullSwings = true;   // (Trends' launch monitor averages: full swings only)
 	TSet<FString> HistoryTicked;
 	TSharedPtr<class SScrollBox> HistoryScroll;
 	void Rebuild();
