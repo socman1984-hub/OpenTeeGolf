@@ -52,6 +52,24 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// Club boost: this much more ball speed (percent, 0 = off) on every shot but a putt (AOTGRound::BoostFactor).
+	// For playing on your own computer; online, the others are told and each accepts it or leaves the game
+	// (UOTGNetSubsystem). A round played with it is marked boosted in its history.
+	inline float ClubBoost()
+	{
+		float F = 0.f;
+		// (testing two online games on one computer: -netboost=<percent> instead of the setting)
+		if (FParse::Value(FCommandLine::Get(), TEXT("netboost="), F)) return FMath::IsFinite(F) ? FMath::Clamp(F, 0.f, 25.f) : 0.f;
+		if (GConfig) GConfig->GetFloat(TEXT("OpenTeeGolf"), TEXT("ClubBoost"), F, GGameUserSettingsIni);
+		return FMath::IsFinite(F) ? FMath::Clamp(F, 0.f, 25.f) : 0.f;
+	}
+	inline void SetClubBoost(float F)
+	{
+		if (!GConfig) return;
+		GConfig->SetFloat(TEXT("OpenTeeGolf"), TEXT("ClubBoost"), F, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Trees and bushes in the way of a shot being lined up drawn see-through (FOTGCourseTrees::SeeThrough),
 	// and how see-through: 0.1 (barely) to 0.9 (nearly gone) - the share of their pixels not drawn
 	inline bool SeeThrough()

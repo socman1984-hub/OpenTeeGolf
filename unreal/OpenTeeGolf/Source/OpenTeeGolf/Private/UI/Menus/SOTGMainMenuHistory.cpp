@@ -632,6 +632,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 	if (!R.WeatherLabel.IsEmpty()) Bits.Add(FString::Printf(TEXT("%s, wind %s, %s"), *R.WeatherLabel, R.WindMph < 0.5 ? TEXT("calm") : *otg::units::Speed(R.WindMph), *otg::units::Temperature(R.TempC)));
 	if (R.bOnline) Bits.Add(TEXT("online"));
 	if (R.bAutoPutt) Bits.Add(TEXT("auto-putt"));
+	if (R.bBoost) Bits.Add(TEXT("club boost on"));
 	if (!R.bFinished) Bits.Add(FString::Printf(TEXT("left after %d of %d holes"), R.Holes.Num(), R.HolesPlanned));
 	Bits.Add(HSized(Bytes));
 

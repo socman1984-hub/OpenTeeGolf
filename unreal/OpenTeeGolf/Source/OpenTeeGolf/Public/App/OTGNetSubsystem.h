@@ -7,6 +7,9 @@
 //    here already (the tree models are the same in every course). A different version of it: the
 //    player chooses - overwrite theirs, or keep theirs and save the host's beside it as a copy.
 //  - Nobody changes a course while they're in an online game (the editors are shut).
+//  - Club boost (Settings > Club boost) is for playing on your own: someone in the game with it on is
+//    shown to everyone else, and each of them accepts it or leaves (the host turning it down sends the
+//    boosted players away). The round doesn't start until everyone has accepted.
 //  - The host starts the round once everyone has the course; each game plays it on its own copy,
 //    and the shots go to everyone (the round's part FOTGRoundNet: OTGRoundNet.cpp).
 //
@@ -42,6 +45,8 @@ struct FOTGNetPlayer
 	float Progress = 0;
 	bool bConnected = true;
 	bool bHost = false;
+	float Boost = 0;          // (their club boost, percent: 0 off)
+	bool bBoostOk = false;    // (they've accepted the others' club boost)
 };
 
 enum class EOTGNetRole : uint8 { None, Host, Client };
@@ -99,6 +104,11 @@ public:
 	void ChooseCourse(EOTGCourseChoice Choice);
 	int64 DownloadTotal() const { return DlTotal; }
 	int64 DownloadDone() const { return DlDone; }
+
+	// ---- club boost: someone else has it on and this computer hasn't accepted it yet
+	bool NeedsBoostChoice() const;
+	TArray<FOTGNetPlayer> Boosted() const;   // (the others in the game with club boost on)
+	void ChooseBoost(bool bAccept);          // (turned down: a player leaves; the host sends the boosted players away)
 
 	// ---- the round
 	bool CanStart(FString& Why) const;

@@ -4,8 +4,8 @@
 //
 // OpenFairway (namespace of) is the OpenFairwayPhysics plugin of uopengolf
 // (https://github.com/digitalhand/uopengolf, MIT, Copyright (c) 2026 uopengolf contributors) at revision
-// e8c318e3 - its fitted spin-ratio flight, turf landing and roll - translated to plain C++; its impact,
-// ground and rest equations come from ogolf-physics' OpenFairway. See NOTICE.md. Since that revision the
+// 170f6df9 - its fitted spin-ratio flight, turf landing and roll, fairway and rough set by a stimpmeter roll -
+// translated to plain C++; its impact, ground and rest equations come from ogolf-physics' OpenFairway. See NOTICE.md. Since that revision the
 // game's physics is ahead of the web version's (openfairway.js, an older OpenFairway): the parity test
 // (unreal/tests/physics/parity.mjs) no longer holds them to the same results.
 //
@@ -85,6 +85,14 @@ namespace otg
 		OTGBALLPHYSICS_API const SurfaceParams& Preset(const char* name); // fairway, fairwaySoft, rough, firm, fringe, green, sand
 
 		OTGBALLPHYSICS_API double GreenRollingFriction(double stimpFt, double viscosity = -1);
+		// The rolling friction with which a ball leaving a stimpmeter (1.83 m/s, rolling) stops after distanceM on
+		// level ground of this surface: its grass drag, speed-squared grass drag, settle friction and the air
+		OTGBALLPHYSICS_API double StimpRollingFriction(double distanceM, const SurfaceParams& s);
+		// Fairway speed as a stimp reading in feet (FairwaySpeed): 4 ft is the standard, 2.5 to 6 the range;
+		// 0, below-zero and broken readings play the standard
+		constexpr double FAIRWAY_STIMP_STANDARD = 4.0, FAIRWAY_STIMP_MIN = 2.5, FAIRWAY_STIMP_MAX = 6.0;
+		OTGBALLPHYSICS_API double ClampFairwayStimp(double stimpFt);
+		OTGBALLPHYSICS_API double FairwayRollingFriction(double stimpFt, const SurfaceParams& fairway);
 		OTGBALLPHYSICS_API double PuttSpeed(double distanceM, double stimpFt, double viscosity = -1);
 		OTGBALLPHYSICS_API double AirDensity(double altitudeM, double tempC, double humidity = 0, double stationPressurePa = 0);
 		OTGBALLPHYSICS_API double AirViscosity(double tempC);
@@ -178,6 +186,7 @@ namespace otg
 		double altitudeM = 0, tempC = 20, humidity = 0.5, pressureHpa = 0;  // (0: not measured)
 		double windMps = 0, windFromDeg = 0;
 		double wet = 0, stimp = 10;
+		double fairwayStimp = of::FAIRWAY_STIMP_STANDARD;   // (feet on the stimpmeter: fairways and tees)
 		double rainMm = 0;   // (mm an hour: heavy rain takes a little off the carry)
 		bool hasPin = false;
 		V3 pin;

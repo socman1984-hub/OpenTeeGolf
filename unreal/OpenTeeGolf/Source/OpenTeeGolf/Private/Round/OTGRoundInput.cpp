@@ -411,6 +411,15 @@ double AOTGRound::Stimp() const
 	return Pick > 0.f ? double(Pick) : Own;
 }
 
+// Club boost (Settings > Club boost): more ball speed on every shot but a putt. Online, the boost this computer
+// announced and the others accepted (a shot's boosted speed goes to them as played)
+double AOTGRound::BoostFactor() const
+{
+	if (bMini || Lie == otg::Surface::Green) return 1;
+	const double Pct = Online.bOn ? Online.Boost : double(otg::prefs::ClubBoost());
+	return 1 + FMath::Clamp(Pct, 0.0, 25.0) / 100;
+}
+
 void AOTGRound::Mulligan()
 {
 	if (bRange) return RangeMode.NewBall();

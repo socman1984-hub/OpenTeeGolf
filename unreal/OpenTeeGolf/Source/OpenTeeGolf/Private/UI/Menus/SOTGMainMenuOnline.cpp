@@ -66,7 +66,8 @@ void SOTGMainMenu::SaveOnline() const
 // -nethost hosts the Play page's course (-netcourse=<id> another; -nettogether everyone at once;
 // -netport=<port> on that port),
 // -netstart=<players> starts the round once that many have the course; -netjoin=<address> joins,
-// -netchoose=copy|overwrite|leave answers the different-version window; the round: -netbot)
+// -netchoose=copy|overwrite|leave answers the different-version window; -netboost=<percent> has club boost
+// on, -netboostchoice=accept|decline answers the others' club boost; the round: -netbot)
 void SOTGMainMenu::OnlineTest()
 {
 	const TCHAR* Cmd = FCommandLine::Get();
@@ -75,6 +76,8 @@ void SOTGMainMenu::OnlineTest()
 	FParse::Value(Cmd, TEXT("netname="), Name);
 	FParse::Value(Cmd, TEXT("netjoin="), Join);
 	FParse::Value(Cmd, TEXT("netchoose="), Choose);
+	FString BoostChoice;
+	FParse::Value(Cmd, TEXT("netboostchoice="), BoostChoice);
 	FParse::Value(Cmd, TEXT("netcourse="), CourseArg);
 	FParse::Value(Cmd, TEXT("netstart="), StartAt);
 	const bool bHost = FParse::Param(Cmd, TEXT("nethost"));
@@ -102,7 +105,7 @@ void SOTGMainMenu::OnlineTest()
 	int32 ShotPlayers = 2;
 	FParse::Value(Cmd, TEXT("netshotplayers="), ShotPlayers);
 	TSharedRef<double> ShotAt = MakeShared<double>(0);
-	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Choose, StartAt, ShotName, ShotPlayers, ShotAt](double, float) {
+	RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Choose, BoostChoice, StartAt, ShotName, ShotPlayers, ShotAt](double, float) {
 		UOTGNetSubsystem* X = Net();
 		if (!X) return EActiveTimerReturnType::Stop;
 		if (!ShotName.IsEmpty() && *ShotAt >= 0 && X->Players().Num() >= ShotPlayers && !(X->IsHost() && X->PublicAddressState() == EOTGPublicAddress::Looking))
@@ -112,6 +115,7 @@ void SOTGMainMenu::OnlineTest()
 		}
 		if (X->NeedsCourseChoice() && !Choose.IsEmpty())
 			X->ChooseCourse(Choose == TEXT("overwrite") ? EOTGCourseChoice::Overwrite : Choose == TEXT("leave") ? EOTGCourseChoice::Leave : EOTGCourseChoice::Copy);
+		if (X->NeedsBoostChoice() && !X->NeedsCourseChoice() && !BoostChoice.IsEmpty()) { X->ChooseBoost(BoostChoice == TEXT("accept")); Rebuild(); }
 		FString Why;
 		if (StartAt > 0 && X->IsHost() && X->Players().Num() >= StartAt && X->CanStart(Why)) { X->StartRound(); return EActiveTimerReturnType::Stop; }
 		return X->InSession() ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
@@ -221,6 +225,7 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 			FString Name = P.Name;
 			if (P.bHost) Name += TEXT("  (host)");
 			if (P.Id == N->LocalId()) Name += TEXT("  (you)");
+			if (P.Boost > 0) Name += FString::Printf(TEXT("  ·  club boost +%d%%"), FMath::RoundToInt(P.Boost));
 			Rows->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
 			[
 				SNew(SBorder).BorderImage(InsetBrush()).Padding(FMargin(14, 10))
@@ -446,6 +451,53 @@ TSharedRef<SWidget> SOTGMainMenu::CourseChoiceWindow()
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Leave the game"), [Choose]() { Choose(EOTGCourseChoice::Leave); }, 14)]
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Overwrite mine"), [Choose]() { Choose(EOTGCourseChoice::Overwrite); }, 14)]
 						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Keep mine, save theirs as a copy"), [Choose]() { Choose(EOTGCourseChoice::Copy); }, 14, true)]
+					]
+					, FMargin(28, 24))
+			]
+		];
+}
+
+// ------------------------------------------------------------------ someone else has club boost on
+
+TSharedRef<SWidget> SOTGMainMenu::BoostChoiceWindow()
+{
+	auto Choose = [this](bool bAccept) { if (UOTGNetSubsystem* X = Net()) X->ChooseBoost(bAccept); Rebuild(); };
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.005f, 0.012f, 0.008f, 0.82f))
+		.Visibility_Lambda([this]() { UOTGNetSubsystem* X = Net(); return X && X->NeedsBoostChoice() && !X->NeedsCourseChoice() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(760)
+			[
+				Card(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Club boost"), 11, Gold)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true).Text_Lambda([this]() {
+							UOTGNetSubsystem* X = Net();
+							if (!X) return FText::GetEmpty();
+							TArray<FString> Who;
+							for (const FOTGNetPlayer& P : X->Boosted()) Who.Add(FString::Printf(TEXT("%s (+%d%% ball speed)"), *P.Name, FMath::RoundToInt(P.Boost)));
+							return FText::FromString(FString::Join(Who, TEXT(", ")) + (Who.Num() == 1 ? TEXT(" has club boost on") : TEXT(" have club boost on")));
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this]() {
+							UOTGNetSubsystem* X = Net();
+							const bool bHost = X && X->IsHost();
+							return FText::FromString(bHost
+								? FString(TEXT("Their shots get that much more ball speed (all but putts), so they hit every club farther. Accept to play with it, or turn it down: they're sent out of your game. The round is marked \"club boost on\" in History."))
+								: FString(TEXT("Their shots get that much more ball speed (all but putts), so they hit every club farther. Accept to play with it, or turn it down and leave the game. The round is marked \"club boost on\" in History.")));
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)
+						[
+							SNew(SBox)[Button(TEXT("Turn it down"), [Choose]() { Choose(false); }, 14)]
+						]
+						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Accept"), [Choose]() { Choose(true); }, 14, true)]
 					]
 					, FMargin(28, 24))
 			]

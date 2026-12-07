@@ -342,6 +342,8 @@ struct FOTGRoundNet
 	bool bRemoteShot = false;               // (taking turns: the shot in the air is another computer's)
 	bool bWaiting = false;                  // (everyone at once: holed out, the others still playing)
 	int32 ShotSeed = 0;
+	double Boost = 0;                       // (this computer's club boost, percent, as the others accepted it)
+	bool bAnyBoost = false;                 // (anyone in the game has club boost on: the round is marked boosted)
 
 private:
 	int32 SideOf(int32 PlayerId) const;

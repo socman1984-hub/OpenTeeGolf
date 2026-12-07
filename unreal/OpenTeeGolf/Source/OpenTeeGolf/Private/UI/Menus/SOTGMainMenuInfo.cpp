@@ -6,6 +6,7 @@
 #include "UI/Builder/SOTGCourseBuilder.h"
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGNetSubsystem.h"
 #include "UI/Hud/SOTGHud.h"
 #include "Widgets/Input/SSlider.h"
 
@@ -328,6 +329,27 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		];
 		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("How fast putts run on every course: lower is slower. As each course has it uses the course editor's Green speed (most are 10). Online games always use the course's own."), 12, Soft)];
 		Row2(TEXT("Green speed"), W);
+	}
+	// club boost: more ball speed on every shot but a putt (otg::prefs::ClubBoost) - for playing on your own
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		const TArray<FString> Boosts = { TEXT("0"), TEXT("3"), TEXT("5"), TEXT("8"), TEXT("10"), TEXT("15"), TEXT("20"), TEXT("25") };
+		const FString Cur = FString::FromInt(FMath::RoundToInt(otg::prefs::ClubBoost()));
+		UOTGNetSubsystem* N = UOTGNetSubsystem::Get();
+		const bool bOnline = N && N->InSession();
+		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
+		[
+			SNew(SBox).IsEnabled(!bOnline)
+			[
+				otg::ui::Dropdown(Boosts, Boosts.Contains(Cur) ? Cur : FString(TEXT("0")),
+					[](const FString& V) { return V == TEXT("0") ? FString(TEXT("Off")) : FString::Printf(TEXT("+%s%% ball speed"), *V); },
+					[this](const FString& V) { otg::prefs::SetClubBoost(FCString::Atof(*V)); Rebuild(); }, 14)
+			]
+		];
+		W->AddSlot().AutoHeight().Padding(0, 4)[Text(bOnline
+			? FString(TEXT("Can't be changed while you're in an online game: leave it first."))
+			: FString(TEXT("Adds ball speed to every shot except putts, so every club goes farther (about the same share of distance). Meant for playing on your own: in an online game everyone else is told and must accept it, or leave. Rounds played with it are marked \"club boost on\" in History.")), 12, Soft)];
+		Row2(TEXT("Club boost"), W);
 	}
 	// trees and bushes in the way of a shot: see-through, and how much (it changes at once)
 	{

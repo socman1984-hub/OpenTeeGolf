@@ -2,10 +2,11 @@
 
 A golf ball's flight, bounce and roll, and a course for it to play on. The ball on the course is the
 web version's `physics.js` in C++; its flight, impacts and roll are OpenFairway (the OpenFairwayPhysics
-plugin of [uopengolf](https://github.com/digitalhand/uopengolf), MIT) at revision `e8c318e3`: drag and
+plugin of [uopengolf](https://github.com/digitalhand/uopengolf), MIT) at revision `170f6df9`: drag and
 lift fitted to tour averages, launch-monitor shots and a trajectory calculator, integrated with RK4 at
 120 Hz; turf landings read from each impact's angle and backspin; and roll fitted to launch-monitor
-roll-out. That's newer than the web version's `openfairway.js`. It's plain C++17 with no Unreal types,
+roll-out; fairway and rough set by a stimpmeter roll (4 ft and 1 ft; `ShotOptions::fairwayStimp` picks
+another fairway speed, 2.5 to 6 ft). That's newer than the web version's `openfairway.js`. It's plain C++17 with no Unreal types,
 so the tests (`unreal/tests/physics`) build the same files outside Unreal.
 
 ## Main pieces

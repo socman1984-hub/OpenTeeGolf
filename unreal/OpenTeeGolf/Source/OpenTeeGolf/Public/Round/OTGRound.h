@@ -58,6 +58,7 @@ public:
 	void ToggleScorecard();
 	void Mulligan();
 	double Stimp() const;              // (the greens' speed played: the settings', or the course's - OTGRoundInput.cpp)
+	double BoostFactor() const;        // (Settings > Club boost on this shot's ball speed: 1 when off, putting, or in the putt-putt)
 	void DropUnplayable();             // (an unplayable lie: +1 stroke, a drop within two club lengths - OTGRoundInput.cpp)
 	void DropNearPin(double Yards);    // (testing)
 	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)
@@ -326,7 +327,7 @@ private:
 	// (what the shot was flown with, so a fast shot's full result can fly it again; and the ease
 	// from where the ball was onto the corrected path)
 	otg::ShotOptions LastOpts;
-	double LastFxSpeed = 1, LastFxSpin = 1;
+	double LastFxSpeed = 1, LastFxSpin = 1, LastBoost = 1;
 	otg::V3 BlendOffset;
 	double BlendT0 = -1;
 	double PhaseTimer = 0;              // (Resting, Holed: seconds left)

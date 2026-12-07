@@ -105,7 +105,9 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 	LastShot = Shot;
 	const otg::LieEffect Fx = otg::LieEffectFor(Lie);
 	otg::Shot Play;
-	Play.speedMph = Shot.SpeedMph * Fx.speed;
+	LastBoost = BoostFactor();
+	Play.speedMph = Shot.SpeedMph * Fx.speed * LastBoost;
+	if (LastBoost > 1) History.OnBoost();
 	Play.vla = Shot.VLA;
 	Play.hla = Shot.HLA;
 	Play.backSpin = Shot.BackSpin * Fx.spin;
@@ -204,7 +206,7 @@ void AOTGRound::OnShotUpdate(const FOTGShot& Shot)
 		return;
 	}
 	otg::Shot Play;
-	Play.speedMph = Shot.SpeedMph * LastFxSpeed;
+	Play.speedMph = Shot.SpeedMph * LastFxSpeed * LastBoost;
 	Play.vla = bMini ? FMath::Min(Shot.VLA, 4.0) : Shot.VLA;
 	Play.hla = Shot.HLA;
 	Play.backSpin = Shot.BackSpin * LastFxSpin;

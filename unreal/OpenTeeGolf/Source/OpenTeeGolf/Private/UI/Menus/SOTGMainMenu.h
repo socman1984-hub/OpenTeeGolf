@@ -101,6 +101,7 @@ private:
 	// Online: hosting (the Play page's course and round) or joining, then the game's lobby
 	TSharedRef<SWidget> OnlinePage();
 	TSharedRef<SWidget> CourseChoiceWindow();   // (joining with a different version of the host's course)
+	TSharedRef<SWidget> BoostChoiceWindow();    // (someone else in the online game has club boost on: accept or leave)
 	TSharedRef<SWidget> EditorsOff();           // (in place of the course builder and editors while in an online game)
 	class UOTGNetSubsystem* Net() const;
 	FOTGPlayerProfile OnlineMe() const;          // (who this computer's player is)

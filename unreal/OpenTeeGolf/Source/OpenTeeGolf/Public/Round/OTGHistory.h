@@ -102,6 +102,7 @@ struct OPENTEEGOLF_API FOTGHistoryRound
 {
 	FString CourseId, CourseName, Tee, Pin, Format, FormatName;
 	bool bHandicaps = false, bOnline = false, bFinished = false, bAutoPutt = false;
+	bool bBoost = false;     // (a shot played with club boost: Settings > Club boost - shown with the round wherever it's compared)
 	FDateTime Start, End;    // (local time)
 	int32 HolesPlanned = 18;
 	FString WeatherKey, WeatherLabel;
@@ -187,6 +188,7 @@ struct OPENTEEGOLF_API FOTGRoundHistory
 	void OnShot();           // (a shot just finished: FinishShotHere, before the ball's moved on)
 	void OnHoleOut(int32 Side, int32 Total, bool bPicked);
 	void OnMulligan();       // (the side's last shot taken back: out of the record too)
+	void OnBoost() { Rec.bBoost = true; }   // (a shot played with club boost: the round is marked boosted)
 	void OnRoundDone();
 	void Save();             // (also as the round's left: EndPlay)
 

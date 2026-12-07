@@ -3,6 +3,7 @@
 #include "App/OTGNetSubsystem.h"
 #include "App/OTGCourseSync.h"
 #include "Course/OTGCourseSubsystem.h"
+#include "App/OTGPrefs.h"
 
 #include "Async/Async.h"
 #include "Common/TcpSocketBuilder.h"
@@ -166,6 +167,7 @@ bool UOTGNetSubsystem::Host(const FOTGRoundSetup& InSetup, bool bInTogether, con
 	FOTGNetPlayer P;
 	P.Id = LocalPlayerId; P.Name = Me.Name; P.Colour = Me.Colour; P.Handicap = Me.Handicap; P.bLeftHanded = Me.bLeftHanded; P.Tee = Me.Tee; P.ProfileId = Me.Id;
 	P.Course = TEXT("ready"); P.Progress = 1; P.bHost = true;
+	P.Boost = otg::prefs::ClubBoost();
 	PlayerList.Add(P);
 	bManifestReady = false;
 	Files.Reset();
@@ -285,6 +287,7 @@ void UOTGNetSubsystem::Connected(FSocket* S, const FString& Why)
 	Hello->SetNumberField(TEXT("handicap"), Me.Handicap);
 	Hello->SetBoolField(TEXT("left"), Me.bLeftHanded);
 	Hello->SetStringField(TEXT("tee"), Me.Tee);
+	Hello->SetNumberField(TEXT("boost"), otg::prefs::ClubBoost());
 	Send(Host, Hello);
 	StatusLine = TEXT("Connected: waiting for the host");
 	Changed();
@@ -456,11 +459,13 @@ void UOTGNetSubsystem::Read(FPeer& P)
 {
 	if (P.bDead || !P.Sock) return;
 	uint8 Buf[64 * 1024];
+	// (closed: what came before it is still read - a host's refusal comes just before it closes)
+	bool bClosed = false;
 	for (int32 k = 0; k < 256; k++)
 	{
 		int32 Got = 0;
 		// (false: closed or broken; true with nothing: nothing yet)
-		if (!P.Sock->Recv(Buf, sizeof(Buf), Got)) { P.bDead = true; break; }
+		if (!P.Sock->Recv(Buf, sizeof(Buf), Got)) { bClosed = true; break; }
 		if (Got <= 0) break;
 		P.In.Append(Buf, Got);
 	}
@@ -477,6 +482,7 @@ void UOTGNetSubsystem::Read(FPeer& P)
 		Handle(P, P.In.GetData() + At, int32(Len));
 		if (Gen != Generation) return;   // (left: P's gone)
 	}
+	if (bClosed) P.bDead = true;
 	if (P.InAt >= P.In.Num()) { P.In.Reset(); P.InAt = 0; }
 	else if (P.InAt > (4 << 20)) { P.In.RemoveAt(0, P.InAt, EAllowShrinking::No); P.InAt = 0; }
 }
@@ -594,6 +600,11 @@ void UOTGNetSubsystem::HandleJson(FPeer& P, const TSharedRef<FJsonObject>& M)
 			Pl.Handicap = M->GetNumberField(TEXT("handicap"));
 			Pl.bLeftHanded = M->GetBoolField(TEXT("left"));
 			Pl.Tee = M->GetStringField(TEXT("tee"));
+			double Boost = 0;
+			M->TryGetNumberField(TEXT("boost"), Boost);
+			Pl.Boost = FMath::IsFinite(Boost) ? float(FMath::Clamp(Boost, 0.0, 25.0)) : 0.f;
+			// (someone new with club boost: everyone else asked again)
+			if (Pl.Boost > 0) for (FOTGNetPlayer& X : PlayerList) X.bBoostOk = false;
 			// (a colour someone already has: the first nobody has, so every ball and tracer is told apart)
 			auto Taken = [&](const FLinearColor& C) { return PlayerList.ContainsByPredicate([&](const FOTGNetPlayer& X) { return X.Colour.Equals(C, 0.08f); }); };
 			if (Taken(Pl.Colour))
@@ -612,6 +623,16 @@ void UOTGNetSubsystem::HandleJson(FPeer& P, const TSharedRef<FJsonObject>& M)
 			{
 				Pl->Course = M->GetStringField(TEXT("course"));
 				Pl->Progress = float(M->GetNumberField(TEXT("progress")));
+				SendAll(PlayersJson());
+				Changed();
+			}
+		}
+		else if (T == TEXT("boost") && P.Player)
+		{
+			if (FOTGNetPlayer* Pl = PlayerList.FindByPredicate([&](const FOTGNetPlayer& X) { return X.Id == P.Player; }))
+			{
+				Pl->bBoostOk = true;
+				UE_LOG(LogOTGNet, Display, TEXT("%s accepted club boost"), *Pl->Name);
 				SendAll(PlayersJson());
 				Changed();
 			}
@@ -720,6 +741,8 @@ TSharedRef<FJsonObject> UOTGNetSubsystem::PlayersJson() const
 		O->SetNumberField(TEXT("progress"), P.Progress);
 		O->SetBoolField(TEXT("on"), P.bConnected);
 		O->SetBoolField(TEXT("host"), P.bHost);
+		O->SetNumberField(TEXT("boost"), P.Boost);
+		O->SetBoolField(TEXT("boostOk"), P.bBoostOk);
 		L.Add(MakeShared<FJsonValueObject>(O));
 	}
 	M->SetArrayField(TEXT("players"), L);
@@ -747,6 +770,10 @@ void UOTGNetSubsystem::ReadPlayers(const TSharedPtr<FJsonObject>& M)
 		P.Progress = float(O->GetNumberField(TEXT("progress")));
 		P.bConnected = O->GetBoolField(TEXT("on"));
 		P.bHost = O->GetBoolField(TEXT("host"));
+		double Boost = 0;
+		O->TryGetNumberField(TEXT("boost"), Boost);
+		P.Boost = float(Boost);
+		O->TryGetBoolField(TEXT("boostOk"), P.bBoostOk);
 		Out.Add(P);
 	}
 	PlayerList = Out;
@@ -805,9 +832,50 @@ bool UOTGNetSubsystem::CanStart(FString& Why) const
 		if (!P.bConnected) continue;
 		N++;
 		if (P.Course != TEXT("ready")) { Why = FString::Printf(TEXT("Waiting for %s to get the course"), *P.Name); return false; }
+		const bool bOthersBoosted = PlayerList.ContainsByPredicate([&](const FOTGNetPlayer& X) { return X.bConnected && X.Id != P.Id && X.Boost > 0; });
+		if (bOthersBoosted && !P.bBoostOk) { Why = FString::Printf(TEXT("Waiting for %s to accept club boost"), *P.Name); return false; }
 	}
 	if (N < 2) { Why = TEXT("Waiting for someone to join"); return false; }
 	return true;
+}
+
+TArray<FOTGNetPlayer> UOTGNetSubsystem::Boosted() const
+{
+	return PlayerList.FilterByPredicate([&](const FOTGNetPlayer& P) { return P.bConnected && P.Id != LocalPlayerId && P.Boost > 0; });
+}
+
+bool UOTGNetSubsystem::NeedsBoostChoice() const
+{
+	if (!InSession() || bRoundOn || (!IsHost() && !bWelcomed)) return false;
+	const FOTGNetPlayer* Me_ = Player(LocalPlayerId);
+	return Me_ && !Me_->bBoostOk && Boosted().Num() > 0;
+}
+
+void UOTGNetSubsystem::ChooseBoost(bool bAccept)
+{
+	if (!NeedsBoostChoice()) return;
+	if (bAccept)
+	{
+		if (FOTGNetPlayer* Pl = PlayerList.FindByPredicate([&](const FOTGNetPlayer& X) { return X.Id == LocalPlayerId; })) Pl->bBoostOk = true;
+		if (IsHost()) SendAll(PlayersJson());
+		else if (Peers.Num()) Send(*Peers[0], Msg(TEXT("boost")));
+		Changed();
+		return;
+	}
+	if (!IsHost()) return Leave(TEXT("You didn't accept club boost, so you've left the game."));
+	// (the host turned it down: the boosted players are sent away)
+	for (TUniquePtr<FPeer>& P : Peers)
+	{
+		const FOTGNetPlayer* Pl = Player(P->Player);
+		if (!Pl || Pl->Boost <= 0) continue;
+		TSharedRef<FJsonObject> R = Msg(TEXT("refuse"));
+		R->SetStringField(TEXT("why"), FString::Printf(TEXT("%s didn't accept club boost. Turn Club boost off in Settings to join their game."), *Me.Name));
+		Send(*P, R);
+		P->bCloseWhenSent = true;
+		DropPeer(*P, TEXT("club boost turned down"));
+	}
+	SendAll(PlayersJson());
+	Changed();
 }
 
 void UOTGNetSubsystem::StartRound()

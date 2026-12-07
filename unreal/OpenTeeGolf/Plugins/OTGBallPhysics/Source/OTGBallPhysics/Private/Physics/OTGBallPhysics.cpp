@@ -37,7 +37,7 @@ namespace otg
 	}
 
 	// ================================================================== OpenFairway
-	// The OpenFairwayPhysics plugin of uopengolf at e8c318e3 (MIT; see OTGBallPhysics.h), in plain C++ with
+	// The OpenFairwayPhysics plugin of uopengolf at 170f6df9 (MIT; see OTGBallPhysics.h), in plain C++ with
 	// doubles: Private/OpenFairway/{SpinRatioData.h, BallData.h, FlightAerodynamics, FlightStep, Atmosphere,
 	// WindProfile, Impact, GroundRoll, Surfaces, BallProfile}.cpp. The game's surfaces (rough, deep rough,
 	// path ...) are set on top in SurfaceFor below.
@@ -139,9 +139,12 @@ namespace otg
 			std::map<std::string, SurfaceParams> MakePresets()
 			{
 				std::map<std::string, SurfaceParams> p;
+				// (fairway and rough then take their rolling friction from a stimpmeter roll: 4 ft and 1 ft)
 				p["fairway"] = Turf(MakeSurface(0.5, 0.05, 0.0017, 0.29, 0.78));
+				p["fairway"].rollingFriction = StimpRollingFriction(FAIRWAY_STIMP_STANDARD * 0.3048, p["fairway"]);
 				p["fairwaySoft"] = Turf(MakeSurface(0.56, 0.07, 0.0024, 0.32, 0.92));
 				p["rough"] = Turf(MakeSurface(0.62, 0.095, 0.0032, 0.35, 0.7));
+				p["rough"].rollingFriction = StimpRollingFriction(1 * 0.3048, p["rough"]);
 				p["firm"] = Turf(MakeSurface(0.3, 0.03, 0.001, 0.25, 0.6));
 				p["fringe"] = Turf(MakeSurface(0.56, 0.0725, 0.00245, 0.29, 0.78));
 				SurfaceParams green = MakeSurface(0.58, std::numeric_limits<double>::quiet_NaN(), GREEN_VISCOSITY, 0.36, 1.12);
@@ -188,17 +191,21 @@ namespace otg
 			return it != presets.end() ? it->second : presets.at("rough");
 		}
 
-		// ---- green speed (Surfaces.cpp GreenSpeed): the rolling friction that, with the green's grass drag and
-		// the ground air drag in standard air, stops a stimpmeter ball at the stimp distance
+		// ---- green and fairway speed (Surfaces.cpp GreenSpeed, FairwaySpeed): the rolling friction that, with a
+		// surface's grass drag (linear and speed-squared) and the ground air drag in standard air, stops a
+		// stimpmeter ball at the stimp distance
 		namespace
 		{
 			const double STIMPMETER_MPS = 1.83;
 			double speedDragPerSecond(double viscosity) { return (10 * kPi * RADIUS * viscosity) / MASS; }
-			// (the distance a ball rolling at Speed goes with a0 + k v + q v^2 against it: Simpson's rule)
-			double rollMeters(double speed, double a0, double k)
+			// (the distance a ball rolling at Speed goes with a0 + k v + q v^2 against it: Simpson's rule. Grass
+			// form drag slows the ball's centre, so like the air drag it reaches a rolling ball through 5/7. A
+			// surface the game settles a slowing ball into adds its settle friction below its settle speed)
+			double rollMeters(double speed, double a0, double k, double formDrag = 0, const SurfaceParams* settle = nullptr)
 			{
 				const double rollRe = 1.225 * STIMPMETER_MPS * RADIUS * 2 / 1.789e-5;
 				const double q = 5.0 / 7.0 * 0.5 * 1.225 * GD::drag(rollRe) * GD::spinMult(1, rollRe) * AREA / MASS;
+				const double f = 5.0 / 7.0 * formDrag;
 				const int n = 128;
 				const double h = speed / n;
 				double sum = 0;
@@ -206,24 +213,43 @@ namespace otg
 				{
 					const double v = i * h;
 					const double drag = v >= MIN_AERO_SPEED ? q * v * v : 0;
-					sum += (i == 0 || i == n ? 1 : i % 2 ? 4 : 2) * (v / (a0 + k * v + drag));
+					const double settled = settle && settle->settleFriction > 0 && settle->settleSpeed > 0
+						? 5 * G * settle->settleFriction * (1 - smooth01(v / settle->settleSpeed)) / 7 : 0;
+					sum += (i == 0 || i == n ? 1 : i % 2 ? 4 : 2) * (v / (a0 + settled + k * v + drag + f * v * v));
 				}
 				return sum * h / 3;
 			}
 		}
 
-		double GreenRollingFriction(double stimpFt, double viscosity)
+		double StimpRollingFriction(double distanceM, const SurfaceParams& s)
 		{
-			if (viscosity < 0) viscosity = GREEN_VISCOSITY;
-			const double k = speedDragPerSecond(viscosity);
-			const double d = clamp(std::isfinite(stimpFt) ? stimpFt : 10, 6, 15) * 0.3048;
-			double lo = 0, hi = (STIMPMETER_MPS * STIMPMETER_MPS) / (2 * d);
+			// The stimp fixes the constant deceleration a0 of a rolling ball (a0 + k*v + q*v*v); bisection finds it
+			// because the roll distance has no closed-form inverse. Rolling friction = 7*a0 / (5*g).
+			const double k = speedDragPerSecond(std::max(0.0, s.grassViscosity));
+			double lo = 0, hi = (STIMPMETER_MPS * STIMPMETER_MPS) / (2 * distanceM);
 			for (int i = 0; i < 32; i++)
 			{
 				const double mid = 0.5 * (lo + hi);
-				if (rollMeters(STIMPMETER_MPS, mid, k) > d) lo = mid; else hi = mid;
+				if (rollMeters(STIMPMETER_MPS, mid, k, s.grassFormDrag, &s) > distanceM) lo = mid; else hi = mid;
 			}
 			return (7 * 0.5 * (lo + hi)) / (5 * G);
+		}
+
+		double GreenRollingFriction(double stimpFt, double viscosity)
+		{
+			SurfaceParams green;
+			green.grassViscosity = viscosity < 0 ? GREEN_VISCOSITY : viscosity;
+			return StimpRollingFriction(clamp(std::isfinite(stimpFt) ? stimpFt : 10, 6, 15) * 0.3048, green);
+		}
+
+		double ClampFairwayStimp(double stimpFt)
+		{
+			return std::isfinite(stimpFt) && stimpFt > 0 ? clamp(stimpFt, FAIRWAY_STIMP_MIN, FAIRWAY_STIMP_MAX) : FAIRWAY_STIMP_STANDARD;
+		}
+
+		double FairwayRollingFriction(double stimpFt, const SurfaceParams& fairway)
+		{
+			return StimpRollingFriction(ClampFairwayStimp(stimpFt) * 0.3048, fairway);
 		}
 
 		double PuttSpeed(double distanceM, double stimpFt, double viscosity)
@@ -664,9 +690,10 @@ namespace otg
 		// (physics.js SURFACES: longer grass cushions, grabs and stops the ball sooner; sand all but plugs
 		// it; a cart path bounces it high and lets it run. The grass is OpenFairway's turf - of::Turf - each
 		// cut keeping its own drag and grab on top)
-		// (the settle frictions: a ball slowing to a stop settles into the grass. With them a fairway rolls
-		// about 5.3 ft on the stimpmeter and holds a ball on a slope of up to about 6 degrees - steeper banks
-		// still feed it down - the collar a little quicker than the fairway, the cut and the rough slower)
+		// (the settle frictions: a ball slowing to a stop settles into the grass. A fairway, settling included,
+		// rolls its stimp - 4 ft unless ShotOptions::fairwayStimp says otherwise - and holds a ball on a slope
+		// of up to about 6 degrees - steeper banks still feed it down - the collar a little quicker than the
+		// fairway (about 5.6 ft), the cut (2.5 ft) and the rough (1 ft, as OpenFairway's) slower)
 		const double FR_ROLL = 0.05, FR_VISC = 0.0019, FR_SET = 0.07, FR_SPD = 1.8;
 		const double FW_SET = 0.1, FW_SPD = 2.0;
 		const double FC_SET = 0.08, FC_SPD = 1.0;
@@ -910,6 +937,8 @@ namespace otg
 			if (it != settings.end()) return it->second;
 			of::SurfaceParams sp = SurfaceFor(surf);
 			if (surf == Surface::Green) sp.rollingFriction = greenRolling;
+			// (a fairway or tee reads its stimp with the grass it settles into)
+			if (surf == Surface::Fairway || surf == Surface::Tee) sp.rollingFriction = of::FairwayRollingFriction(opts.fairwayStimp, sp);
 			if (wet != 0)
 			{
 				sp.restitutionScale = sp.restitutionScale * (1 - 0.35 * wet);

@@ -253,6 +253,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		]
 		// joining an online game with a different version of its course: overwrite yours, or keep it
 		+ SOverlay::Slot()[CourseChoiceWindow()]
+		+ SOverlay::Slot()[BoostChoiceWindow()]
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and
 		// its download - before the game starts
 		+ SOverlay::Slot()[StartupWindow()]

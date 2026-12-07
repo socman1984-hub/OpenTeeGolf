@@ -87,6 +87,7 @@ void FOTGRoundHistory::OnHoleStart()
 		Rec.FormatName = G.F.Name;
 		Rec.bHandicaps = G.bHandicaps;
 		Rec.bOnline = R->Online.bOn;
+		Rec.bBoost = R->Online.bOn && R->Online.bAnyBoost;
 		Rec.bAutoPutt = R->AutoPutting();
 		Rec.Start = Rec.End = FDateTime::Now();
 		Rec.HolesPlanned = FMath::Max(1, R->LastHole - R->HoleIndex);

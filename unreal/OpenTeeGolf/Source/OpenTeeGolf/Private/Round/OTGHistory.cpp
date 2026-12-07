@@ -134,9 +134,9 @@ namespace
 	void HistRoundIO(FArchive& Ar, FOTGHistoryRound& R, uint8 Ver)
 	{
 		Ar << R.CourseId << R.CourseName << R.Tee << R.Pin << R.Format << R.FormatName;
-		uint8 Flags = (R.bHandicaps ? 1 : 0) | (R.bOnline ? 2 : 0) | (R.bFinished ? 4 : 0) | (R.bAutoPutt ? 8 : 0);
+		uint8 Flags = (R.bHandicaps ? 1 : 0) | (R.bOnline ? 2 : 0) | (R.bFinished ? 4 : 0) | (R.bAutoPutt ? 8 : 0) | (R.bBoost ? 16 : 0);
 		Ar << Flags;
-		R.bHandicaps = Flags & 1; R.bOnline = (Flags & 2) != 0; R.bFinished = (Flags & 4) != 0; R.bAutoPutt = (Flags & 8) != 0;
+		R.bHandicaps = Flags & 1; R.bOnline = (Flags & 2) != 0; R.bFinished = (Flags & 4) != 0; R.bAutoPutt = (Flags & 8) != 0; R.bBoost = (Flags & 16) != 0;
 		int64 T0 = R.Start.GetTicks(), T1 = R.End.GetTicks();
 		Ar << T0 << T1;
 		R.Start = FDateTime(T0); R.End = FDateTime(T1);
