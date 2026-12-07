@@ -135,9 +135,10 @@ void AOTGRuntimeCourse::EnsureWindCollections(UWorld* W)
 // pushed out as wide as the course's collars are (their usual width, measured here) - the green's mask a
 // distance field, 0.5 on its outline and 1/6 a metre in or out. Where a collar ends (none on the map
 // there) it fades out over a metre or so as before. -roughcollars: as exported.
-static void SmoothCollars(TMap<FString, otg::FPicture>& Masks, double LandCm, double& OutWidthM)
+static void SmoothCollars(TMap<FString, otg::FPicture>& Masks, double LandCm, double& OutWidthM, bool& bChanged)
 {
 	OutWidthM = 0;
+	bChanged = false;
 	otg::FPicture* G = Masks.Find(TEXT("green"));
 	otg::FPicture* F = Masks.Find(TEXT("fringe"));
 	if (!G || !F || G->W != F->W || G->H != F->H || G->Channels != 1 || F->Channels != 1 || !G->W || LandCm <= 0) return;
@@ -145,6 +146,26 @@ static void SmoothCollars(TMap<FString, otg::FPicture>& Masks, double LandCm, do
 	const int32 W = G->W, H = G->H;
 	const uint8* Gp = G->Pixels.GetData();
 	uint8* Fp = F->Pixels.GetData();
+	// (a course exported before the collar was brought up to the green - derive-layers.js collarToGreen,
+	// 0.40 - has its collar as a metre-grid band blurred thin: under 0.5 all round, so neither collar nor
+	// green nor fairway right outside the green, a strip of the rough or first cut there between the green
+	// and the fairway-cut ring beyond, and no collar here to measure. Done here as the export now does it:
+	// within 1.5 m outside a green the collar at least 1 - the green's field, not over sand or water)
+	{
+		auto Same = [&](const TCHAR* K) { const otg::FPicture* P = Masks.Find(K); return P && P->W == W && P->H == H && P->Channels == 1 ? P->Pixels.GetData() : nullptr; };
+		const uint8* Bp = Same(TEXT("bunker"));
+		const uint8* Wp = Same(TEXT("water"));
+		int32 Lifted = 0;
+		for (int32 q = 0; q < W * H; q++)
+		{
+			const uint8 g = Gp[q];
+			if (g <= 64 || g == 255 || (Bp && Bp[q] >= 128) || (Wp && Wp[q] >= 128)) continue;
+			const uint8 V = uint8(255 - g);
+			if (V > Fp[q]) { Fp[q] = V; Lifted++; }
+		}
+		bChanged = Lifted > 0;
+		if (Lifted > W * H / 20000) UE_LOG(LogTemp, Display, TEXT("Collars: brought up to the greens (%d pixels)"), Lifted);
+	}
 	// (the collars' width: where each one's outer edge is, how far out from its green)
 	TArray<float> Widths;
 	for (int32 j = 1; j + 1 < H; j++)
@@ -160,6 +181,7 @@ static void SmoothCollars(TMap<FString, otg::FPicture>& Masks, double LandCm, do
 	Widths.Sort();
 	const float Wm = FMath::Clamp(Widths[Widths.Num() / 2], 0.5f, 2.5f);
 	OutWidthM = Wm;
+	bChanged = true;
 	// (where there's a collar: the map's, spread a metre and a half)
 	const double Mpp = LandCm / 100.0 / W;
 	const int32 R = FMath::Max(1, FMath::RoundToInt(1.5 / Mpp));
@@ -528,9 +550,10 @@ void AOTGRuntimeCourse::LoadPictures()
 			if (const otg::FPicture* P = MaskPixels.Find(K))
 				if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(FName(FString::Printf(TEXT("Mask_%s"), K)), T);
 	double CollarM = 0;
-	SmoothCollars(MaskPixels, LandCm, CollarM);
+	bool bCollars = false;
+	SmoothCollars(MaskPixels, LandCm, CollarM, bCollars);
 	if (CollarM > 0) UE_LOG(LogTemp, Display, TEXT("Collars: their outer edge redrawn round the greens, %.1f m wide"), CollarM);
-	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (CollarM > 0 || bSeams))
+	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (bCollars || bSeams))
 		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(TEXT("Mask_fringe"), T);
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
 }
