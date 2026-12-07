@@ -777,7 +777,7 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Moved shapes show where they were first as a dotted line when picked."))];
 	return Section(TEXT("Draw a shape"), SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[W]
-		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Click a shape on the map to pick it: drag its corners, drag a corner's middle for a new one, drag inside it to move it. A cart path: click along it, double-click to finish."))]
+		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Click a shape on the map to pick it: drag its corners, drag a corner's middle for a new one, right-click a corner to take it away, drag inside it to move it. A cart path: click along it, double-click to finish."))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Line up with the photo"), 13, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Ph]);
 }

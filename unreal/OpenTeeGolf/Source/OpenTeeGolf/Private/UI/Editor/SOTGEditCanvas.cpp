@@ -407,8 +407,28 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 	DragFrom = DragLast = L;
 	bMoved = false;
 	FReply Reply = FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
-	// (the right button: always the map moving)
-	if (E.GetEffectingButton() == EKeys::RightMouseButton) { Drag = EDrag::Pan; PanFrom = FVector2D(Cx, Cz); return Reply; }
+	// (the right button: a corner of the picked shape taken away - a line keeps two, an area three -
+	// or else the map moving)
+	if (E.GetEffectingButton() == EKeys::RightMouseButton)
+	{
+		if (Ed->Mode == SOTGCourseEditor::EMode::None && Ed->Shapes_Valid(Ed->SelShape))
+		{
+			FOTGSourceShape& Sh = S.Shapes[Ed->SelShape];
+			for (int32 k = 0; k < Sh.Pts.Num(); k++)
+				if (FVector2D::Distance(ToScreen(Sh.Pts[k]), L) < 7)
+				{
+					if (Sh.Pts.Num() <= (Sh.IsLine() ? 2 : 3)) { Ed->SetStatus(TEXT("A shape needs its last corners: delete the whole shape instead")); Drag = EDrag::None; return Reply; }
+					Ed->Change();
+					if (!Sh.Orig.Num()) Sh.Orig = Sh.Pts;
+					Sh.Pts.RemoveAt(k);
+					Sh.bEdited = true;
+					Ed->Changed();
+					Drag = EDrag::None;
+					return Reply;
+				}
+		}
+		Drag = EDrag::Pan; PanFrom = FVector2D(Cx, Cz); return Reply;
+	}
 	if (E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
 	using EM = SOTGCourseEditor::EMode;
 	switch (Ed->Mode)
