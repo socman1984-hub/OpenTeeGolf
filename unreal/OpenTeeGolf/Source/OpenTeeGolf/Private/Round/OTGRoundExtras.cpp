@@ -23,6 +23,31 @@
 
 // ------------------------------------------------------------------ storms and the weather's sound
 
+// The weather's sound stopped as the round ends. The audio thread may still be pulling samples from
+// it for a moment after the round's world is gone; if the sound were freed then, the engine stops
+// the game (AudioMixerSourceBuffer: "SoundGenerator.IsValid() || SoundWave->bProcedural"). So it's
+// kept (rooted) for ten seconds before it may go: each round's end lets the old ones go.
+void FOTGRoundScene::ReleaseWeatherSound()
+{
+	static TArray<TPair<UOTGWeatherSound*, double>> Retired;
+	const double Now = FPlatformTime::Seconds();
+	for (int32 i = Retired.Num() - 1; i >= 0; i--)
+		if (Now - Retired[i].Value > 10.0)
+		{
+			Retired[i].Key->RemoveFromRoot();
+			Retired.RemoveAtSwap(i);
+		}
+	if (WxAudio) WxAudio->Stop();
+	if (WxSound)
+	{
+		WxSound->SetLevels(0.f, 0.f);
+		WxSound->AddToRoot();
+		Retired.Add({ WxSound.Get(), Now });
+	}
+	WxSound = nullptr;
+	WxAudio = nullptr;
+}
+
 // The rain's and wind's sound every frame; in a storm, lightning now and then: the sky light and the
 // clouds (M_Clouds' Flash) leap in two or three flickers, and the thunder follows - a second for
 // every 343 m to the strike, louder the nearer it was
@@ -37,7 +62,8 @@ void FOTGRoundScene::UpdateStorm(float Dt)
 	}
 	if (!WxSound)
 	{
-		WxSound = NewObject<UOTGWeatherSound>(Round);
+		// (outside the round: kept a while after it ends, so it mustn't hold the round's world)
+		WxSound = NewObject<UOTGWeatherSound>(GetTransientPackage());
 		WxAudio = UGameplayStatics::CreateSound2D(Round, WxSound, 0.8f, 1.f, 0.f, nullptr, true, false);
 		if (WxAudio) WxAudio->Play();
 	}

@@ -139,6 +139,7 @@ struct FOTGRoundScene
 	bool EnsureSky();                   // (true: Ultra Dynamic Sky or the Meridian sky's in charge - spawned the first time)
 	void ApplySky();                    // (the look and the weather on it: from ApplyLook and ApplyWeatherToScene)
 	void UpdateStorm(float Dt);
+	void ReleaseWeatherSound();         // (as the round ends: stopped, kept alive while the audio thread lets go)
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	float BaseFogDensity = -1, BaseSun = -1, BaseCoverage = -1, BaseDensity = -1, BaseRayleigh = -1, BaseMie = -1, BaseSkyLight = -1;

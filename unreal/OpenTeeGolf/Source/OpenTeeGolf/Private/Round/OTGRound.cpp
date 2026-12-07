@@ -393,6 +393,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 {
 	History.Save();   // (a round left part way: the holes finished kept)
+	Scene.ReleaseWeatherSound();
 	if (UGameInstance* GI = GetGameInstance())
 		if (UOTGLaunchMonitorSubsystem* LM = GI->GetSubsystem<UOTGLaunchMonitorSubsystem>())
 		{
