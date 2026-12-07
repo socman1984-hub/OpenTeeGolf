@@ -267,6 +267,7 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 
 bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 {
+	const double T0 = FPlatformTime::Seconds();
 	UOTGCourseData* D = LoadCourse(Id);
 	if (!D || D->Level.IsNull())
 	{
@@ -274,7 +275,7 @@ bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 		return false;
 	}
 	Current = D;
-	UE_LOG(LogOTGCourses, Display, TEXT("Opening %s (%s)"), *D->CourseName, *D->Level.ToSoftObjectPath().ToString());
+	UE_LOG(LogOTGCourses, Display, TEXT("Opening %s (%s; its data read in %.2f s)"), *D->CourseName, *D->Level.ToSoftObjectPath().ToString(), FPlatformTime::Seconds() - T0);
 	UGameplayStatics::OpenLevelBySoftObjectPtr(GetGameInstance(), D->Level);
 	return true;
 }

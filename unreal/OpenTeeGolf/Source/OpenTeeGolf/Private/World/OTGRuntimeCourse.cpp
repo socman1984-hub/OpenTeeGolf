@@ -86,6 +86,8 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%s built in %.1f s"), *D->CourseName, FPlatformTime::Seconds() - T0);
 }
 
+static const TCHAR* const GroundStep = TEXT("The ground");   // (BuildInSteps' short steps)
+
 void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, const FString&)> Progress, TFunction<void()> Done)
 {
 	Data = D;
@@ -98,9 +100,11 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 	// (the ground's tiles: added as steps once its size is known - PrepareGround - so the bar is right)
 	const int32 N = D->HeightSamples;
 	const int32 Quads = N > 2049 ? 128 : 64, Count = FMath::DivideAndRoundUp(N - 1, Quads), Total = Count * Count;
-	const int32 Batch = Quads > 64 ? 6 : 24;
+	// (small batches: a frame each, a tenth of a second or so, so the loading screen's spinner keeps turning
+	// on the game's own frames - not worth the loading thread, RunStep, at that size)
+	const int32 Batch = Quads > 64 ? 2 : 8;
 	for (int32 From = 0; From < Total; From += Batch)
-		Steps.Add({ TEXT("The ground"), [this, From, Batch, Total]() { Ground.BuildGroundTiles(From, FMath::Min(From + Batch, Total)); } });
+		Steps.Add({ GroundStep, [this, From, Batch, Total]() { Ground.BuildGroundTiles(From, FMath::Min(From + Batch, Total)); } });
 	Steps.Add({ TEXT("Trees"), [this]() { Trees.BuildTrees(); } });
 	Steps.Add({ TEXT("Rocks and water"), [this]() { Trees.BuildBoulders(); Water.BuildWater(); Water.BuildSea(); } });
 	Steps.Add({ TEXT("The land round it"), [this]() { FarLand.BuildFarLand(); } });
@@ -581,7 +585,7 @@ void AOTGRuntimeCourse::Tick(float Dt)
 	{
 		const TPair<FString, TFunction<void()>> S = Steps[0];
 		Steps.RemoveAt(0);
-		S.Value();
+		if (RunStep && S.Key != GroundStep) RunStep(S.Value); else S.Value();
 		if (StepProgress) StepProgress(1.f - float(Steps.Num()) / FMath::Max(1, StepsTotal), Steps.Num() ? Steps[0].Key : FString(TEXT("Ready")));
 		if (!Steps.Num())
 		{

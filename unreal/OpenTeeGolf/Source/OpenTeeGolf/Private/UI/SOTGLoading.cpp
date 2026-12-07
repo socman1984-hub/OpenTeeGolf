@@ -7,8 +7,44 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/SLeafWidget.h"
+#include "Framework/Application/SlateApplication.h"
+#include "MoviePlayer.h"
 
 using namespace otg::ui;
+
+namespace
+{
+	// A ring with a bright arc going round it, once a second: by the clock, not by frames, so it turns
+	// wherever it's drawn - the game's frames or the loading thread's
+	class SOTGSpinner : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SOTGSpinner) {}
+		SLATE_END_ARGS()
+		void Construct(const FArguments&) {}
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(18, 18); }
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Out,
+			int32 LayerId, const FWidgetStyle&, bool) const override
+		{
+			const FVector2f C = FVector2f(Geometry.GetLocalSize()) * 0.5f;
+			const float R = FMath::Min(C.X, C.Y) - 2.f;
+			auto Arc = [&](float From, float Span, int32 N) {
+				TArray<FVector2f> P;
+				for (int32 I = 0; I <= N; ++I)
+				{
+					const float A = From + Span * I / N;
+					P.Add(C + FVector2f(FMath::Cos(A), FMath::Sin(A)) * R);
+				}
+				return P;
+			};
+			const float Turn = float(FMath::Fmod(FPlatformTime::Seconds(), 1.0)) * UE_TWO_PI;
+			FSlateDrawElement::MakeLines(Out, LayerId, Geometry.ToPaintGeometry(), Arc(0, UE_TWO_PI, 48), ESlateDrawEffect::None, FLinearColor(1, 1, 1, 0.12f), true, 2.5f);
+			FSlateDrawElement::MakeLines(Out, LayerId + 1, Geometry.ToPaintGeometry(), Arc(Turn, UE_PI * 0.6f, 16), ESlateDrawEffect::None, FLinearColor(0.3f, 0.75f, 0.4f, 1.f), true, 2.5f);
+			return LayerId + 1;
+		}
+	};
+}
 
 namespace
 {
@@ -62,6 +98,7 @@ namespace
 
 void SOTGLoading::Construct(const FArguments& Args)
 {
+	Title = Args._Title;
 	FactStart = FMath::RandRange(0, NumFacts - 1);
 	StartedAt = FPlatformTime::Seconds();
 	ChildSlot
@@ -80,8 +117,13 @@ void SOTGLoading::Construct(const FArguments& Args)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
 				[
-					SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft)
-					.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("%s  ·  %d%%"), *Step, FMath::RoundToInt(Frac * 100))); })
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SOTGSpinner)]
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+					[
+						SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft)
+						.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("%s  ·  %d%%"), *Step, FMath::RoundToInt(Frac * 100))); })
+					]
 				]
 				// a golf fact while it builds, a new one every few seconds
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 40, 0, 4)[Text(TEXT("Did you know?"), 13, Gold, "Bold")]
@@ -108,4 +150,42 @@ void SOTGLoading::Set(float Fraction, const FString& What)
 {
 	Frac = FMath::Clamp(Fraction, 0.f, 1.f);
 	Step = What;
+}
+
+int32 SOTGLoading::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect, FSlateWindowElementList& Out,
+	int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const
+{
+	if (DrawnFrame == MAX_uint64) DrawnFrame = GFrameCounter;
+	++Paints;
+	return SCompoundWidget::OnPaint(Args, Geometry, CullingRect, Out, LayerId, Style, bParentEnabled);
+}
+
+TSharedRef<SOTGLoading> SOTGLoading::Twin() const
+{
+	TSharedRef<SOTGLoading> T = SNew(SOTGLoading).Title(Title);
+	T->Frac = Frac; T->Step = Step; T->FactStart = FactStart; T->StartedAt = StartedAt;
+	return T;
+}
+
+void SOTGLoading::WhileBusy(const TFunctionRef<void()>& Work)
+{
+	IGameMoviePlayer* Player = IsMoviePlayerEnabled() ? GetMoviePlayer() : nullptr;
+	if (!Player || !Player->IsInitialized() || Player->IsMovieCurrentlyPlaying() || !FSlateApplication::IsInitialized()) { Work(); return; }
+	// (a copy of this screen - a widget is drawn in one window, and this one stays in the game's -
+	// gone as soon as the work is done: a click on it doesn't skip anything, there's nothing to skip)
+	FLoadingScreenAttributes A;
+	const TSharedRef<SOTGLoading> Shown = Twin();
+	A.WidgetLoadingScreen = Shown;
+	A.bAutoCompleteWhenLoadingCompletes = true;
+	A.bMoviesAreSkippable = false;
+	A.MinimumLoadingScreenDisplayTime = -1.f;
+	Player->SetupLoadingScreen(A);
+	if (!Player->PlayMovie()) { Work(); return; }
+	const double T0 = FPlatformTime::Seconds();
+	Work();
+	const double Took = FPlatformTime::Seconds() - T0;
+	Player->WaitForMovieToFinish();
+	if (Took > 1.0) UE_LOG(LogTemp, Display, TEXT("Loading screen: '%s' took %.1f s, the screen drawn %d times meanwhile"), *Step, Took, Shown->Paints.Load());
+	// (the keys back to the game's view: the loading screen had the focus)
+	FSlateApplication::Get().SetAllUserFocusToGameViewport();
 }

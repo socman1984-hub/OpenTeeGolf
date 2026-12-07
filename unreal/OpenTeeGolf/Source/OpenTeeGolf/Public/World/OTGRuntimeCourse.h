@@ -67,6 +67,8 @@ public:
 	// ... or a step a frame (the picture, a few dozen of the ground's tiles, the trees ...), so a
 	// loading screen can show it: Progress(0..1, what) after each, Done at the end
 	void BuildInSteps(UOTGCourseData* D, TFunction<void(float, const FString&)> Progress, TFunction<void()> Done);
+	// (each long step run through this, if set: the loading screen kept moving while it holds the game thread)
+	TFunction<void(const TFunction<void()>&)> RunStep;
 
 	// The course's pictures, as textures, by the ground material's parameter names (Photo, Mask_*,
 	// Mow): the grass and turf read them too

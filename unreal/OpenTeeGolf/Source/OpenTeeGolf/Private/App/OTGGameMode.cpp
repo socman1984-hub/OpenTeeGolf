@@ -111,7 +111,9 @@ void AOTGGameMode::StartPlay()
 		PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false));
 	}
 	// (an exported course: built here first, from its folder, a step a frame behind a loading
-	// screen; then the round)
+	// screen; then the round. The steps start once the screen has been drawn: this is the frame the
+	// level opened in, and the world ticks before Slate draws, so the first step - the course's
+	// pictures, many seconds - would run before the screen was ever shown, the menu frozen meanwhile)
 	if (!Course->ExportDir.IsEmpty())
 	{
 		AOTGRuntimeCourse* Built = GetWorld()->SpawnActor<AOTGRuntimeCourse>();
@@ -120,7 +122,7 @@ void AOTGGameMode::StartPlay()
 		TWeakObjectPtr<AOTGGameMode> Self(this);
 		TWeakObjectPtr<UOTGCourseData> C(Course);
 		TWeakObjectPtr<AOTGRuntimeCourse> BuiltW(Built);
-		Built->BuildInSteps(Course, [Screen](float F, const FString& What) { Screen->Set(F, What); }, [Self, C, Setup, Screen, BuiltW]() {
+		TFunction<void()> Then = [Self, C, Setup, Screen, BuiltW]() {
 			auto Off = [Screen]() { if (GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(Screen); };
 			if (!Self.IsValid() || !C.IsValid()) { Off(); return; }
 			// The round set up behind the screen, its camera on the first hole's top view, standing still;
@@ -150,7 +152,21 @@ void AOTGGameMode::StartPlay()
 				}
 				return true;
 			}));
-		});
+		};
+		const double Added = FPlatformTime::Seconds();
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Screen, C, BuiltW, Then, Added](float) {
+			if (!BuiltW.IsValid() || !C.IsValid())
+			{
+				if (GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(Screen);
+				return false;
+			}
+			// (on the screen - or, should it somehow not be, after a second anyway)
+			if (!Screen->IsShowing() && FPlatformTime::Seconds() - Added < 1.0) return true;
+			UE_LOG(LogOTGGame, Display, TEXT("Loading screen up %.2f s after the course's level opened; building %s"), FPlatformTime::Seconds() - Added, *C->CourseName);
+			BuiltW->RunStep = [Screen](const TFunction<void()>& Work) { Screen->WhileBusy([&Work]() { Work(); }); };
+			BuiltW->BuildInSteps(C.Get(), [Screen](float F, const FString& What) { Screen->Set(F, What); }, Then);
+			return false;
+		}));
 		return;
 	}
 	// (the putt-putt: drawn here, then the round)
