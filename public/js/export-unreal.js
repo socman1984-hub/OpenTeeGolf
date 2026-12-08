@@ -8,6 +8,8 @@
 //                      outside the water is lower than it)
 //   photo.jpg          the course picture over exactly the heightmap's area (for the landscape's
 //                      material: its UVs run 0..1 over the whole landscape)
+//   photo_colour.png   the photo's colour correction over the same area (512 px, RGB): Sentinel-2's
+//                      broad colour over the photo's, per channel, value / 160 (see photoColour)
 //   layer_*.png        fairway, green, tee, bunker, water and rough as distance fields (0.5 on each
 //                      outline, more inside, less outside, 0..1 over 3 m either side), over the same
 //                      square, a power of two pixels a side (about twice the heightmap's samples)
@@ -354,6 +356,10 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     await put('photo.jpg', await new Promise((r) => photoCanvas.toBlob(r, 'image/jpeg', 0.9)), 'image/jpeg');
     const [psx, psz] = course.photoShift || [0, 0];   // (what this photo.jpg has: the quick update moves it from there)
     await put('photo_shift.json', new Blob([JSON.stringify({ x: psx, z: psz })]), 'application/json');
+    try {
+      const pc = await photoColour(photoCanvas, scene, x0, z1, span);
+      if (pc) await put('photo_colour.png', await pngRGB(pc, PHOTO_COLOUR_SIDE, PHOTO_COLOUR_SIDE), 'image/png');
+    } catch (err) { console.warn('photo colour skipped', err); }
   }
   await tick();
   let waterLayer = null;
@@ -533,6 +539,35 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 // grass on it; the cart paths stay in layer_path.png. Null when the course has none.
 const ROAD_SIZE = 4096;
 const AISLE_W = 6;
+// The aerial photo's colours brought to Sentinel-2's. Aerial photos (Esri's above all) are processed
+// bright, pale and minty - Majestic Springs' 2.6 times Sentinel-2's brightness, and redder - and are
+// a patchwork of photos taken at different times. Sentinel-2 cloudless is one even mosaic with truer
+// colour, but 10 m a pixel. Both blurred to PHOTO_COLOUR_BLUR_M; the ratio, per channel, is what the
+// game multiplies the photo by as a course loads (OTGTextures.cpp ColourPhoto). Over photo.jpg's area,
+// rows north to south; 1 (160) where there's no Sentinel-2. null without any.
+const PHOTO_COLOUR_SIDE = 512, PHOTO_COLOUR_BLUR_M = 30;
+async function photoColour(photoCanvas, scene, x0, z1, span) {
+  const S = PHOTO_COLOUR_SIDE, res = span / S;
+  const s2 = await scene.sentinelCanvas?.(S, S, x0, z1, res, 14);
+  if (!s2) return null;
+  const blurred = (src) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.filter = `blur(${Math.max(1, PHOTO_COLOUR_BLUR_M / res)}px)`;
+    g.drawImage(src, 0, 0, S, S);
+    return g.getImageData(0, 0, S, S).data;
+  };
+  const P = blurred(photoCanvas), Q = blurred(s2), out = new Uint8Array(S * S * 3);
+  for (let q = 0; q < S * S; q++) {
+    for (let c = 0; c < 3; c++) {
+      const r = Q[q * 4 + 3] < 16 || P[q * 4 + 3] < 16 ? 1 : (Q[q * 4 + c] + 1) / (P[q * 4 + c] + 1);
+      out[q * 3 + c] = Math.round(Math.min(1.59, Math.max(0.1, r)) * 160);
+    }
+  }
+  return out;
+}
+
 function roadLayer(course, scene, x0, z1, size) {
   const roads = course.roads?.roads || [];
   // (the map's surface, not the photo's: a car park under trees reads green from above)
