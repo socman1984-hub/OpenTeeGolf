@@ -6,7 +6,8 @@ colour over the photo's, per channel, value / 160, 512 px over photo.jpg's area.
     python scripts/photo-colour.py --all
 
 Reads the export from Documents/OpenTeeGolf/Courses/<id> and the Sentinel-2 tiles the web game
-downloaded with the course (courses/<id>/<id>.sat/s2_14_*.jpg). A course without them is skipped.
+downloaded with the course (<id>/<id>.sat/s2_14_*.jpg in Documents/OpenTeeGolf/CourseSources, where the
+game's helper builds, or the web game's courses/). A course without them is skipped.
 """
 import json
 import math
@@ -18,6 +19,8 @@ from PIL import Image, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME = os.path.join(os.path.expanduser('~'), 'Documents', 'OpenTeeGolf', 'Courses')
+# (where a course's downloads are: the game's helper builds in CourseSources, the web game in courses/)
+SOURCES = [os.path.join(os.path.expanduser('~'), 'Documents', 'OpenTeeGolf', 'CourseSources'), os.path.join(ROOT, 'courses')]
 SIDE, BLUR_M, ZOOM = 512, 30, 14
 
 
@@ -33,11 +36,11 @@ def blurred(rgb, valid, sigma):
 
 def one(cid):
     exp = os.path.join(GAME, cid)
-    sat = os.path.join(ROOT, 'courses', cid, cid + '.sat')
+    sat = next((d for d in (os.path.join(r, cid, cid + '.sat') for r in SOURCES) if os.path.isfile(os.path.join(d, 'manifest.json'))), None)
     if not os.path.isfile(os.path.join(exp, 'course.json')) or not os.path.isfile(os.path.join(exp, 'photo.jpg')):
         return print(f'{cid}: no export')
-    if not os.path.isfile(os.path.join(sat, 'manifest.json')):
-        return print(f'{cid}: no downloaded photo folder ({sat})')
+    if not sat:
+        return print(f'{cid}: no downloaded photo folder in CourseSources or courses/')
     course = json.load(open(os.path.join(exp, 'course.json'), encoding='utf-8'))
     geo = json.load(open(os.path.join(sat, 'manifest.json'), encoding='utf-8'))['geo']
     span = course['sizeMetres']
