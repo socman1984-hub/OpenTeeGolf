@@ -4,6 +4,7 @@
 
 #include "Physics/OTGPlayCourse.h"
 
+#include "HAL/PlatformProcess.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "Misc/FileHelper.h"
@@ -71,6 +72,25 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 		bPhotoFairway = (*Col)->TryGetStringField(TEXT("fairway"), V) && V == TEXT("photo");
 		bPhotoGreen = (*Col)->TryGetStringField(TEXT("green"), V) && V == TEXT("photo");
 		bPhotoRough = (*Col)->TryGetStringField(TEXT("rough"), V) && V == TEXT("photo");
+	}
+	// (what the course itself says now, where the game built it: the colours chosen in the editor show
+	// even if this export is older than the choice - CourseSources/<id>/<id>.course.json "Surface")
+	{
+		FString SrcText;
+		TSharedPtr<FJsonObject> Src;
+		const FString SrcFile = FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("CourseSources"), CourseId, CourseId + TEXT(".course.json"));
+		if (!CourseId.IsEmpty() && FFileHelper::LoadFileToString(SrcText, *SrcFile) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(SrcText), Src) && Src.IsValid())
+		{
+			FString Sf;
+			const TSharedPtr<FJsonObject>* SfO = nullptr;
+			if (Src->TryGetStringField(TEXT("Surface"), Sf) && Sf == TEXT("photo")) bPhotoFairway = bPhotoGreen = bPhotoRough = true;
+			else if (Src->TryGetObjectField(TEXT("Surface"), SfO))
+			{
+				auto Photo = [&](const TCHAR* K) { FString V; return (*SfO)->TryGetStringField(K, V) && V == TEXT("photo"); };
+				bPhotoFairway = Photo(TEXT("fairway")); bPhotoGreen = Photo(TEXT("green")); bPhotoRough = Photo(TEXT("rough"));
+			}
+			else bPhotoFairway = bPhotoGreen = bPhotoRough = false;
+		}
 	}
 
 	const TSharedPtr<FJsonObject> B = Play->GetObjectField(TEXT("bounds"));

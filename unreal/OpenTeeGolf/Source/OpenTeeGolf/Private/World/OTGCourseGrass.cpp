@@ -367,14 +367,22 @@ static TAutoConsoleVariable<float> CVarPalGreen(TEXT("OTG.Palette.Green"), 0.08f
 static TAutoConsoleVariable<float> CVarPalFairway(TEXT("OTG.Palette.Fairway"), 0.07f, TEXT("The fairways' and tees' lightness"));
 static TAutoConsoleVariable<float> CVarPalFringe(TEXT("OTG.Palette.Fringe"), 0.068f, TEXT("The collars' lightness"));
 static TAutoConsoleVariable<float> CVarPalRough(TEXT("OTG.Palette.Rough"), 0.068f, TEXT("The rough's (and first cut's) lightness"));
+// (the rough's own blades as they're lit: standing up, low down in each other's shade, they read
+// darker than the flat ground in the same colour - so the rough with its blades was a darker green
+// than with them off. Their colour turned by this so they read as their ground: measured, the rough
+// at 6 m with its blades and without, Majestic's first hole)
+static TAutoConsoleVariable<float> CVarBladeLitR(TEXT("OTG.Grass.LitR"), 1.8f, TEXT("The rough's blades' red, against their ground's, so lit they read as it (a new hole or OTG.Grass.Reset)"));
+static TAutoConsoleVariable<float> CVarBladeLitG(TEXT("OTG.Grass.LitG"), 2.2f, TEXT("The rough's blades' green, against their ground's (OTG.Grass.LitR)"));
+static TAutoConsoleVariable<float> CVarBladeLitB(TEXT("OTG.Grass.LitB"), 1.15f, TEXT("The rough's blades' blue, against their ground's (OTG.Grass.LitR)"));
+static FLinearColor BladeLit() { return FLinearColor(CVarBladeLitR.GetValueOnGameThread(), CVarBladeLitG.GetValueOnGameThread(), CVarBladeLitB.GetValueOnGameThread(), 1.f); }
 static TAutoConsoleVariable<float> CVarPalRoughRed(TEXT("OTG.Palette.RoughRed"), 0.88f, TEXT("The rough's blades' red against the palette's (their tips are yellower than the ground they were made for)"));
 static TAutoConsoleVariable<float> CVarPalNative(TEXT("OTG.Palette.Native"), 0.9f, TEXT("The deep rough's ground: x its own straw-green"));
 static TAutoConsoleVariable<float> CVarPalNativeStraw(TEXT("OTG.Palette.NativeStraw"), 0.25f, TEXT("The deep rough: how far from the rough's green to its own straw colour (0..1)"));
 static TAutoConsoleVariable<float> CVarPalMat(TEXT("OTG.Palette.MatLight"), 1.15f, TEXT("Greensward's mats (the deep rough) against our blades in the same colour (their dense blades shade each other: darker)"));
 static TAutoConsoleVariable<float> CVarRoughUnder(TEXT("OTG.Grass.RoughUnder"), 1.f, TEXT("The ground under the rough's blades close by, where the grass designer has it in their colour: how far (0..1)"));
-static TAutoConsoleVariable<float> CVarRoughUnderLight(TEXT("OTG.Grass.RoughUnderLight"), 0.6f, TEXT("The ground under the rough's blades: how light against the blades' colour"));
+static TAutoConsoleVariable<float> CVarRoughUnderLight(TEXT("OTG.Grass.RoughUnderLight"), 1.f, TEXT("The ground under the rough's blades: how light against the blades' colour"));
 static TAutoConsoleVariable<float> CVarRoughUnderFar(TEXT("OTG.Grass.RoughUnderFar"), 0.6f, TEXT("The ground under the rough in its blades' colour past where they're drawn: how much of it (0..1)"));
-static TAutoConsoleVariable<float> CVarRoughUnderGrey(TEXT("OTG.Grass.RoughUnderGrey"), 0.3f, TEXT("The ground under the rough's blades: how far toward grey (the blades read greyer than their colour, with the sky's sheen on them)"));
+static TAutoConsoleVariable<float> CVarRoughUnderGrey(TEXT("OTG.Grass.RoughUnderGrey"), 0.f, TEXT("The ground under the rough's blades: how far toward grey (the blades read greyer than their colour, with the sky's sheen on them)"));
 static TAutoConsoleVariable<float> CVarPalCut1(TEXT("OTG.Palette.FirstCut"), 0.92f, TEXT("The first cut's blades against the rough's colour (darker: its short blades, lit through from the side, read lighter than their colour - at 1.04 a pale ring round every green)"));
 
 // The ground's colour on every surface: the palette's, turned by the grass designer's colours - the
@@ -453,7 +461,7 @@ void FOTGCourseTurf::TintGrass()
 				{
 					const FString S = otg::Palette::SurfaceOf(K.BaseName());
 					const float Cut1 = K.Name == TEXT("cut1") ? CVarPalCut1.GetValueOnGameThread() : 1.f;
-					const FLinearColor Trim = S == TEXT("rough") ? FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f) : FLinearColor::White;
+					const FLinearColor Trim = S == TEXT("rough") ? FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f) * BladeLit() : FLinearColor::White;
 					M->SetVectorParameterValue(TEXT("Tint"), K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Cut1 * Trim));
 					M->SetScalarParameterValue(TEXT("FirstCutM"), FirstCut);
 					// (the fairways' and greens' blades take the look their ground does: SetTurfLook)

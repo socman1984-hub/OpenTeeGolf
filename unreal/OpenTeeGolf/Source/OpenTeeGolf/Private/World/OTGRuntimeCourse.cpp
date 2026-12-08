@@ -665,11 +665,95 @@ static bool FringePads(TMap<FString, otg::FPicture>& Masks, double LandCm, UOTGC
 	return true;
 }
 
+// ('Aerial photo colors': how bright the photo's turf is made - the whole photo's average, linear -
+// build_course.py PHOTO_TURF_LUM, 0.04 before 0.41; darker with the game's palette, by as much:
+// OTG.Palette.Fairway 0.094 -> 0.07)
+static TAutoConsoleVariable<float> CVarPhotoTurfLum(TEXT("OTG.Photo.TurfLum"), 0.012f, TEXT("'Aerial photo colors': the photo's average brightness on the ground (linear - 0.012: the 3D turf about as light on screen as the map shows it; build_course.py PHOTO_TURF_LUM 0.04; read as a course's ground is made)"));
+
+// (and how far its colours are taken towards grey - build_course.py PHOTO_TURF_GREY, 0.35 before 0.41,
+// when the photos came lime; brought to Sentinel-2's colour now (photo_colour.png), they're the map's as
+// they are)
+static TAutoConsoleVariable<float> CVarPhotoRoughLift(TEXT("OTG.Photo.RoughLift"), 1.f, TEXT("'Aerial photo colors': the rough's and deep rough's blades this much lighter than the map's (as dark as it, their sheen reads frosty grey; read as a course loads)"));
+static TAutoConsoleVariable<float> CVarPhotoBladeGain(TEXT("OTG.Photo.BladeGain"), 1.5f, TEXT("'Aerial photo colors': lit grass and turf (blades and ground, PhotoTurfGain) show its red and blue (as shares of its green) about this times their square, so the blades are given the square root of the map's over it (read as a course loads)"));
+static TAutoConsoleVariable<float> CVarPhotoTurfGrey(TEXT("OTG.Photo.Grey"), 0.f, TEXT("'Aerial photo colors': how far the photo's colours on the turf are taken towards grey (0: the map's own; read as a course's ground is made)"));
+
+// 'Aerial photo colors' on the grass too: each cut with the photo's colours (the course's fairways and
+// tees, greens and collars, rough and deep rough, as the course editor sets them) given the photo's
+// colour as the ground draws it there - the photo, linear, times PhotoTurfLum over the whole photo's
+// average brightness (its last mip: its bytes averaged, then made linear), OTG.Photo.Grey of the way to
+// grey - averaged over the cut's mask. Its blades, Greensward's mats and the golf turf's tufts are
+// drawn in it (otg::Palette::FromPhoto) in place of the palette's.
+static void PhotoTurfColours(const otg::FPicture& Photo, const TMap<FString, otg::FPicture>& Masks, const UOTGCourseData* D)
+{
+	TMap<FString, FLinearColor>& Out = otg::Palette::FromPhoto();
+	Out.Reset();
+	if (!D || !(D->bPhotoFairway || D->bPhotoGreen || D->bPhotoRough) || Photo.Channels != 4 || Photo.W < 2 || Photo.H < 2) return;
+	const int32 PW = Photo.W, PH = Photo.H;
+	const uint8* Px = Photo.Pixels.GetData();
+	// (the whole photo's average, as its last mip has it)
+	double Sum[3] = { 0, 0, 0 };
+	for (int64 q = 0; q < int64(PW) * PH; q++) for (int32 c = 0; c < 3; c++) Sum[c] += Px[q * 4 + 2 - c];   // (R G B from B G R A)
+	const int64 N = int64(PW) * PH;
+	const FLinearColor Avg = FLinearColor::FromSRGBColor(FColor(uint8(FMath::RoundToInt(Sum[0] / N)), uint8(FMath::RoundToInt(Sum[1] / N)), uint8(FMath::RoundToInt(Sum[2] / N))));
+	const float K = FMath::Max(0.002f, CVarPhotoTurfLum.GetValueOnGameThread()) / FMath::Max(0.02f, Avg.R * 0.2126f + Avg.G * 0.7152f + Avg.B * 0.0722f);
+	const float Grey = FMath::Clamp(CVarPhotoTurfGrey.GetValueOnGameThread(), 0.f, 1.f);
+	auto At = [&](const TCHAR* Key, double U, double V) -> int32
+	{
+		const otg::FPicture* M = Masks.Find(Key);
+		if (!M || M->Channels != 1 || !M->W) return -1;
+		return M->Pixels[FMath::Clamp(int32(V * M->H), 0, M->H - 1) * M->W + FMath::Clamp(int32(U * M->W), 0, M->W - 1)];
+	};
+	// (the photo's pixels in each cut: every 4th a side is plenty)
+	struct FAcc { double R = 0, G = 0, B = 0; int64 N = 0; };
+	TMap<FString, FAcc> Acc;
+	float Lut[256];
+	for (int32 i = 0; i < 256; i++) Lut[i] = FLinearColor::FromSRGBColor(FColor(uint8(i), uint8(i), uint8(i))).R;
+	for (int32 j = 0; j < PH; j += 4)
+		for (int32 i = 0; i < PW; i += 4)
+		{
+			const double U = (i + 0.5) / PW, V = (j + 0.5) / PH;
+			auto Is = [&](const TCHAR* Key) { return At(Key, U, V) >= 128; };
+			FString Cut;
+			if (Is(TEXT("water")) || Is(TEXT("bunker")) || Is(TEXT("path")) || Is(TEXT("road"))) continue;
+			if (Is(TEXT("green"))) Cut = D->bPhotoGreen ? TEXT("green") : TEXT("");
+			else if (Is(TEXT("fringe"))) Cut = D->bPhotoGreen ? TEXT("fringe") : TEXT("");
+			else if (Is(TEXT("fairway")) || Is(TEXT("tee"))) Cut = D->bPhotoFairway ? TEXT("fairway") : TEXT("");
+			else if (Is(TEXT("native"))) Cut = D->bPhotoRough ? TEXT("native") : TEXT("");
+			else if (Is(TEXT("rough"))) Cut = D->bPhotoRough ? TEXT("rough") : TEXT("");
+			if (Cut.IsEmpty()) continue;
+			const uint8* P = &Px[(int64(j) * PW + i) * 4];
+			FAcc& A = Acc.FindOrAdd(Cut);
+			A.R += Lut[P[2]]; A.G += Lut[P[1]]; A.B += Lut[P[0]]; A.N++;
+		}
+	for (const auto& [Cut, A] : Acc)
+	{
+		if (A.N < 50) continue;
+		// (the rough's and deep rough's blades OTG.Photo.RoughLift lighter: as dark as the map's, the tall
+		// blades' sheen took over and they read a frosty grey)
+		const float Kc = K * ((Cut == TEXT("rough") || Cut == TEXT("native")) ? FMath::Max(1.f, CVarPhotoRoughLift.GetValueOnGameThread()) : 1.f);
+		const FLinearColor C(float(A.R / A.N) * Kc, float(A.G / A.N) * Kc, float(A.B / A.N) * Kc);
+		const float L = C.R * 0.2126f + C.G * 0.7152f + C.B * 0.0722f;
+		const FLinearColor G = FMath::Lerp(C, FLinearColor(L, L, L), Grey);
+		// (the blades in the colour that shows as the map's: lit, their red and blue as shares of their
+		// green come out about Gain times their square - light bounced among blades deepens the green -
+		// so each share is the square root of the map's over Gain)
+		const float Gain = FMath::Max(0.1f, CVarPhotoBladeGain.GetValueOnGameThread());
+		const float Gr = FMath::Max(G.G, 0.002f);
+		const FLinearColor B(Gr * FMath::Sqrt(FMath::Max(G.R / Gr, 0.f) / Gain), Gr, Gr * FMath::Sqrt(FMath::Max(G.B / Gr, 0.f) / Gain), 1.f);
+		Out.Add(Cut, B);
+		UE_LOG(LogTemp, Display, TEXT("Aerial photo colors: the %s's grass %.3f %.3f %.3f (the map's %.3f %.3f %.3f)"), *Cut, B.R, B.G, B.B, G.R, G.G, G.B);
+	}
+	// (the collars and the deep rough with none of their own in the photo: their neighbours')
+	if (!Out.Contains(TEXT("fringe")) && Out.Contains(TEXT("green")) && D->bPhotoGreen) Out.Add(TEXT("fringe"), Out[TEXT("green")]);
+	if (!Out.Contains(TEXT("native")) && Out.Contains(TEXT("rough")) && D->bPhotoRough) Out.Add(TEXT("native"), Out[TEXT("rough")]);
+}
+
 void AOTGRuntimeCourse::LoadPictures()
 {
 	EnsureWindCollections(GetWorld());
 	const FString& Dir = Data->ExportDir;
-	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("photo.jpg")), otg::ETexKind::Photo, PictureMax, this)) Textures.Add(TEXT("Photo"), T);
+	otg::FPicture PhotoPix;
+	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("photo.jpg")), otg::ETexKind::Photo, PictureMax, this, &PhotoPix)) Textures.Add(TEXT("Photo"), T);
 	for (const TCHAR* K : MaskKeys)
 	{
 		otg::FPicture Pix;
@@ -694,15 +778,11 @@ void AOTGRuntimeCourse::LoadPictures()
 	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (bCollars || bSeams || bPads))
 		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(TEXT("Mask_fringe"), T);
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
+	PhotoTurfColours(PhotoPix, MaskPixels, Data);
 }
 
 // (the fairways' stripes: how strong, against build_course.py's MOW_CONTRAST - full strength read as dark bands)
 static TAutoConsoleVariable<float> CVarMowFairway(TEXT("OTG.Mow.Fairway"), 0.6f, TEXT("The fairways' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
-
-// ('Aerial photo colors': how bright the photo's turf is made - the whole photo's average, linear -
-// build_course.py PHOTO_TURF_LUM, 0.04 before 0.41; darker with the game's palette, by as much:
-// OTG.Palette.Fairway 0.094 -> 0.07)
-static TAutoConsoleVariable<float> CVarPhotoTurfLum(TEXT("OTG.Photo.TurfLum"), 0.03f, TEXT("'Aerial photo colors': the photo's average brightness on the ground (linear; build_course.py PHOTO_TURF_LUM 0.04; read as a course's ground is made)"));
 
 void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 {
@@ -720,6 +800,8 @@ void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 		M->SetScalarParameterValue(TEXT("PhotoColour_rough"), Data->bPhotoRough ? 1.f : 0.f);
 	}
 	M->SetScalarParameterValue(TEXT("PhotoTurfLum"), FMath::Max(0.002f, CVarPhotoTurfLum.GetValueOnGameThread()));
+	M->SetScalarParameterValue(TEXT("PhotoTurfGrey"), FMath::Clamp(CVarPhotoTurfGrey.GetValueOnGameThread(), 0.f, 1.f));
+	M->SetScalarParameterValue(TEXT("PhotoTurfGain"), FMath::Max(0.1f, CVarPhotoBladeGain.GetValueOnGameThread()));
 }
 
 UHierarchicalInstancedStaticMeshComponent* AOTGRuntimeCourse::Instances(UStaticMesh* Mesh, const TArray<FTransform>& Xfs, int32 CullFrom, int32 CullTo, int32 CustomFloats)

@@ -41,10 +41,22 @@ namespace otg
 			return FLinearColor(0.04f, 0.061f, 0.016f);   // (fairway, tee)
 		}
 
+		// The cuts whose colours come from the aerial photo ('Aerial photo colors'): each one's colour
+		// as the ground draws the photo there, averaged over the cut (AOTGRuntimeCourse::LoadPictures,
+		// PhotoTurfColours) - so its blades, mats and tufts are the map's colour, not the palette's.
+		// Set as each course loads; empty: the palette's everywhere
+		inline TMap<FString, FLinearColor>& FromPhoto()
+		{
+			static TMap<FString, FLinearColor> M;
+			return M;
+		}
+
 		// A cut's colour (linear): the one hue - red and blue as shares of the green, OTG.Palette.Red
-		// and .Blue - at the cut's own lightness (its green, OTG.Palette.<cut>)
+		// and .Blue - at the cut's own lightness (its green, OTG.Palette.<cut>); the photo's, for a cut
+		// with the aerial photo's colours (FromPhoto)
 		inline FLinearColor Of(const FString& S)
 		{
+			if (const FLinearColor* P = FromPhoto().Find(S)) return *P;
 			// (the deep rough: the rough's green with some straw in it - OTG.Palette.NativeStraw of the
 			// way to its own straw colour. Full straw, it stood out from the rough as a yellow patch)
 			if (S == TEXT("native"))

@@ -527,6 +527,7 @@ def mesh_box(meshes):
 
 PHOTO_TURF_LUM = 0.04     # 'Aerial photo colors': the whole photo's average brightness brought to this (linear) - its fairways then about the game's turf
 PHOTO_TURF_GREY = 0.35    # and the photo's colours this far towards grey (satellite pictures' greens are lime)
+PHOTO_TURF_GAIN = 1.5     # and lit turf's red and blue (shares of its green) show about this times their square: undone (PhotoTurfGain)
 PHOTO_BLUR_MIPS = 2.0     # the photo read this many mips down (each halves it: 2 = about 2 m), so its pixels don't show as steps
 
 
@@ -1057,8 +1058,32 @@ def build_ground(land):
         grey = E(unreal.MaterialExpressionLinearInterpolate, -1100, -800)
         mel.connect_material_expressions(scaled, "", grey, "A")
         mel.connect_material_expressions(plum, "", grey, "B")
-        mel.connect_material_expressions(const(PHOTO_TURF_GREY, -1200, -760), "", grey, "Alpha")
-        photo_col = op(unreal.MaterialExpressionDivide, grey, shade, -1000, -750)
+        # (PhotoTurfGrey: set as a course loads - OTG.Photo.Grey, AOTGRuntimeCourse::SetPictures)
+        tg = E(unreal.MaterialExpressionScalarParameter, -1250, -720)
+        tg.set_editor_property("parameter_name", "PhotoTurfGrey")
+        tg.set_editor_property("default_value", PHOTO_TURF_GREY)
+        mel.connect_material_expressions(tg, "", grey, "Alpha")
+        # (drawn so it shows as the map's colour: lit, the turf's red and blue as shares of its green
+        # come out about PhotoTurfGain times their square, so each share is the square root of the
+        # photo's over it - OTG.Photo.BladeGain, AOTGRuntimeCourse::SetPictures; the blades the same,
+        # PhotoTurfColours)
+        gch = E(unreal.MaterialExpressionComponentMask, -1000, -900)
+        gch.set_editor_property("r", False); gch.set_editor_property("g", True); gch.set_editor_property("b", False); gch.set_editor_property("a", False)
+        mel.connect_material_expressions(grey, "", gch, "")
+        gsafe = op(unreal.MaterialExpressionMax, gch, const(0.002, -1000, -860), -950, -880)
+        share = op(unreal.MaterialExpressionDivide, grey, gsafe, -900, -820)
+        root = E(unreal.MaterialExpressionSquareRoot, -850, -820)
+        mel.connect_material_expressions(op(unreal.MaterialExpressionMax, share, const(0.0, -900, -780), -870, -800), "", root, "")
+        gain = E(unreal.MaterialExpressionScalarParameter, -1000, -980)
+        gain.set_editor_property("parameter_name", "PhotoTurfGain")
+        gain.set_editor_property("default_value", PHOTO_TURF_GAIN)
+        s_ = E(unreal.MaterialExpressionSquareRoot, -950, -980)
+        mel.connect_material_expressions(op(unreal.MaterialExpressionDivide, const(1.0, -1000, -1020), gain, -970, -1000), "", s_, "")
+        # ((s, 1, s): the green kept as it is)
+        w_ = op(unreal.MaterialExpressionAdd, s_, op(unreal.MaterialExpressionMultiply,
+                op(unreal.MaterialExpressionSubtract, const(1.0, -950, -1060), s_, -900, -1040), const3((0, 1, 0), -950, -1100), -850, -1040), -800, -1000)
+        matched = op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, root, w_, -780, -880), gsafe, -760, -840)
+        photo_col = op(unreal.MaterialExpressionDivide, matched, shade, -700, -750)
     except Exception:
         photo_col = op(unreal.MaterialExpressionDivide, ph, shade, -1300, -700, "RGB", "")
         warn("The photo's colours toned skipped:" + chr(10) + traceback.format_exc())

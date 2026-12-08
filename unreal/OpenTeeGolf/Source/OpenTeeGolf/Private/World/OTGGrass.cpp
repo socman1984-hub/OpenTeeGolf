@@ -230,6 +230,10 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// cm inside the outline; the blades of tufts just outside still lean over it and are cut there)
 	if (Mask(TEXT("bunker"), X, Y) > 0.5f + 0.04f / 6.f) return 0.f;
 	if (UnderBridge(X, Y)) return 0.f;
+	// (the rough's grasses not in the deep rough: the rough's mask runs on under the tall grass, and its
+	// blades grew there among it. Up to 60 cm inside its outline: stopped at it, a bare strip ran along
+	// the edge before the tall grass's own began)
+	if (K.Masks.Contains(TEXT("rough")) && !K.Masks.Contains(TEXT("native")) && Mask(TEXT("native"), X, Y) > 0.5f + 0.6f / 6.f) return 0.f;
 	// (a bunker's lip: a band just outside its outline - from 30 cm out, clear of the sand its blades lean over)
 	if (K.RimM > 0)
 	{

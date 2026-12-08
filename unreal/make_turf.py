@@ -45,7 +45,8 @@ import unreal
 #   clump_mix: the share of blades in clumps (the rest spread evenly)
 #   patch_cm: a round patch this wide (blades thinning out at its edge, so the patches overlap
 #   without seams)
-MOWN_SPEC = 0.1   # the mown cuts' blades' specular (see cut_material)
+MOWN_SPEC = 0.1   # the mown cuts' blades' specular (see cut_material) - and the rough's: at 0.5 (roughness 0.48)
+                  # its blades mirrored the sky, a blue-grey frost over the rough beside its green ground
 
 TURF_CUTS = {
     # (the mown cuts tile: square patches, patch_cm a side, on an exact grid as dense as that -
@@ -74,10 +75,13 @@ TURF_CUTS = {
     # dark down among the roots. At one even green, one width and one shade it looked painted. A fifth of
     # its blades in tufts, the rest even across the patch: with over half in tufts the rough showed bare
     # ground between them, oval holes from a little way off)
-    "rough": {"keep": "rough", "masks": ["rough"], "height_cm": (7.0, 16.0), "width_mm": (3.5, 7.5), "lean": 0.55, "blades": 300, "segs": 5, "up": 0.6,
+    # (fewer, wider, flat blades with the ground between them - a centimetre wide, about 3 cm apart - as
+    # a rough looks from the ball: 300 a patch, 3.5-7.5 mm wide, made a dense carpet up close. From
+    # further off the ground under them, in their colour, fills it in)
+    "rough": {"keep": "rough", "masks": ["rough"], "height_cm": (8.0, 16.0), "width_mm": (8.0, 13.0), "lean": 0.4, "blades": 70, "segs": 5, "up": 0.6, "taper": 4.0,
               "patch_cm": 30, "density": 2400, "draw_m": (70, 100), "clumps": 6, "clump_cm": 4.5, "clump_mix": 0.2,
               "root": (0.022, 0.036, 0.011), "tip": (0.085, 0.122, 0.038), "dry": (0.14, 0.13, 0.06), "dry_share": 0.06, "vary": 0.22,
-              "hue": 1.0, "ao_root": 0.3, "rough": 0.48, "spec": 0.5, "sss": 1.8, "depth": (0.55, 0.7)},
+              "hue": 1.0, "ao_root": 0.3, "rough": 0.85, "spec": MOWN_SPEC, "sss": 1.8, "depth": (0.55, 0.7)},
 }
 # (build_course.py's own kinds: the rough's tufts, the far-off rough and the tall grass. Kept, made
 # again here with these blades: opaque, more segments up the long ones)
@@ -146,7 +150,7 @@ def cut_patch(kind, cfg, seed=7):
             ang = face + twist * t
             fx, fz = math.cos(ang), math.sin(ang)
             if cut is None:
-                half = 0.5 * w * (1 - t ** 1.6)
+                half = 0.5 * w * (1 - t ** cfg.get("taper", 1.6))   # (taper: higher, a ribbon narrowing only near its tip)
             else:
                 half = 0.5 * w * (1 - (1 - cut) * t)
             # (the face's normal, leaned well up toward the sky: mown turf lit as one surface)
