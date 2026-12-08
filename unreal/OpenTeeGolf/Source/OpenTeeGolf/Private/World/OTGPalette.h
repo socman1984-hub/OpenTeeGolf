@@ -53,10 +53,10 @@ namespace otg
 				const FLinearColor Straw = Made(S) * FLinearColor(N, N * 1.03f, N * 1.1f);
 				return FMath::Lerp(Of(TEXT("rough")), Straw, Cv(TEXT("OTG.Palette.NativeStraw"), 0.25f));
 			}
-			const float G = S == TEXT("green") ? Cv(TEXT("OTG.Palette.Green"), 0.1f)
-				: S == TEXT("fringe") ? Cv(TEXT("OTG.Palette.Fringe"), 0.088f)
-				: S == TEXT("rough") ? Cv(TEXT("OTG.Palette.Rough"), 0.085f)
-				: Cv(TEXT("OTG.Palette.Fairway"), 0.094f);
+			const float G = S == TEXT("green") ? Cv(TEXT("OTG.Palette.Green"), 0.08f)
+				: S == TEXT("fringe") ? Cv(TEXT("OTG.Palette.Fringe"), 0.068f)
+				: S == TEXT("rough") ? Cv(TEXT("OTG.Palette.Rough"), 0.068f)
+				: Cv(TEXT("OTG.Palette.Fairway"), 0.07f);
 			return FLinearColor(G * Cv(TEXT("OTG.Palette.Red"), 0.55f), G, G * Cv(TEXT("OTG.Palette.Blue"), 0.35f));
 		}
 

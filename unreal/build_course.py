@@ -1044,7 +1044,12 @@ def build_ground(land):
         alum = E(unreal.MaterialExpressionDotProduct, -1600, -800)
         mel.connect_material_expressions(avg, "RGB", alum, "A")
         mel.connect_material_expressions(lw, "", alum, "B")
-        k = op(unreal.MaterialExpressionDivide, const(PHOTO_TURF_LUM, -1500, -850), op(unreal.MaterialExpressionMax, alum, const(0.02, -1550, -760), -1500, -800), -1400, -820)
+        # (PhotoTurfLum: the brightness it's brought to, set as a course loads - OTG.Photo.TurfLum,
+        # AOTGRuntimeCourse::SetPictures)
+        tl = E(unreal.MaterialExpressionScalarParameter, -1550, -880)
+        tl.set_editor_property("parameter_name", "PhotoTurfLum")
+        tl.set_editor_property("default_value", PHOTO_TURF_LUM)
+        k = op(unreal.MaterialExpressionDivide, tl, op(unreal.MaterialExpressionMax, alum, const(0.02, -1550, -760), -1500, -800), -1400, -820)
         scaled = op(unreal.MaterialExpressionMultiply, ph, k, -1300, -800, "RGB", "")
         plum = E(unreal.MaterialExpressionDotProduct, -1200, -850)
         mel.connect_material_expressions(scaled, "", plum, "A")

@@ -699,6 +699,11 @@ void AOTGRuntimeCourse::LoadPictures()
 // (the fairways' stripes: how strong, against build_course.py's MOW_CONTRAST - full strength read as dark bands)
 static TAutoConsoleVariable<float> CVarMowFairway(TEXT("OTG.Mow.Fairway"), 0.6f, TEXT("The fairways' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
 
+// ('Aerial photo colors': how bright the photo's turf is made - the whole photo's average, linear -
+// build_course.py PHOTO_TURF_LUM, 0.04 before 0.41; darker with the game's palette, by as much:
+// OTG.Palette.Fairway 0.094 -> 0.07)
+static TAutoConsoleVariable<float> CVarPhotoTurfLum(TEXT("OTG.Photo.TurfLum"), 0.03f, TEXT("'Aerial photo colors': the photo's average brightness on the ground (linear; build_course.py PHOTO_TURF_LUM 0.04; read as a course's ground is made)"));
+
 void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 {
 	for (const auto& P : Textures) M->SetTextureParameterValue(P.Key, P.Value);
@@ -714,6 +719,7 @@ void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 		M->SetScalarParameterValue(TEXT("PhotoColour_green"), Data->bPhotoGreen ? 1.f : 0.f);
 		M->SetScalarParameterValue(TEXT("PhotoColour_rough"), Data->bPhotoRough ? 1.f : 0.f);
 	}
+	M->SetScalarParameterValue(TEXT("PhotoTurfLum"), FMath::Max(0.002f, CVarPhotoTurfLum.GetValueOnGameThread()));
 }
 
 UHierarchicalInstancedStaticMeshComponent* AOTGRuntimeCourse::Instances(UStaticMesh* Mesh, const TArray<FTransform>& Xfs, int32 CullFrom, int32 CullTo, int32 CustomFloats)

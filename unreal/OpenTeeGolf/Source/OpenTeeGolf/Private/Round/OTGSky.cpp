@@ -288,7 +288,7 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	// look's grade stays, without our darkening for the weather on top)
 	if (Uds)
 	{
-		if (LookVolume) LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.45f) + ToonLift());
+		if (LookVolume) LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.8f) + ToonLift());
 		ApplyMist();
 		return;
 	}
@@ -310,7 +310,7 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	if (LookVolume)
 	{
 		const float Gloom = float(FMath::Clamp((Mm - 0.05) / 7.0, 0.0, 1.0));
-		LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.45f) + ToonLift()) - (Mm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
+		LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.8f) + ToonLift()) - (Mm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
 	}
 	ApplyMist();   // (the ground mist: OTGMist.cpp)
 }
