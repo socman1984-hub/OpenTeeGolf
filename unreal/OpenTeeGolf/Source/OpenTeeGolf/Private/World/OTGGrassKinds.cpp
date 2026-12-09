@@ -307,6 +307,7 @@ void otg::FGrass::SetColours(const TArray<FGrassKind>& Kinds)
 		if (const FGrassKind* N = Kinds.FindByPredicate([&](const FGrassKind& X) { return X.Name == K.Name; }))
 		{
 			K.Hue = N->Hue; K.Sat = N->Sat; K.Bright = N->Bright;
+			K.BladeWidth = N->BladeWidth;   // (drawn by the material: nothing grown again)
 		}
 }
 
@@ -328,7 +329,7 @@ namespace
 		O->SetBoolField(TEXT("invert"), K.bInvert);
 		O->SetNumberField(TEXT("margin"), K.Margin);
 		if (K.CanSpread()) O->SetNumberField(TEXT("spread"), K.Spread);
-		if (K.Name == TEXT("rough")) { O->SetBoolField(TEXT("groundUnder"), K.bUnder); O->SetNumberField(TEXT("far"), K.FarMul); }
+		if (K.Name == TEXT("rough")) { O->SetBoolField(TEXT("groundUnder"), K.bUnder); O->SetNumberField(TEXT("far"), K.FarMul); O->SetNumberField(TEXT("bladeWidth"), K.BladeWidth); }
 		if (!K.IsOwnColour())
 		{
 			O->SetNumberField(TEXT("hue"), K.Hue);
@@ -422,7 +423,7 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 		Num(TEXT("patchHi"), K->PatchHi, 0, 1);
 		Num(TEXT("margin"), K->Margin, 0, 5);
 		if (K->CanSpread()) Num(TEXT("spread"), K->Spread, 0.5f, 3);
-		if (Name == TEXT("rough")) { O->TryGetBoolField(TEXT("groundUnder"), K->bUnder); Num(TEXT("far"), K->FarMul, 0, 4); }
+		if (Name == TEXT("rough")) { O->TryGetBoolField(TEXT("groundUnder"), K->bUnder); Num(TEXT("far"), K->FarMul, 0, 4); Num(TEXT("bladeWidth"), K->BladeWidth, 0.3f, 3); }
 		O->TryGetBoolField(TEXT("invert"), K->bInvert);
 		Num(TEXT("hue"), K->Hue, -FGrassKind::HueMax, FGrassKind::HueMax);
 		Num(TEXT("saturation"), K->Sat, FGrassKind::SatLo, FGrassKind::SatHi);

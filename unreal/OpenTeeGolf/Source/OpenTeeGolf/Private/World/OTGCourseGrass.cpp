@@ -46,13 +46,33 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 // The grass: each kind's turf patch and its material (reading this course's pictures), grown round
 // the camera as it moves (otg::FGrass): the game's kinds as the course's grass designer left them
 // (grass.json in its folder)
+// The rough's patch drawn nearest the blade width the designer asked for: make_turf.py's copies of it,
+// SM_Turf_rough_w<pct>, its blades pct% as wide as made (ROUGH_WIDTHS) - drawn as many times as wide
+// again as the patches are spread, so the copy is picked with the spread counted. "" the rough as made
+static FString RoughWidthSuffix(const otg::FGrassKind& K)
+{
+	static const int32 Pcts[] = { 27, 40, 58, 82, 100 };
+	const float Want = K.BladeWidth / FMath::Max(0.1f, K.Spread);   // (as made: 1)
+	int32 Best = 100;
+	float BestErr = TNumericLimits<float>::Max();
+	for (int32 P : Pcts)
+	{
+		const float Err = FMath::Abs(FMath::Loge(P / 100.f / FMath::Max(0.01f, Want)));
+		if (Err < BestErr) { BestErr = Err; Best = P; }
+	}
+	return Best == 100 ? FString() : FString::Printf(TEXT("_w%d"), Best);
+}
+
 TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::GrassMeshes(const TArray<otg::FGrassKind>& Kinds)
 {
 	TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> Have;
 	for (const otg::FGrassKind& K : Kinds)
 	{
-		// (each kind's meshes found once: the designer asks again whenever it changes something)
-		if (const TArray<TPair<UStaticMesh*, UMaterialInterface*>>* Was = GrassMeshCache.Find(K.Name)) { Have.Add(K.Name, *Was); continue; }
+		// (each kind's meshes found once: the designer asks again whenever it changes something. The rough's by
+		// its blades' width too: a copy of its patch each)
+		const FString MeshName = TEXT("SM_Turf_") + K.BaseName() + (K.Name == TEXT("rough") ? RoughWidthSuffix(K) : FString());
+		const FString CacheKey = K.Name + MeshName;
+		if (const TArray<TPair<UStaticMesh*, UMaterialInterface*>>* Was = GrassMeshCache.Find(CacheKey)) { Have.Add(K.Name, *Was); continue; }
 		TArray<TPair<UStaticMesh*, UMaterialInterface*>>& V = Have.Add(K.Name);
 		if (K.IsGolfTurf())
 		{
@@ -150,8 +170,9 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 				UMaterialInstanceDynamic* M = GsBase ? UMaterialInstanceDynamic::Create(GsBase, Course) : nullptr;
 				if (M)
 				{
-					M->SetScalarParameterValue(TEXT("MacroVariation"), bDeep ? 0.35f : 0.f);
-					M->SetScalarParameterValue(TEXT("MicroVariation"), bDeep ? 0.5f : 0.3f);
+					// (the deep rough's less than it was, 0.35 and 0.5: its mats read as squares, some straw-yellow, some dark)
+					M->SetScalarParameterValue(TEXT("MacroVariation"), bDeep ? 0.15f : 0.f);
+					M->SetScalarParameterValue(TEXT("MicroVariation"), 0.3f);
 					TurfMats.Add(M);
 					GrassTints.FindOrAdd(K.Name).Add(FOTGCourseTurf::FGrassTint{ M, false, Root, Tip, FLinearColor::White, true });
 				}
@@ -162,7 +183,8 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 		}
 		else
 		{
-			UStaticMesh* Mesh = Find<UStaticMesh>(TEXT("SM_Turf_") + K.BaseName());
+			UStaticMesh* Mesh = Find<UStaticMesh>(MeshName);
+			if (!Mesh) Mesh = Find<UStaticMesh>(TEXT("SM_Turf_") + K.BaseName());   // (a game made before the copies)
 			UMaterialInterface* Base = Load<UMaterialInterface>(TEXT("M_Turf_") + K.BaseName());
 			if (!Mesh || !Base) { UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("Grass %s: not in the game's content"), *K.Name); }
 			else
@@ -175,7 +197,7 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 				V.Add(TPair<UStaticMesh*, UMaterialInterface*>(Mesh, M));
 			}
 		}
-		GrassMeshCache.Add(K.Name, V);
+		GrassMeshCache.Add(CacheKey, V);
 	}
 	return Have;
 }
@@ -236,7 +258,7 @@ void FOTGCourseTurf::BuildGrass()
 }
 
 // The grass designer's changes from the console (testing, screenshots): OTG.Grass.List,
-// OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|far|cover|hue|saturation|brightness <value>, OTG.Grass.Add
+// OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|far|width|cover|hue|saturation|brightness <value>, OTG.Grass.Add
 // <Megascans folder>, OTG.Grass.Save, OTG.Grass.Reset (the game's own)
 namespace
 {
@@ -252,7 +274,7 @@ namespace
 				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%-22s %-3s %-6s density %6.0f scale %.2f-%.2f out to %3.0f m patch %4.1f m %.2f-%.2f%s"), *K.Name, K.bOn ? TEXT("on") : TEXT("off"),
 					K.Masks.Num() ? *K.Masks[0] : TEXT("-"), K.Density, K.ScaleLo, K.ScaleHi, K.DrawTo, K.PatchM, K.PatchLo, K.PatchHi, K.FarOf.IsEmpty() ? TEXT("") : TEXT(" (follows)"));
 	}));
-	FAutoConsoleCommandWithWorldAndArgs GrassSetCmd(TEXT("OTG.Grass.Set"), TEXT("OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|far|cover|hue|saturation|brightness <value>"), FGrassCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs GrassSetCmd(TEXT("OTG.Grass.Set"), TEXT("OTG.Grass.Set <kind> on|surface|density|height|vary|out|patch|spread|under|far|width|cover|hue|saturation|brightness <value>"), FGrassCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		AOTGRuntimeCourse* C = CourseIn(W);
 		if (!C || A.Num() < 3) return;
 		TArray<otg::FGrassKind> K = C->GrassKinds();
@@ -271,6 +293,7 @@ namespace
 		else if (F == TEXT("spread")) G->Spread = FMath::Clamp(V, 0.5f, 3.f);
 		else if (F == TEXT("under")) G->bUnder = V > 0.5f;
 		else if (F == TEXT("far")) G->FarMul = FMath::Clamp(V, 0.f, 4.f);
+		else if (F == TEXT("width")) G->BladeWidth = FMath::Clamp(V, 0.3f, 3.f);   // (grown again: each width its own copy of the rough's patch)
 		else if (F == TEXT("cover")) { const float Wd = G->PatchHi - G->PatchLo, Cn = 0.27f + 0.19f * (G->bInvert ? V : 1 - V); G->PatchLo = Cn - Wd / 2; G->PatchHi = Cn + Wd / 2; }
 		else if (F == TEXT("hue") || F == TEXT("saturation") || F == TEXT("brightness"))
 		{
@@ -355,7 +378,7 @@ void FOTGCourseTurf::SetGrassColours(const TArray<otg::FGrassKind>& Kinds)
 	for (otg::FGrassKind& G : K) G.ClampColour();
 	otg::FGrass::Derive(K);
 	for (otg::FGrassKind& O : Own())
-		if (const otg::FGrassKind* N = K.FindByPredicate([&](const otg::FGrassKind& X) { return X.Name == O.Name; })) { O.Hue = N->Hue; O.Sat = N->Sat; O.Bright = N->Bright; }
+		if (const otg::FGrassKind* N = K.FindByPredicate([&](const otg::FGrassKind& X) { return X.Name == O.Name; })) { O.Hue = N->Hue; O.Sat = N->Sat; O.Bright = N->Bright; O.BladeWidth = N->BladeWidth; }
 	Grass->SetColours(K);
 	TintGrass();
 }
@@ -371,9 +394,16 @@ static TAutoConsoleVariable<float> CVarPalRough(TEXT("OTG.Palette.Rough"), 0.068
 // darker than the flat ground in the same colour - so the rough with its blades was a darker green
 // than with them off. Their colour turned by this so they read as their ground: measured, the rough
 // at 6 m with its blades and without, Majestic's first hole)
+// (measured blades on and off, ShowFlag.InstancedStaticMeshes: from the tee the rough's blades read greener and
+// yellower than their ground - green x1.27, blue x0.7 lit - and the deep rough's mats as yellow, blue x0.65)
 static TAutoConsoleVariable<float> CVarBladeLitR(TEXT("OTG.Grass.LitR"), 1.8f, TEXT("The rough's blades' red, against their ground's, so lit they read as it (a new hole or OTG.Grass.Reset)"));
-static TAutoConsoleVariable<float> CVarBladeLitG(TEXT("OTG.Grass.LitG"), 2.2f, TEXT("The rough's blades' green, against their ground's (OTG.Grass.LitR)"));
-static TAutoConsoleVariable<float> CVarBladeLitB(TEXT("OTG.Grass.LitB"), 1.15f, TEXT("The rough's blades' blue, against their ground's (OTG.Grass.LitR)"));
+static TAutoConsoleVariable<float> CVarBladeLitG(TEXT("OTG.Grass.LitG"), 1.8f, TEXT("The rough's blades' green, against their ground's (OTG.Grass.LitR)"));
+static TAutoConsoleVariable<float> CVarBladeLitB(TEXT("OTG.Grass.LitB"), 1.5f, TEXT("The rough's blades' blue, against their ground's (OTG.Grass.LitR)"));
+// (and Greensward's mats in the deep rough the same way: lit, they read darker and bluer than their ground)
+static TAutoConsoleVariable<float> CVarMatLitR(TEXT("OTG.Grass.MatLitR"), 0.92f, TEXT("The deep rough's mats' red, against their ground's, so lit they read as it (OTG.Grass.LitR)"));
+static TAutoConsoleVariable<float> CVarMatLitG(TEXT("OTG.Grass.MatLitG"), 1.f, TEXT("The deep rough's mats' green, against their ground's"));
+static TAutoConsoleVariable<float> CVarMatLitB(TEXT("OTG.Grass.MatLitB"), 1.5f, TEXT("The deep rough's mats' blue, against their ground's"));
+static FLinearColor MatLit() { return FLinearColor(CVarMatLitR.GetValueOnGameThread(), CVarMatLitG.GetValueOnGameThread(), CVarMatLitB.GetValueOnGameThread(), 1.f); }
 static FLinearColor BladeLit() { return FLinearColor(CVarBladeLitR.GetValueOnGameThread(), CVarBladeLitG.GetValueOnGameThread(), CVarBladeLitB.GetValueOnGameThread(), 1.f); }
 static TAutoConsoleVariable<float> CVarPalRoughRed(TEXT("OTG.Palette.RoughRed"), 0.88f, TEXT("The rough's blades' red against the palette's (their tips are yellower than the ground they were made for)"));
 static TAutoConsoleVariable<float> CVarPalNative(TEXT("OTG.Palette.Native"), 0.9f, TEXT("The deep rough's ground: x its own straw-green"));
@@ -452,7 +482,7 @@ void FOTGCourseTurf::TintGrass()
 					// light as our blades would - its dense blades shade each other - turned as the designer
 					// turned the kind)
 					const FString S = otg::Palette::SurfaceOf(K.BaseName());
-					const FLinearColor Tn = K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * CVarPalMat.GetValueOnGameThread());
+					const FLinearColor Tn = K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * CVarPalMat.GetValueOnGameThread() * MatLit());
 					M->SetVectorParameterValue(TEXT("RootColour"), T.Base * Tn);
 					M->SetVectorParameterValue(TEXT("TipColour"), T.BaseThrough * Tn);
 					continue;

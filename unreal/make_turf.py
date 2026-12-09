@@ -75,10 +75,11 @@ TURF_CUTS = {
     # dark down among the roots. At one even green, one width and one shade it looked painted. A fifth of
     # its blades in tufts, the rest even across the patch: with over half in tufts the rough showed bare
     # ground between them, oval holes from a little way off)
-    # (fewer, wider, flat blades with the ground between them - a centimetre wide, about 3 cm apart - as
-    # a rough looks from the ball: 300 a patch, 3.5-7.5 mm wide, made a dense carpet up close. From
-    # further off the ground under them, in their colour, fills it in)
-    "rough": {"keep": "rough", "masks": ["rough"], "height_cm": (8.0, 16.0), "width_mm": (8.0, 13.0), "lean": 0.4, "blades": 70, "segs": 5, "up": 0.6, "taper": 4.0,
+    # (flat blades with the ground between them, as a rough looks from the ball: 300 a patch made a dense
+    # carpet up close; 70 at 8-13 mm - drawn 1.6 to 2.5 times that, the patches spread - read as thick as
+    # leeks. 120 at 4-7 mm, and copies of the patch with thinner blades, ROUGH_WIDTHS: the grass designer's
+    # Blade width picks the one drawn nearest the width asked for, the spread counted)
+    "rough": {"keep": "rough", "masks": ["rough"], "height_cm": (8.0, 16.0), "width_mm": (4.0, 7.0), "lean": 0.4, "blades": 120, "segs": 5, "up": 0.6, "taper": 4.0,
               "patch_cm": 30, "density": 2400, "draw_m": (70, 100), "clumps": 6, "clump_cm": 4.5, "clump_mix": 0.2,
               "root": (0.022, 0.036, 0.011), "tip": (0.085, 0.122, 0.038), "dry": (0.14, 0.13, 0.06), "dry_share": 0.06, "vary": 0.22,
               "hue": 1.0, "ao_root": 0.3, "rough": 0.85, "spec": MOWN_SPEC, "sss": 1.8, "depth": (0.55, 0.7)},
@@ -444,6 +445,38 @@ def cut_material(kind, land_size_cm):
     return mat
 
 
+# The rough's blades' widths, % of as made, each its own copy of the patch (the rough itself is 100;
+# OTGCourseGrass.cpp's RoughWidths the same)
+ROUGH_WIDTHS = (27, 40, 58, 82)
+
+
+def make_rough_width(pct):
+    """SM_Turf_rough_w<pct>: the rough's patch with its blades pct% as wide, the same blades otherwise
+    (the same seed), drawn with the rough's material, M_Turf_rough"""
+    import tempfile
+    cfg = dict(TURF_GRASS["rough"])
+    cfg["width_mm"] = tuple(w * pct / 100.0 for w in cfg["width_mm"])
+    name = "SM_Turf_rough_w%d" % pct
+    tmp = os.path.join(tempfile.gettempdir(), "OTG_Turf_rough_w%d.glb" % pct)
+    write_glb(tmp, *cut_patch("rough", cfg))
+    meshes = static_meshes(import_file(tmp, CONTENT + "/Turf/rough_w%d" % pct, name))
+    mesh = ([m for m in meshes if m.get_name() == name] or meshes or [None])[0]
+    if mesh is None:
+        raise RuntimeError("the rough's %d%% patch didn't import" % pct)
+    mat = unreal.load_asset(CONTENT + "/M_Turf_rough")
+    for i in range(len(mesh.get_editor_property("static_materials"))):
+        mesh.set_material(i, mat)
+    ns = mesh.get_editor_property("nanite_settings")
+    ns.set_editor_property("enabled", True)
+    ns.set_editor_property("preserve_area", True)
+    try:
+        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, ns, True)
+    except Exception:
+        mesh.set_editor_property("nanite_settings", ns)
+    unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    return mesh
+
+
 def make_cut_turf():
     """Every kind of turf made again with these blades and this material (build_course.py's
     make_turf_type, which calls turf_patch and turf_material: these, from here on)."""
@@ -460,6 +493,10 @@ def make_cut_turf():
                 "patch_cm": far["patch_cm"] * 2, "density": far["density"] / 12.0, "draw_m": (330.0, 400.0), "scale": (1.1, 1.45),
                 "clumps": 0, "segs": 2})
     TURF_GRASS["rough_far"] = far
+    # (the rough's patch again with its blades thinner, each its own mesh with the rough's material:
+    # OTGCourseGrass.cpp picks one by the designer's Blade width and how far the patches are spread)
+    for f in ROUGH_WIDTHS:
+        step("Turf rough at %d%% width" % f, lambda f=f: make_rough_width(f))
     only = [k.strip() for k in os.environ.get("OTG_TURF_ONLY", "").split(",") if k.strip()]
     for kind in TURF_GRASS:
         if only and kind not in only:

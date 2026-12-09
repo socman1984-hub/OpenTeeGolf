@@ -274,6 +274,30 @@ TSharedRef<SWidget> SOTGGrassDesigner::KindRow(int32 I)
 			]
 		];
 	}
+	if (K.Name == TEXT("rough"))
+	{
+		// (how wide its blades are drawn: made 4-7 mm, a real rough's - drawn by the material, the rough grown again)
+		TArray<FString> Bs = { TEXT("0.5"), TEXT("0.75"), TEXT("1"), TEXT("1.5"), TEXT("2"), TEXT("3") };
+		const FString Now = FString::SanitizeFloat(FMath::RoundToFloat(K.BladeWidth * 100) / 100, 0);
+		if (!Bs.Contains(Now)) { Bs.Add(Now); Bs.Sort([](const FString& A, const FString& B) { return FCString::Atof(*A) < FCString::Atof(*B); }); }
+		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Blade width"), 12, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				Dropdown(Bs, Now,
+					[](const FString& W) {
+						const float F = FCString::Atof(*W);
+						const FString L = F < 0.6f ? FString(TEXT("Very fine")) : F < 0.9f ? FString(TEXT("Fine")) : F < 1.2f ? FString(TEXT("Natural"))
+							: F < 1.7f ? FString(TEXT("Broad")) : F < 2.5f ? FString(TEXT("Wide")) : FString(TEXT("Very wide"));
+						const FString Mm = FString::Printf(TEXT("%s, about %.1f mm"), *L, 5.5f * F);
+						return FMath::IsNearlyEqual(F, 1.f) ? Mm + TEXT(" (the game's)") : Mm;
+					},
+					[this, I](const FString& W) { if (Edit.IsValidIndex(I)) { Edit[I].BladeWidth = FCString::Atof(*W); Apply(); Rebuild(); } })
+			]
+		];
+	}
 	if (K.PatchM > 0)
 	{
 		Slider(TEXT("Patches"), 4, 60,
