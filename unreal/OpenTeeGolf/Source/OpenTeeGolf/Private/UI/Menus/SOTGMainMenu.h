@@ -102,6 +102,13 @@ private:
 	TSharedRef<SWidget> OnlinePage();
 	TSharedRef<SWidget> CourseChoiceWindow();   // (joining with a different version of the host's course)
 	TSharedRef<SWidget> BoostChoiceWindow();    // (someone else in the online game has club boost on: accept or leave)
+	// A course built in the game with shapes the map left out - traced from the aerial photo or
+	// generated - that haven't been looked over in the editor yet can't be played until they are:
+	// Start the round asks for the review first (Review now opens the editor on them)
+	TSharedRef<SWidget> ReviewFirstWindow();
+	int32 ShapesToReview(const FString& Id) const;   // (from the course's source: real.json)
+	FString ReviewFirstId;                           // (the course asked about; empty: not asking)
+	int32 ReviewFirstCount = 0;
 	TSharedRef<SWidget> EditorsOff();           // (in place of the course builder and editors while in an online game)
 	class UOTGNetSubsystem* Net() const;
 	FOTGPlayerProfile OnlineMe() const;          // (who this computer's player is)
@@ -132,7 +139,7 @@ private:
 	TSharedPtr<class SOTGStudio> Studio;           // (the grass biomes and forests, with its preview plot: made each time it's opened)
 	bool bStudioForests = false;
 	void OpenStudio(bool bForests);
-	void OpenEditor(const FString& Id);
+	void OpenEditor(const FString& Id, bool bReviewFirst = false);
 	TSharedRef<SWidget> EditLink(const struct FOTGCourseInfo* Info);
 public:
 	void EditCourse(const FString& Id) { OpenEditor(Id); }

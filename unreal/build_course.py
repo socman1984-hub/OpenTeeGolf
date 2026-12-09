@@ -133,8 +133,10 @@ TURF = {"fairway": (0.04, 0.061, 0.016), "green": (0.04, 0.066, 0.017), "rough":
         "native": (0.085, 0.095, 0.035)}   # (under the tall grass: its own mix of green and straw, so it carries on when the blades end)
 # The photo's light and shade on the turf: its brightness over 0.3, kept within these (a narrower
 # range: an evener fairway, less of the photo's blotches - and each cut nearer its palette colour
-# whatever the photo: OTGPalette.h, unreal/tests/turf_colours.py)
-TURF_SHADE = (0.9, 1.1)
+# whatever the photo: OTGPalette.h, unreal/tests/turf_colours.py). Golf sims that read as real show
+# soft patches a few metres across, lighter and darker by 5-8%: at 0.9..1.1 the fairways read as one
+# flat colour, so a little wider
+TURF_SHADE = (0.85, 1.15)
 # Patches (the stream bed's stones and silt, the bank's width, the meadow's grasses and flowers)
 # are read from the rock texture's lightness seen much larger: its linear lightness is about 0.07
 # to 0.12, so it's weighted up to about 0.27..0.46 (median 0.35), the range the thresholds use
@@ -1107,6 +1109,10 @@ def build_ground(land):
             tint.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
             base = op(unreal.MaterialExpressionMultiply, base, tint, -1200, -280 + i * 120, "", "RGB")
             base = photo_or(base, k, -1150, -300 + i * 120)
+        elif k == "bunker":
+            # (the sand's colour turned at run time too - OTG.Palette.Sand*, FOTGCourseTurf::TintGround:
+            # as made it read near white beside the turf, its grain lost)
+            base = tinted(TURF[k], k, -1150, -300 + i * 120)
         t = op(unreal.MaterialExpressionMultiply, base, w, -1100, -300 + i * 120, "", wout)
         turf = t if turf is None else op(unreal.MaterialExpressionAdd, turf, t, -900, -300 + i * 120)
     if "native" in m:

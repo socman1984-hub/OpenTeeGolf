@@ -34,6 +34,7 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "World/OTGCourseParts.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Framework/Application/SlateApplication.h"
@@ -62,7 +63,7 @@ void SOTGCourseEditor::Rebuild()
 	switch (Tab)
 	{
 	case 0: Add(HolePanel()); break;
-	case 1: Add(ShapePanel()); break;
+	case 1: if (ReviewCount(true)) Add(ReviewPanel()); Add(ShapePanel()); break;
 	case 2: Add(ForestPanel()); Add(TreePanel()); break;
 	case 3: Add(BiomePanel()); Add(GrassPanel()); break;
 	case 4: Add(CoursePanel()); break;
@@ -91,6 +92,8 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 		{
 		case EMode::Place: return FString::Printf(TEXT("Click the map to place: %s %s  (Esc to cancel)"), *ModeKind, *ModeKey);
 		case EMode::Draw: return FString::Printf(TEXT("Drawing a %s: click to add points, double-click or Enter to finish, Backspace takes the last off, Esc cancels"), *KindLabel(ModeKind).ToLower());
+		case EMode::Find: return bPhotoBusy ? FString(TEXT("Looking in the photo…")) : !Status.IsEmpty() ? Status
+			: FString::Printf(TEXT("Click inside a %s in the photo that has no shape: it's found from its colours and drawn  (Esc when done)"), *KindLabel(ModeKind).ToLower());
 		case EMode::AddTree: return TEXT("Click the map to add trees, one per click  (Esc when done)");
 		case EMode::Cut: return FString::Printf(TEXT("Remove trees: click or drag over them (%.0f m wide)  (Esc when done)"), CutR * 2);
 		case EMode::Paint: return FString::Printf(TEXT("Paint tall grass: hold the button and drag (%.0f m wide); right-drag moves the map  (Esc when done)"), BrushR * 2);
@@ -103,6 +106,28 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 		default: return Status;
 		}
 	};
+	// (while the game's being updated - the quick update, or the full export - a bar filling as it goes, and
+	// the step it's on and about how long is left, kept up to date without the bar being made again)
+	TSharedRef<SWidget> Message = SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Mode != EMode::None ? Gold : Soft).AutoWrapText(true).Text(FText::FromString(Hint()));
+	if (Mode == EMode::None && (bQuicking || ExportFrac >= 0))
+	{
+		TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+		Message = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([Weak]() {
+				TSharedPtr<SOTGCourseEditor> S = Weak.Pin();
+				if (!S.IsValid()) return FText::GetEmpty();
+				if (!S->bQuicking) return FText::FromString(S->Status);
+				const double Took = FPlatformTime::Seconds() - S->QuickStart;
+				FString Line = FString::Printf(TEXT("Saved. Updating the game: %d%%"), FMath::RoundToInt(S->QuickFrac * 100));
+				if (!S->QuickStep.IsEmpty()) Line += TEXT("  ") + S->QuickStep + TEXT("…");
+				// (the time left from how long it's taken so far, once it's far enough along to tell)
+				if (S->QuickFrac >= 0.1f && S->QuickFrac < 1.f && Took > 1)
+					Line += FString::Printf(TEXT("  about %d s left"), FMath::Max(1, FMath::RoundToInt(Took / S->QuickFrac * (1 - S->QuickFrac))));
+				return FText::FromString(Line);
+			})]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SNew(SBox).HeightOverride(8)[SNew(SProgressBar).FillColorAndOpacity(FLinearColor(0.3f, 0.75f, 0.4f, 1.f))
+				.Percent_Lambda([Weak]() { TSharedPtr<SOTGCourseEditor> S = Weak.Pin(); return TOptional<float>(!S.IsValid() ? 0.f : S->bQuicking ? S->QuickFrac : FMath::Max(0.f, S->ExportFrac)); })]];
+	}
 	return Box(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 16, 0)
 		[
@@ -110,11 +135,13 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 			+ SVerticalBox::Slot().AutoHeight()[Text(bLoaded ? Src.Name : Id, 18, Ink, "Bold")]
 			+ SVerticalBox::Slot().AutoHeight()[Text(bDirty ? TEXT("● unsaved changes") : TEXT("Course editor"), 11, bDirty ? Gold : Soft)]
 		]
-		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Mode != EMode::None ? Gold : Soft).AutoWrapText(true).Text(FText::FromString(Hint()))]
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Message]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Button(TEXT("Undo"), [this]() { Undo(); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Button(TEXT("Hole"), [this]() { FitHole(); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[Button(TEXT("Course"), [this]() { FitAll(); }, 12)]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[SNew(SBox).WidthOverride(110)[Dropdown(bShowPhoto && PhotoBrush.IsValid(), TEXT("Shading"), TEXT("Photo"), [this](bool b) { bShowPhoto = b; Changed(); })]]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Hides everything drawn over the map - shapes, holes, trees, tall grass, buildings - to see the photo under them. H on the map does the same.")))
+			[Check(TEXT("Photo only (H)"), bPhotoOnly, [this](bool b) { SetPhotoOnly(b); })]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Keep your changes and put them in the game in a few seconds - only the parts they changed: shapes, holes, trees, tall grass, the ground, mowing. Anything it can't do is named afterwards: that needs Put in the game (full).")))[Button(bQuicking ? TEXT("Saving…") : TEXT("Save"), [this]() { if (!bQuicking && !bExporting) AskSave(0); }, 14, bDirty)]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Save, then rebuild the whole course for the game from scratch (5 to 15 minutes, in the background): needed the first time, and for anything the quick update can't do.")))[Button(bExporting ? TEXT("Putting it in the game…") : TEXT("Put in the game (full)"), [this]() { if (!bExporting && !bQuicking) AskSave(2); }, 12)]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)[Button(TEXT("Close"), [this]() { AskClose(); }, 13)], FMargin(14, 8), Solid);
@@ -744,6 +771,115 @@ TSharedRef<SWidget> SOTGCourseEditor::HolePanel()
 	return Section(FString::Printf(TEXT("Hole %d  ·  par %d"), H.Number, H.Par), V);
 }
 
+// The shapes the map left out that the builder traced from the aerial photo or generated
+// (FOTGSourceShape::Src): how many of each kind are the map's against traced, and a list of those
+// not looked over yet - least sure first - each to show on the map, keep, or delete. Changing one
+// makes it the player's (it leaves the list); kept ones stay dashed, thinner, on the map.
+int32 SOTGCourseEditor::ReviewCount(bool bAll) const
+{
+	int32 N = 0;
+	for (const FOTGSourceShape& S : Src.Shapes)
+	{
+		const FString F = S.Source();
+		if (bAll ? (F == TEXT("photo") || F == TEXT("gen")) && !S.bInner : S.ToReview()) N++;
+	}
+	return N;
+}
+
+void SOTGCourseEditor::ShowShape(int32 I)
+{
+	if (!Src.Shapes.IsValidIndex(I)) return;
+	ClearPick();
+	SelShape = I;
+	const FOTGSourceShape& S = Src.Shapes[I];
+	for (int32 h = 0; h < Src.Holes.Num(); h++) if (Src.Holes[h].Number == S.ForHole) HoleI = h;
+	if (Canvas.IsValid()) Canvas->Fit(S.Pts, S.Kind == TEXT("fairway") ? 40 : 30);
+	Changed();
+}
+
+void SOTGCourseEditor::KeepShapes(TFunctionRef<bool(const FOTGSourceShape&)> Which, const FString& Say)
+{
+	int32 N = 0;
+	for (const FOTGSourceShape& S : Src.Shapes) if (S.ToReview() && Which(S)) N++;
+	if (!N) return;
+	Change();
+	for (FOTGSourceShape& S : Src.Shapes) if (S.ToReview() && Which(S)) S.bOk = true;
+	Status = FString::Printf(TEXT("%s (%d) - saved with the course when you save"), *Say, N);
+	Changed();
+}
+
+TSharedRef<SWidget> SOTGCourseEditor::ReviewPanel()
+{
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	// mapped against traced, kind by kind (the course check's count)
+	TArray<FString> Counts;
+	for (const FString K : { FString(TEXT("green")), FString(TEXT("fairway")), FString(TEXT("tee")), FString(TEXT("bunker")) })
+	{
+		int32 Map = 0, Traced = 0, Gen = 0, Own = 0;
+		for (const FOTGSourceShape& S : Src.Shapes)
+		{
+			if (S.Kind != K || S.bInner) continue;
+			const FString F = S.Source();
+			(F.IsEmpty() ? Map : F == TEXT("photo") ? Traced : F == TEXT("gen") ? Gen : Own)++;
+		}
+		if (!Traced && !Gen) continue;
+		TArray<FString> B = { FString::Printf(TEXT("%d mapped"), Map), FString::Printf(TEXT("%d traced"), Traced) };
+		if (Gen) B.Add(FString::Printf(TEXT("%d generated"), Gen));
+		if (Own) B.Add(FString::Printf(TEXT("%d yours"), Own));
+		Counts.Add(FString::Printf(TEXT("%ss: %s"), *KindLabel(K), *FString::Join(B, TEXT(", "))));
+	}
+	if (Counts.Num()) V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Text(FString::Join(Counts, TEXT(" · ")), 12, Ink)];
+	// the ones not looked over: least sure first, then by hole
+	TArray<int32> List;
+	for (int32 i = 0; i < Src.Shapes.Num(); i++) if (Src.Shapes[i].ToReview()) List.Add(i);
+	auto Sure = [this](int32 i) { const FOTGSourceShape& S = Src.Shapes[i]; return S.Source() == TEXT("gen") ? -1.0 : S.Conf; };
+	List.StableSort([&](int32 A, int32 B) { const bool LA = Sure(A) < 0.5, LB = Sure(B) < 0.5; if (LA != LB) return LA; return Src.Shapes[A].ForHole != Src.Shapes[B].ForHole ? Src.Shapes[A].ForHole < Src.Shapes[B].ForHole : Sure(A) < Sure(B); });
+	const int32 All = ReviewCount(true);
+	if (!List.Num())
+		V->AddSlot().AutoHeight()[Text(FString::Printf(TEXT("All %d looked over. They stay dashed on the map; change any of them like any other shape."), All), 12, Green)];
+	else
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("OpenStreetMap has none of these: the builder traced them from the aerial photo (dashed on the map) or, where the photo showed nothing usable, generated a simple one. Look each over: Show takes you there; reshape it if it's wrong (then it's yours), Keep if it's right, Delete if it isn't there at all. Red ones the tracing was least sure of."))];
+	const int32 Shown = FMath::Min(List.Num(), 40);
+	for (int32 n = 0; n < Shown; n++)
+	{
+		const int32 i = List[n];
+		const FOTGSourceShape& S = Src.Shapes[i];
+		const bool bGen = S.Source() == TEXT("gen"), bDoubt = bGen || S.Conf < 0.5;
+		const FString Head = (S.ForHole > 0 ? FString::Printf(TEXT("Hole %d: "), S.ForHole) : FString()) + KindLabel(S.Kind).ToLower();
+		const FString Why = bGen ? FString(TEXT("generated - the photo showed nothing usable"))
+			: FString::Printf(TEXT("traced, %d%% sure"), FMath::RoundToInt32(FMath::Max(0.0, S.Conf) * 100));
+		V->AddSlot().AutoHeight().Padding(0, 2)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(Head, 12, SelShape == i ? Gold : Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight()[Text(Why, 11, bDoubt ? Warn : Soft)]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Show"), [this, i]() { ShowShape(i); }, 11, SelShape == i)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Keep"), [this, i]() {
+				if (!Src.Shapes.IsValidIndex(i)) return;
+				Change(); Src.Shapes[i].bOk = true; Status = TEXT("Kept - saved with the course when you save"); Changed(); }, 11)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Delete"), [this, i]() {
+				if (!Src.Shapes.IsValidIndex(i)) return;
+				Change(); Src.Shapes.RemoveAt(i); ClearPick(); Status = TEXT("Deleted (Undo brings it back)"); Changed(); }, 11)]
+		];
+	}
+	if (List.Num() > Shown) V->AddSlot().AutoHeight().Padding(0, 2)[Note(FString::Printf(TEXT("... and %d more: keep or change those above and they come up."), List.Num() - Shown))];
+	if (List.Num() > 1)
+	{
+		int32 NSure = 0;
+		for (int32 i : List) if (Sure(i) >= 0.7) NSure++;
+		TSharedRef<SHorizontalBox> B = SNew(SHorizontalBox);
+		if (NSure) B->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(FString::Printf(TEXT("Keep the sure ones (%d, 70%% or more)"), NSure),
+			[this]() { KeepShapes([](const FOTGSourceShape& S) { return S.Source() == TEXT("photo") && S.Conf >= 0.7; }, TEXT("Kept the traced shapes it was sure of")); }, 11)];
+		B->AddSlot().AutoWidth()[Button(FString::Printf(TEXT("Keep all %d"), List.Num()), [this]() { KeepShapes([](const FOTGSourceShape&) { return true; }, TEXT("Kept all the traced shapes")); }, 11)];
+		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[B];
+	}
+	return Section(List.Num() ? FString::Printf(TEXT("Shapes to review (%d)"), List.Num()) : FString(TEXT("Traced shapes")), V);
+}
+
 TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 {
 	TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
@@ -751,6 +887,13 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 	{
 		const bool bOn = Mode == EMode::Draw && ModeKind == K;
 		W->AddSlot().Padding(0, 0, 4, 4)[Button(KindLabel(K), [this, K, bOn]() { SetMode(bOn ? EMode::None : EMode::Draw, K); }, 12, bOn)];
+	}
+	// (found from a click in the photo: SOTGCourseEditorPhoto.cpp FindInPhoto)
+	TSharedRef<SWrapBox> Fw = SNew(SWrapBox).UseAllottedSize(true);
+	for (const FString K : { FString(TEXT("green")), FString(TEXT("fairway")), FString(TEXT("tee")), FString(TEXT("bunker")), FString(TEXT("water")) })
+	{
+		const bool bOn = Mode == EMode::Find && ModeKind == K;
+		Fw->AddSlot().Padding(0, 0, 4, 4)[Button(KindLabel(K), [this, K, bOn]() { SetMode(bOn ? EMode::None : EMode::Find, K); }, 12, bOn)];
 	}
 	// (lining the shapes up with the aerial photo: SOTGCourseEditorPhoto.cpp)
 	const int32 NOrig = OriginalsCount();
@@ -778,6 +921,16 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 	return Section(TEXT("Draw a shape"), SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[W]
 		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Click a shape on the map to pick it: drag its corners, drag a corner's middle for a new one, right-click a corner to take it away, drag inside it to move it. A cart path: click along it, double-click to finish."))]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Find one in the photo"), 13, Gold, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Fw]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			!(CanFindStep(-1) || CanFindStep(1)) ? StaticCastSharedRef<SWidget>(SNew(SBox)) : StaticCastSharedRef<SWidget>(SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[Text(TEXT("The one just found:"), 12, Ink)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).IsEnabled(CanFindStep(-1))[Button(TEXT("Smaller"), [this]() { FindStep(-1); }, 12)]]
+				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).IsEnabled(CanFindStep(1))[Button(TEXT("Bigger"), [this]() { FindStep(1); }, 12)]])
+		]
+		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Missing a fairway, green, tee, bunker or pond? Pick its kind, then click inside it on the photo, where it looks most like itself. Its colour is followed out to its edges and drawn as your shape. Where fairway and rough look alike it may take too much or too little: Smaller and Bigger try the other sizes it found. Reshape it if it's off, Undo if it's wrong, or click again a little elsewhere."))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Line up with the photo"), 13, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Ph]);
 }
@@ -945,9 +1098,26 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 		Change();
 		FOTGSourceShape& Sh = Src.Shapes[SelShape];
 		Sh.Kind = P;
+		if (!Sh.Src.IsEmpty()) Sh.Src = TEXT("user");   // (a traced or generated one made another kind: the player's now)
 		if (Sh.Kind == TEXT("oob")) { const FOTGSourceShape Keep = Sh; Src.Shapes.RemoveAll([](const FOTGSourceShape& X) { return X.Kind == TEXT("oob"); }); Src.Shapes.Add(Keep); SelShape = Src.Shapes.Num() - 1; }
 		Changed();
 	}))];
+	// (where it came from, when not the map: traced from the aerial photo, generated, or yours)
+	{
+		const FString From = S.Source();
+		if (From == TEXT("photo") || From == TEXT("gen"))
+		{
+			const bool bDoubt = From == TEXT("gen") || S.Conf < 0.5;
+			const FString Line = (From == TEXT("gen") ? FString(TEXT("Generated by the builder: the map has none here and the aerial photo showed nothing usable."))
+				: FString::Printf(TEXT("Traced from the aerial photo (the map has none here), %d%% sure."), FMath::RoundToInt32(FMath::Max(0.0, S.Conf) * 100)))
+				+ (S.bOk ? TEXT(" Looked over and kept.") : TEXT(" Reshape it if it's wrong - then it's yours."));
+			V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(S.bOk ? Soft : bDoubt ? Warn : Gold).WrapTextAt(400).Text(FText::FromString(Line))];
+			if (!S.bOk && !S.bInner)
+				V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Button(TEXT("Keep it (looked over)"), [this]() { if (!Src.Shapes.IsValidIndex(SelShape)) return; Change(); Src.Shapes[SelShape].bOk = true; Status = TEXT("Kept - saved with the course when you save"); Changed(); }, 11)];
+		}
+		else if (From == TEXT("user") && (S.Kind == TEXT("green") || S.Kind == TEXT("fairway") || S.Kind == TEXT("tee") || S.Kind == TEXT("bunker") || S.Kind == TEXT("water")))
+			V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TEXT("Yours: drawn or changed in the editor (the map has none here)."))];
+	}
 	if (S.Kind == TEXT("trees"))
 	{
 		static const TArray<FString> Dens = { TEXT("sparse"), TEXT("medium"), TEXT("dense") };
@@ -1315,6 +1485,12 @@ TArray<FString> SOTGCourseEditor::ChangeList() const
 		if (Ch) Bits.Add(FString::Printf(TEXT("%d changed"), Ch));
 		if (Gone.Num() - Ch) Bits.Add(FString::Printf(TEXT("%d deleted"), Gone.Num() - Ch));
 		if (Bits.Num()) Out.Add(FString::Printf(TEXT("%s: %s"), *KindLabel(K), *FString::Join(Bits, TEXT(", "))));
+	}
+	// traced and generated shapes looked over and kept
+	{
+		auto Kept = [](const FOTGCourseSource& C) { int32 N = 0; for (const FOTGSourceShape& S : C.Shapes) if (S.bOk && (S.Source() == TEXT("photo") || S.Source() == TEXT("gen"))) N++; return N; };
+		const int32 D = Kept(B) - Kept(A);
+		if (D > 0) Out.Add(FString::Printf(TEXT("Traced shapes kept: %d"), D));
 	}
 	// the trees
 	{

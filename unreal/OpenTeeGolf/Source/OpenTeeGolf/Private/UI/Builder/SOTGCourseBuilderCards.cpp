@@ -107,6 +107,9 @@ TSharedRef<SWidget> SOTGCourseBuilder::JobCard()
 		auto Add = [&](const TCHAR* L, TFunction<void()> F, bool bMain = false) { B->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(L, MoveTemp(F), 11, bMain)]; };
 		if (bDone && J.bNeedsReview && !CourseId.IsEmpty()) Add(TEXT("Look over its holes"), [this, CourseId]() { if (OnEdit) OnEdit(CourseId); }, true);
 		else if (bDone && !CourseId.IsEmpty()) Add(TEXT("Play it"), [this, CourseId]() { if (OnReady) OnReady(CourseId); }, true);
+		// (shapes the map left out, traced from the aerial photo: to look over in the course editor)
+		if (bDone && !J.bNeedsReview && J.ToReview > 0 && !CourseId.IsEmpty())
+			Add(*FString::Printf(TEXT("Review %d traced shape%s"), J.ToReview, J.ToReview == 1 ? TEXT("") : TEXT("s")), [this, CourseId]() { if (OnEdit) OnEdit(CourseId); });
 		if (bFailed) Add(TEXT("Try again"), [this, QId]() { if (UOTGHelperSubsystem* H2 = Helper()) H2->Retry(QId); Rebuild(); }, true);
 		if (J.IsWaiting() || bFailed) Add(TEXT("Remove"), [this, QId]() { if (UOTGHelperSubsystem* H2 = Helper()) H2->Remove(QId); Rebuild(); });
 		if (bRun) Add(J.Kind == TEXT("export") ? TEXT("Stop") : TEXT("Stop after this step"), [this, QId]() { if (UOTGHelperSubsystem* H2 = Helper()) H2->Remove(QId); Rebuild(); });
@@ -149,6 +152,8 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		if (B && B->bInGame) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
 			.Text(FText::FromString(TEXT("To change it, pick it on the Play page and choose Edit this course.")))];
 		if (Queued) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Text(TEXT("In the queue: ") + Queued->Message, 12, Soft)];
+		// (its aerial photos from each source: the one in use, and another to pick - SOTGCourseBuilderPhotos.cpp)
+		V->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[PhotoPicker(Id, B && B->bInGame)];
 		return Box(V, FMargin(12, 10), Solid);
 	}
 	// what's mapped there: looked at when asked (OpenStreetMap, through the helper: from a few seconds
@@ -192,6 +197,23 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Ink).WrapTextAt(400).Text(FText::FromString(FString::Printf(
 			TEXT("Mapped: %d holes, %d greens, %d fairways, %d tees, %d bunkers, %d water, %d trees%s"), N(TEXT("holes")), N(TEXT("greens")), N(TEXT("fairways")), N(TEXT("tees")), N(TEXT("bunkers")), N(TEXT("water")), N(TEXT("trees")),
 			Checked->GetBoolField(TEXT("hasBoundary")) ? TEXT(", the boundary") : TEXT(""))))];
+		// (what the map leaves out on each hole's line - its green, fairway, tee, bunkers - and the build
+		// will trace from the aerial photo: lib/phototrace.js)
+		const TSharedPtr<FJsonObject>* Tr = nullptr;
+		if (Checked->TryGetObjectField(TEXT("trace"), Tr))
+		{
+			TArray<FString> Bits;
+			struct FWhat { const TCHAR* Key; const TCHAR* One; const TCHAR* Many; };
+			for (const FWhat& K : { FWhat{ TEXT("greens"), TEXT("1 green"), TEXT("greens") }, FWhat{ TEXT("fairways"), TEXT("1 fairway"), TEXT("fairways") },
+				FWhat{ TEXT("tees"), TEXT("1 tee"), TEXT("tees") }, FWhat{ TEXT("bunkers"), TEXT("1 hole's bunkers"), TEXT("holes' bunkers") } })
+			{
+				const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+				if ((*Tr)->TryGetArrayField(K.Key, L) && L->Num()) Bits.Add(L->Num() == 1 ? FString(K.One) : FString::Printf(TEXT("%d %s"), L->Num(), K.Many));
+			}
+			if (Bits.Num())
+				V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold).WrapTextAt(400)
+					.Text(FText::FromString(TEXT("To trace from the aerial photo: ") + FString::Join(Bits, TEXT(", "))))];
+		}
 		const FString Q = Checked->GetStringField(TEXT("quality"));
 		for (const TSharedPtr<FJsonValue>& Note : Checked->GetArrayField(TEXT("notes")))
 			V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Q == TEXT("good") ? Green : Q == TEXT("partial") ? Gold : Warn).WrapTextAt(400).Text(FText::FromString(Note->AsString()))];

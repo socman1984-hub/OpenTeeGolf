@@ -54,22 +54,26 @@ namespace otg
 		// A cut's colour (linear): the one hue - red and blue as shares of the green, OTG.Palette.Red
 		// and .Blue - at the cut's own lightness (its green, OTG.Palette.<cut>); the photo's, for a cut
 		// with the aerial photo's colours (FromPhoto)
-		inline FLinearColor Of(const FString& S)
+		inline FLinearColor Of(const FString& S, bool bPhoto = true)
 		{
-			if (const FLinearColor* P = FromPhoto().Find(S)) return *P;
-			// (the deep rough: the rough's green with some straw in it - OTG.Palette.NativeStraw of the
-			// way to its own straw colour. Full straw, it stood out from the rough as a yellow patch)
+			// (the deep rough: the rough's green - or the photo's own deep rough - with straw in it,
+			// OTG.Palette.NativeStraw of the way to a gold of its lightness (OTG.Palette.Native against the
+			// rough's): fescue as golf sims that read as real have it, red 1.25 and blue 0.3 of its green,
+			// hue about 50 degrees. Full straw, it stood out from the rough as a yellow patch)
 			if (S == TEXT("native"))
 			{
-				const float N = Cv(TEXT("OTG.Palette.Native"), 0.9f);
-				const FLinearColor Straw = Made(S) * FLinearColor(N, N * 1.03f, N * 1.1f);
-				return FMath::Lerp(Of(TEXT("rough")), Straw, Cv(TEXT("OTG.Palette.NativeStraw"), 0.25f));
+				const FLinearColor* PN = bPhoto ? FromPhoto().Find(S) : nullptr;
+				const FLinearColor Base = PN ? *PN : Of(TEXT("rough"), bPhoto);
+				const float Gs = Base.G * Cv(TEXT("OTG.Palette.Native"), 1.1f);
+				const FLinearColor Straw(Gs * 1.25f, Gs, Gs * 0.3f);
+				return FMath::Lerp(Base, Straw, Cv(TEXT("OTG.Palette.NativeStraw"), 0.5f));
 			}
-			const float G = S == TEXT("green") ? Cv(TEXT("OTG.Palette.Green"), 0.08f)
-				: S == TEXT("fringe") ? Cv(TEXT("OTG.Palette.Fringe"), 0.068f)
-				: S == TEXT("rough") ? Cv(TEXT("OTG.Palette.Rough"), 0.068f)
-				: Cv(TEXT("OTG.Palette.Fairway"), 0.07f);
-			return FLinearColor(G * Cv(TEXT("OTG.Palette.Red"), 0.55f), G, G * Cv(TEXT("OTG.Palette.Blue"), 0.35f));
+			if (const FLinearColor* P = bPhoto ? FromPhoto().Find(S) : nullptr) return *P;
+			const float G = S == TEXT("green") ? Cv(TEXT("OTG.Palette.Green"), 0.05f)
+				: S == TEXT("fringe") ? Cv(TEXT("OTG.Palette.Fringe"), 0.043f)
+				: S == TEXT("rough") ? Cv(TEXT("OTG.Palette.Rough"), 0.043f)
+				: Cv(TEXT("OTG.Palette.Fairway"), 0.045f);
+			return FLinearColor(G * Cv(TEXT("OTG.Palette.Red"), 0.8f), G, G * Cv(TEXT("OTG.Palette.Blue"), 0.28f));
 		}
 
 		// What to multiply a surface's made colour by to draw it in the palette's

@@ -49,21 +49,21 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 #include "UI/OTGUnits.h"
 
 // The course's look: a clear summer day, rich warm greens and a deep blue sky (tunable live)
-static TAutoConsoleVariable<float> CVarLookExposure(TEXT("OTG.Look.Exposure"), -0.8f, TEXT("Exposure bias (stops; - darker)"));
-static TAutoConsoleVariable<float> CVarLookSaturation(TEXT("OTG.Look.Saturation"), 1.1f, TEXT("Colour saturation (1: as is)"));
+static TAutoConsoleVariable<float> CVarLookExposure(TEXT("OTG.Look.Exposure"), -0.1f, TEXT("Exposure bias (stops; - darker)"));
+static TAutoConsoleVariable<float> CVarLookSaturation(TEXT("OTG.Look.Saturation"), 1.15f, TEXT("Colour saturation (1: as is)"));
 static TAutoConsoleVariable<float> CVarLookContrast(TEXT("OTG.Look.Contrast"), 1.1f, TEXT("Contrast (1: as is)"));
 static TAutoConsoleVariable<float> CVarLookTemp(TEXT("OTG.Look.Temp"), 6900.f, TEXT("White balance (K; 6500 neutral, higher warmer)"));
 static TAutoConsoleVariable<float> CVarLookSun(TEXT("OTG.Look.Sun"), 1.35f, TEXT("Sunlight strength (x the level's)"));
 static TAutoConsoleVariable<float> CVarLookSunWarm(TEXT("OTG.Look.SunWarm"), 0.35f, TEXT("Sunlight warmth (0 white .. 1 golden)"));
-static TAutoConsoleVariable<float> CVarLookSunPitch(TEXT("OTG.Look.SunPitch"), -42.f, TEXT("Sun height (degrees below the horizon's pitch; 999: the level's)"));
+static TAutoConsoleVariable<float> CVarLookSunPitch(TEXT("OTG.Look.SunPitch"), -36.f, TEXT("Sun height (degrees below the horizon's pitch; 999: the level's)"));
 static TAutoConsoleVariable<float> CVarLookSunSide(TEXT("OTG.Look.SunSide"), 40.f, TEXT("The sun from behind the tee, this many degrees to the left (999: the level's own direction)"));
-static TAutoConsoleVariable<float> CVarLookHaze(TEXT("OTG.Look.Haze"), 0.35f, TEXT("Haze in the air (x the level's; lower: a deeper blue sky)"));
-static TAutoConsoleVariable<float> CVarLookFog(TEXT("OTG.Look.Fog"), 0.5f, TEXT("Height fog (x the level's)"));
+static TAutoConsoleVariable<float> CVarLookHaze(TEXT("OTG.Look.Haze"), 0.8f, TEXT("Haze in the air (x the level's; lower: a deeper blue sky)"));
+static TAutoConsoleVariable<float> CVarLookFog(TEXT("OTG.Look.Fog"), 1.0f, TEXT("Height fog (x the level's)"));
 static TAutoConsoleVariable<float> CVarLookSunSoft(TEXT("OTG.Look.SunSoft"), 1.2f, TEXT("The sun's size in the sky (degrees: softer shadow edges; the real sun is 0.53)"));
 static TAutoConsoleVariable<float> CVarLookSlopeBias(TEXT("OTG.Look.SlopeBias"), 2.0f, TEXT("Shadow slope bias (smooths the hills' own shadow edges in a low sun)"));
-static TAutoConsoleVariable<float> CVarLookTreeLift(TEXT("OTG.Look.TreeLift"), 0.25f, TEXT("Sky light let into shade (Lumen skylight leaking: lighter tree crowns; 0 none)"));
-static TAutoConsoleVariable<float> CVarLookShadows(TEXT("OTG.Look.Shadows"), 1.18f, TEXT("The darkest tones lifted (gain; 1: as is)"));
-static TAutoConsoleVariable<float> CVarLookSky(TEXT("OTG.Look.Sky"), 1.3f, TEXT("Sky light (x the level's)"));
+static TAutoConsoleVariable<float> CVarLookTreeLift(TEXT("OTG.Look.TreeLift"), 0.1f, TEXT("Sky light let into shade (Lumen skylight leaking: lighter tree crowns; 0 none)"));
+static TAutoConsoleVariable<float> CVarLookShadows(TEXT("OTG.Look.Shadows"), 1.0f, TEXT("The darkest tones lifted (gain; 1: as is)"));
+static TAutoConsoleVariable<float> CVarLookSky(TEXT("OTG.Look.Sky"), 0.75f, TEXT("Sky light (x the level's)"));
 static TAutoConsoleVariable<float> CVarLookVignette(TEXT("OTG.Look.Vignette"), 0.3f, TEXT("Vignette"));
 // the weather's sky, at full cloud (a clear sky: the level's own)
 static TAutoConsoleVariable<float> CVarWxCover(TEXT("OTG.Weather.Cover"), 0.7f, TEXT("Cloud coverage added at full cloud (the cloud material's offset)"));

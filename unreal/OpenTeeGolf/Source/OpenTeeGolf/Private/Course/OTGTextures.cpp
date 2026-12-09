@@ -113,6 +113,61 @@ namespace
 	}
 }
 
+// The photo's greens - its grass and trees - turned to the olive of grass as a camera sees it
+// (golf sims that read as real, measured 2026-12-08: mown turf on screen at hue 62-68 degrees, red
+// about 0.9 of the green and blue under a fifth of it, linear; Sentinel-2's greens are blue-green,
+// red under a quarter of the green). The greens' average red and blue, as shares of their green,
+// taken OTG.Photo.Warm of the way (on a log scale) to OTG.Photo.WarmRed / WarmBlue - each pixel by
+// as much as it is green, so roads, sand, water and roofs keep their colour. Each pixel's own red and
+// blue against that average are kept only in part (OTG.Photo.WarmKeep): turned by one gain, the
+// photo's drier patches went brown. The minimap, the editor's and menus' photos and the turf with
+// 'Aerial photo colors' all take it from here.
+static TAutoConsoleVariable<float> CVarPhotoWarm(TEXT("OTG.Photo.Warm"), 1.f, TEXT("The aerial photo's greens turned to grass's olive: 0 as they are, 1 all the way to OTG.Photo.WarmRed / WarmBlue (read as a course loads)"));
+static TAutoConsoleVariable<float> CVarPhotoWarmRed(TEXT("OTG.Photo.WarmRed"), 1.0f, TEXT("The aerial photo's greens: their red as a share of their green (linear) once turned (OTG.Photo.Warm; lit turf shows less red than its map)"));
+static TAutoConsoleVariable<float> CVarPhotoWarmBlue(TEXT("OTG.Photo.WarmBlue"), 0.06f, TEXT("The aerial photo's greens: their blue as a share of their green (linear) once turned (OTG.Photo.Warm; the sky's light adds blue)"));
+static TAutoConsoleVariable<float> CVarPhotoWarmKeep(TEXT("OTG.Photo.WarmKeep"), 0.5f, TEXT("The aerial photo's greens: how much of each pixel's own red and blue, against the greens' average, is kept once turned (1: all, 0: none - one hue)"));
+
+static void WarmGreens(TArray<uint8>& Px, int32 W, int32 H, const FString& PhotoFile)
+{
+	const float Warm = FMath::Clamp(CVarPhotoWarm.GetValueOnAnyThread(), 0.f, 1.f);
+	if (Warm <= 0 || W < 2 || H < 2) return;
+	float ToLin[256];
+	for (int32 i = 0; i < 256; i++) ToLin[i] = FLinearColor::FromSRGBColor(FColor(uint8(i), uint8(i), uint8(i))).R;
+	// (how green a pixel is: its green over the larger of red and blue, past them by a third of the
+	// green counted in full)
+	auto Greenness = [](float R, float G, float B) { return G > 1e-4f ? FMath::Clamp((G - FMath::Max(R, B)) / G * 3.f, 0.f, 1.f) : 0.f; };
+	double SR = 0, SG = 0, SB = 0;
+	for (int64 q = 0; q < int64(W) * H; q += 7)
+	{
+		const uint8* P = &Px[q * 4];
+		const float R = ToLin[P[2]], G = ToLin[P[1]], B = ToLin[P[0]];
+		const float Wg = Greenness(R, G, B);
+		SR += R * Wg; SG += G * Wg; SB += B * Wg;
+	}
+	if (SG < 1e-3) return;
+	const float Red = float(SR / SG), Blue = float(SB / SG);
+	// (the greens' red and blue shares once turned, and how much of each pixel's own is kept)
+	const float TR = Red * FMath::Pow(FMath::Max(CVarPhotoWarmRed.GetValueOnAnyThread(), 0.01f) / FMath::Max(Red, 0.01f), Warm);
+	const float TB = Blue * FMath::Pow(FMath::Max(CVarPhotoWarmBlue.GetValueOnAnyThread(), 0.01f) / FMath::Max(Blue, 0.01f), Warm);
+	const float Keep = FMath::Lerp(1.f, FMath::Clamp(CVarPhotoWarmKeep.GetValueOnAnyThread(), 0.f, 1.f), Warm);
+	const float AR = FMath::Max(Red, 0.01f), AB = FMath::Max(Blue, 0.01f);
+	ParallelFor(H, [&](int32 j)
+	{
+		for (int32 i = 0; i < W; i++)
+		{
+			uint8* P = &Px[(int64(j) * W + i) * 4];
+			const float R = ToLin[P[2]], G = ToLin[P[1]], B = ToLin[P[0]];
+			const float Wg = Greenness(R, G, B);
+			if (Wg <= 0) continue;
+			const float Rs = R / G, Bs = B / G;
+			const float Rt = TR * FMath::Pow(FMath::Max(Rs, 0.001f) / AR, Keep), Bt = TB * FMath::Pow(FMath::Max(Bs, 0.001f) / AB, Keep);
+			P[2] = FLinearColor(G * FMath::Lerp(Rs, Rt, Wg), 0, 0).ToFColorSRGB().R;
+			P[0] = FLinearColor(G * FMath::Lerp(Bs, Bt, Wg), 0, 0).ToFColorSRGB().R;
+		}
+	});
+	UE_LOG(LogOTGTextures, Display, TEXT("%s: greens turned to grass's olive - red %.2f -> %.2f, blue %.2f -> %.2f of their green, %.2f of each pixel's own kept (warm %.2f)"), *FPaths::GetCleanFilename(PhotoFile), Red, TR, Blue, TB, Keep, Warm);
+}
+
 UTexture2D* otg::LoadTexture(const FString& File, ETexKind Kind, int32 MaxSize, UObject* Outer)
 {
 	return LoadTexture(File, Kind, MaxSize, Outer, nullptr);
@@ -132,7 +187,11 @@ UTexture2D* otg::LoadTexture(const FString& File, ETexKind Kind, int32 MaxSize, 
 		Top = Halve(Top, W, H, Ch, NW, NH);
 		W = NW; H = NH;
 	}
-	if (Kind == ETexKind::Photo && FPaths::GetCleanFilename(File) == TEXT("photo.jpg")) ColourPhoto(Top, W, H, File);
+	if (Kind == ETexKind::Photo && FPaths::GetCleanFilename(File) == TEXT("photo.jpg"))
+	{
+		ColourPhoto(Top, W, H, File);
+		if (!FParse::Param(FCommandLine::Get(), TEXT("rawphoto"))) WarmGreens(Top, W, H, File);
+	}
 	if (OutPixels) { OutPixels->W = W; OutPixels->H = H; OutPixels->Channels = Ch; OutPixels->Pixels = Top; }
 	FPicture Pic;
 	Pic.W = W; Pic.H = H; Pic.Channels = Ch; Pic.Pixels = MoveTemp(Top);

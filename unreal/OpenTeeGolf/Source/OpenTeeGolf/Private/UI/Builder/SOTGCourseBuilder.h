@@ -24,6 +24,8 @@ class STextBlock;
 class SEditableTextBox;
 class UOTGHelperSubsystem;
 class FJsonObject;
+class UTexture2D;
+struct FSlateBrush;
 
 class SOTGCourseBuilder : public SCompoundWidget
 {
@@ -81,6 +83,24 @@ private:
 	FString ReadyId;
 	FDelegateHandle JobHandle;
 	FString JobShown;
+	// a built course's aerial photos: every source's, scored, the one in use marked; a click on
+	// another puts it in use and gets the course ready for the game again (SOTGCourseBuilderPhotos.cpp)
+	struct FPhotoChoice
+	{
+		FString Provider, Name, Error, ThumbFile;
+		float Aspect = 1;
+		bool bScored = false, bInUse = false, bBest = false, bDownloaded = false, bNone = false;
+		double Clarity = 0, Sharp = 0, Colour = 0, Total = 0;
+		TStrongObjectPtr<UTexture2D> Tex;
+		TSharedPtr<FSlateBrush> Brush;
+	};
+	TArray<FPhotoChoice> Photos;
+	FString PhotosFor, PhotoPick, PhotoAttribution, PhotoBusy, PhotoStatus;
+	bool bPhotosLoading = false, bPhotosFailed = false;
+	void LoadPhotos(const FString& CourseId);
+	void ReadPhotos(const TSharedPtr<FJsonObject>& O);
+	void ChoosePhoto(const FString& Provider);
+	TSharedRef<SWidget> PhotoPicker(const FString& CourseId, bool bInGame);
 	// (-buildertest=<words>: search, pick the first, a screenshot; -buildertestbuild: build it too,
 	// and quit when it's in the game - testing without the mouse)
 	FString TestQuery;

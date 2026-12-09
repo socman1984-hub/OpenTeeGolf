@@ -34,6 +34,8 @@ namespace otg
 	};
 
 	// Before: the course as the export folder has it (as the editor opened it, or last updated it);
-	// After: as it is now. Heavy (a few seconds): call it off the game thread.
-	FQuickResult QuickUpdate(const FString& ExportDir, const FOTGCourseSource& Before, const FOTGCourseSource& After);
+	// After: as it is now. Heavy (a few seconds): call it off the game thread. Progress, if given, is
+	// called (on that thread) as each step starts: how far along, 0-1, and what it's doing.
+	using FQuickProgress = TFunction<void(float Frac, const FString& Step)>;
+	FQuickResult QuickUpdate(const FString& ExportDir, const FOTGCourseSource& Before, const FOTGCourseSource& After, FQuickProgress Progress = nullptr);
 }

@@ -556,7 +556,7 @@ export class CourseScene {
     // lat/lon -> course (inverse of the affine geo transform)
     const [a0, a1, a2] = manifest.geo.lat, [b0, b1, b2] = manifest.geo.lon, det = a1 * b2 - a2 * b1;
     const toCourse = (lat, lon) => { const dl = lat - a0, dn = lon - b0; return [(b2 * dl - a2 * dn) / det, (a1 * dn - b1 * dl) / det]; };
-    return { chunks, surround, toCourse, attribution: manifest.attribution, url, created: manifest.created, load };
+    return { chunks, surround, toCourse, attribution: manifest.attribution, provider: manifest.provider, source: manifest.source || null, pick: manifest.pick || 'auto', url, created: manifest.created, load };
   }
 
   // Draw an image (lat/lon extent) into a canvas whose pixels map course space: px = (x - x0)/res, py = (z1 - z)/res

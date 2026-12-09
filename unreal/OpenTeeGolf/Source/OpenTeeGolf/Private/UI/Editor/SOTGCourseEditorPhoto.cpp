@@ -681,7 +681,419 @@ void SOTGCourseEditor::FindCarParks()
 	});
 }
 
+// ------------------------------------------------------------------ find a shape from a click
+
+// The colours (and how even they are) where the player clicked, learned from a disc round the click;
+// the ground round it scored by how far it is from those (each measure against how much it varies in
+// the disc); the area grown from the click over what's close enough, at many strictnesses - each a
+// candidate while it stays in the window and under the kind's biggest. The one drawn: the candidate
+// whose edge sits most on edges in the photo (a mowing line, the rough, trees, a path) of those no
+// wider than the kind can be; Smaller and Bigger step through the others (where fairway and rough
+// look alike, the player decides). Each smoothed, its holes filled, and outlined. Other shapes are
+// walls: greens, tees, bunkers and water always, fairways for a fairway.
+struct SOTGCourseEditor::FFindCtx
+{
+	FString Kind;
+	int32 N = 0, C0 = 0, R0 = 0, SR = 1;
+	double Cell = 1, Tol = 1, Smooth = 1, MinA = 0;
+	FVector2D Min = FVector2D::ZeroVector;
+	TArray<float> Dist;                 // (how unlike the click each cell is)
+	TArray<uint8> Wall;
+	TArray<int32> Seeds;
+	TArray<double> Taus, Areas;         // (the candidates, smallest first)
+	int32 Pick = INDEX_NONE;
+	TArray<FVector2D> Pts;              // (the shape drawn: changed since, Smaller and Bigger leave it)
+};
+
+namespace
+{
+	using FFind = SOTGCourseEditor::FFindCtx;
+	const FIntPoint Four[] = { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) };
+
+	// The cells grown from the click over what's within Tau; its cell count (bEdge: it reached the window's side)
+	int32 GrowFind(const FFind& C, double Tau, TArray<uint8>& M, bool& bEdge)
+	{
+		const int32 N = C.N;
+		M.Init(0, N * N);
+		bEdge = false;
+		TArray<int32> Q;
+		for (int32 k : C.Seeds) if (C.Dist[k] <= Tau && !M[k]) { M[k] = 1; Q.Add(k); }
+		for (int32 n = 0; n < Q.Num(); n++)
+		{
+			const int32 i = Q[n] % N, j = Q[n] / N;
+			if (i == 0 || j == 0 || i == N - 1 || j == N - 1) bEdge = true;
+			for (const FIntPoint& D : Four)
+			{
+				const int32 X = i + D.X, Y = j + D.Y;
+				if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+				const int32 k = Y * N + X;
+				if (!M[k] && C.Dist[k] <= Tau) { M[k] = 1; Q.Add(k); }
+			}
+		}
+		return Q.Num();
+	}
+
+	// What's outside M (reached from the window's sides): the rest of it is M with its holes filled
+	void OutsideOf(int32 N, const TArray<uint8>& M, TArray<uint8>& Out)
+	{
+		Out.Init(0, N * N);
+		TArray<int32> Q;
+		for (int32 k = 0; k < N; k++) for (const int32 c : { k, (N - 1) * N + k, k * N, k * N + N - 1 }) if (!M[c] && !Out[c]) { Out[c] = 1; Q.Add(c); }
+		for (int32 n = 0; n < Q.Num(); n++)
+		{
+			const int32 i = Q[n] % N, j = Q[n] / N;
+			for (const FIntPoint& D : Four)
+			{
+				const int32 X = i + D.X, Y = j + D.Y;
+				if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+				const int32 k = Y * N + X;
+				if (!M[k] && !Out[k]) { Out[k] = 1; Q.Add(k); }
+			}
+		}
+	}
+
+	// The widest M is across (m): twice the furthest any cell is from its outside edge (chamfer
+	// distances), over it with its holes filled - trees or a green inside don't make it narrower
+	double WidestOf(int32 N, double Cell, const TArray<uint8>& M)
+	{
+		TArray<uint8> Out;
+		OutsideOf(N, M, Out);
+		TArray<float> F;
+		F.SetNumUninitialized(N * N);
+		for (int32 k = 0; k < N * N; k++) F[k] = Out[k] ? 0.f : 1e9f;
+		const float D1 = 1.f, D2 = 1.41421f;
+		for (int32 j = 0; j < N; j++) for (int32 i = 0; i < N; i++)
+		{
+			float& V = F[j * N + i];
+			if (V == 0) continue;
+			if (i == 0 || j == 0) { V = 1; continue; }
+			V = FMath::Min(V, FMath::Min(F[j * N + i - 1] + D1, F[(j - 1) * N + i] + D1));
+			V = FMath::Min(V, FMath::Min(F[(j - 1) * N + i - 1] + D2, i + 1 < N ? F[(j - 1) * N + i + 1] + D2 : 1e9f));
+		}
+		float Mx = 0;
+		for (int32 j = N - 1; j >= 0; j--) for (int32 i = N - 1; i >= 0; i--)
+		{
+			float& V = F[j * N + i];
+			if (V == 0) continue;
+			if (i == N - 1 || j == N - 1) V = 1;
+			else
+			{
+				V = FMath::Min(V, FMath::Min(F[j * N + i + 1] + D1, F[(j + 1) * N + i] + D1));
+				V = FMath::Min(V, FMath::Min(F[(j + 1) * N + i + 1] + D2, i > 0 ? F[(j + 1) * N + i - 1] + D2 : 1e9f));
+			}
+			Mx = FMath::Max(Mx, V);
+		}
+		return 2.0 * Mx * Cell;
+	}
+
+	// A candidate's outline: smoothed (gaps and notches closed fully; spurs opened off by half as much,
+	// so a narrow neck of fairway between trees and a path stays), its holes filled, the piece with the
+	// click in it (or nearest it); empty, with why, if there's only a scrap
+	TArray<FVector2D> OutlineFind(const FFind& C, const TArray<uint8>& In, FString& Why)
+	{
+		const int32 N = C.N;
+		auto Morph = [&](const TArray<uint8>& A, int32 R, bool bGrow) {
+			TArray<uint8> B;
+			B.SetNumZeroed(N * N);
+			ParallelFor(N, [&](int32 j) {
+				for (int32 i = 0; i < N; i++)
+				{
+					bool V = !bGrow;
+					for (int32 dj = -R; dj <= R && V != bGrow; dj++) for (int32 di = -R; di <= R; di++)
+					{
+						if (di * di + dj * dj > R * R) continue;
+						const int32 X = i + di, Y = j + dj;
+						const bool Cv = X >= 0 && Y >= 0 && X < N && Y < N && A[Y * N + X];
+						if (Cv == bGrow) { V = bGrow; break; }
+					}
+					B[j * N + i] = V && !C.Wall[j * N + i] ? 1 : 0;
+				}
+			});
+			return B;
+		};
+		const int32 SmR = FMath::Max(1, FMath::RoundToInt32(C.Smooth / C.Cell)), OpR = FMath::Max(1, SmR / 2);
+		TArray<uint8> M = Morph(Morph(In, SmR, true), SmR, false);
+		M = Morph(Morph(M, OpR, false), OpR, true);
+		TArray<uint8> Out;
+		OutsideOf(N, M, Out);
+		for (int32 k = 0; k < N * N; k++) M[k] = Out[k] ? 0 : 1;
+		int32 Start = INDEX_NONE;
+		for (int32 r = 0; r <= C.SR * 3 && Start == INDEX_NONE; r++)
+			for (int32 dj = -r; dj <= r && Start == INDEX_NONE; dj++) for (int32 di = -r; di <= r; di++)
+			{
+				const int32 X = C.C0 + di, Y = C.R0 + dj;
+				if (X >= 0 && Y >= 0 && X < N && Y < N && M[Y * N + X]) { Start = Y * N + X; break; }
+			}
+		if (Start == INDEX_NONE) { Why = FString::Printf(TEXT("Couldn't make out a %s there: click nearer its middle - or draw it"), *KindLabel(C.Kind).ToLower()); return {}; }
+		TArray<uint8> Occ;
+		Occ.SetNumZeroed(N * N);
+		Occ[Start] = 1;
+		TArray<int32> Q = { Start };
+		for (int32 n = 0; n < Q.Num(); n++)
+		{
+			const int32 i = Q[n] % N, j = Q[n] / N;
+			for (const FIntPoint& D : Four)
+			{
+				const int32 X = i + D.X, Y = j + D.Y;
+				if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+				const int32 k = Y * N + X;
+				if (M[k] && !Occ[k]) { Occ[k] = 1; Q.Add(k); }
+			}
+		}
+		if (Q.Num() * C.Cell * C.Cell < C.MinA) { Why = FString::Printf(TEXT("Only a scrap of %s there: click nearer its middle - or draw it"), *KindLabel(C.Kind).ToLower()); return {}; }
+		return OTGEditorOutlineOf(Occ, N, N, [&](const FIntPoint& G) { return FVector2D(C.Min.X + G.X * C.Cell, C.Min.Y + G.Y * C.Cell); }, C.Tol);
+	}
+}
+
+void SOTGCourseEditor::FindInPhoto(const FVector2D& Click)
+{
+	if (bPhotoBusy) return;
+	const FString Kind = ModeKind;
+	const TSharedPtr<const FPhotoPixels> P = PhotoPixels();
+	if (!P.IsValid()) { Status = TEXT("Finding shapes needs the course's aerial photo: put the course in the game first"); Changed(); return; }
+	// (how far to look, how fine, the disc learned from, the sizes it can be, how closely it's outlined,
+	// how much it's smoothed, the widest across it's drawn at first - m)
+	struct FSize { double R, Cell, SeedR, MinA, MaxA, Tol, Smooth, MaxW; };
+	const FSize Z = Kind == TEXT("fairway") ? FSize{ 280, 1.0, 5, 250, 45000, 1.5, 4, 70 }
+		: Kind == TEXT("water") ? FSize{ 260, 1.0, 3, 40, 90000, 1.2, 3, 1e9 }
+		: Kind == TEXT("green") ? FSize{ 50, 0.5, 2.5, 60, 3000, 0.45, 2, 55 }
+		: Kind == TEXT("tee") ? FSize{ 35, 0.5, 1.5, 20, 1200, 0.35, 1, 35 }
+		: FSize{ 35, 0.5, 1.0, 6, 1200, 0.35, 1, 45 };   // bunker
+	TArray<TArray<FVector2D>> Walls;
+	for (const FOTGSourceShape& S : Src.Shapes)
+	{
+		if (S.bInner || S.Pts.Num() < 3) continue;
+		const bool bWall = S.Kind == TEXT("green") || S.Kind == TEXT("tee") || S.Kind == TEXT("bunker") || S.Kind == TEXT("water") || (S.Kind == TEXT("fairway") && Kind == TEXT("fairway"));
+		if (!bWall) continue;
+		if (InP(S.Pts, Click)) { Status = FString::Printf(TEXT("There's a %s there already: click where there's no shape"), *KindLabel(S.Kind).ToLower()); Changed(); return; }
+		FBox2D B(ForceInit); for (const FVector2D& Q : S.Pts) B += Q;
+		if (B.Intersect(FBox2D(Click - FVector2D(Z.R), Click + FVector2D(Z.R)))) Walls.Add(S.Pts);
+	}
+	bPhotoBusy = true;
+	Status = FString::Printf(TEXT("Looking for the %s in the photo…"), *KindLabel(Kind).ToLower());
+	Changed();
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	Async(EAsyncExecution::Thread, [Weak, P, Click, Kind, Z, Walls]() {
+		TSharedRef<FFind> C = MakeShared<FFind>();
+		C->Kind = Kind; C->Cell = Z.Cell; C->Tol = Z.Tol; C->Smooth = Z.Smooth; C->MinA = Z.MinA;
+		const int32 N = C->N = FMath::Max(8, FMath::CeilToInt32(2 * Z.R / Z.Cell));
+		C->Min = Click - FVector2D(Z.R);
+		auto ToM = [&](int32 i, int32 j) { return FVector2D(C->Min.X + (i + 0.5) * Z.Cell, C->Min.Y + (j + 0.5) * Z.Cell); };   // (row 0 south)
+		C->C0 = FMath::Clamp(int32((Click.X - C->Min.X) / Z.Cell), 0, N - 1); C->R0 = FMath::Clamp(int32((Click.Y - C->Min.Y) / Z.Cell), 0, N - 1);
+		// ---- each cell: its colour, and how uneven the ground round it is (rough is patchier than mown turf)
+		TArray<FVector4d> Fe;
+		Fe.SetNumUninitialized(N * N);
+		TArray<double> Lum;
+		Lum.SetNumUninitialized(N * N);
+		C->Wall.SetNumZeroed(N * N);
+		ParallelFor(N, [&](int32 j) {
+			for (int32 i = 0; i < N; i++)
+			{
+				const FVector2D Q = ToM(i, j);
+				const FVector3d Col = At(*P, Q);
+				Fe[j * N + i] = FVector4d(Col.X, Col.Y, Col.Z, 0);
+				Lum[j * N + i] = 0.299 * Col.X + 0.587 * Col.Y + 0.114 * Col.Z;
+				for (const TArray<FVector2D>& Wp : Walls) if (InP(Wp, Q)) { C->Wall[j * N + i] = 1; break; }
+			}
+		});
+		const int32 TR = FMath::Max(1, FMath::RoundToInt32(1.2 / Z.Cell));
+		ParallelFor(N, [&](int32 j) {
+			for (int32 i = 0; i < N; i++)
+			{
+				double S = 0, S2 = 0; int32 K = 0;
+				for (int32 dj = -TR; dj <= TR; dj++) for (int32 di = -TR; di <= TR; di++)
+				{
+					const int32 X = i + di, Y = j + dj;
+					if (X < 0 || Y < 0 || X >= N || Y >= N) continue;
+					const double L = Lum[Y * N + X]; S += L; S2 += L * L; K++;
+				}
+				const double M = S / K;
+				Fe[j * N + i].W = FMath::Sqrt(FMath::Max(0.0, S2 / K - M * M));
+			}
+		});
+		// ---- what it looks like where clicked
+		C->SR = FMath::Max(1, FMath::RoundToInt32(Z.SeedR / Z.Cell));
+		FVector4d Mu(0, 0, 0, 0), Var(0, 0, 0, 0);
+		for (int32 dj = -C->SR; dj <= C->SR; dj++) for (int32 di = -C->SR; di <= C->SR; di++)
+		{
+			const int32 X = C->C0 + di, Y = C->R0 + dj;
+			if (di * di + dj * dj > C->SR * C->SR || X < 0 || Y < 0 || X >= N || Y >= N || C->Wall[Y * N + X]) continue;
+			C->Seeds.Add(Y * N + X); Mu += Fe[Y * N + X];
+		}
+		FString Why;
+		TArray<FVector2D> Found;
+		if (C->Seeds.Num() >= 3)
+		{
+			Mu = Mu * (1.0 / C->Seeds.Num());
+			for (int32 k : C->Seeds) { const FVector4d D = Fe[k] - Mu; Var += FVector4d(D.X * D.X, D.Y * D.Y, D.Z * D.Z, D.W * D.W); }
+			Var = Var * (1.0 / C->Seeds.Num());
+			const FVector4d Floor(0.025, 0.025, 0.025, 0.012);
+			FVector4d Sd;
+			for (int32 k = 0; k < 4; k++) Sd[k] = FMath::Max(FMath::Sqrt(Var[k]), Floor[k]);
+			C->Dist.SetNumUninitialized(N * N);
+			ParallelFor(N * N, [&](int32 k) {
+				double S = 0;
+				for (int32 c = 0; c < 4; c++) { const double D = (Fe[k][c] - Mu[c]) / Sd[c]; S += D * D; }
+				C->Dist[k] = C->Wall[k] ? 1e9f : float(FMath::Sqrt(S / 4));
+			});
+			// ---- how sharp the photo changes at each cell (its colour's slope, over a cell each way)
+			TArray<float> Grad;
+			Grad.SetNumZeroed(N * N);
+			ParallelFor(N, [&](int32 j) {
+				if (j == 0 || j == N - 1) return;
+				for (int32 i = 1; i < N - 1; i++)
+				{
+					double S = 0;
+					for (int32 c = 0; c < 3; c++)
+					{
+						const double Gx = Fe[j * N + i + 1][c] - Fe[j * N + i - 1][c], Gy = Fe[(j + 1) * N + i][c] - Fe[(j - 1) * N + i][c];
+						S += Gx * Gx + Gy * Gy;
+					}
+					Grad[j * N + i] = float(FMath::Sqrt(S));
+				}
+			});
+			// ---- the candidates: grown at each strictness, from the click (a new one only when it's
+			// grown a tenth or more); the one drawn first scored by how sharp the photo is along its edge
+			const double CellA = Z.Cell * Z.Cell;
+			double BestScore = -1;
+			TArray<uint8> M;
+			for (double T = 0.75; T <= 6.01; T += 0.25)
+			{
+				bool bEdge = false;
+				const double A = GrowFind(*C, T, M, bEdge) * CellA;
+				if (bEdge || A > Z.MaxA) break;   // (spilt: looser only spills more)
+				if (A < Z.MinA || (C->Areas.Num() && A < C->Areas.Last() * 1.1)) continue;
+				double Sum = 0; int32 Cnt = 0;
+				for (int32 k = 0; k < N * N; k++)
+				{
+					if (!M[k]) continue;
+					const int32 i = k % N, j = k / N;
+					for (const FIntPoint& D : Four)
+					{
+						const int32 X = i + D.X, Y = j + D.Y;
+						if (X < 0 || Y < 0 || X >= N || Y >= N || M[Y * N + X]) continue;
+						Sum += FMath::Max(Grad[k], Grad[Y * N + X]); Cnt++;
+					}
+				}
+				C->Taus.Add(T); C->Areas.Add(A);
+				const double Score = Cnt ? Sum / Cnt : 0;
+				if (Score > BestScore && WidestOf(N, Z.Cell, M) <= Z.MaxW) { BestScore = Score; C->Pick = C->Taus.Num() - 1; }
+			}
+			if (!C->Taus.Num()) Why = FString::Printf(TEXT("Couldn't make out a %s there: click nearer its middle, where it looks most like itself - or draw it"), *KindLabel(Kind).ToLower());
+			else
+			{
+				if (C->Pick == INDEX_NONE) C->Pick = 0;   // (all wider than it can be: the smallest)
+				bool bEdge = false;
+				GrowFind(*C, C->Taus[C->Pick], M, bEdge);
+				Found = OutlineFind(*C, M, Why);
+			}
+		}
+		else Why = TEXT("Click on the photo where the shape is (not on another shape)");
+		AsyncTask(ENamedThreads::GameThread, [Weak, Found, Why, Kind, C]() {
+			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			Self->bPhotoBusy = false;
+			if (Found.Num() < 3) { Self->Status = Why.IsEmpty() ? FString(TEXT("Couldn't outline it: draw it instead")) : Why; Self->Changed(); return; }
+			Self->Change();
+			FOTGSourceShape S;
+			S.Kind = Kind;
+			S.Pts = Found;
+			S.bEdited = true;
+			S.Src = TEXT("user");   // (found where the player said: theirs, not one to review)
+			Self->Src.Shapes.Add(S);
+			Self->ClearPick();
+			Self->SelShape = Self->Src.Shapes.Num() - 1;
+			C->Pts = Found;
+			Self->FindLast = C;
+			Self->FindShape = Self->SelShape;
+			Self->Status = FString::Printf(TEXT("Found a %s of %s m² in the photo. Too much or too little? Smaller / Bigger on the Shapes panel, or drag its corners, or Undo. Click another to find more, Esc when done."),
+				*KindLabel(Kind).ToLower(), *FText::AsNumber(FMath::RoundToInt(PolyArea(Found))).ToString());
+			UE_LOG(LogTemp, Display, TEXT("Course editor: %s (candidate %d of %d)"), *Self->Status, C->Pick + 1, C->Taus.Num());
+			Self->Changed();
+		});
+	});
+}
+
+bool SOTGCourseEditor::CanFindStep(int32 Dir) const
+{
+	if (!FindLast.IsValid() || !Src.Shapes.IsValidIndex(FindShape) || Src.Shapes[FindShape].Pts != FindLast->Pts) return false;
+	return FindLast->Taus.IsValidIndex(FindLast->Pick + Dir);
+}
+
+// The shape just found redrawn at the next candidate smaller or bigger (one step of Undo)
+void SOTGCourseEditor::FindStep(int32 Dir)
+{
+	if (bPhotoBusy || !CanFindStep(Dir)) return;
+	const TSharedPtr<FFindCtx> C = FindLast;
+	const int32 To = C->Pick + Dir;
+	bPhotoBusy = true;
+	Changed();
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	Async(EAsyncExecution::Thread, [Weak, C, To]() {
+		TArray<uint8> M;
+		bool bEdge = false;
+		GrowFind(*C, C->Taus[To], M, bEdge);
+		FString Why;
+		const TArray<FVector2D> Found = OutlineFind(*C, M, Why);
+		AsyncTask(ENamedThreads::GameThread, [Weak, C, To, Found, Why]() {
+			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			Self->bPhotoBusy = false;
+			if (Found.Num() < 3 || !Self->Src.Shapes.IsValidIndex(Self->FindShape) || Self->FindLast != C) { Self->Status = Why.IsEmpty() ? FString(TEXT("Couldn't outline it at that size")) : Why; Self->Changed(); return; }
+			Self->Change();
+			Self->Src.Shapes[Self->FindShape].Pts = Found;
+			C->Pick = To;
+			C->Pts = Found;
+			Self->ClearPick();
+			Self->SelShape = Self->FindShape;
+			Self->Status = FString::Printf(TEXT("The %s now %s m² (size %d of %d): Smaller / Bigger again, drag its corners, or Undo."),
+				*KindLabel(C->Kind).ToLower(), *FText::AsNumber(FMath::RoundToInt(PolyArea(Found))).ToString(), To + 1, C->Taus.Num());
+			UE_LOG(LogTemp, Display, TEXT("Course editor: %s"), *Self->Status);
+			Self->Changed();
+		});
+	});
+}
+
 // ------------------------------------------------------------------ the test
+
+// -editortestfind=<kind>@X,Z[;X,Z...]: each point clicked with Find in the photo, the map centred on it and
+// photographed after (Saved/Screenshots/editor_find_<n>.png), then the game closed
+void SOTGCourseEditor::FindTestStep()
+{
+	FString Arg;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("editortestfind="), Arg, false) || FindTest > 99 || FPlatformTime::Seconds() < FindTestAt || bPhotoBusy) return;
+	if (FindTest == 99) { FindTest = 100; FPlatformMisc::RequestExit(false, TEXT("editortestfind")); return; }
+	FString Kind, Pts;
+	if (!Arg.Split(TEXT("@"), &Kind, &Pts)) return;
+	TArray<FString> List;
+	Pts.ParseIntoArray(List, TEXT(";"));
+	const int32 K = FindTest / 2;
+	// (-editortestfindstep=D: then Smaller (-1) or Bigger (1) D times on the last one found, photographed)
+	int32 Steps = 0;
+	if (K >= List.Num() && FParse::Value(FCommandLine::Get(), TEXT("editortestfindstep="), Steps) && Steps != 0 && FindTest - 2 * List.Num() < FMath::Abs(Steps))
+	{
+		FindStep(Steps > 0 ? 1 : -1);
+		FindTest++; FindTestAt = FPlatformTime::Seconds() + 2; return;
+	}
+	if (K >= List.Num())
+	{
+		if (Steps != 0) { UE_LOG(LogTemp, Display, TEXT("editortest find step: %s"), *Status); if (GEngine) GEngine->Exec(nullptr, TEXT("OTG.Shot editor_find_step")); }
+		FindTest = 99; FindTestAt = FPlatformTime::Seconds() + 2; return;
+	}
+	FString Xs, Zs;
+	List[K].Split(TEXT(","), &Xs, &Zs);
+	const FVector2D Q(FCString::Atod(*Xs), FCString::Atod(*Zs));
+	if (FindTest % 2 == 0)
+	{
+		SetMode(EMode::Find, Kind);
+		Canvas->Cx = Q.X; Canvas->Cz = Q.Y; Canvas->Scale = Kind == TEXT("fairway") || Kind == TEXT("water") ? 2.6 : 6;
+		FindInPhoto(Q);
+		FindTest++; FindTestAt = FPlatformTime::Seconds() + 2; return;
+	}
+	UE_LOG(LogTemp, Display, TEXT("editortest find %s at %.0f,%.0f: %s"), *Kind, Q.X, Q.Y, *Status);
+	if (GEngine) GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot editor_find_%d"), K));
+	FindTest++; FindTestAt = FPlatformTime::Seconds() + 2;
+}
 
 void SOTGCourseEditor::AlignTestStep()
 {

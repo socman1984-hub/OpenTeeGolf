@@ -5,7 +5,8 @@
 For each surface - the green, the collar, the fairway, the rough and the deep rough - it starts the
 game (the editor's -game, with the editor closed), puts the free view on a patch well inside it
 (OTG.Look.Swatch: straight down from 4.5 m, so the mowing stripes and the sun's angle are the same
-for every cut), calm, at noon, with the eye's adaptation off so one cut isn't
+for every cut), calm, cloudless (calm weather has drifting cumulus whose shadows would fall on one cut and not
+another), at noon, with the eye's adaptation off so one cut isn't
 brightened to match another, and takes a screenshot. The middle of each is averaged and the cuts
 are compared as a well-kept course has them (DZ Grasses' showcase, our palette):
 
@@ -18,6 +19,7 @@ GameUserSettings.ini (the -ResX/-ResY of the runs overwrite it) is put back afte
 """
 
 import argparse
+import colorsys
 import glob
 import json
 import os
@@ -36,6 +38,10 @@ SURFACES = ["green", "fringe", "fairway", "rough", "native"]
 # course reads as exactly one hue on screen)
 HUE_SPREAD = 0.18
 STEP_MAX = 0.25     # (one cut's lightness under the next shorter one's, as a share)
+# (the mown cuts' hue on screen, degrees: golf sims that read as real show every mown cut at 59-68 -
+# measured from seven frames of three courses, 2026-12-08 - where 76-85 read as game grass; a top-down
+# swatch reads a little apart from a view along the ground, so the band is a few degrees wider)
+HUE_RANGE = (55, 75)
 
 
 def linear(c):
@@ -52,7 +58,8 @@ def measure(path):
     lr, lg, lb = linear(r), linear(g), linear(b)
     luma = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
     mx, mn = max(lr, lg, lb), min(lr, lg, lb)
-    return {"srgb": [r, g, b], "luma": luma, "red": lr / max(lg, 1e-6), "blue": lb / max(lg, 1e-6), "sat": (mx - mn) / max(mx, 1e-6)}
+    hue = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)[0] * 360
+    return {"srgb": [r, g, b], "luma": luma, "red": lr / max(lg, 1e-6), "blue": lb / max(lg, 1e-6), "sat": (mx - mn) / max(mx, 1e-6), "hue": hue}
 
 
 def main():
@@ -72,7 +79,7 @@ def main():
         for s in SURFACES:
             if os.path.exists(shot):
                 os.remove(shot)
-            cmds = [c.strip() for c in a.cmd.split(";") if c.strip()] + ["ShowFlag.EyeAdaptation 0", "OTG.Round.Time 12", "OTG.Look.Swatch %s 20 450" % s]
+            cmds = [c.strip() for c in a.cmd.split(";") if c.strip()] + ["ShowFlag.EyeAdaptation 0", "OTG.Round.Time 12", "OTG.Round.Weather cloud 0", "OTG.Look.Swatch %s 20 450" % s]
             args = [EDITOR, os.path.join(PROJECT, "OpenTeeGolf.uproject"), "-game", "-windowed", "-resx=1600", "-resy=900",
                     "-course=" + a.course, "-hole=" + a.hole, "-weather=calm", "-shot=70", "-shotwait=10",
                     "-shotcmd=" + ";".join(c.replace(" ", "+") for c in cmds)]
@@ -97,13 +104,17 @@ def main():
             shutil.copy2(g + ".turfbak", g)
             os.remove(g + ".turfbak")
 
-    print("%-8s %-15s %7s %6s %6s %6s" % ("cut", "screen sRGB", "light", "red/g", "blue/g", "sat"))
+    print("%-8s %-15s %7s %6s %6s %6s %5s" % ("cut", "screen sRGB", "light", "red/g", "blue/g", "sat", "hue"))
     for s in SURFACES:
         if s in results:
             m = results[s]
-            print("%-8s %-15s %7.4f %6.3f %6.3f %6.3f" % (s, ",".join(map(str, m["srgb"])), m["luma"], m["red"], m["blue"], m["sat"]))
+            print("%-8s %-15s %7.4f %6.3f %6.3f %6.3f %5.0f" % (s, ",".join(map(str, m["srgb"])), m["luma"], m["red"], m["blue"], m["sat"], m["hue"]))
     ok = True
     mown = [s for s in ("green", "fringe", "fairway", "rough") if s in results]
+    for s in mown:
+        good = HUE_RANGE[0] <= results[s]["hue"] <= HUE_RANGE[1]
+        ok &= good
+        print("%s %s's hue %.0f (%d-%d)" % ("PASS" if good else "FAIL", s, results[s]["hue"], HUE_RANGE[0], HUE_RANGE[1]))
     if len(mown) >= 2:
         for k in ("red", "blue"):
             vals = [results[s][k] for s in mown]

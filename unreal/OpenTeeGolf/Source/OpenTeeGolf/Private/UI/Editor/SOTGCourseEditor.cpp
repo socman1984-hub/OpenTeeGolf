@@ -35,9 +35,10 @@ using namespace otg::ui;
 
 UOTGHelperSubsystem* SOTGCourseEditor::Helper() const { UGameInstance* G = GI(); return G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr; }
 
-void SOTGCourseEditor::Construct(const FArguments&, const FString& CourseId)
+void SOTGCourseEditor::Construct(const FArguments& Args, const FString& CourseId)
 {
 	Id = CourseId;
+	bReviewFirst = Args._ReviewFirst;
 	ChildSlot
 	[
 		SNew(SOverlay)
@@ -78,9 +79,28 @@ void SOTGCourseEditor::Loaded()
 	Saved = Src;
 	Status = Src.CourseJson.IsValid() && Src.CourseJson->HasField(TEXT("GolfSimBuilder")) && Src.CourseJson->GetObjectField(TEXT("GolfSimBuilder"))->HasTypedField<EJson::Boolean>(TEXT("needsReview"))
 		&& Src.CourseJson->GetObjectField(TEXT("GolfSimBuilder"))->GetBoolField(TEXT("needsReview")) ? FString(TEXT("Some parts were guessed: check the tees, pins and par on each hole.")) : FString();
+	// (shapes the builder traced from the aerial photo or generated, still to look over: said, and the
+	// Shapes tab opened on their list)
+	if (const int32 NR = ReviewCount(false))
+	{
+		Status = FString::Printf(TEXT("%d shape%s the map left out %s traced from the aerial photo or generated: look them over on the Shapes tab (Shapes to review)."), NR, NR == 1 ? TEXT("") : TEXT("s"), NR == 1 ? TEXT("was") : TEXT("were"))
+			+ (Status.IsEmpty() ? FString() : TEXT(" ") + Status);
+		Tab = 1;
+	}
 	MakeShade();
 	LoadExtras();
 	FitHole();
+	// (opened from Start the round: the first of them shown - the least sure, as the list has them)
+	if (bReviewFirst && ReviewCount(false))
+	{
+		int32 First = INDEX_NONE;
+		auto Key = [this](int32 i) { const FOTGSourceShape& S = Src.Shapes[i]; const double C = S.Source() == TEXT("gen") ? -1.0 : S.Conf; return FVector(C < 0.5 ? 0 : 1, S.ForHole, C); };
+		for (int32 i = 0; i < Src.Shapes.Num(); i++)
+			if (Src.Shapes[i].ToReview() && (First == INDEX_NONE || [&]() { const FVector A = Key(i), B = Key(First); return A.X != B.X ? A.X < B.X : A.Y != B.Y ? A.Y < B.Y : A.Z < B.Z; }())) First = i;
+		ShowShape(First);
+		const int32 NR = ReviewCount(false);
+		Status = FString::Printf(TEXT("Before you play: look over the %d shape%s on the Shapes tab - Keep, reshape or Delete each - then save."), NR, NR == 1 ? TEXT("") : TEXT("s"));
+	}
 	Changed();
 }
 
@@ -316,12 +336,20 @@ void SOTGCourseEditor::Quick(bool bThenClose)
 	const FString Dir = FPaths::Combine(C->CoursesFolder(), Id);
 	if (!FPaths::FileExists(FPaths::Combine(Dir, TEXT("play.json")))) { Status = TEXT("Saved. It isn't in the game yet: put it in the game (full) once"); Changed(); Close(); return; }
 	bQuicking = true;
+	QuickFrac = 0.f;
+	QuickStep.Reset();
+	QuickStart = FPlatformTime::Seconds();
 	Status = TEXT("Saved. Updating the game…");
 	Changed();
 	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
 	const FOTGCourseSource Before = Applied, After = Src;
 	Async(EAsyncExecution::Thread, [Weak, Dir, Before, After, bThenClose]() {
-		const otg::FQuickResult R = otg::QuickUpdate(Dir, Before, After);
+		// (each step to the top bar's progress bar, on the game thread)
+		const otg::FQuickResult R = otg::QuickUpdate(Dir, Before, After, [Weak](float F, const FString& What) {
+			AsyncTask(ENamedThreads::GameThread, [Weak, F, What]() {
+				if (TSharedPtr<SOTGCourseEditor> Self = Weak.Pin()) if (Self->bQuicking) { Self->QuickFrac = FMath::Max(Self->QuickFrac, F); Self->QuickStep = What; }
+			});
+		});
 		AsyncTask(ENamedThreads::GameThread, [Weak, R, After, bThenClose]() {
 			// (the game reads the course afresh next time it's played - even if the editor's gone)
 			if (R.bOk) if (UGameInstance* G2 = GI()) if (UOTGCourseSubsystem* C2 = G2->GetSubsystem<UOTGCourseSubsystem>()) C2->LastExport = nullptr;
@@ -355,6 +383,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 				JobShown = Now;
 				if (J.Kind == TEXT("export") && J.CourseId == Id)
 				{
+					ExportFrac = J.IsRunning() ? FMath::Clamp(J.Frac, 0.f, 1.f) : J.IsWaiting() ? 0.f : -1.f;
 					if (J.IsWaiting()) Status = TEXT("Queued to be put in the game: ") + J.Message;
 					else if (J.IsRunning()) Status = FString::Printf(TEXT("Putting it in the game: %d%%  %s"), FMath::RoundToInt(J.Frac * 100), *J.Message);
 					else { bExporting = false; bExported = J.State == TEXT("done"); if (bExported) ReloadPhoto(); Status = bExported ? FString(TEXT("In the game: play it from the menu")) : TEXT("Putting it in the game didn't work: ") + J.Message; }
@@ -365,6 +394,12 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 	if (PanelKey != PanelBuilt) Rebuild();
 	// (the test)
 	FString T;
+	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id && FCString::Strifind(FCommandLine::Get(), TEXT("-editortestfind=")))
+	{
+		if (FindTestAt == 0) FindTestAt = FPlatformTime::Seconds() + 4;
+		FindTestStep();
+		return EActiveTimerReturnType::Continue;
+	}
 	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id
 		&& (FParse::Param(FCommandLine::Get(), TEXT("editortestalign")) || FParse::Param(FCommandLine::Get(), TEXT("editortestrestore")) || FCString::Strifind(FCommandLine::Get(), TEXT("-editortestalign=")) || FCString::Strifind(FCommandLine::Get(), TEXT("-editortestrestore="))))
 	{
@@ -453,6 +488,20 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			Changed();
 			TestAt = FPlatformTime::Seconds() + 2;
 		}
+		// (-editortestphotoonly: Photo only on, as H does)
+		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestphotoonly")) && !bPhotoOnly) { SetPhotoOnly(true); TestAt = FPlatformTime::Seconds() + 1; }
+		// (-editortestreview: the first of the shapes to review shown, as its Show button does)
+		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestreview")) && !bReviewTested)
+		{
+			bReviewTested = true;
+			int32 First = INDEX_NONE;
+			for (int32 i = 0; i < Src.Shapes.Num() && First == INDEX_NONE; i++) if (Src.Shapes[i].ToReview()) First = i;
+			UE_LOG(LogTemp, Display, TEXT("editortest: %d of %d traced or generated shapes to review"), ReviewCount(false), ReviewCount(true));
+			if (First != INDEX_NONE) ShowShape(First);
+			Tab = 1;
+			Changed();
+			TestAt = FPlatformTime::Seconds() + 2;
+		}
 		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestdialog")) && !bDialogTested)
 		{
 			bDialogTested = true;
@@ -487,6 +536,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 				TestStep = 3; TestAt = FPlatformTime::Seconds() + 3;
 				return EActiveTimerReturnType::Continue;
 			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("editortestprogress"))) { Quick(); TestStep = 4; TestAt = FPlatformTime::Seconds() + 0.1; return EActiveTimerReturnType::Continue; }
 			if (!FParse::Param(FCommandLine::Get(), TEXT("editortestfix"))) { TestStep = 9; FPlatformMisc::RequestExit(false, TEXT("editortest")); return EActiveTimerReturnType::Continue; }
 			for (int32 i = 0; i < Src.Holes.Num(); i++)
 				if (Src.Holes[i].Par >= 10)
@@ -498,7 +548,19 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			TestStep = 3; TestAt = FPlatformTime::Seconds() + 2;
 		}
 		else if (TestStep == 3) { Shot(TEXT("editor_fixed")); Save(FParse::Param(FCommandLine::Get(), TEXT("editortestquick")) ? 1 : 0); TestStep = 4; TestAt = FPlatformTime::Seconds() + 5; }
-		else if (TestStep == 4 && (bQuicking || Status.StartsWith(TEXT("Saving")))) TestAt = FPlatformTime::Seconds() + 1;
+		else if (TestStep == 4 && (bQuicking || Status.StartsWith(TEXT("Saving"))))
+		{
+			const bool bProgress = FParse::Param(FCommandLine::Get(), TEXT("editortestprogress"));
+			if (bProgress && bQuicking && QuickFrac >= TestShotFrac && TestShotFrac < 1)
+			{
+				UE_LOG(LogTemp, Display, TEXT("editortest: progress %.0f%% %s at %.1f s"), QuickFrac * 100, *QuickStep, FPlatformTime::Seconds() - QuickStart);
+				Shot(*FString::Printf(TEXT("editor_progress_%d"), FMath::RoundToInt(TestShotFrac * 100)));
+				TestShotFrac = TestShotFrac < 0.5f ? 0.6f : 1.f;
+			}
+			TestAt = FPlatformTime::Seconds() + (bProgress ? 0.05 : 1);
+		}
+		else if (TestStep == 4 && FParse::Param(FCommandLine::Get(), TEXT("editortestprogress"))) { UE_LOG(LogTemp, Display, TEXT("editortest: %s"), *Status); Shot(TEXT("editor_progress_done")); TestStep = 5; TestAt = FPlatformTime::Seconds() + 2; }
+		else if (TestStep == 5) { TestStep = 9; FPlatformMisc::RequestExit(false, TEXT("editortest")); }
 		else if (TestStep == 4) { UE_LOG(LogTemp, Display, TEXT("editortest: %s (dirty %d)"), *Status, bDirty ? 1 : 0); TestStep = 9; FPlatformMisc::RequestExit(false, TEXT("editortest")); }
 	}
 	return EActiveTimerReturnType::Continue;

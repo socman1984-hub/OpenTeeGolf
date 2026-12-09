@@ -544,7 +544,8 @@ void SOTGHud::ShowReplayBar(const FString& Title, const FString& Small, const TA
 	for (const FReplayButton& B : Buttons)
 	{
 		TFunction<void()> Click = B.OnClick;
-		Row->AddSlot().AutoWidth().Padding(4, 0)[Button(B.Label, [Click]() { if (Click) Click(); }, 15, B.bOn)];
+		Row->AddSlot().AutoWidth().Padding(4, 0).VAlign(VAlign_Center)[B.bTick ? otg::ui::Check(B.Label, B.bOn, [Click](bool) { if (Click) Click(); }, 15)
+			: StaticCastSharedRef<SWidget>(Button(B.Label, [Click]() { if (Click) Click(); }, 15, B.bOn))];
 	}
 	ReplaySlot->SetContent(Box(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 2)[Text(Title, 18, Ink, "Bold")]
@@ -565,14 +566,21 @@ bool SOTGHud::IsReplayBarShown() const
 	return ReplaySlot->GetVisibility() == EVisibility::Visible;
 }
 
-void SOTGHud::ShowReplayList(const FString& Title, const FString& Small, const TArray<FReplayRow>& Rows, TFunction<void()> OnClose)
+void SOTGHud::ShowReplayList(const FString& Title, const FString& Small, const TArray<FReplayRow>& Rows, TFunction<void()> OnClose, TSharedPtr<SWidget> Filters)
 {
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
 	for (const FReplayRow& R : Rows)
 	{
 		if (R.bHeading)
 		{
-			List->AddSlot().AutoHeight().Padding(0, List->NumSlots() ? 14 : 0, 0, 6)[Text(R.Title.ToUpper(), 12, Gold, "Bold")];
+			// (a heading's buttons on its right: Watch all in order)
+			TSharedRef<SHorizontalBox> Head = SNew(SHorizontalBox) + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(R.Title.ToUpper(), 12, Gold, "Bold")];
+			for (const FReplayButton& B : R.Buttons)
+			{
+				TFunction<void()> Click = B.OnClick;
+				Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[Button(B.Label, [Click]() { if (Click) Click(); }, 13, B.bOn)];
+			}
+			List->AddSlot().AutoHeight().Padding(0, List->NumSlots() ? 14 : 0, 0, 6)[Head];
 			if (!R.Small.IsEmpty()) List->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(R.Small, 13, Soft)];
 			continue;
 		}
@@ -595,7 +603,7 @@ void SOTGHud::ShowReplayList(const FString& Title, const FString& Small, const T
 				FMargin(12, 7), FLinearColor(1, 1, 1, 0.05f))
 		];
 	}
-	ListSlot->SetContent(SNew(SBox).WidthOverride(760).MaxDesiredHeight(640)
+	ListSlot->SetContent(SNew(SBox).WidthOverride(900).MaxDesiredHeight(660)
 		[
 			Box(SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
@@ -605,6 +613,7 @@ void SOTGHud::ShowReplayList(const FString& Title, const FString& Small, const T
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Close"), [OnClose]() { if (OnClose) OnClose(); }, 13)]
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 12)[Text(Small, 13, Soft)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, Filters ? 12 : 0)[Filters ? Filters.ToSharedRef() : SNullWidget::NullWidget]
 				+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[List]],
 				FMargin(20, 16), Solid)
 		]);

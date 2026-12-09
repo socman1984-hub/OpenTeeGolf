@@ -592,6 +592,7 @@ void UOTGHelperSubsystem::PollJob()
 			I->TryGetStringField(TEXT("msg"), Jb.Message);
 			I->TryGetStringField(TEXT("courseId"), Jb.CourseId);
 			I->TryGetBoolField(TEXT("needsReview"), Jb.bNeedsReview);
+			I->TryGetNumberField(TEXT("toReview"), Jb.ToReview);
 			const TSharedPtr<FJsonObject>* Args = nullptr;
 			if (I->TryGetObjectField(TEXT("args"), Args)) Jb.OsmId = int64((*Args)->GetNumberField(TEXT("osmId")));
 			Jb.Seconds = int32(I->GetNumberField(TEXT("seconds")));

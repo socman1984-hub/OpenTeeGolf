@@ -84,14 +84,15 @@ public:
 	// A replay playing: a REPLAY tag at the top (Info under it); and once it's over, its bar - buttons
 	// along the bottom (empty: hidden)
 	void SetReplayTag(bool bShow, const FString& Info);
-	struct FReplayButton { FString Label; TFunction<void()> OnClick; bool bOn = false; };
+	struct FReplayButton { FString Label; TFunction<void()> OnClick; bool bOn = false; bool bTick = false; };   // (bTick: a tick box, ticked when bOn)
 	void ShowReplayBar(const FString& Title, const FString& Small, const TArray<FReplayButton>& Buttons);
 	void HideReplayBar();
 	bool IsReplayBarShown() const;
 	// The replays list (H in a round): rows of shots, each with its buttons; a row with no buttons and
 	// bHeading a section's heading
 	struct FReplayRow { FString Title, Small; TArray<FReplayButton> Buttons; bool bHeading = false; };
-	void ShowReplayList(const FString& Title, const FString& Small, const TArray<FReplayRow>& Rows, TFunction<void()> OnClose);
+	// (Filters: a row of dropdowns above the list - what it shows)
+	void ShowReplayList(const FString& Title, const FString& Small, const TArray<FReplayRow>& Rows, TFunction<void()> OnClose, TSharedPtr<SWidget> Filters = nullptr);
 	void HideReplayList();
 	bool IsReplayListShown() const;
 	void SetKeysLine(const FString& Line);

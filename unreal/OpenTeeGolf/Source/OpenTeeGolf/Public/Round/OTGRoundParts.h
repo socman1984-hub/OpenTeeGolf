@@ -419,9 +419,31 @@ struct FOTGRoundReplay
 	double Dt(double Dt) const { return bOn ? (bPaused ? 0.0 : Dt * Speed) : Dt; }
 	bool BlocksShots(FString* Why) const;   // (shared with everyone: no shots till it's done)
 
-	// the replays list (H): this round's shots and the ones saved on this course
+	// the replays list (H): this round's shots, the ones saved on this course, or every shot of the
+	// past rounds played here (from their history files) - picked from its Show dropdown, the saved
+	// and past ones narrowed to a date range, and the past ones to one round
 	void ToggleList();
 	void ShowList();
+	enum class EListView : uint8 { Round, Saved, Past };
+	EListView ListView = EListView::Round;
+	FString ListRange = TEXT("all");    // (all, today, 7, 30, 90, 365: days back)
+	FString ListRound;                  // (Past: one round's history file; empty, every round in the range)
+	TSet<FString> PastSaved;            // (Past: shots saved from it - "<file>#<shot>")
+	FString ListPlayer;                 // (Round, Past: one player's shots; empty, everyone's)
+
+	// ---- watching shots one after another (the list's "Watch all in order", or a shot's "From
+	// here"): each played as a replay, the bar's Back and Next (Enter: the next) going through them,
+	// and - Play on by itself - the next starting a moment after each ends
+	void PlayQueue(TArray<FOTGShotRecord>&& Shots, int32 From, const FString& Name);
+	void QueueStep(int32 By);           // (-1 back, +1 next)
+	void LeaveQueue();                  // (done with them: back to the round as it was)
+	bool InQueue() const { return Queue.IsValidIndex(QueueAt); }
+	bool bQueueAuto = true;
+	TArray<FOTGShotRecord> Queue;
+	TArray<FString> QueueSaved;         // (each one's file, saved from the bar: empty, not)
+	int32 QueueAt = -1;
+	FString QueueName;                  // ("6 Dec 2026, 17:06 · 2 holes", "This round"...)
+	double QueueNextIn = -1;            // (Play on by itself: the next in this long)
 
 	// watching a saved shot from the menu: set up as the round starts, and played once it's shown
 	bool BeginWatch(const FString& Path);

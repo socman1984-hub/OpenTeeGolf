@@ -29,6 +29,7 @@ public:
 
 	// The view: its centre (course metres) and pixels a metre
 	double Cx = 0, Cz = 0, Scale = 0.5;
+	bool bPhotoOnlyDrag = false;   // (a drag begun with Photo only on: the map moves, nothing's picked)
 	void Fit(const TArray<FVector2D>& Pts, double PadM);
 	FVector2D ToScreen(const FVector2D& W) const;
 	FVector2D ToWorld(const FVector2D& L) const;
@@ -47,6 +48,7 @@ private:
 	FVector2D MoveFromW;
 	void PolyFill(FSlateWindowElementList& Out, int32 Layer, const FGeometry& G, const TArray<FVector2D>& Pts, const FLinearColor& C) const;
 	void PolyLine(FSlateWindowElementList& Out, int32 Layer, const FGeometry& G, const TArray<FVector2D>& Pts, const FLinearColor& C, float W, bool bClosed) const;
+	void Dashed(FSlateWindowElementList& Out, int32 Layer, const FGeometry& G, const TArray<FVector2D>& Pts, const FLinearColor& C, float W) const;
 	void Dot(FSlateWindowElementList& Out, int32 Layer, const FGeometry& G, const FVector2D& P, float R, const FLinearColor& C, bool bOutline = true) const;
 	void Label(FSlateWindowElementList& Out, int32 Layer, const FGeometry& G, const FVector2D& P, const FString& S, const FLinearColor& C) const;
 };

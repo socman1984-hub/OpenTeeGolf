@@ -30,7 +30,9 @@ class UOTGHelperSubsystem;
 class SOTGCourseEditor : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SOTGCourseEditor) {}
+	SLATE_BEGIN_ARGS(SOTGCourseEditor) : _ReviewFirst(false) {}
+		// (opened to review the traced shapes before a round: the first of them shown)
+		SLATE_ARGUMENT(bool, ReviewFirst)
 	SLATE_END_ARGS()
 	void Construct(const FArguments& Args, const FString& CourseId);
 	// (each frame, before the layout - not in Tick, which runs as it's drawn: panels made there
@@ -42,10 +44,11 @@ public:
 	FString Id;
 	FOTGCourseSource Src;
 	bool bLoaded = false, bDirty = false;
+	bool bReviewFirst = false;             // (opened from Start the round: the shapes to review shown)
 	int32 HoleI = 0;
 	int32 SelShape = INDEX_NONE, SelTree = INDEX_NONE, SelFound = INDEX_NONE, SelRemoved = INDEX_NONE, SelBuilding = INDEX_NONE;
 	TArray<int32> SelMany;                 // (found trees, picked together)
-	enum class EMode : uint8 { None, Draw, Place, AddTree, Cut, Paint, Erase, Forest, Patch, Join };
+	enum class EMode : uint8 { None, Draw, Place, AddTree, Cut, Paint, Erase, Forest, Patch, Join, Find };
 	EMode Mode = EMode::None;
 	FString ModeKind, ModeKey;             // (Draw: the shape's kind; Place: tee/aim/green/pin and which)
 	TArray<FVector2D> DrawPts;
@@ -53,6 +56,10 @@ public:
 	FString TreeSize = TEXT("medium"), TreeKind = TEXT("auto"), AreaDensity = TEXT("medium"), AreaKind = TEXT("auto");
 	double AreaHMin = 10, AreaHMax = 18, CutR = 6, BrushR = 4;
 	bool bShowPhoto = true, bShowTrees = true, bShowGrass = true, bShowBuildings = true, bColourSpecies = false;
+	// Photo only: nothing drawn over the photo (or the shading) - the shapes, holes, trees, grass,
+	// buildings all hidden - to see what's under them; H or the top bar's tick box goes between the two
+	bool bPhotoOnly = false;
+	void SetPhotoOnly(bool b) { bPhotoOnly = b; Changed(); }
 	// the trees the game found (the course's play data, when it's in the game), the buildings
 	// (Design: what the game's tree designer - R in a round - did to it: 0 nothing, 1 took it out,
 	// 2 took it out with its species' "how many", 3 added it)
@@ -121,6 +128,21 @@ public:
 	void AutoAlign();
 	void RestoreOriginals();
 	void FindCarParks();
+	// Find in the photo (EMode::Find, ModeKind the kind): a green, fairway, tee, bunker or pond the map
+	// and the builder missed, found from a click inside it - the colours and texture there learned, the
+	// area round grown over what looks the same until it would spill into what doesn't, and outlined
+	// as the player's shape
+	void FindInPhoto(const FVector2D& At);
+	// (the last one found: Smaller and Bigger redraw it at the next of the sizes it could be, while it's
+	// as found - FFindCtx in SOTGCourseEditorPhoto.cpp)
+	struct FFindCtx;
+	TSharedPtr<FFindCtx> FindLast;
+	int32 FindShape = INDEX_NONE;
+	bool CanFindStep(int32 Dir) const;
+	void FindStep(int32 Dir);
+	void FindTestStep();
+	int32 FindTest = 0;
+	double FindTestAt = 0;
 	int32 OriginalsCount() const;
 	bool bPhotoBusy = false;
 	struct FPhotoPixels { TSharedPtr<const TArray<uint8>> Rgb; int32 N = 0; double X0 = 0, Z1 = 0, SizeM = 0; };   // (the photo, 3x3 softened: N x N, row 0 north)
@@ -152,6 +174,12 @@ private:
 	void Quick(bool bThenClose = false);   // (the saved edits in the game, only the parts they changed: OTGQuickUpdate)
 	FOTGCourseSource Applied;   // (the course as the game's folder has it: what the quick update compares with)
 	bool bQuicking = false;
+	// (how far the quick update is, 0-1, the step it's on, when it began: the top bar's progress bar and
+	// time left; the full export's from its job)
+	float QuickFrac = 0.f;
+	FString QuickStep;
+	double QuickStart = 0;
+	float ExportFrac = -1.f;   // (-1: no full export running)
 	TSharedRef<SWidget> TopBar();
 	TSharedRef<SWidget> CoursePanel();
 	// The ground's grass, surface by surface (the Grass tab): the course's turf.json in its game folder, as
@@ -184,6 +212,14 @@ private:
 	int32 SideScrollTab = -1;
 	TSharedRef<SWidget> HolePanel();
 	TSharedRef<SWidget> ShapePanel();
+	// Shapes to review: those the builder traced from the aerial photo or generated where the map has
+	// none (FOTGSourceShape::Src), to show, keep or delete (SOTGCourseEditorPanels.cpp)
+	TSharedRef<SWidget> ReviewPanel();
+	void KeepShapes(TFunctionRef<bool(const FOTGSourceShape&)> Which, const FString& Say);
+public:
+	int32 ReviewCount(bool bAll) const;   // (still to look over; bAll: every traced or generated one)
+	void ShowShape(int32 I);              // (picked, its hole picked, the map on it)
+private:
 	TSharedRef<SWidget> SelectionPanel();
 	FString GuessBuildingType(int32 Index) const;   // (what the game draws it as, left to it: buildingtypes.js)
 	TSharedRef<SWidget> TreePanel();
@@ -222,7 +258,8 @@ private:
 	// (-editortest=<id>: the editor open, a screenshot; -editortestfix: a hole's par of 10 or more set to 4, saved, quit)
 	int32 TestStep = 0;
 	double TestAt = 0;
-	bool bForestTested = false, bExtraTested = false, bDialogTested = false;
+	float TestShotFrac = 0.25f;   // (-editortestprogress: the quick update run as it is, shots as its bar passes 25% and 60%, and when it's done)
+	bool bForestTested = false, bExtraTested = false, bDialogTested = false, bReviewTested = false;
 	// (-editortestalign[=X,Z]: the map there, Auto-align, Undo, Auto-align again, Find car parks, a screenshot of each, saved;
 	// -editortestrestore[=X,Z]: the originals counted, Restore original shapes, a screenshot, saved)
 	int32 AlignTest = 0;

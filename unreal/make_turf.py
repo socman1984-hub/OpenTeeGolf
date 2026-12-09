@@ -466,15 +466,31 @@ def make_rough_width(pct):
     mat = unreal.load_asset(CONTENT + "/M_Turf_rough")
     for i in range(len(mesh.get_editor_property("static_materials"))):
         mesh.set_material(i, mat)
-    ns = mesh.get_editor_property("nanite_settings")
-    ns.set_editor_property("enabled", True)
-    ns.set_editor_property("preserve_area", True)
-    try:
-        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, ns, True)
-    except Exception:
-        mesh.set_editor_property("nanite_settings", ns)
+    nanite_on(mesh)
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
     return mesh
+
+
+def nanite_on(mesh):
+    """Nanite on, as the rough's own patch has it: with no shape preservation (UE 5.8 has no
+    preserve_area - make_rough_width failed on it and saved none of this; preserving the blades' area
+    drew the mid-distance rough as a dark blue-green wall). Headless there's no
+    StaticMeshEditorSubsystem: the settings go on the mesh and it's built again"""
+    ns = mesh.get_editor_property("nanite_settings")
+    ns.set_editor_property("enabled", True)
+    sub = None
+    try:
+        sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+    except Exception:
+        pass
+    if sub is not None:
+        sub.set_nanite_settings(mesh, ns, True)
+    else:
+        mesh.set_editor_property("nanite_settings", ns)
+        try:
+            mesh.build()
+        except Exception:
+            pass
 
 
 def make_cut_turf():

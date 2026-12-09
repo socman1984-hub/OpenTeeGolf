@@ -243,6 +243,15 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 				S.Osm = F->TryGetField(TEXT("osm"));
 				const TArray<TSharedPtr<FJsonValue>>* Or = nullptr;
 				if (F->TryGetArrayField(TEXT("orig"), Or)) S.Orig = ReadPairs(Or);
+				// (where it came from, when not the map: FOTGSourceShape::Src)
+				if (F->TryGetStringField(TEXT("src"), S.Src) && (S.Src == TEXT("photo") || S.Src == TEXT("gen") || S.Src == TEXT("user")))
+				{
+					F->TryGetNumberField(TEXT("conf"), S.Conf);
+					F->TryGetNumberField(TEXT("forHole"), S.ForHole);
+					F->TryGetBoolField(TEXT("ok"), S.bOk);
+					S.SrcPts = S.Pts;
+				}
+				else S.Src.Empty();
 				if (S.Pts.Num() >= 3) Shapes.Add(MoveTemp(S));
 			}
 		}
@@ -564,6 +573,16 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 			F->SetArrayField(TEXT("pts"), WritePairs(S.Pts));
 			// (where it was before the editor first moved it: Restore original shapes)
 			if (S.Orig.Num()) F->SetArrayField(TEXT("orig"), WritePairs(S.Orig));
+			// (where it came from, when not the map: traced, generated - with how sure, and for which
+			// hole - or the player's once drawn or changed in the editor)
+			const FString From = S.Source();
+			if (!From.IsEmpty())
+			{
+				F->SetStringField(TEXT("src"), From);
+				if (S.Conf >= 0) F->SetNumberField(TEXT("conf"), FMath::RoundToDouble(S.Conf * 100) / 100);
+				if (S.ForHole > 0) F->SetNumberField(TEXT("forHole"), S.ForHole);
+				if (S.bOk && From != TEXT("user")) F->SetBoolField(TEXT("ok"), true);
+			}
 			if (K == TEXT("water") && S.bFlow) { F->SetBoolField(TEXT("flow"), true); if (S.bBanks) F->SetBoolField(TEXT("banks"), true); }
 			if (K == TEXT("bunker"))
 			{

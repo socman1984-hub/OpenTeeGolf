@@ -13,8 +13,15 @@
 #include "App/OTGPrefs.h"
 #include "App/OTGNetSubsystem.h"
 #include "Dom/JsonObject.h"
+#include "Round/OTGHistory.h"
+#include "UI/OTGUi.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBox.h"
 #include "Misc/Base64.h"
 #include "TimerManager.h"
+#include "Engine/Engine.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
@@ -171,6 +178,7 @@ void FOTGRoundReplay::Start(const FOTGShotRecord& Rec)
 	bOn = true;
 	bPaused = false;
 	SyncIn = 0;
+	QueueNextIn = -1;
 	if (R->Hud)
 	{
 		R->Hud->HideChoice();
@@ -228,13 +236,20 @@ void FOTGRoundReplay::Finished()
 	R->Lie = otg::Surface(KeptLie);
 	R->PlaceBall(R->Ball);
 	// (waiting to hit: the camera swings back behind the ball that's up - another player's, maybe)
-	if (R->Phase == AOTGRound::EPhase::Ready && !R->Camera.bFreeView && !bWatch) R->Camera.AddressView(false);
-	if (bKeptAim) R->ShowAim();
+	// (shots one after another: the camera kept on this one, its ball where it stopped, till the next - LeaveQueue puts it back)
+	if (InQueue()) { R->PlaceBall(otg::V3{ Playing.Rest().X, Playing.Rest().Y, Playing.Rest().Z }); if (R->AimMesh) R->AimMesh->SetVisibility(false); }
+	else
+	{
+		if (R->Phase == AOTGRound::EPhase::Ready && !R->Camera.bFreeView && !bWatch) R->Camera.AddressView(false);
+		if (bKeptAim) R->ShowAim();
+	}
 	if (bKeptScorecard) R->HudView.ShowScorecard(true);
 	if (R->Penalty.bOn) R->ShowPenaltyChoice(R->Penalty.Title);
 	if (bKeptHasRes || bWatch) R->HudView.ShowShotData(true);
 	R->HudView.UpdateHudInfo();
 	if (bWatch) R->HudView.ShowShotData(true);
+	// (shots one after another, playing on by itself: the next in a moment)
+	if (InQueue() && bQueueAuto && QueueAt + 1 < Queue.Num()) QueueNextIn = 2.0;
 	ShowBar();
 }
 
@@ -242,6 +257,7 @@ void FOTGRoundReplay::BackToRound()
 {
 	if (IsFollowing()) return;
 	if (Share == EShare::Leading) { SendNet(TEXT("rp_end")); Share = EShare::None; }
+	LeaveQueue();
 	if (bOn) Stop();
 	if (Round->Hud) Round->Hud->HideReplayBar();
 	if (Round->Phase == AOTGRound::EPhase::Ready && !Round->Camera.bFreeView) Round->Camera.AddressView(true);
@@ -249,11 +265,27 @@ void FOTGRoundReplay::BackToRound()
 
 void FOTGRoundReplay::Stop()
 {
+	LeaveQueue();
 	if (!bOn) return;
 	Finished();
 	Round->ClearTracer();
 	if (Round->Hud) Round->Hud->HideReplayBar();
 	if (Round->Phase == AOTGRound::EPhase::Ready && !Round->Camera.bFreeView) Round->Camera.AddressView(true);
+}
+
+namespace
+{
+	// (a shot of this round saved: its file kept with it)
+	// (Said: what to tell the player)
+	bool SaveRoundShot(FOTGShotRecord& Rec, FString& SavedTo, FString& Said)
+	{
+		if (!SavedTo.IsEmpty()) { Said = TEXT("Already saved"); return false; }
+		SavedTo = otg::shots::Save(Rec);
+		if (SavedTo.IsEmpty()) { Said = TEXT("The shot couldn't be saved"); return false; }
+		Said = FString::Printf(TEXT("Shot saved (%s): watch it from the menu's Saved shots"), *ReplaySizeText(IFileManager::Get().FileSize(*SavedTo)));
+		UE_LOG(LogOTGRound, Display, TEXT("Shot saved: %s"), *SavedTo);
+		return true;
+	}
 }
 
 void FOTGRoundReplay::ShowBar()
@@ -272,6 +304,40 @@ void FOTGRoundReplay::ShowBar()
 	TWeakObjectPtr<AOTGRound> Weak(R);
 	auto Do = [Weak](TFunction<void(FOTGRoundReplay&)> F) { return [Weak, F]() { if (Weak.IsValid()) F(Weak->Replay); }; };
 	TArray<SOTGHud::FReplayButton> B;
+	// ---- shots one after another: Back, Next, and the rest
+	if (InQueue() && !bWatch && Share == EShare::None)
+	{
+		const bool bLast = QueueAt + 1 >= Queue.Num();
+		if (QueueAt > 0) B.Add({ TEXT("Back"), Do([](FOTGRoundReplay& X) { X.QueueStep(-1); }) });
+		if (bOn) B.Add({ bPaused ? TEXT("Play") : TEXT("Pause"), Do([](FOTGRoundReplay& X) { X.TogglePause(); }), bPaused });
+		B.Add({ bOn ? TEXT("From the start") : TEXT("Watch again"), Do([](FOTGRoundReplay& X) { X.Again(); }) });
+		if (!bLast) B.Add({ TEXT("Next"), Do([](FOTGRoundReplay& X) { X.QueueStep(1); }), !bOn });
+		for (const double S : { 1.0, 0.5, 0.25 })
+			B.Add({ S >= 0.99 ? FString(TEXT("Full speed")) : S >= 0.49 ? FString(TEXT("Half")) : FString(TEXT("Quarter")), Do([S](FOTGRoundReplay& X) { X.Speed = S; X.ShowBar(); if (X.Round->Hud && X.bOn) X.Round->Hud->SetReplayTag(true, X.Playing.Describe() + (S < 0.99 ? TEXT("  ·  ") + ReplaySpeedName(S) : FString())); }), FMath::IsNearlyEqual(Speed, S) });
+		B.Add({ TEXT("Play on by itself"), Do([](FOTGRoundReplay& X) { X.bQueueAuto = !X.bQueueAuto; if (!X.bQueueAuto) X.QueueNextIn = -1; else if (!X.bOn && X.QueueAt + 1 < X.Queue.Num()) X.QueueNextIn = 1.0; X.ShowBar(); }), bQueueAuto, true });
+		if (!bOn)
+		{
+			if (QueueSaved.IsValidIndex(QueueAt) && QueueSaved[QueueAt].IsEmpty())
+				B.Add({ TEXT("Save this shot"), Do([](FOTGRoundReplay& X) {
+					if (!X.InQueue()) return;
+					FString Msg;
+					SaveRoundShot(X.Queue[X.QueueAt], X.QueueSaved[X.QueueAt], Msg);
+					X.Round->HudView.Toast(Msg, 3.f);
+					X.ShowBar();
+				}) });
+			else B.Add({ TEXT("Saved"), []() {}, true });
+		}
+		B.Add({ TEXT("The list"), Do([](FOTGRoundReplay& X) { X.LeaveQueue(); if (X.bOn) X.Stop(); X.ShowList(); }) });
+		B.Add({ TEXT("Back to the round"), Do([](FOTGRoundReplay& X) { X.BackToRound(); }) });
+		const FString Of = FString::Printf(TEXT("Shot %d of %d  ·  %s"), QueueAt + 1, Queue.Num(), *QueueName);
+		FString Small;
+		if (bOn) Small = FString::Printf(TEXT("%s     %s: to where it stops"), *Of, *otg::keys::Names(TEXT("continue")));
+		else if (bLast) Small = Of + TEXT("     The last one: Back, or Watch again");
+		else if (QueueNextIn > 0) Small = FString::Printf(TEXT("%s     The next in a moment (%s: now)"), *Of, *otg::keys::Names(TEXT("continue")));
+		else Small = FString::Printf(TEXT("%s     %s: the next"), *Of, *otg::keys::Names(TEXT("continue")));
+		R->Hud->ShowReplayBar(Title, Small, B);
+		return;
+	}
 	if (bOn)
 	{
 		B.Add({ bPaused ? TEXT("Play") : TEXT("Pause"), Do([](FOTGRoundReplay& X) { X.TogglePause(); }), bPaused });
@@ -305,21 +371,6 @@ void FOTGRoundReplay::ShowBar()
 	R->Hud->ShowReplayBar(Title, Small, B);
 }
 
-namespace
-{
-	// (a shot of this round saved: its file kept with it)
-	// (Said: what to tell the player)
-	bool SaveRoundShot(FOTGShotRecord& Rec, FString& SavedTo, FString& Said)
-	{
-		if (!SavedTo.IsEmpty()) { Said = TEXT("Already saved"); return false; }
-		SavedTo = otg::shots::Save(Rec);
-		if (SavedTo.IsEmpty()) { Said = TEXT("The shot couldn't be saved"); return false; }
-		Said = FString::Printf(TEXT("Shot saved (%s): watch it from the menu's Saved shots"), *ReplaySizeText(IFileManager::Get().FileSize(*SavedTo)));
-		UE_LOG(LogOTGRound, Display, TEXT("Shot saved: %s"), *SavedTo);
-		return true;
-	}
-}
-
 void FOTGRoundReplay::SaveLast()
 {
 	AOTGRound* R = Round;
@@ -342,6 +393,49 @@ void FOTGRoundReplay::SavePlaying()
 	if (bOk) ShowBar();
 }
 
+// ------------------------------------------------------------------ shots one after another
+
+void FOTGRoundReplay::PlayQueue(TArray<FOTGShotRecord>&& Shots, int32 From, const FString& Name)
+{
+	if (!Shots.Num()) return;
+	if (Share != EShare::None) { Round->HudView.Toast(TEXT("A replay's being shared: one at a time till it's done"), 2.f); return; }
+	Queue = MoveTemp(Shots);
+	QueueSaved.Init(FString(), Queue.Num());
+	QueueName = Name;
+	QueueAt = FMath::Clamp(From, 0, Queue.Num() - 1);
+	QueueNextIn = -1;
+	UE_LOG(LogOTGRound, Display, TEXT("Replays one after another: %d shots (%s), from %d"), Queue.Num(), *Name, QueueAt + 1);
+	Play(Queue[QueueAt], -1, FString());
+	if (!bOn) QueueAt = -1;   // (it couldn't play: CanPlay said why)
+}
+
+// Done with them: the ball back where it is, the aim and the camera behind it (one playing: Finished does it)
+void FOTGRoundReplay::LeaveQueue()
+{
+	const bool bWas = InQueue();
+	QueueAt = -1;
+	QueueNextIn = -1;
+	if (!bWas || bOn) return;
+	AOTGRound* R = Round;
+	R->PlaceBall(R->Ball);
+	if (R->Phase == AOTGRound::EPhase::Ready)
+	{
+		R->ShowAim();
+		if (!R->Camera.bFreeView) R->Camera.AddressView(true);
+	}
+}
+
+void FOTGRoundReplay::QueueStep(int32 By)
+{
+	if (!InQueue()) return;
+	const int32 To = QueueAt + By;
+	if (!Queue.IsValidIndex(To)) return;
+	QueueNextIn = -1;
+	if (bOn) Finished();
+	QueueAt = To;
+	Play(Queue[QueueAt], -1, FString());
+}
+
 // ------------------------------------------------------------------ the replays list (H)
 
 void FOTGRoundReplay::ToggleList()
@@ -350,19 +444,67 @@ void FOTGRoundReplay::ToggleList()
 	ShowList();
 }
 
+namespace
+{
+	// (the list's date range: from when on - FDateTime(0) for all time)
+	FDateTime ReplayRangeFrom(const FString& Range)
+	{
+		if (Range == TEXT("today")) return FDateTime::Today();
+		const int32 Days = FCString::Atoi(*Range);
+		return Days > 0 ? FDateTime::Today() - FTimespan::FromDays(Days - 1) : FDateTime(0);
+	}
+	FString ReplayRangeName(const FString& Range)
+	{
+		if (Range == TEXT("today")) return TEXT("Today");
+		if (Range == TEXT("7")) return TEXT("Last 7 days");
+		if (Range == TEXT("30")) return TEXT("Last 30 days");
+		if (Range == TEXT("90")) return TEXT("Last 3 months");
+		if (Range == TEXT("365")) return TEXT("Last year");
+		return TEXT("Any time");
+	}
+	// (a past round, as its dropdown and heading show it: "6 Dec 2026, 14:24  ·  18 holes  ·  Ryan 82")
+	FString ReplayRoundName(const FOTGHistoryRound& H)
+	{
+		TArray<FString> P;
+		P.Add(H.WhenText(true));
+		P.Add(FString::Printf(TEXT("%d hole%s"), H.Holes.Num(), H.Holes.Num() == 1 ? TEXT("") : TEXT("s")));
+		TArray<FString> Scores;
+		for (int32 i = 0; i < H.Players.Num(); i++)
+		{
+			const int32 S = H.Strokes(i);
+			Scores.Add(H.Players.Num() > 1 || S > 0 ? (H.Players.Num() > 1 ? H.Players[i].Name + TEXT(" ") : FString()) + (S > 0 ? FString::FromInt(S) : FString(TEXT("-"))) : FString());
+		}
+		Scores.RemoveAll([](const FString& X) { return X.IsEmpty(); });
+		if (Scores.Num()) P.Add(FString::Join(Scores, TEXT(", ")));
+		return FString::Join(P, TEXT("  ·  "));
+	}
+	constexpr int32 ReplayListMax = 300;   // (rows of past shots at most: the rest by a shorter range or one round)
+}
+
 void FOTGRoundReplay::ShowList()
 {
 	AOTGRound* R = Round;
 	if (!R->Hud || !R->Data) return;
-	FString Why;
 	if (bWatch || R->bRange) { R->HudView.Toast(bWatch ? TEXT("Watching a saved shot: the menu has the rest") : TEXT("No replays at the driving range"), 2.f); return; }
 	if (IsFollowing()) { R->HudView.Toast(TEXT("Someone else's replay is on"), 2.f); return; }
 	bListOpen = true;
 	TWeakObjectPtr<AOTGRound> Weak(R);
 	const bool bOnline = R->Online.bOn;
+	const FString CourseId = R->Data->CourseId;
 	TArray<SOTGHud::FReplayRow> Rows;
+	using FButtons = TArray<SOTGHud::FReplayButton>;
+	// (a list of shots to watch one after another: made as it's asked for - the past ones read from their rounds then)
+	using FMake = TFunction<TArray<FOTGShotRecord>()>;
+	auto QueueButton = [Weak](const FString& Label, FMake Make, int32 From, const FString& Name) -> SOTGHud::FReplayButton {
+		return { Label, [Weak, Make, From, Name]() { if (Weak.IsValid()) Weak->Replay.PlayQueue(Make(), From, Name); } };
+	};
+	auto WatchAll = [&](int32 N, FMake Make, const FString& Name) {
+		FButtons B;
+		if (N > 1) B.Add(QueueButton(FString::Printf(TEXT("Watch all %d in order"), N), Make, 0, Name));
+		return B;
+	};
 	auto Buttons = [&](const FOTGShotRecord& Rec, int32 RoundIdx, const FString& File, bool bCanSave) {
-		TArray<SOTGHud::FReplayButton> B;
+		FButtons B;
 		B.Add({ TEXT("Watch"), [Weak, Rec, RoundIdx, File]() { if (Weak.IsValid()) Weak->Replay.Play(Rec, RoundIdx, File); }, true });
 		if (bOnline) B.Add({ TEXT("Show everyone"), [Weak, Rec, RoundIdx, File]() { if (Weak.IsValid()) Weak->Replay.Ask(Rec, RoundIdx, File); } });
 		if (bCanSave)
@@ -382,33 +524,166 @@ void FOTGRoundReplay::ShowList()
 	};
 	auto Small = [](const FOTGShotRecord& Rec, bool bDate) {
 		TArray<FString> P;
+		if (!Rec.Title.IsEmpty()) P.Add(Rec.Title);
 		if (!Rec.Player.IsEmpty()) P.Add(Rec.Player);
 		P.Add(FString::Printf(TEXT("stroke %d from the %s"), Rec.Stroke, *Rec.Lie.ToLower()));
-		if (!Rec.Title.IsEmpty()) P.Insert(Rec.Title, 0);
-		P.Add(Rec.WhenText(!bDate ? false : true));
-		if (!bDate) P.Pop();
+		if (Rec.Result == TEXT("holed")) P.Add(TEXT("holed"));
+		else if (Rec.Result == TEXT("water")) P.Add(TEXT("in the water"));
+		else if (Rec.Result == TEXT("oob")) P.Add(TEXT("out of bounds"));
+		P.Add(bDate ? Rec.WhenText(true) : Rec.When.ToString(TEXT("%H:%M")));
 		return FString::Join(P, TEXT("  ·  "));
 	};
-	// this round's, newest first
-	Rows.Add({ TEXT("This round"), RoundShots.Num() ? FString() : FString(TEXT("No shots yet: each one played lands here")), {}, true });
-	for (int32 i = RoundShots.Num() - 1; i >= 0; i--)
-		Rows.Add({ RoundShots[i].Describe(), Small(RoundShots[i], false), Buttons(RoundShots[i], i, FString(), true) });
-	// saved on this course (not the ones saved from this round: they're above)
-	TArray<SOTGHud::FReplayRow> SavedRows;
-	int64 Bytes = 0;
-	for (const otg::shots::FSaved& S : otg::shots::List())
+	// ---- the filters: what's shown, and (saved, past) from when, (past) which round, and whose
+	auto Labelled = [](const FString& Label, TSharedRef<SWidget> Pick, float Width) -> TSharedRef<SWidget> {
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[otg::ui::Text(Label.ToUpper(), 11, otg::ui::Soft, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).WidthOverride(Width)[Pick]];
+	};
+	TSharedRef<SHorizontalBox> Filters = SNew(SHorizontalBox);
+	const TArray<FString> Views = { TEXT("round"), TEXT("saved"), TEXT("past") };
+	const FString ViewKey = ListView == EListView::Saved ? TEXT("saved") : ListView == EListView::Past ? TEXT("past") : TEXT("round");
+	Filters->AddSlot().AutoWidth().Padding(0, 0, 10, 0)[Labelled(TEXT("Show"), otg::ui::Dropdown(Views, ViewKey,
+		[](const FString& V) { return FString(V == TEXT("saved") ? TEXT("Saved shots on this course") : V == TEXT("past") ? TEXT("All past shots on this course") : TEXT("This round's shots")); },
+		[Weak](const FString& V) {
+			if (!Weak.IsValid()) return;
+			FOTGRoundReplay& X = Weak->Replay;
+			X.ListView = V == TEXT("saved") ? EListView::Saved : V == TEXT("past") ? EListView::Past : EListView::Round;
+			X.ShowList();
+		}, 13), 240)];
+	const FDateTime From = ReplayRangeFrom(ListRange);
+	if (ListView != EListView::Round)
+		Filters->AddSlot().AutoWidth().Padding(0, 0, 10, 0)[Labelled(TEXT("When"), otg::ui::Dropdown({ TEXT("all"), TEXT("today"), TEXT("7"), TEXT("30"), TEXT("90"), TEXT("365") }, ListRange,
+			[](const FString& V) { return ReplayRangeName(V); },
+			[Weak](const FString& V) { if (!Weak.IsValid()) return; Weak->Replay.ListRange = V; Weak->Replay.ShowList(); }, 13), 140)];
+	// (whose: a dropdown once there's more than one player's shots to pick from)
+	auto PlayerFilter = [&](const TArray<FString>& Names) {
+		if (Names.Num() < 2) { ListPlayer.Reset(); return; }
+		if (!ListPlayer.IsEmpty() && !Names.Contains(ListPlayer)) ListPlayer.Reset();
+		TArray<FString> Keys = { FString() };
+		Keys.Append(Names);
+		Filters->AddSlot().AutoWidth()[Labelled(TEXT("Player"), otg::ui::Dropdown(Keys, ListPlayer,
+			[](const FString& V) { return V.IsEmpty() ? FString(TEXT("Everyone")) : V; },
+			[Weak](const FString& V) { if (!Weak.IsValid()) return; Weak->Replay.ListPlayer = V; Weak->Replay.ShowList(); }, 13), 150)];
+	};
+	auto Whose = [this](const FString& Player) { return ListPlayer.IsEmpty() || Player == ListPlayer; };
+
+	if (ListView == EListView::Round)
 	{
-		if (S.Rec.CourseId != R->Data->CourseId || RoundSaved.Contains(S.Path)) continue;
-		Bytes += S.Bytes;
-		SavedRows.Add({ S.Rec.Describe(), Small(S.Rec, true), Buttons(S.Rec, -1, S.Path, false) });
+		TArray<FString> Names;
+		for (const FOTGShotRecord& S : RoundShots) if (!S.Player.IsEmpty()) Names.AddUnique(S.Player);
+		PlayerFilter(Names);
+		// this round's (whose picked), newest first - watched in order, oldest first
+		TArray<int32> Mine;
+		for (int32 i = 0; i < RoundShots.Num(); i++) if (Whose(RoundShots[i].Player)) Mine.Add(i);
+		FMake Make = [Weak, Mine]() { TArray<FOTGShotRecord> L; if (Weak.IsValid()) for (int32 i : Mine) if (Weak->Replay.RoundShots.IsValidIndex(i)) L.Add(Weak->Replay.RoundShots[i]); return L; };
+		Rows.Add({ TEXT("This round"), Mine.Num() ? FString() : FString(TEXT("No shots yet: each one played lands here")), WatchAll(Mine.Num(), Make, TEXT("This round")), true });
+		for (int32 k = Mine.Num() - 1; k >= 0; k--)
+		{
+			const FOTGShotRecord& S = RoundShots[Mine[k]];
+			FButtons B = Buttons(S, Mine[k], FString(), true);
+			if (k + 1 < Mine.Num()) B.Insert(QueueButton(TEXT("From here"), Make, k, TEXT("This round")), 1);
+			Rows.Add({ S.Describe(), Small(S, false), B });
+		}
 	}
-	Rows.Add({ TEXT("Saved on this course"), SavedRows.Num() ? FString::Printf(TEXT("%d saved  ·  %s"), SavedRows.Num(), *ReplaySizeText(Bytes)) : FString(TEXT("None yet: save a shot from its replay (or the list above)")), {}, true });
-	Rows.Append(SavedRows);
+	else if (ListView == EListView::Saved)
+	{
+		// saved on this course (this round's too), in the range, newest first - watched in order, oldest first
+		TArray<otg::shots::FSaved> Saved;
+		for (const otg::shots::FSaved& S : otg::shots::List()) if (S.Rec.CourseId == CourseId && S.Rec.When >= From) Saved.Add(S);
+		TArray<FOTGShotRecord> InOrder;
+		for (int32 i = Saved.Num() - 1; i >= 0; i--) InOrder.Add(Saved[i].Rec);
+		FMake Make = [InOrder]() { return InOrder; };
+		int64 Bytes = 0;
+		for (const otg::shots::FSaved& S : Saved) Bytes += S.Bytes;
+		Rows.Add({ TEXT("Saved on this course"), Saved.Num() ? FString::Printf(TEXT("%d saved  ·  %s"), Saved.Num(), *ReplaySizeText(Bytes))
+			: ListRange == TEXT("all") ? FString(TEXT("None yet: save a shot from its replay (or This round's shots)")) : FString(TEXT("None saved in this time: try Any time")),
+			WatchAll(Saved.Num(), Make, TEXT("Saved shots")), true });
+		for (int32 k = 0; k < Saved.Num(); k++)
+		{
+			FButtons B = Buttons(Saved[k].Rec, -1, Saved[k].Path, false);
+			if (k > 0) B.Insert(QueueButton(TEXT("From here"), Make, Saved.Num() - 1 - k, TEXT("Saved shots")), 1);
+			Rows.Add({ Saved[k].Rec.Describe(), Small(Saved[k].Rec, true), B });
+		}
+	}
+	else
+	{
+		// every past round played here (not this one: This round's shots has it), in the range, newest first
+		TArray<otg::history::FSaved> Past;
+		for (const otg::history::FSaved& H : otg::history::List())
+			if (H.Rec && H.Rec->CourseId == CourseId && H.Path != R->History.Path && H.Rec->Start >= From && H.Rec->Shots.Num()) Past.Add(H);
+		if (!ListRound.IsEmpty() && !Past.ContainsByPredicate([&](const otg::history::FSaved& H) { return H.Path == ListRound; })) ListRound.Reset();
+		TArray<FString> RoundKeys = { FString() };
+		TMap<FString, FString> RoundNames;
+		for (const otg::history::FSaved& H : Past) { RoundKeys.Add(H.Path); RoundNames.Add(H.Path, ReplayRoundName(*H.Rec)); }
+		Filters->AddSlot().AutoWidth().Padding(0, 0, 10, 0)[Labelled(TEXT("Round"), otg::ui::Dropdown(RoundKeys, ListRound,
+			[RoundNames, N = Past.Num()](const FString& V) { if (V.IsEmpty()) return FString::Printf(TEXT("Every round (%d)"), N); const FString* S = RoundNames.Find(V); return S ? *S : V; },
+			[Weak](const FString& V) { if (!Weak.IsValid()) return; Weak->Replay.ListRound = V; Weak->Replay.ShowList(); }, 13), 300)];
+		Past.RemoveAll([&](const otg::history::FSaved& H) { return !ListRound.IsEmpty() && H.Path != ListRound; });
+		TArray<FString> Names;
+		for (const otg::history::FSaved& H : Past) if (H.Rec->Players.Num() > 1) for (const FOTGHistoryPlayer& P : H.Rec->Players) Names.AddUnique(P.Name);
+		PlayerFilter(Names);
+		// each round's shots (whose picked), in the order played
+		using FPick = TPair<TSharedPtr<const FOTGHistoryRound>, int32>;
+		const FString Picked = ListPlayer;
+		auto Pick = [Picked](const TSharedPtr<const FOTGHistoryRound>& Hr) {
+			TArray<FPick> L;
+			for (int32 i = 0; i < Hr->Shots.Num(); i++)
+			{
+				const int32 P = Hr->Shots[i].Player;
+				if (Picked.IsEmpty() || (Hr->Players.Num() > 1 && Hr->Players.IsValidIndex(P) && Hr->Players[P].Name == Picked)) L.Add({ Hr, i });
+			}
+			return L;
+		};
+		auto MakeOf = [](TArray<FPick> L) -> FMake { return [L]() { TArray<FOTGShotRecord> Out; for (const FPick& P : L) { FOTGShotRecord X; if (P.Key->ToShotRecord(P.Value, X)) Out.Add(MoveTemp(X)); } return Out; }; };
+		// (every round's, oldest first, for the top's Watch all)
+		TArray<FPick> All;
+		for (int32 r = Past.Num() - 1; r >= 0; r--) All.Append(Pick(Past[r].Rec));
+		int32 Shown = 0;
+		for (const otg::history::FSaved& H : Past)
+		{
+			const TSharedPtr<const FOTGHistoryRound> Hr = H.Rec;
+			const TArray<FPick> Mine = Pick(Hr);
+			if (!Mine.Num() || Shown >= ReplayListMax) continue;
+			const FString Name = ReplayRoundName(*Hr);
+			const FMake Make = MakeOf(Mine);
+			FButtons Head;
+			if (Mine.Num() > 1) Head.Add(QueueButton(Past.Num() > 1 ? TEXT("Watch this round") : FString::Printf(TEXT("Watch all %d in order"), Mine.Num()), Make, 0, Name));
+			Rows.Add({ Name, FString(), Head, true });
+			for (int32 k = 0; k < Mine.Num() && Shown < ReplayListMax; k++, Shown++)
+			{
+				const int32 i = Mine[k].Value;
+				FOTGShotRecord Rec;
+				if (!Hr->ToShotRecord(i, Rec)) continue;
+				const FString Key = FString::Printf(TEXT("%s#%d"), *H.Path, i);
+				FButtons B;
+				B.Add({ TEXT("Watch"), [Weak, Hr, i]() { FOTGShotRecord X; if (Weak.IsValid() && Hr->ToShotRecord(i, X)) Weak->Replay.Play(X, -1, FString()); }, true });
+				if (k + 1 < Mine.Num()) B.Add(QueueButton(TEXT("From here"), Make, k, Name));
+				if (bOnline) B.Add({ TEXT("Show everyone"), [Weak, Hr, i]() { FOTGShotRecord X; if (Weak.IsValid() && Hr->ToShotRecord(i, X)) Weak->Replay.Ask(X, -1, FString()); } });
+				if (PastSaved.Contains(Key)) B.Add({ TEXT("Saved"), []() {} });
+				else B.Add({ TEXT("Save"), [Weak, Hr, i, Key]() {
+					FOTGShotRecord X;
+					if (!Weak.IsValid() || !Hr->ToShotRecord(i, X)) return;
+					FString SavedTo, Msg;
+					const bool bOk = SaveRoundShot(X, SavedTo, Msg);
+					Weak->HudView.Toast(Msg, 3.f);
+					if (!bOk) return;
+					Weak->Replay.PastSaved.Add(Key);
+					Weak->Replay.ShowList();
+				} });
+				Rows.Add({ Rec.Describe(), Small(Rec, false), B });
+			}
+		}
+		const int32 Total = All.Num();
+		Rows.Insert(SOTGHud::FReplayRow{ TEXT("Past rounds here"), !Past.Num() ? (ListRange == TEXT("all") ? FString(TEXT("None yet: every round played here is kept, its shots with it")) : FString(TEXT("No rounds here in this time: try Any time")))
+			: Total > Shown ? FString::Printf(TEXT("Showing the first %d of %d shots: pick a round, or a shorter time, for the rest (Watch all plays every one)"), Shown, Total)
+			: FString::Printf(TEXT("%d shot%s in %d round%s"), Total, Total == 1 ? TEXT("") : TEXT("s"), Past.Num(), Past.Num() == 1 ? TEXT("") : TEXT("s")),
+			Past.Num() > 1 ? WatchAll(Total, MakeOf(All), ListRange == TEXT("all") ? FString(TEXT("Every round here")) : ReplayRangeName(ListRange)) : FButtons(), true }, 0);
+	}
 	const FString Course = !R->Data->CourseName.IsEmpty() ? R->Data->CourseName : R->Data->CourseId.Replace(TEXT("_"), TEXT(" "));
 	R->Hud->ShowReplayList(TEXT("Replays  ·  ") + Course,
 		bOnline ? FString(TEXT("Watch one yourself, or show it to everyone: they're asked first, and it plays if they all say yes"))
-			: FString::Printf(TEXT("Watch any of them now, then back to where you were     %s: close"), *otg::keys::Names(TEXT("replays"))),
-		Rows, [Weak]() { if (Weak.IsValid()) Weak->Replay.ToggleList(); });
+			: FString::Printf(TEXT("Watch one, or a run of them in order (Back and Next between them), then back to where you were     %s: close"), *otg::keys::Names(TEXT("replays"))),
+		Rows, [Weak]() { if (Weak.IsValid()) Weak->Replay.ToggleList(); }, Filters);
 }
 
 bool FOTGRoundReplay::BeginWatch(const FString& Path)
@@ -455,6 +730,49 @@ bool FOTGRoundReplay::BeginWatch(const FString& Path)
 
 void FOTGRoundReplay::Tick(float Dt)
 {
+	// (testing, -replaylisttest: a test shot played, then the replays list (H) photographed in each of
+	// its views - replays_round, replays_saved, replays_past, replays_past_round (the newest past round
+	// picked) - and the game closed)
+	static const bool bListTest = FParse::Param(FCommandLine::Get(), TEXT("replaylisttest"));
+	if (bListTest && !Round->bPaused)
+	{
+		static double T = 0;
+		static int32 Step = 0;
+		T += Dt;
+		auto Shot = [](const TCHAR* Name) { if (GEngine) GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s"), Name)); };
+		AOTGRound* R = Round;
+		if (Step == 0 && T > 8 && R->Phase == AOTGRound::EPhase::Ready) { R->TestShot(); Step++; }
+		else if (Step == 1 && RoundShots.Num() && R->Phase != AOTGRound::EPhase::Flying) { T = 0; Step++; }
+		else if (Step == 2 && T > 2) { ListView = EListView::Round; ShowList(); Step++; }
+		else if (Step == 3 && T > 3.5) { Shot(TEXT("replays_round")); Step++; }
+		else if (Step == 4 && T > 4.5) { ListView = EListView::Saved; ShowList(); Step++; }
+		else if (Step == 5 && T > 6) { Shot(TEXT("replays_saved")); Step++; }
+		else if (Step == 6 && T > 7) { ListView = EListView::Past; ListRound.Reset(); ShowList(); Step++; }
+		else if (Step == 7 && T > 8.5) { Shot(TEXT("replays_past")); Step++; }
+		else if (Step == 8 && T > 9.5)
+		{
+			// (the newest past round picked, then watched in order: the bar at its first shot, and on the second)
+			for (const otg::history::FSaved& H : otg::history::List())
+				if (H.Rec && R->Data && H.Rec->CourseId == R->Data->CourseId && H.Path != R->History.Path && H.Rec->Shots.Num()) { ListRound = H.Path; break; }
+			ShowList();
+			Step++;
+		}
+		else if (Step == 9 && T > 11) { Shot(TEXT("replays_past_round")); Step++; }
+		else if (Step == 10 && T > 12)
+		{
+			TArray<FOTGShotRecord> L;
+			for (const otg::history::FSaved& H : otg::history::List())
+				if (H.Path == ListRound) for (int32 i = 0; i < H.Rec->Shots.Num(); i++) { FOTGShotRecord X; if (H.Rec->ToShotRecord(i, X)) L.Add(X); }
+			PlayQueue(MoveTemp(L), 0, TEXT("test round"));
+			Step++;
+		}
+		else if (Step == 11 && T > 14) { Shot(TEXT("replays_queue_playing")); Step++; }
+		else if (Step == 12 && !bOn && InQueue()) { T = 0; Step++; }
+		else if (Step == 13 && T > 0.5) { Shot(TEXT("replays_queue_next")); Step++; }
+		else if (Step == 14 && T > 1.5 && bOn) { Shot(TEXT("replays_queue_second")); UE_LOG(LogOTGRound, Display, TEXT("Replay list test: queue at %d of %d"), QueueAt + 1, Queue.Num()); Step++; }
+		else if (Step == 15) { T = 0; Step++; }
+		else if (Step == 16 && T > 1) { UE_LOG(LogOTGRound, Display, TEXT("Replay list test done")); FPlatformMisc::RequestExit(false, TEXT("replaylisttest")); Step++; }
+	}
 	// ---- a replay shown to everyone
 	if (Share != EShare::None)
 	{
@@ -498,6 +816,11 @@ void FOTGRoundReplay::Tick(float Dt)
 			if (bOn && (SyncIn -= Dt) <= 0) { SyncIn = 0.5; SendSync(); }
 		}
 		else if (!Here(LeaderId)) EndShare(PlayerName(LeaderId) + TEXT(" has left: the replay's over"));
+	}
+	if (QueueNextIn > 0 && !bOn && InQueue() && !Round->bPaused)
+	{
+		QueueNextIn -= Dt;
+		if (QueueNextIn <= 0) QueueStep(1);
 	}
 	if (!bWatch || bOn || WatchIn < 0 || Round->bHeld || Round->bPaused) return;
 	// (once the course is shown: behind the ball at once, not the hole's fly-over, then the shot)

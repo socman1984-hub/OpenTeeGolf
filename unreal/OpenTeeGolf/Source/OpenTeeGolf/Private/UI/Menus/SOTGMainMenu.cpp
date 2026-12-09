@@ -25,6 +25,9 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Course/OTGTextures.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Course/OTGCourseData.h"
@@ -254,6 +257,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		// joining an online game with a different version of its course: overwrite yours, or keep it
 		+ SOverlay::Slot()[CourseChoiceWindow()]
 		+ SOverlay::Slot()[BoostChoiceWindow()]
+		// starting a round on a course whose traced or generated shapes haven't been looked over
+		+ SOverlay::Slot()[ReviewFirstWindow()]
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and
 		// its download - before the game starts
 		+ SOverlay::Slot()[StartupWindow()]
@@ -565,10 +570,10 @@ TSharedRef<SWidget> SOTGMainMenu::EditLink(const FOTGCourseInfo* Info)
 		[Para(TEXT("Made with the web version: edit it there"), 12, Dim)];
 }
 
-void SOTGMainMenu::OpenEditor(const FString& Id)
+void SOTGMainMenu::OpenEditor(const FString& Id, bool bReviewFirst)
 {
 	if (Net() && Net()->InSession()) return;   // (online: no changing courses)
-	SAssignNew(Editor, SOTGCourseEditor, Id);
+	SAssignNew(Editor, SOTGCourseEditor, Id).ReviewFirst(bReviewFirst);
 	Editor->OnClose = [this](bool bExported) {
 		if (bExported) if (UOTGCourseSubsystem* S = Courses()) CourseList = S->ListCourses();
 		if (Builder.IsValid()) Builder->Refresh();
@@ -604,9 +609,104 @@ void SOTGMainMenu::Start()
 {
 	UOTGCourseSubsystem* C = Courses();
 	if (!C || Setup.CourseId.IsEmpty()) return;
+	// (shapes the builder traced or generated, not looked over yet: reviewed first)
+	if (const int32 N = ShapesToReview(Setup.CourseId))
+	{
+		ReviewFirstId = Setup.CourseId;
+		ReviewFirstCount = N;
+		Rebuild();
+		return;
+	}
 	Setup.LastPlayed.Add(Setup.CourseId, FDateTime::UtcNow());
 	Remember();
 	C->PendingSetup = Setup;
 	C->bHasPendingSetup = true;
 	C->PlayCourse(Setup.CourseId);
+}
+
+// ------------------------------------------------------------------ review the traced shapes first
+
+int32 SOTGMainMenu::ShapesToReview(const FString& Id) const
+{
+	UGameInstance* G = GameInstance();
+	UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
+	if (Id.IsEmpty() || !H || !H->HasSource(Id)) return 0;   // (a course made elsewhere: nothing to review it with here)
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(H->SourcesDir(), Id, Id + TEXT(".real.json")))) return 0;
+	TSharedPtr<FJsonObject> Real;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Real) || !Real.IsValid()) return 0;
+	const TSharedPtr<FJsonObject>* Features = nullptr;
+	if (!Real->TryGetObjectField(TEXT("features"), Features)) return 0;
+	// (as the editor's Shapes to review: FOTGSourceShape::ToReview - a shape the player changed is
+	// saved as theirs, "user")
+	int32 N = 0;
+	for (const TCHAR* K : { TEXT("green"), TEXT("fairway"), TEXT("tee"), TEXT("bunker") })
+	{
+		const TArray<TSharedPtr<FJsonValue>>* List = nullptr;
+		if (!(*Features)->TryGetArrayField(K, List)) continue;
+		for (const TSharedPtr<FJsonValue>& V : *List)
+		{
+			const TSharedPtr<FJsonObject> F = V.IsValid() ? V->AsObject() : nullptr;
+			if (!F.IsValid()) continue;
+			FString From;
+			bool bOk = false, bHole = false;
+			F->TryGetStringField(TEXT("src"), From);
+			F->TryGetBoolField(TEXT("ok"), bOk);
+			F->TryGetBoolField(TEXT("hole"), bHole);
+			if ((From == TEXT("photo") || From == TEXT("gen")) && !bOk && !bHole) N++;
+		}
+	}
+	return N;
+}
+
+TSharedRef<SWidget> SOTGMainMenu::ReviewFirstWindow()
+{
+	auto Close = [this]() { ReviewFirstId.Reset(); ReviewFirstCount = 0; Rebuild(); };
+	// (testing, -reviewfirsttest=<id>: that course picked and started - the window photographed,
+	// Saved/Screenshots/reviewfirst.png - then Review now, the editor photographed, and the game closed)
+	FString Test;
+	if (FParse::Value(FCommandLine::Get(), TEXT("reviewfirsttest="), Test))
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this, Test](double, float) {
+			static int32 Step = 0, Wait = 0;
+			if (!GEngine || ++Wait < 3) return EActiveTimerReturnType::Continue;
+			auto Shot = [](const TCHAR* N) { GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s"), N)); };
+			if (Step == 0) { Setup.CourseId = Test; Start(); UE_LOG(LogTemp, Display, TEXT("reviewfirsttest: %d shapes to review on %s"), ReviewFirstCount, *Test); Step = 1; Wait = 0; }
+			else if (Step == 1) { Shot(TEXT("reviewfirst")); Step = 2; Wait = 0; }
+			else if (Step == 2) { const FString Id = ReviewFirstId; ReviewFirstId.Reset(); ReviewFirstCount = 0; if (!Id.IsEmpty()) OpenEditor(Id, true); Step = 3; Wait = -8; }
+			else if (Step == 3) { Shot(TEXT("reviewfirst_editor")); Step = 4; Wait = 0; }
+			else if (Step == 4) { FPlatformMisc::RequestExit(false, TEXT("reviewfirsttest")); return EActiveTimerReturnType::Stop; }
+			return EActiveTimerReturnType::Continue;
+		}));
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.005f, 0.012f, 0.008f, 0.82f))
+		.Visibility_Lambda([this]() { return ReviewFirstId.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(760)
+			[
+				Card(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Review the course first"), 11, Gold)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true).Text_Lambda([this]() {
+							return FText::FromString(FString::Printf(TEXT("%d shape%s on this course %s to be looked over"), ReviewFirstCount, ReviewFirstCount == 1 ? TEXT("") : TEXT("s"), ReviewFirstCount == 1 ? TEXT("needs") : TEXT("need")));
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).AutoWrapText(true)
+						.Text(FText::FromString(TEXT("OpenStreetMap doesn't have some of this course's greens, fairways, tees or bunkers, so the builder traced them from the aerial photo or made simple ones. Before you play, check each one in the course editor: keep it if it's right, reshape it if it's close, or delete it if it isn't there. Then save, and the round is yours.")))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Not now"), [Close]() { Close(); }, 14)]
+						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Review now"), [this]() {
+							const FString Id = ReviewFirstId;
+							ReviewFirstId.Reset(); ReviewFirstCount = 0;
+							OpenEditor(Id, true);
+						}, 14, true)]
+					]
+					, FMargin(28, 24))
+			]
+		];
 }

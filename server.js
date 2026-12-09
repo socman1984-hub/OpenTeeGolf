@@ -25,7 +25,7 @@ import { BUILDING_TYPES } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
-import { geoFor, ensureSatellite, recheckSatellite } from './lib/imagery.js';
+import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
 import { ensureBuildings } from './lib/buildings.js';
 import { ensurePaths } from './lib/paths.js';
 import { ensureParking } from './lib/parking.js';
@@ -597,9 +597,16 @@ async function runUpdate(id, log) {
   if (!b?.osmType || !b?.osmId) throw new Error('This course was not made with the builder, so it has no OpenStreetMap source');
   // (trees added in the editor are the player's own: they carry over)
   let keep = {};
-  try { const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8')); keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, cartpath: old.features?.cartpath, parking: old.features?.parking }; } catch { /* none */ }
+  // (and the shapes traced from the photo or generated that the player accepted or reshaped: kept
+  // unless the map now has its own there - the rest are traced again)
+  let keepShapes = null;
+  try {
+    const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8'));
+    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, cartpath: old.features?.cartpath, parking: old.features?.parking };
+    keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
+  } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
-    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id }, log);
+    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes }, log);
     if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
       Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {} });
@@ -634,7 +641,16 @@ async function runUpdate(id, log) {
       try { await recheckSatellite(sat, geo, real.grid, log); } catch (err) { log(`Aerial photo check skipped (${err.message})`); }
     }
     return r;
-  })).then((r) => ({ courseId: path.basename(path.dirname(r.dataFile)), needsReview: r.needsReview, guessed: r.guessed }));
+  })).then((r) => ({ courseId: path.basename(path.dirname(r.dataFile)), needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview }));
+}
+
+// A course's place on the map: { geo, grid, sat } (null without real-world data or a position)
+function courseGeo(f) {
+  const rf = f && realFile(f);
+  if (!rf || !fs.existsSync(rf)) return null;
+  const real = JSON.parse(fs.readFileSync(rf, 'utf8'));
+  const geo = geoFor(readCourseData(f), real);
+  return geo ? { geo, grid: real.grid, sat: satDir(f) } : null;
 }
 
 // Build a course (the endpoint, and the game's queue): { courseId, needsReview }
@@ -643,7 +659,14 @@ async function runBuild(b, log) {
   // (grass colours chosen in the builder)
   if (b.surface === 'photo') { const cd0 = readCourseData(r.dataFile); cd0.Surface = 'photo'; fs.writeFileSync(r.dataFile, JSON.stringify(cd0, null, 1)); }
   ensurePhoto(path.dirname(r.dataFile), photoInfo(r.dataFile), { log: (m) => console.log(`[photo] ${m}`) });
-  return { courseId: path.basename(path.dirname(r.dataFile)), needsReview: r.needsReview, guessed: r.guessed };
+  // (the aerial photos: every source's downloaded and scored, the best in use - the course builder
+  // shows them all to pick another; if it fails here, they're downloaded when the course is opened)
+  log('', { step: 'imagery' });
+  try {
+    const cg = courseGeo(r.dataFile);
+    if (cg) await withTask(path.basename(path.dirname(r.dataFile)), 'imagery', () => ensureSatellite(cg.sat, cg.geo, cg.grid, log));
+  } catch (err) { log(`Aerial photos skipped for now (${err.message})`); }
+  return { courseId: path.basename(path.dirname(r.dataFile)), needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview };
 }
 
 const httpServer = http.createServer(async (req, res) => {
@@ -701,6 +724,31 @@ const httpServer = http.createServer(async (req, res) => {
       const satDir = rf.replace(/\.real\.json$/i, '.sat');
       const manifest = await withTask(m[1], 'imagery', () => ensureSatellite(satDir, geo, real.grid, reporter(m[1], 'imagery')));
       return json(res, manifest);
+    }
+    if ((m = p.match(/^\/api\/courses\/([\w-]+)\/imagery$/))) {
+      // The aerial photos to choose from (every source, scored; which is in use and who picked it),
+      // and (POST { provider }: a source, or 'auto' for the best) the player's pick. The course's
+      // photo.jpg is made from it the next time the course is put in the game (exported).
+      const cg = courseGeo(courseFile(m[1]));
+      if (!cg) return json(res, { error: 'No real-world data for this course' }, 404);
+      const log = reporter(m[1], 'imagery');
+      if (req.method === 'POST') {
+        const b = await readBody(req).catch(() => ({}));
+        if (typeof b.provider !== 'string' || !/^\w+$/.test(b.provider)) return json(res, { error: 'Pick a source' }, 400);
+        try {
+          await withTask(m[1], 'imagery', () => chooseSatellite(cg.sat, cg.geo, cg.grid, b.provider, log));
+        } catch (err) { return json(res, { error: err.message }, 400); }
+        summaries.delete(courseFile(m[1]));
+      } else if (!fs.existsSync(path.join(cg.sat, 'manifest.json'))) {
+        // (a course whose photos weren't downloaded yet: now)
+        await withTask(m[1], 'imagery', () => ensureSatellite(cg.sat, cg.geo, cg.grid, log));
+      }
+      const ch = await withTask(m[1], 'imagery', () => imageryChoices(cg.sat, cg.geo, cg.grid, log));
+      return json(res, ch ? { ...ch, candidates: ch.candidates.map((c) => ({ ...c, thumbUrl: c.thumb ? `/api/courses/${m[1]}/imagery/${c.thumb}` : null })) } : { candidates: [] });
+    }
+    if ((m = p.match(/^\/api\/courses\/([\w-]+)\/imagery\/(thumb_\w+\.png)$/))) {
+      const f = courseFile(m[1]);
+      return f ? serveFile(res, satDir(f), m[2]) : notFound(res);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/paths$/))) {
       const f = courseFile(m[1]);
@@ -784,6 +832,8 @@ const httpServer = http.createServer(async (req, res) => {
         ? b.bunker.map((w) => ({
           hole: !!w.hole, pts: w.pts.map((q) => [r2(q[0]), r2(q[1])]),
           ...(w.fit === 2 || w.fit === 'user' ? { fit: w.fit } : {}), ...(w.osm ? { osm: w.osm.map((q) => [r2(q[0]), r2(q[1])]) } : {}),
+          // (where a bunker the map leaves out came from: traced from the photo, generated, the player's)
+          ...(['photo', 'gen', 'user'].includes(w.src) ? { src: w.src, ...(fin(w.conf) ? { conf: w.conf } : {}), ...(fin(w.forHole) ? { forHole: w.forHole } : {}), ...(w.ok ? { ok: true } : {}) } : {}),
         })) : null;
       if (!list) return json(res, { error: 'Bad bunker list' }, 400);
       const real = JSON.parse(fs.readFileSync(rf, 'utf8'));

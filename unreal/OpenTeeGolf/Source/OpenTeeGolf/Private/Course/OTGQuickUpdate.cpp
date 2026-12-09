@@ -170,10 +170,23 @@ namespace
 	}
 }
 
-otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& Before, const FOTGCourseSource& After)
+otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& Before, const FOTGCourseSource& After, FQuickProgress Progress)
 {
 	FQuickResult R;
 	const double T0 = FPlatformTime::Seconds();
+	// (each step as it starts: how far along and its name. The fractions are by the time each took on an
+	// 18-hole course, 5.7 s, nearly all of it the derived masks at the end - the surface masks take longer
+	// when shapes changed; the times are logged, to set them by)
+	FString StepWas = TEXT("Reading the course");
+	double StepAt = T0;
+	TArray<FString> Times;
+	auto Reached = [&](float F, const TCHAR* What) {
+		const double Now = FPlatformTime::Seconds();
+		Times.Add(FString::Printf(TEXT("%s %.2f"), *StepWas, Now - StepAt));
+		StepWas = What; StepAt = Now;
+		if (Progress) Progress(F, What);
+	};
+	if (Progress) Progress(0.f, StepWas);
 	auto Fail = [&](const FString& Why) { R.bOk = false; R.Message = Why; UE_LOG(LogOTGQuick, Warning, TEXT("Quick update: %s"), *Why); return R; };
 	const TSharedPtr<FJsonObject> Play = ReadJsonObject(FPaths::Combine(Dir, TEXT("play.json")));
 	const TSharedPtr<FJsonObject> Meta = ReadJsonObject(FPaths::Combine(Dir, TEXT("course.json")));
@@ -204,6 +217,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	TArray64<uint8> Codes;
 	if (!otg::ReadGreyPng(FPaths::Combine(Dir, Sf->GetStringField(TEXT("file"))), 8, SW, SH, Codes)) return Fail(TEXT("its surfaces don't read"));
 
+	Reached(0.03f, TEXT("Finding what changed"));
 	// ---- what changed
 	auto Kinds = [](const FOTGCourseSource& S, const TCHAR* K) { FKind O; for (const FOTGSourceShape& Sh : S.Shapes) if (Sh.Kind == K) O.Add(Sh); return O; };
 	TArray<FBox2D> Changed;                 // (round the shapes that changed: their old and new places)
@@ -317,6 +331,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 					if (Drawn.Intersect(S) && !(S.Min.X >= B.Min.X && S.Min.Y >= B.Min.Y && S.Max.X <= B.Max.X && S.Max.Y <= B.Max.Y)) { B += S; bGrew = true; }
 			}
 	}
+	Reached(0.05f, TEXT("The play surfaces"));
 	// ---- the play surfaces, round what changed (course.js surfaceAt, for the map's shapes)
 	const FKind Gr = Kinds(After, TEXT("green")), Fw = Kinds(After, TEXT("fairway")), Te = Kinds(After, TEXT("tee")), Bu = Kinds(After, TEXT("bunker")), Wa = Kinds(After, TEXT("water"));
 	int32 Cells = 0;
@@ -345,6 +360,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			}
 	}
 
+	Reached(0.06f, TEXT("Cart paths"));
 	// ---- cart paths drawn, moved, reshaped or taken away: the play surfaces along them (a ball on one
 	// lies on the path), and the game's own copy of them all (paths_edit.json: OTGCourseProps draws the
 	// paths' paint from it, not from the export's path model)
@@ -440,6 +456,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		}
 	}
 
+	Reached(0.07f, TEXT("Tall grass"));
 	// ---- tall grass painted or rubbed out (strokes added since: the export has the ones before)
 	bool bStrokes = After.TallGrass.Num() > Before.TallGrass.Num();
 	for (int32 k = 0; k < Before.TallGrass.Num() && bStrokes; k++)
@@ -471,6 +488,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		}
 	if (!WritePng(FPaths::Combine(Dir, Sf->GetStringField(TEXT("file"))), Codes.GetData(), Codes.Num(), SW, SH, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its surfaces"));
 
+	Reached(0.08f, TEXT("The surface masks"));
 	// ---- the surface masks, round what changed (exact distances: 0.5 on the outline, 0 and 1 3 m out and in)
 	if (Changed.Num())
 	{
@@ -512,6 +530,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			if (!WritePng(FPaths::Combine(Dir, FString::Printf(TEXT("layer_%s.png"), K)), L[K].GetData(), L[K].Num(), M, M, ERGBFormat::Gray, 8)) return Fail(FString::Printf(TEXT("couldn't write its %s mask"), K));
 	}
 
+	Reached(0.20f, TEXT("Car parks"));
 	// ---- car parks drawn, moved or found in the photo: their asphalt in the ground's road paint
 	// (layer_road.png: the landscape's square, 0.5 on the edge); where one was, the paint taken away
 	{
@@ -564,6 +583,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		}
 	}
 
+	Reached(0.21f, TEXT("Bunkers"));
 	// ---- a moved or removed bunker's old hollow filled in: the ground there (the bunker and 1 m round it,
 	// not where a bunker that stays is) smoothed in from the ground round it - so nothing is left dug where
 	// a bunker no longer is, the map's own hollow included, and a bunker saved again is never dug deeper
@@ -696,6 +716,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		if (!WritePng(FPaths::Combine(Dir, Hm->GetStringField(TEXT("file"))), Hts.GetData(), int64(Hts.Num()) * 2, N, N, ERGBFormat::Gray, 16)) return Fail(TEXT("couldn't write its heightmap"));
 	}
 
+	Reached(0.23f, TEXT("The aerial photo"));
 	// ---- the aerial photo moved onto the map: by the course's photo shift, less what photo.jpg already has
 	// (photo_shift.json, written with it here and by the full export, which draws it moved)
 	bool bPhotoMoved = false;
@@ -748,6 +769,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		}
 	}
 
+	Reached(0.25f, TEXT("Trees"));
 	// ---- the trees: removed ones out, your own and new tree areas' in (trees.json and play.json alike)
 	TArray<TSharedPtr<FJsonValue>> PlayTrees = Play->GetArrayField(TEXT("trees"));
 	const TSharedPtr<FJsonValue> TJ = ReadJsonValue(FPaths::Combine(Dir, TEXT("trees.json")));
@@ -841,6 +863,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		if (bTreesPaired && (TreesOut || TreesIn) && !WriteJson(FPaths::Combine(Dir, TEXT("trees.json")), MakeShared<FJsonValueArray>(DrawTrees), false)) return Fail(TEXT("couldn't write its trees"));
 	}
 
+	Reached(0.28f, TEXT("The holes"));
 	// ---- the holes (course.js: the path from the back tee through the aim points to the green; the
 	// green's radius from its pins), in play.json and holes.json
 	TArray<TSharedPtr<FJsonValue>> PH, HJ;
@@ -914,6 +937,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	}
 	if (!WriteJson(FPaths::Combine(Dir, TEXT("holes.json")), MakeShared<FJsonValueArray>(HJ), true)) return Fail(TEXT("couldn't write its holes"));
 
+	Reached(0.30f, TEXT("Tall grass and under the trees"));
 	// ---- the masks derived from the play data (derive-layers.js): native grass and under the trees'
 	// crowns, the fringes, the mowing directions
 	{
@@ -954,6 +978,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			const TArray<uint8> B = Bytes(Nat);
 			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_native.png")), B.GetData(), B.Num(), S, S, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its native grass"));
 		}
+		Reached(0.55f, TEXT("The fringes"));
 		// fringes, crisp edged
 		{
 			TArray<float> Fr;
@@ -985,6 +1010,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			const TArray<uint8> B = Bytes(Fr);
 			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_fringe.png")), B.GetData(), B.Num(), S, S, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its fringes"));
 		}
+		Reached(0.84f, TEXT("The mowing"));
 		// mowing: on and near the mown surfaces, along the nearest hole's line (from its farthest tee)
 		{
 			TArray<FVector4d> Segs;   // (ax, ay, vx, vy in metres east and south of the corner)
@@ -1073,12 +1099,15 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		}
 	}
 
+	Reached(0.99f, TEXT("Finishing"));
 	// ---- play.json last (the game reads it first)
 	if (!WriteJson(FPaths::Combine(Dir, TEXT("play.json")), MakeShared<FJsonValueObject>(Play.ToSharedRef()), false)) return Fail(TEXT("couldn't write its play data"));
+	Reached(1.f, TEXT("Done"));
 	R.bOk = true;
 	R.NeedsFull = Full.Array();
 	R.Seconds = FPlatformTime::Seconds() - T0;
 	R.Message = FString::Printf(TEXT("%d holes, %d surface cells, %d shapes' masks (%d not in the game before), %d trees out, %d in, %d bunker hollows, %d old ones filled%s"), Holes.Num(), Cells, Changed.Num(), Healed, TreesOut, TreesIn, NewBunkers.Num(), Filled, bPhotoMoved ? TEXT(", the photo moved") : TEXT(""));
 	UE_LOG(LogOTGQuick, Display, TEXT("Quick update %s: %s in %.1f s%s%s"), *Dir, *R.Message, R.Seconds, R.NeedsFull.Num() ? TEXT("; needs the full export for: ") : TEXT(""), *FString::Join(R.NeedsFull, TEXT(", ")));
+	UE_LOG(LogOTGQuick, Display, TEXT("Quick update steps (s): %s"), *FString::Join(Times, TEXT(", ")));
 	return R;
 }

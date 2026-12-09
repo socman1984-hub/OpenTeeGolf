@@ -94,6 +94,7 @@ are responsible for following these terms.
 | Elevation (Scotland) | [Scottish Remote Sensing Portal](https://remotesensingdata.gov.scot) public sector lidar | [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/) |
 | Elevation (France) | [IGN RGE ALTI®](https://geoservices.ign.fr/rgealti) via the Géoplateforme | [Licence Ouverte Etalab 2.0](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) |
 | Elevation (Norway) | [Kartverket Høydedata](https://hoydedata.no) (NHM DTM) | CC BY 4.0 |
+| Elevation (Denmark) | [Danmarks Højdemodel (DHM/Terræn)](https://dataforsyningen.dk), SDFI, via Dataforsyningen | Free data, © SDFI (Styrelsen for Dataforsyning og Infrastruktur) |
 | Elevation (Canada) | [Natural Resources Canada HRDEM](https://datacube.services.geo.ca) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | Elevation (Japan) | [GSI Digital Elevation Model 5 m](https://maps.gsi.go.jp/development/ichiran.html), Geospatial Information Authority of Japan | GSI terms of use; source credited in-game |
 | Elevation (everywhere else) | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen Terrarium) | Various open sources, see the registry page for attribution |

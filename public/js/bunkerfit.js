@@ -22,7 +22,8 @@ export const needsBunkerFit = (bunkers) => (bunkers || []).some((f) => !f.hole &
 // photo (optional): { data, w, h, res: 1, minX, maxZ } RGBA, row 0 at maxZ
 // Returns the new list and how many were moved by the terrain and by the photo.
 export function fitBunkers(bunkers, grid, photo = null) {
-  const todo = bunkers.filter((f) => !f.hole && f.fit !== FIT && f.fit !== 'user' && f.pts.length >= 3);
+  // (a bunker traced from the photo already sits on its sand)
+  const todo = bunkers.filter((f) => !f.hole && f.fit !== FIT && f.fit !== 'user' && f.src !== 'photo' && f.pts.length >= 3);
   if (!todo.length) return { bunkers, moved: 0, byPhoto: 0 };
   const heightAt = gridHeights(grid);
   // (lidar shows a quarter or more of the map's bunkers as bowls already: the terrain is the guide)

@@ -35,7 +35,7 @@ FOTGWeather FOTGWeather::Preset(const FString& Key)
 	auto Set = [&](const TCHAR* L, double Wind, double Gust, double T, double H, double Rain, double Cl, double Fg) {
 		W.Label = L; W.WindMph = Wind; W.GustMph = Gust; W.TempC = T; W.Humidity = H; W.RainMm = Rain; W.Cloud = Cl; W.Fog = Fg;
 	};
-	if (Key == TEXT("calm")) Set(TEXT("Calm and sunny"), 2, 4, 24, 0.45, 0, 0.1, 0);
+	if (Key == TEXT("calm")) Set(TEXT("Calm and sunny"), 2, 4, 24, 0.45, 0, 0.3, 0);   // (fair-weather cumulus: their soft shadows passing over the course are much of what makes a sunny day read as real)
 	else if (Key == TEXT("windy")) Set(TEXT("Windy"), 18, 30, 16, 0.6, 0, 0.6, 0);
 	else if (Key == TEXT("overcast")) Set(TEXT("Overcast"), 6, 10, 15, 0.75, 0, 0.95, 0);
 	else if (Key == TEXT("fog")) Set(TEXT("Fog"), 1, 3, 11, 1, 0, 0.85, 1);

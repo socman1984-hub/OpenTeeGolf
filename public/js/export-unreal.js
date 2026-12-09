@@ -524,6 +524,8 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     courseOrigin: { x: x0, z: z1 },
     coords: 'Unreal X = east, Y = south, Z up, centimetres; 0,0 = the landscape\'s north-west corner; Z = 0 at heightBaseMetres',
     trees: trees.length, holes: holes.length,
+    // (where photo.jpg came from: the source picked in the course builder, automatically or by the player)
+    photo: scene.imagery ? { provider: scene.imagery.provider || null, source: scene.imagery.source, attribution: scene.imagery.attribution || null, pick: scene.imagery.pick } : null,
     exported: new Date().toISOString(),
   };
   await put('course.json', JSON.stringify(meta, null, 1), 'application/json');

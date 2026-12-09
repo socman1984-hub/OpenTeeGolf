@@ -42,6 +42,7 @@ struct FOTGHelperJob
 	UPROPERTY() FString QueueId;     // (its place in the helper's queue)
 	UPROPERTY() FString Name;
 	UPROPERTY() bool bNeedsReview = false;
+	UPROPERTY() int32 ToReview = 0;   // (shapes the map left out, traced from the aerial photo or generated: the course editor's Shapes to review)
 	int64 OsmId = 0;                 // (a build's: the course on the map)   // (built, its holes guessed: not put in the game)
 	UPROPERTY() FString Kind;        // build, update or export
 	UPROPERTY() FString Id;          // the build's job id, the exported course's id

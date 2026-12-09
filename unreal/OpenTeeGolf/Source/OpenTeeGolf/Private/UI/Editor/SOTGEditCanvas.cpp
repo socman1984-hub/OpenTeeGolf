@@ -168,6 +168,30 @@ void SOTGEditCanvas::PolyLine(FSlateWindowElementList& Out, int32 Layer, const F
 	FSlateDrawElement::MakeLines(Out, Layer, G.ToPaintGeometry(), S, ESlateDrawEffect::None, C, true, W);
 }
 
+// A closed outline in dashes (8 px on, 5 off, on the screen)
+void SOTGEditCanvas::Dashed(FSlateWindowElementList& Out, int32 Layer, const FGeometry& G, const TArray<FVector2D>& Pts, const FLinearColor& C, float W) const
+{
+	if (Pts.Num() < 2) return;
+	const double On = 8, Off = 5;
+	double Phase = 0;
+	for (int32 k = 0; k < Pts.Num(); k++)
+	{
+		const FVector2D A = ToScreen(Pts[k]), B = ToScreen(Pts[(k + 1) % Pts.Num()]);
+		const double Len = FVector2D::Distance(A, B);
+		if (Len < 1e-3) continue;
+		const FVector2D Dir = (B - A) / Len;
+		double T = 0;
+		while (T < Len)
+		{
+			const bool bOn = Phase < On;
+			const double Step = FMath::Min(Len - T, bOn ? On - Phase : On + Off - Phase);
+			if (bOn) FSlateDrawElement::MakeLines(Out, Layer, G.ToPaintGeometry(), TArray<FVector2f>{ FVector2f(A + Dir * T), FVector2f(A + Dir * (T + Step)) }, ESlateDrawEffect::None, C, true, W);
+			T += Step;
+			Phase = FMath::Fmod(Phase + Step, On + Off);
+		}
+	}
+}
+
 void SOTGEditCanvas::Dot(FSlateWindowElementList& Out, int32 Layer, const FGeometry& G, const FVector2D& P, float R, const FLinearColor& C, bool bOutline) const
 {
 	// (tiny: a square, as the web editor draws them)
@@ -208,6 +232,12 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 	if (Ed->bShowPhoto && Ed->PhotoBrush.IsValid()) Picture(Ed->PhotoBrush.Get(), Ed->PhotoX0 + Ed->PhotoOffset().X, Ed->PhotoZ1 + Ed->PhotoOffset().Y, Ed->PhotoSizeM, Ed->PhotoSizeM, FLinearColor(0.85f, 0.85f, 0.85f, 1));
 	else if (Ed->ShadeBrush.IsValid()) Picture(Ed->ShadeBrush.Get(), Ed->ShadeX0, Ed->ShadeZ1, Ed->ShadeW, Ed->ShadeH, FLinearColor::White);
 	L++;
+	// (Photo only - H, or the tick box over the map: nothing drawn over the photo, to see what's under it)
+	if (Ed->bPhotoOnly)
+	{
+		Label(Out, L, G, FVector2D(12, 12), TEXT("Photo only - press H to show the course again"), FLinearColor(1.f, 0.85f, 0.35f, 1.f));
+		return L + 2;
+	}
 	// the shapes, in the web editor's order (selected one last)
 	TArray<int32> Order;
 	for (int32 i = 0; i < S.Shapes.Num(); i++) Order.Add(i);
@@ -228,7 +258,30 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 			continue;
 		}
 		PolyFill(Out, L, G, Sh.Pts, Fill);
-		PolyLine(Out, L + 1, G, Sh.Pts, Line, Sh.Kind == TEXT("oob") ? 2.f : 1.f, true);
+		// (a shape traced from the aerial photo or generated - not the map's - dashed: bold until it's
+		// looked over, amber or red when the tracing wasn't sure; the map's and the player's solid)
+		const FString From = Sh.Source();
+		if (From == TEXT("photo") || From == TEXT("gen"))
+		{
+			const bool bDoubt = From == TEXT("gen") || Sh.Conf < 0.5;
+			const FLinearColor Dc = Sh.bOk ? FLinearColor(Line.R, Line.G, Line.B, 0.9f) : bDoubt ? FLinearColor(1.f, 0.35f, 0.25f, 1.f) : FLinearColor(1.f, 0.8f, 0.25f, 1.f);
+			Dashed(Out, L + 1, G, Sh.Pts, Dc, Sh.bOk ? 1.f : 2.f);
+		}
+		else PolyLine(Out, L + 1, G, Sh.Pts, Line, Sh.Kind == TEXT("oob") ? 2.f : 1.f, true);
+	}
+	L += 2;
+	// (and a badge on each still to be looked over: "Traced 79%" - "?" when unsure - or "Generated")
+	for (const FOTGSourceShape& Sh : S.Shapes)
+	{
+		if (!Sh.ToReview() || Sh.Pts.Num() < 3) continue;
+		FVector2D C = FVector2D::ZeroVector;
+		for (const FVector2D& P : Sh.Pts) C += P;
+		C /= Sh.Pts.Num();
+		const bool bGen = Sh.Source() == TEXT("gen"), bDoubt = bGen || Sh.Conf < 0.5;
+		const FString B = bGen ? FString(TEXT("Generated")) : FString::Printf(TEXT("Traced %d%%%s"), FMath::RoundToInt32(FMath::Max(0.0, Sh.Conf) * 100), bDoubt ? TEXT(" ?") : TEXT(""));
+		// (small on the map: only once zoomed in enough to read, or always for the unsure ones)
+		if (Scale < 1.2 && !bDoubt) continue;
+		Label(Out, L, G, ToScreen(C) - FVector2D(24, 8), B, bDoubt ? FLinearColor(1.f, 0.45f, 0.35f, 1.f) : FLinearColor(1.f, 0.85f, 0.35f, 1.f));
 	}
 	L += 2;
 	if (Ed->Shapes_Valid(Ed->SelShape))
@@ -407,6 +460,9 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 	DragFrom = DragLast = L;
 	bMoved = false;
 	FReply Reply = FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
+	// (photo only: nothing to pick or change - any drag moves the map)
+	if (Ed->bPhotoOnly) { Drag = EDrag::Pan; PanFrom = FVector2D(Cx, Cz); bPhotoOnlyDrag = true; return Reply; }
+	bPhotoOnlyDrag = false;
 	// (the right button: a corner of the picked shape taken away - a line keeps two, an area three -
 	// or else the map moving)
 	if (E.GetEffectingButton() == EKeys::RightMouseButton)
@@ -435,6 +491,7 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 	{
 	case EM::Draw: Ed->DrawPts.Add(W); Drag = EDrag::None; return Reply;
 	case EM::Place: Ed->PlacePoint(W); Drag = EDrag::None; return Reply;
+	case EM::Find: Ed->FindInPhoto(W); Drag = EDrag::None; return Reply;
 	// (marking a forest: shift-click or shift-drag picks trees for it instead - Enter makes it)
 	case EM::Forest:
 		if (E.IsShiftDown()) { Drag = EDrag::Box; return Reply; }
@@ -611,7 +668,7 @@ FReply SOTGEditCanvas::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& 
 			for (int32 i = 0; i < Ed->Found.Num(); i++) { const FVector2D P = ToScreen(Ed->Found[i].P); if (P.X >= A.X && P.X <= B.X && P.Y >= A.Y && P.Y <= B.Y) Ed->SelMany.AddUnique(i); }
 		}
 	}
-	else if (Was == EDrag::Pan && !bMoved && E.GetEffectingButton() == EKeys::LeftMouseButton)
+	else if (Was == EDrag::Pan && !bMoved && E.GetEffectingButton() == EKeys::LeftMouseButton && !bPhotoOnlyDrag)
 	{
 		// a click: what's under it (a found tree, a removed one, a building, a shape)
 		const TArray<int32> Many = Ed->SelMany;   // (shift-click adds to those picked)
@@ -677,6 +734,7 @@ FReply SOTGEditCanvas::OnKeyDown(const FGeometry&, const FKeyEvent& E)
 	const FKey K = E.GetKey();
 	using EM = SOTGCourseEditor::EMode;
 	if (K == EKeys::Z && E.IsControlDown()) { Ed->Undo(); return FReply::Handled(); }
+	if (K == EKeys::H && !E.IsControlDown()) { Ed->SetPhotoOnly(!Ed->bPhotoOnly); return FReply::Handled(); }
 	if (K == EKeys::Escape) { Ed->SetMode(EM::None); return FReply::Handled(); }
 	if (K == EKeys::Enter && Ed->Mode == EM::Draw) { Ed->FinishDraw(); return FReply::Handled(); }
 	if (K == EKeys::Enter && Ed->Mode == EM::Forest) { const TArray<int32> Many = Ed->SelMany; Ed->ForestOf(Many); return FReply::Handled(); }

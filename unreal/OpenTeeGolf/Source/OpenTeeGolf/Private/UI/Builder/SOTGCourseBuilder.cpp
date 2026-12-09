@@ -205,7 +205,7 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 		else if (TestStep == 1) { SearchBox->SetText(FText::FromString(TestQuery)); Search(); TestStep = 2; TestAt = FPlatformTime::Seconds() + 1; }
 		else if (TestStep == 2 && Found.Num()) { Pick(Found[0], true); if (Courses.IsValidIndex(Picked) && Courses[Picked].BuiltId.IsEmpty()) Check(); TestStep = 3; TestAt = FPlatformTime::Seconds() + 25; }
 		else if (TestStep == 2 && !Status.StartsWith(TEXT("Searching")) && FPlatformTime::Seconds() > TestAt + 60) { UE_LOG(LogTemp, Warning, TEXT("buildertest: nothing found")); Quit(); TestStep = 0; }
-		else if (TestStep == 3 && !bChecking) { Shot(TEXT("builder_picked")); TestStep = bTestBuild ? 4 : 9; TestAt = FPlatformTime::Seconds() + 3; }
+		else if (TestStep == 3 && !bChecking && !bPhotosLoading) { Shot(TEXT("builder_picked")); TestStep = bTestBuild ? 4 : 9; TestAt = FPlatformTime::Seconds() + 3; }
 		else if (TestStep == 4)
 		{
 			if (Courses.IsValidIndex(Picked) && !Courses[Picked].BuiltId.IsEmpty()) { UE_LOG(LogTemp, Display, TEXT("buildertest: built already (%s): exporting"), *Courses[Picked].BuiltId); if (H) H->Export(Courses[Picked].BuiltId); }
@@ -438,5 +438,7 @@ void SOTGCourseBuilder::JobDone(const FOTGHelperJob& J)
 	// (the queue builds, then puts it in the game, itself: here the lists catch up)
 	LoadBuilt();
 	if (J.Kind == TEXT("export") && J.State == TEXT("done")) ReadyId = J.CourseId;
+	// (its aerial photos looked at again: a build or update downloads and scores them)
+	if (J.CourseId == PhotosFor && !bPhotosLoading) PhotosFor.Empty();
 	Rebuild();
 }

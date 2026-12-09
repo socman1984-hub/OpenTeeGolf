@@ -83,6 +83,7 @@ void SOTGCourseEditor::SetMode(EMode M, const FString& Kind, const FString& Key)
 	DrawPts.Reset();
 	// (its section shown: the hole's points, the shapes, the trees, the tall grass)
 	if (M == EMode::Place) Tab = 0;
+	else if (M == EMode::Find) { Tab = 1; Status.Reset(); }
 	else if (M == EMode::Draw) Tab = Kind == TEXT("trees") ? 2 : 1;
 	else if (M == EMode::AddTree || M == EMode::Cut) Tab = 2;
 	else if (M == EMode::Paint || M == EMode::Erase || M == EMode::Patch) Tab = 3;
@@ -127,6 +128,8 @@ void SOTGCourseEditor::FinishDraw()
 	S.Kind = ModeKind;
 	S.Pts = P;
 	S.bEdited = true;
+	// (a green, fairway, tee, bunker or water drawn here is the player's: FOTGSourceShape::Src)
+	if (ModeKind == TEXT("green") || ModeKind == TEXT("fairway") || ModeKind == TEXT("tee") || ModeKind == TEXT("bunker") || ModeKind == TEXT("water")) S.Src = TEXT("user");
 	if (ModeKind == TEXT("trees")) { S.Density = AreaDensity; S.Species = AreaKind; S.HMin = AreaHMin; S.HMax = AreaHMax; }
 	if (ModeKind == TEXT("cartpath") || ModeKind == TEXT("parking")) { S.Surface = TEXT("asphalt"); S.Width = 2.4; }
 	Src.Shapes.Add(S);

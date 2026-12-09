@@ -243,7 +243,8 @@ const BUILD_STEPS = [
   ['elevation', 'Downloading elevation'],
   ['terrain', 'Building the terrain'],
 ];
-const UPDATE_STEPS = [...BUILD_STEPS, ['paths', 'Cart paths'], ['buildings', 'Buildings'], ['parking', 'Car parks'], ['roads', 'Roads'], ['imagery', 'Aerial photo (the clearest source)']];
+const UPDATE_STEPS = [...BUILD_STEPS, ['paths', 'Cart paths'], ['buildings', 'Buildings'], ['parking', 'Car parks'], ['roads', 'Roads'], ['imagery', 'Aerial photos (every source, the best picked)']];
+BUILD_STEPS.push(['imagery', 'Aerial photos (every source, the best picked)']);
 let prog = null;
 
 function startProgress(steps) {
@@ -356,10 +357,20 @@ function onBuild(m) {
     loadMine();
     loadBuiltPins().catch(() => {});
     // A new course: straight on to the editor to check the trees found automatically that stand
-    // in the line of play (and the holes, if any were guessed)
+    // in the line of play (and the holes, if any were guessed) - unless there are aerial photos
+    // from more than one source to choose between first: then a button for it
     if (jobKind === 'build') {
-      logLine('Opening the editor to review the trees in the line of play…');
-      setTimeout(() => { location.href = `${editUrl(m.courseId)}&review=trees`; }, 1500);
+      const review = `${editUrl(m.courseId)}&review=trees`;
+      showPhotos(m.courseId, $('b-name')?.value || '').then((n) => {
+        if (n > 1) {
+          $('edit-link').href = review;
+          $('edit-link').textContent = 'Review the trees in the line of play';
+          logLine('Pick the aerial photo below if the one chosen isn\u2019t the best, then review the trees in the editor.');
+        } else {
+          logLine('Opening the editor to review the trees in the line of play…');
+          setTimeout(() => { location.href = review; }, 1500);
+        }
+      });
     }
   }
 }
@@ -377,8 +388,9 @@ async function loadMine() {
     el.className = 'result';
     el.innerHTML = `<div class="info"><b>${esc(c.name)}${c.needsReview ? '<span class="badge partial">needs review</span>' : ''}</b>
       <small>${esc(c.location)} · ${c.holes} holes · par ${c.par}</small></div>
-      <div class="actions"><a class="button primary" href="${playUrl(c.id)}">Play</a><a class="button" href="${editUrl(c.id)}">Edit</a>${c.osmId ? '<button class="update" title="Download this course from OpenStreetMap again and rebuild it">Update from OpenStreetMap</button>' : ''}<button class="delete">Delete</button></div>`;
+      <div class="actions"><a class="button primary" href="${playUrl(c.id)}">Play</a><a class="button" href="${editUrl(c.id)}">Edit</a>${c.hasAerial ? '<button class="photos" title="The aerial photos of the course from each source: pick the one it uses">Aerial photo</button>' : ''}${c.osmId ? '<button class="update" title="Download this course from OpenStreetMap again and rebuild it">Update from OpenStreetMap</button>' : ''}<button class="delete">Delete</button></div>`;
     el.querySelector('.update')?.addEventListener('click', () => updateCourse(c));
+    el.querySelector('.photos')?.addEventListener('click', () => showPhotos(c.id, c.name, { scroll: true }));
     el.querySelector('.delete').onclick = async () => {
       if (!confirm(`Delete ${c.name}? This removes the built course files.`)) return;
       await api(`/api/courses/${c.id}`, { method: 'DELETE' });
@@ -414,3 +426,52 @@ async function updateCourse(c) {
     for (const b of document.querySelectorAll('#mine .update')) b.disabled = false;
   }
 }
+
+// ------------------------------------------------------------------ aerial photo
+// Every source's aerial photo of a course, downloaded and kept when it was built (lib/imagery.js),
+// side by side with its scores (clarity: haze and cloud; sharpness; natural colour), the one in
+// use marked; picking another puts it in use - the course's photo.jpg is made from it the next
+// time the course is put in the game. Returns how many sources there are.
+
+const scoreRow = (label, v, cls = '') => `<span class="${cls}">${label}</span><b class="${cls}">${v == null ? '–' : v > 0 && cls !== 'total' ? `+${v}` : v}</b>`;
+async function showPhotos(id, name, { scroll = false } = {}) {
+  const card = $('photo-card'), box = $('photo-pick');
+  card.classList.remove('hidden');
+  $('photo-course').textContent = name ? ` · ${name}` : '';
+  box.innerHTML = '<div class="muted"><span class="spin"></span>Scoring the aerial photos of each source… (the first time for an older course takes a few seconds)</div>';
+  if (scroll) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  let ch;
+  try { ch = await api(`/api/courses/${encodeURIComponent(id)}/imagery`); } catch (err) { box.innerHTML = `<div class="muted">No aerial photos: ${esc(err.message)}</div>`; return 0; }
+  renderPhotos(id, ch);
+  return ch.candidates.length;
+}
+function renderPhotos(id, ch, busy = null) {
+  const box = $('photo-pick');
+  const many = ch.candidates.length > 1;
+  box.innerHTML = `
+    <div class="muted small">${many
+      ? `Each source's photo of the course, scored for clarity (haze, cloud), sharpness and natural colour. ${ch.pick === 'user' ? 'You picked the one in use.' : 'The best-scoring one is in use.'}`
+      : 'Only one source has aerial photos here.'}</div>
+    <div class="photo-grid">${ch.candidates.map((c) => {
+      const s = c.scores || {};
+      const pic = c.thumbUrl ? `<img src="${c.thumbUrl}" alt="${esc(c.name)}" style="aspect-ratio:${c.thumbAspect || 1}">` : '<div class="noimg">No preview</div>';
+      return `<div class="photo-cand${c.inUse ? ' in-use' : ''}" data-p="${esc(c.provider)}">
+        ${pic}
+        <div><b>${esc(c.name)}</b>${c.inUse ? `<span class="badge good">in use${ch.pick === 'user' ? ' (your pick)' : ''}</span>` : ''}${c.best && many ? '<span class="badge">best score</span>' : ''}</div>
+        ${c.scores ? `<div class="scores">${scoreRow('Clarity', s.clarity)}${scoreRow('Sharpness', s.sharpPts)}${scoreRow('Colour', s.colour)}${scoreRow('Score', s.total, 'total')}</div>` : `<div class="muted small">${esc(c.error || 'Not scored')}</div>`}
+        <div class="muted small">${c.downloaded ? 'Downloaded' : 'Downloaded when picked'}</div>
+        ${c.inUse ? '' : `<button ${busy || (c.none && !c.downloaded) ? 'disabled' : ''}>${busy === c.provider ? '<span class="spin"></span>Switching…' : 'Use this photo'}</button>`}
+      </div>`;
+    }).join('')}</div>
+    <div class="photo-note muted">${esc(ch.attribution || '')}${ch.pick === 'user' && many ? ' · <a href="#" id="photo-auto">Go back to the best-scoring one</a>' : ''}</div>
+    <div class="photo-note muted">The game's copy of the course gets the photo you pick when it's next put in the game (the game's course builder does it when you pick; here, use the export for Unreal on its card on the main page).</div>`;
+  const pick = async (provider) => {
+    renderPhotos(id, ch, provider);
+    try { renderPhotos(id, await api(`/api/courses/${encodeURIComponent(id)}/imagery`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider }) })); }
+    catch (err) { renderPhotos(id, ch); box.insertAdjacentHTML('afterbegin', `<div class="muted">Couldn't switch: ${esc(err.message)}</div>`); }
+  };
+  for (const el of box.querySelectorAll('.photo-cand button')) el.onclick = () => pick(el.closest('.photo-cand').dataset.p);
+  const auto = box.querySelector('#photo-auto');
+  if (auto) auto.onclick = (e) => { e.preventDefault(); pick('auto'); };
+}
+
