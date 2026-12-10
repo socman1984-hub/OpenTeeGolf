@@ -4,6 +4,7 @@
 // OTGCourseGrass.cpp.
 
 #include "World/OTGRuntimeCourse.h"
+#include "Async/ParallelFor.h"
 #include "App/OTGCartoon.h"
 
 #include "Course/OTGCourseData.h"
@@ -748,6 +749,100 @@ static void PhotoTurfColours(const otg::FPicture& Photo, const TMap<FString, otg
 	if (!Out.Contains(TEXT("native")) && Out.Contains(TEXT("rough")) && D->bPhotoRough) Out.Add(TEXT("native"), Out[TEXT("rough")]);
 }
 
+// The aerial photo recoloured, each surface to its own colour as a summer aerial view shows it (the user's
+// Google Maps view of Majestic Springs, 2026-12-09: mint fairways and greens, a darker olive rough, a
+// brownish deep rough, dark woods) - the photos the builder can download are often taken in a dry spell, the
+// rough straw and the fairways lime, and no one shift of the whole photo turns one into the other. Each
+// surface's pixels (by the course's masks) are given its colour, OTG.Photo.<Surface> (sRGB), keeping
+// OTG.Photo.LookKeep of their own light and colour against the surface's average, OTG.Photo.Look of the
+// way; green pixels outside the course (woods, fields) by how green they are. The minimap, the turf with
+// 'Aerial photo colors' and its grass blades all draw this photo.
+static TAutoConsoleVariable<float> CVarPhotoLook(TEXT("OTG.Photo.Look"), 1.f, TEXT("The aerial photo recoloured, each surface to its summer colour (OTG.Photo.Fairway etc.): 0 as downloaded, 1 all the way (read as a course loads)"));
+static TAutoConsoleVariable<float> CVarPhotoLookKeep(TEXT("OTG.Photo.LookKeep"), 0.6f, TEXT("The aerial photo recoloured: how much of each pixel's own light and colour, against its surface's average, is kept (1 all, 0 one flat colour)"));
+static TAutoConsoleVariable<FString> CVarPhotoGreen(TEXT("OTG.Photo.Green"), TEXT("128,176,110"), TEXT("The aerial photo's greens and collars recoloured to this (sRGB R,G,B)"));
+static TAutoConsoleVariable<FString> CVarPhotoFairway(TEXT("OTG.Photo.Fairway"), TEXT("118,166,100"), TEXT("The aerial photo's fairways and tees recoloured to this (sRGB R,G,B)"));
+static TAutoConsoleVariable<FString> CVarPhotoRough(TEXT("OTG.Photo.Rough"), TEXT("74,112,46"), TEXT("The aerial photo's rough recoloured to this (sRGB R,G,B)"));
+static TAutoConsoleVariable<FString> CVarPhotoNative(TEXT("OTG.Photo.Native"), TEXT("104,104,72"), TEXT("The aerial photo's deep rough recoloured to this (sRGB R,G,B)"));
+static TAutoConsoleVariable<FString> CVarPhotoWoods(TEXT("OTG.Photo.Woods"), TEXT("48,74,38"), TEXT("The aerial photo's greens outside the course (woods, fields) recoloured to this (sRGB R,G,B)"));
+
+static bool RecolourPhoto(otg::FPicture& Photo, const TMap<FString, otg::FPicture>& Masks)
+{
+	const float Look = FMath::Clamp(CVarPhotoLook.GetValueOnGameThread(), 0.f, 1.f);
+	if (Look <= 0 || Photo.Channels != 4 || Photo.W < 2 || Photo.H < 2 || FParse::Param(FCommandLine::Get(), TEXT("rawphoto"))) return false;
+	const float Keep = FMath::Clamp(CVarPhotoLookKeep.GetValueOnGameThread(), 0.f, 1.f);
+	float ToLin[256];
+	for (int32 i = 0; i < 256; i++) ToLin[i] = FLinearColor::FromSRGBColor(FColor(uint8(i), uint8(i), uint8(i))).R;
+	auto Parse = [](const FString& S, FVector3f D) {
+		TArray<FString> P;
+		S.Replace(TEXT("/"), TEXT(",")).ParseIntoArray(P, TEXT(","));   // (R/G/B too, for -dpcvars, which splits at commas)
+		if (P.Num() != 3) return D;
+		const FLinearColor L = FLinearColor::FromSRGBColor(FColor(uint8(FMath::Clamp(FCString::Atoi(*P[0]), 0, 255)), uint8(FMath::Clamp(FCString::Atoi(*P[1]), 0, 255)), uint8(FMath::Clamp(FCString::Atoi(*P[2]), 0, 255))));
+		return FVector3f(L.R, L.G, L.B);
+	};
+	// (0 green and collar, 1 fairway and tee, 2 rough, 3 deep rough, 4 outside the course)
+	const FVector3f Target[5] = {
+		Parse(CVarPhotoGreen.GetValueOnGameThread(), FVector3f(0.2f, 0.43f, 0.16f)), Parse(CVarPhotoFairway.GetValueOnGameThread(), FVector3f(0.18f, 0.38f, 0.13f)),
+		Parse(CVarPhotoRough.GetValueOnGameThread(), FVector3f(0.08f, 0.14f, 0.04f)), Parse(CVarPhotoNative.GetValueOnGameThread(), FVector3f(0.14f, 0.14f, 0.07f)),
+		Parse(CVarPhotoWoods.GetValueOnGameThread(), FVector3f(0.03f, 0.07f, 0.02f)) };
+	const int32 W = Photo.W, H = Photo.H;
+	auto At = [&](const TCHAR* Key, int32 i, int32 j) -> uint8
+	{
+		const otg::FPicture* M = Masks.Find(Key);
+		if (!M || M->Channels != 1 || !M->W) return 0;
+		return M->Pixels[FMath::Clamp(int32((j + 0.5) / H * M->H), 0, M->H - 1) * M->W + FMath::Clamp(int32((i + 0.5) / W * M->W), 0, M->W - 1)];
+	};
+	// (a pixel's surface and how much of it counts: -1 none - water, sand, paths, roads, or not green)
+	auto ClassOf = [&](int32 i, int32 j, float R, float G, float B, float& Wt) -> int32
+	{
+		Wt = 1.f;
+		if (At(TEXT("water"), i, j) >= 128 || At(TEXT("bunker"), i, j) >= 128 || At(TEXT("path"), i, j) >= 128 || At(TEXT("road"), i, j) >= 128) return -1;
+		if (At(TEXT("green"), i, j) >= 128 || At(TEXT("fringe"), i, j) >= 128) return 0;
+		if (At(TEXT("fairway"), i, j) >= 128 || At(TEXT("tee"), i, j) >= 128) return 1;
+		if (At(TEXT("native"), i, j) >= 128) return 3;
+		if (At(TEXT("rough"), i, j) >= 128) return 2;
+		Wt = G > 1e-4f ? FMath::Clamp((G - FMath::Max(R, B)) / G * 3.f, 0.f, 1.f) : 0.f;
+		return Wt > 0 ? 4 : -1;
+	};
+	uint8* Px = Photo.Pixels.GetData();
+	double Sum[5][3] = {}, Wsum[5] = {};
+	for (int32 j = 0; j < H; j += 3)
+		for (int32 i = 0; i < W; i += 3)
+		{
+			const uint8* P = &Px[(int64(j) * W + i) * 4];
+			const float R = ToLin[P[2]], G = ToLin[P[1]], B = ToLin[P[0]];
+			float Wt;
+			const int32 C = ClassOf(i, j, R, G, B, Wt);
+			if (C < 0) continue;
+			Sum[C][0] += R * Wt; Sum[C][1] += G * Wt; Sum[C][2] += B * Wt; Wsum[C] += Wt;
+		}
+	FVector3f Avg[5];
+	for (int32 c = 0; c < 5; c++)
+		Avg[c] = Wsum[c] > 20 ? FVector3f(float(Sum[c][0] / Wsum[c]), float(Sum[c][1] / Wsum[c]), float(Sum[c][2] / Wsum[c])) : FVector3f::ZeroVector;
+	ParallelFor(H, [&](int32 j)
+	{
+		for (int32 i = 0; i < W; i++)
+		{
+			uint8* P = &Px[(int64(j) * W + i) * 4];
+			const float In[3] = { ToLin[P[2]], ToLin[P[1]], ToLin[P[0]] };
+			float Wt;
+			const int32 C = ClassOf(i, j, In[0], In[1], In[2], Wt);
+			if (C < 0 || Avg[C].Y <= 0) continue;
+			const float A[3] = { FMath::Max(Avg[C].X, 1e-4f), FMath::Max(Avg[C].Y, 1e-4f), FMath::Max(Avg[C].Z, 1e-4f) };
+			const float T[3] = { Target[C].X, Target[C].Y, Target[C].Z };
+			uint8 Out[3];
+			for (int32 k = 0; k < 3; k++)
+			{
+				const float New = T[k] * FMath::Pow(FMath::Max(In[k], 1e-4f) / A[k], Keep);
+				Out[k] = FLinearColor(FMath::Lerp(In[k], New, Look * Wt), 0, 0).ToFColorSRGB().R;
+			}
+			P[2] = Out[0]; P[1] = Out[1]; P[0] = Out[2];
+		}
+	});
+	UE_LOG(LogTemp, Display, TEXT("Aerial photo recoloured to summer colours (look %.2f, keep %.2f): greens' average was %.3f %.3f %.3f, fairways' %.3f %.3f %.3f, rough's %.3f %.3f %.3f"),
+		Look, Keep, Avg[0].X, Avg[0].Y, Avg[0].Z, Avg[1].X, Avg[1].Y, Avg[1].Z, Avg[2].X, Avg[2].Y, Avg[2].Z);
+	return true;
+}
+
 void AOTGRuntimeCourse::LoadPictures()
 {
 	EnsureWindCollections(GetWorld());
@@ -778,6 +873,9 @@ void AOTGRuntimeCourse::LoadPictures()
 	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (bCollars || bSeams || bPads))
 		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(TEXT("Mask_fringe"), T);
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
+	// (the photo in each surface's summer colour, once its masks are final: made into the texture again)
+	if (RecolourPhoto(PhotoPix, MaskPixels))
+		if (UTexture2D* T = otg::MakeTexture(PhotoPix, otg::ETexKind::Photo, this)) Textures.Add(TEXT("Photo"), T);
 	PhotoTurfColours(PhotoPix, MaskPixels, Data);
 }
 

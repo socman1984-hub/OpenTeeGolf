@@ -122,7 +122,7 @@ namespace
 // blue against that average are kept only in part (OTG.Photo.WarmKeep): turned by one gain, the
 // photo's drier patches went brown. The minimap, the editor's and menus' photos and the turf with
 // 'Aerial photo colors' all take it from here.
-static TAutoConsoleVariable<float> CVarPhotoWarm(TEXT("OTG.Photo.Warm"), 1.f, TEXT("The aerial photo's greens turned to grass's olive: 0 as they are, 1 all the way to OTG.Photo.WarmRed / WarmBlue (read as a course loads)"));
+static TAutoConsoleVariable<float> CVarPhotoWarm(TEXT("OTG.Photo.Warm"), 0.f, TEXT("The aerial photo's greens turned to grass's olive (off: OTG.Photo.Look, each surface to its summer colour, does this now): 0 as they are, 1 all the way to OTG.Photo.WarmRed / WarmBlue (read as a course loads)"));
 static TAutoConsoleVariable<float> CVarPhotoWarmRed(TEXT("OTG.Photo.WarmRed"), 1.0f, TEXT("The aerial photo's greens: their red as a share of their green (linear) once turned (OTG.Photo.Warm; lit turf shows less red than its map)"));
 static TAutoConsoleVariable<float> CVarPhotoWarmBlue(TEXT("OTG.Photo.WarmBlue"), 0.06f, TEXT("The aerial photo's greens: their blue as a share of their green (linear) once turned (OTG.Photo.Warm; the sky's light adds blue)"));
 static TAutoConsoleVariable<float> CVarPhotoWarmKeep(TEXT("OTG.Photo.WarmKeep"), 0.5f, TEXT("The aerial photo's greens: how much of each pixel's own red and blue, against the greens' average, is kept once turned (1: all, 0: none - one hue)"));
