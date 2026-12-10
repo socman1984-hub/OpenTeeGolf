@@ -29,3 +29,13 @@ __pycache__/
 # The Kerbside Cars pack's own project (a separate product: its own repository, not redistributed here;
 # the game's copy is under Content/, which is ignored too)
 unreal/OpenTeeGolf/Plugins/CarPackFab/
+
+# Promo videos: keep the scripts that make them, not the renders, audio, frames or backups
+video/**
+!video/
+!video/builder/
+!video/*.py
+!video/*.sh
+!video/*.json
+!video/builder/*.py
+!video/builder/*.json

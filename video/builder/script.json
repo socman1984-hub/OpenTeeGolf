@@ -1,0 +1,98 @@
+[
+ [
+  "01_open",
+  "Your favourite course, built in minutes. And then changed to look exactly the way you want."
+ ],
+ [
+  "02_title",
+  "This is the course builder in OpenTeeGolf. Let's build a course, then make it yours."
+ ],
+ [
+  "03_map",
+  "Open the Course builder. Every golf course in OpenStreetMap is on the map, about forty thousand of them. Drag and zoom anywhere, or just search."
+ ],
+ [
+  "04_search",
+  "Pick a course, and press See what's mapped there. It counts the holes, greens, fairways, bunkers and water, and tells you how well it should build."
+ ],
+ [
+  "05_build",
+  "Then press Build. The game downloads the map, the real shape of the ground, and the aerial photos, and turns them into a 3D course. This is a real build, with the real clock."
+ ],
+ [
+  "06_ready",
+  "A few minutes later, it's ready to play. Now let's change it."
+ ],
+ [
+  "07_editor",
+  "On the Play page, pick the course and press Edit this course. The course editor shows everything on top of the aerial photo."
+ ],
+ [
+  "08_hole",
+  "On the Hole tab, set each hole's par, and place its tees, its aim points, and a pin for every day of the tournament. Press Place, then click the map."
+ ],
+ [
+  "09_shapes",
+  "On the Shapes tab, draw greens, fairways, bunkers and water, or drag a shape's corners to line it up with the photo."
+ ],
+ [
+  "10_edit",
+  "Here, a new bunker goes in beside the green, and a new tree is planted. Made a mistake? Undo takes back the last change."
+ ],
+ [
+  "11_tabs",
+  "The other tabs cover trees and forests, tall grass, the course's look, the grass on every surface, and buildings."
+ ],
+ [
+  "12_save",
+  "Press Save, and only the parts you changed are put in the game, in a few seconds."
+ ],
+ [
+  "13_designer",
+  "You can also change the course in the middle of a round. Press R, and the course designer opens over the course. Every change shows at once."
+ ],
+ [
+  "14_grass",
+  "On the Grass tab, grow the rough longer, change its colour, turn the tall grass gold, or scatter in more wildflowers."
+ ],
+ [
+  "15_trees_all",
+  "On the Trees tab, one slider sets how many trees there are. Thin the woods out, or fill them in."
+ ],
+ [
+  "16_species",
+  "Every species has its own size, how many, and the model it's drawn with."
+ ],
+ [
+  "17_pick",
+  "Or click a single tree to pick it. Give it autumn colours, change the model it's drawn with, or make it bigger."
+ ],
+ [
+  "18_move",
+  "Move it somewhere else, or take it out altogether."
+ ],
+ [
+  "19_add",
+  "To add a tree, choose Add a tree, pick the species and height, and click where it should stand. The ball hits it, too."
+ ],
+ [
+  "20_rocks",
+  "Rocks and bushes work the same way. Drop a boulder by the green, or plant a few shrubs."
+ ],
+ [
+  "21_save",
+  "Happy with it? Press Save for this course, and it looks like this every time you play. As mapped puts it all back."
+ ],
+ [
+  "22_play",
+  "Then tee it up, and play your own version of the course."
+ ],
+ [
+  "23_free",
+  "OpenTeeGolf is free, and open source."
+ ],
+ [
+  "24_cta",
+  "Download it, build your favourite course, make it yours, and come and show us on Discord."
+ ]
+]

@@ -1,0 +1,78 @@
+[
+ [
+  "01_open",
+  "What if you could play almost any golf course in the world... right from your own simulator?"
+ ],
+ [
+  "02_title",
+  "Meet OpenTeeGolf. A golf simulator that's completely free, and open source."
+ ],
+ [
+  "03_map",
+  "Open the Course builder, and you'll see a map of every golf course in OpenStreetMap. That's about forty thousand of them."
+ ],
+ [
+  "04_search",
+  "Type in a name, pick your course, and see what's been mapped there. Holes, greens, fairways, bunkers, and water."
+ ],
+ [
+  "05_build",
+  "Then press Build. The game downloads the map, the real terrain, and the aerial photos, and turns it all into a 3D course. It only takes a few minutes, and you can keep playing while it works."
+ ],
+ [
+  "06_ready",
+  "And just like that, it's ready to play. The real shape of the ground, with the trees, the water, and the bunkers right where they belong."
+ ],
+ [
+  "07_editor",
+  "Want to change something? Open the course editor. Move a tee, drag the pins, or reshape a green or bunker right on top of the aerial photo."
+ ],
+ [
+  "08_designer",
+  "You can even add trees and change the grass in the middle of a round, and watch it happen."
+ ],
+ [
+  "09_setup",
+  "When you're ready, pick your tees, your pins, your players, and the weather. Then hit Start."
+ ],
+ [
+  "10_play",
+  "Step up and swing. It works with launch monitors like the FlightScope Mevo Plus, with realistic flight, bounce, and roll on every surface."
+ ],
+ [
+  "11_weather",
+  "And the weather is yours to choose. Play the live weather at the real course, or pick calm and sunny, windy, foggy, rainy, or a full thunderstorm."
+ ],
+ [
+  "12_panel",
+  "Press L at any time during a round to open the weather panel, and change the wind, the clouds, and the rain on the spot."
+ ],
+ [
+  "13_time",
+  "Slide the time of day from sunrise to sunset. The sun sits exactly where it would over that course, at that hour."
+ ],
+ [
+  "14_free",
+  "And here's the best part. OpenTeeGolf is free. No subscription, no course fees, no catch."
+ ],
+ [
+  "15_open",
+  "It's open source, so anyone can see how it works, share ideas, fix bugs, or add new features. It's built by golfers, for golfers, and you're welcome to join in."
+ ],
+ [
+  "16_cta",
+  "Download it for Windows, come say hi on Discord, and go play your favorite course. It's only a few minutes away."
+ ],
+ [
+  "10b_replay",
+  "Watch any shot again with instant replay, even in slow motion, and save your best ones to watch later."
+ ],
+ [
+  "13b_history",
+  "Every round you play is kept, shot by shot, with your launch monitor numbers. Look back at your scores, strokes gained, club averages, and trends whenever you like."
+ ],
+ [
+  "13c_local",
+  "And it's all saved right on your own computer. There's no account to create and nothing to sign up for. Your data is yours, to keep forever."
+ ]
+]
