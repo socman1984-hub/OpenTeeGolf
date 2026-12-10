@@ -131,6 +131,11 @@ namespace otg
 	// How the lie affects the next strike (physics.js LIE_EFFECT)
 	struct LieEffect { double speed = 1, spin = 1; };
 	OTGBALLPHYSICS_API LieEffect LieEffectFor(Surface lie);
+	// ...and with the club it's struck with, by that club's typical launch angle in degrees (clubVla):
+	// a long club loses more ball speed from a bad lie than a short one - its shallow swing and little
+	// loft drag through more grass or sand before the ball. A 5 iron (15) and shorter lose what the
+	// lie takes above; a driver (11) twice that; the clubs between, in proportion. The spin's the same
+	OTGBALLPHYSICS_API LieEffect LieEffectFor(Surface lie, double clubVla);
 
 	struct Course
 	{

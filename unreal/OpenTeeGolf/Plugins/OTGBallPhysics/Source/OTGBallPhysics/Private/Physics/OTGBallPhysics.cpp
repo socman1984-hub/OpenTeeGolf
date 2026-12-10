@@ -917,6 +917,16 @@ namespace otg
 		}
 	}
 
+	LieEffect LieEffectFor(Surface lie, double clubVla)
+	{
+		LieEffect fx = LieEffectFor(lie);
+		// (0: no club's known, or a putter)
+		if (clubVla <= 0 || fx.speed >= 1) return fx;
+		const double length = std::clamp((15.0 - clubVla) / 4.0, 0.0, 1.0);
+		fx.speed = 1 - (1 - fx.speed) * (1 + length);
+		return fx;
+	}
+
 	ShotResult SimulateShot(const Course& course, const V3& origin, const Shot& shot, const ShotOptions& opts)
 	{
 		const double DT = of::DT, RPM = of::RAD_PER_RPM;

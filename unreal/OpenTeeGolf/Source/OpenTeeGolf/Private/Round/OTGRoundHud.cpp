@@ -68,7 +68,7 @@ namespace
 		int32 Loss = 0;
 		if (C.Mph > 0)
 		{
-			const otg::LieEffect Fx = otg::LieEffectFor(Lie);
+			const otg::LieEffect Fx = otg::LieEffectFor(Lie, C.Vla);
 			const FFlatFairway Flat;
 			otg::Shot S;
 			S.speedMph = C.Mph; S.vla = C.Vla; S.backSpin = C.Spin;
@@ -85,7 +85,7 @@ namespace
 	// -38%  ·  about 14% less carry  ·  runs out more". Nothing on a tee or a green (nothing's lost there)
 	FString LieEffectLine(otg::Surface Lie, const FString& Club)
 	{
-		const otg::LieEffect Fx = otg::LieEffectFor(Lie);
+		const otg::LieEffect Fx = otg::LieEffectFor(Lie, Clubs[ClubIndex(Club)].Vla);
 		const int32 Speed = FMath::RoundToInt((1 - Fx.speed) * 100), Spin = FMath::RoundToInt((1 - Fx.spin) * 100);
 		if (Speed <= 0 && Spin <= 0) return Lie == otg::Surface::Fairway ? FString(TEXT("Clean lie: full distance and spin")) : FString();
 		TArray<FString> Parts;

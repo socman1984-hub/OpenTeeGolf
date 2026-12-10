@@ -22,6 +22,7 @@ namespace
 		const otg::caddie::FClub* Club = nullptr;
 		otg::ShotResult Res;
 		double Along = 0;
+		double Risk = 0;                    // (metres counted against a long club from a bad lie: it's the harder strike)
 		bool bBad = false, bSand = false;   // (in the water or out of bounds; in a bunker)
 		FString Bad;                        // ("reaches the water")
 	};
@@ -90,12 +91,13 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	O.wet = R->Weather.Wetness();
 	O.rainMm = R->Weather.RainMm;
 	O.stimp = R->Stimp();
-	const otg::LieEffect Fx = otg::LieEffectFor(R->Lie);
 	const double Boost = R->BoostFactor();
 	int32 Sims = 0;
 	auto Fly = [&](const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie)
 	{
 		otg::Shot S = otg::caddie::Strike(C, Form, Power);
+		// (what the lie takes from this club: more from a long one, as OnShot plays it)
+		const otg::LieEffect Fx = otg::LieEffectFor(R->Lie, Clubs[ClubIndex(C.Code)].Vla);
 		S.speedMph *= Boost * (bLie ? Fx.speed : 1.0);
 		if (bLie) { S.backSpin *= Fx.spin; S.sideSpin *= Fx.spin; }
 		otg::ShotOptions Q = O;
@@ -109,6 +111,7 @@ void FOTGRoundCaddie::Work(const FString& Key)
 		FCadTry T;
 		T.Club = &C;
 		T.Res = Fly(C, Power, Heading, true, true);
+		T.Risk = 60.0 * (otg::LieEffectFor(R->Lie).speed - otg::LieEffectFor(R->Lie, Clubs[ClubIndex(C.Code)].Vla).speed);
 		T.Along = FMath::Sqrt(FMath::Max(0.0, FMath::Square(T.Res.total) - FMath::Square(T.Res.offline)));
 		const otg::Surface At = R->Course.SurfaceAt(T.Res.rest.x, T.Res.rest.z);
 		if (T.Res.result == "water" || At == otg::Surface::Water) { T.bBad = true; T.Bad = TEXT("reaches the water"); }
@@ -148,7 +151,7 @@ void FOTGRoundCaddie::Work(const FString& Key)
 		for (const FCadTry& T : Tries)
 		{
 			if (!Longest || T.Along > Longest->Along) Longest = &T;
-			if (!T.bBad && (!Pick || T.Along > Pick->Along)) Pick = &T;
+			if (!T.bBad && (!Pick || T.Along - T.Risk > Pick->Along - Pick->Risk)) Pick = &T;
 		}
 		if (!Pick) Pick = Longest;
 		else if (Longest != Pick && Longest->bBad) Advice.Skipped = FString::Printf(TEXT("the %s %s"), *otg::history::ClubName(Longest->Club->Code).ToLower(), *Longest->Bad);
@@ -171,8 +174,9 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	}
 	else
 	{
-		// the club that finishes nearest the pin: not in the water or out of bounds, a bunker counted against it
-		auto Err = [&](const FCadTry& T) { return FMath::Abs(T.Along - PinM) + (T.bBad ? 1000.0 : 0.0) + (T.bSand ? 8.0 : 0.0); };
+		// the club that finishes nearest the pin: not in the water or out of bounds, a bunker counted against it,
+		// and a long club from a bad lie
+		auto Err = [&](const FCadTry& T) { return FMath::Abs(T.Along - PinM) + (T.bBad ? 1000.0 : 0.0) + (T.bSand ? 8.0 : 0.0) + T.Risk; };
 		const FCadTry* Second = nullptr;
 		for (const FCadTry& T : Tries)
 		{

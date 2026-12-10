@@ -103,7 +103,8 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		return;
 	}
 	LastShot = Shot;
-	const otg::LieEffect Fx = otg::LieEffectFor(Lie);
+	// (the lie, and the club in hand: a long one loses more from a bad lie)
+	const otg::LieEffect Fx = otg::LieEffectFor(Lie, Clubs[ClubIndex(Club)].Vla);
 	otg::Shot Play;
 	LastBoost = BoostFactor();
 	Play.speedMph = Shot.SpeedMph * Fx.speed * LastBoost;
