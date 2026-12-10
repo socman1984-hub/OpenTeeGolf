@@ -141,6 +141,10 @@ namespace otg::history
 	OPENTEEGOLF_API FString ClubName(const FString& Code);
 	OPENTEEGOLF_API int32 ClubOrder(const FString& Code);
 	OPENTEEGOLF_API double ClubCarryYd(const FString& Code);
+	// The bag's clubs in order (driver first, the putter last), and a typical strike with one (ball
+	// speed mph, launch degrees, back spin rpm; false: no such club, or the putter)
+	OPENTEEGOLF_API const TArray<FString>& ClubCodes();
+	OPENTEEGOLF_API bool ClubStrike(const FString& Code, double& Mph, double& Vla, double& Spin);
 
 	// ---- strokes gained: what a tour player averages to hole out from there (Lie otg::Surface)
 	OPENTEEGOLF_API double Expected(uint8 Lie, double Metres);

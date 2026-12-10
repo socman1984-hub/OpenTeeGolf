@@ -18,6 +18,8 @@
 //  - FOTGRoundNet: an online game's other players (OTGRoundNet.cpp; UOTGNetSubsystem)
 //  - FOTGRoundReplay: the last shot watched again, saved, and a saved shot watched from the menu
 //    (OTGRoundReplay.cpp; OTGShotRecord.h)
+//  - FOTGRoundCaddie: the club for the shot, from the player's own distances (OTGRoundCaddie.cpp;
+//    OTGCaddie.h)
 // The tracer is a plugin of its own (Plugins/OTGShotTracer). They're plain structs; the objects they
 // hold are kept from the garbage collector by the round (AOTGRound::AddReferencedObjects).
 
@@ -28,6 +30,7 @@
 #include "Round/OTGWeather.h"
 #include "Round/OTGRange.h"
 #include "Round/OTGShotRecord.h"
+#include "Round/OTGCaddie.h"
 
 class AOTGRound;
 class FReferenceCollector;
@@ -375,6 +378,95 @@ private:
 	// (testing, -netbot: a test shot whenever it's this computer's player's to hit)
 	bool bBot = false;
 	double BotIn = 2;
+};
+
+// The caddie (OTGRoundCaddie.cpp; the numbers: otg::caddie, OTGCaddie.h): the club for the shot in
+// front of the player, from what they hit each club (their bag, from the rounds kept) and how they're
+// hitting it today. Each club's usual strike is flown by the game's own physics from where the ball
+// lies - its lie, the hole's wind (no gust), the air and the ground between here and the target, no
+// trees - and the club picked is the one that finishes nearest the pin (not in water or out of
+// bounds; a bunker counts against it). Out of reach: the longest club that stays in play (the driver
+// only off a tee; from a par 4 or 5's tee, along the hole's first aim point). Closer than the
+// shortest club's full swing: a part swing with it, sized to finish at the pin. With it: what the
+// shot "plays" (the stock distance it's worth, and how much of that is the wind, the lie, and the
+// slope and air), and where to aim to allow for the wind and the player's own shape. Shown in the
+// HUD's hole box, and the club the round picks by itself (AutoClub) while the player hasn't picked
+// one. Not on the green, the range or the putt-putt, nor for another computer's player. Settings >
+// Caddie turns it off (otg::prefs::Caddie); OTG.Caddie logs the bag and the advice.
+struct FOTGCaddieAdvice
+{
+	enum class EKind : uint8 { Approach, Long, Pitch };
+	bool bOn = false;
+	EKind Kind = EKind::Approach;
+	FString Club, Other;         // (the pick's code; another that would do nearly as well, or empty)
+	FString Skipped;             // (Long: a longer club passed over, and why - "Driver: reaches the water")
+	double TargetM = 0;          // (to the pin)
+	double PlaysM = 0;           // (Approach: the stock distance the shot's worth)
+	double WindM = 0, LieM = 0, GroundM = 0;   // (... its parts: + plays longer)
+	double CarryM = 0, TotalM = 0;   // (the pick as it's expected to fly from here)
+	double AimM = 0;             // (aim this far right of the target, - left, to finish on it)
+	double Power = 1;            // (Pitch: the share of a full swing's ball speed)
+	FString Line1, Line2;        // (the HUD's)
+	// every club flown from the ball (the caddie's answers to "what about the 6 iron?")
+	struct FTry { FString Club; double CarryM = 0, TotalM = 0, AlongM = 0, OfflineM = 0; FString Bad; bool bSand = false; };
+	TArray<FTry> Tries;
+};
+
+struct FOTGRoundCaddie
+{
+	AOTGRound* Round = nullptr;
+
+	bool Wanted() const;                 // (a shot the caddie advises on)
+	const FOTGCaddieAdvice& Advise();    // (worked out again only when what it depends on has changed)
+	void Report();                       // (OTG.Caddie: the bag, today's form and the advice, in the log)
+	// (the shot in front of the player as the talking caddie is told it: OTGRoundCaddieTalk.cpp)
+	TSharedRef<class FJsonObject> Situation();
+
+	FOTGCaddieAdvice Advice;
+	otg::caddie::FBag Bag;
+	otg::caddie::FForm Form;
+
+private:
+	void Work(const FString& Key);
+	void Write();                        // (Advice's lines)
+	FString Stamp, BagStamp;
+};
+
+// The caddie spoken to (OTGRoundCaddieTalk.cpp): a question - typed (OTG.Caddie.Ask), said while the
+// talk key is held (C), or said after "Hey Caddie" with Settings > Caddie's listening on - sent with
+// the shot's situation to the course helper (lib/caddie.js), which has Claude put the caddie's numbers
+// into words; the answer is shown under the caddie's lines and spoken. Listening and speaking are the
+// helper's too, on this computer (Whisper, Kokoro), when their packages are installed: without them
+// the caddie is typed to and answers in text; without Claude's credentials it answers in the game's
+// own plain words. The microphone is open only while the key is held, or all round with "Hey Caddie"
+// on - then each thing said is written out by the helper and dropped unless it began with the phrase.
+struct FOTGRoundCaddieTalk
+{
+	AOTGRound* Round = nullptr;
+	void AddReferencedObjects(FReferenceCollector& Collector);
+
+	void Ask(const FString& Question);   // (the answer on the HUD, and spoken)
+	void Key(bool bDown);                // (the talk key: listening while it's held)
+	void Tick(float Dt);
+	void Stop();                         // (the round ending: the microphone closed)
+
+private:
+	void Check();                        // (what the helper can do: asked once)
+	void Listen(float Dt);
+	void Send(bool bDirect);             // (what was just said, to be written out)
+	void Speak(const FString& Text);
+	void Show();
+	void Tell(const FString& What, double Seconds = 6);
+
+	TSharedPtr<struct FOTGCaddieMic> Mic;
+	TObjectPtr<class USoundWaveProcedural> Wave;
+	TObjectPtr<class UAudioComponent> Sound;
+	FString Heard, Said, Note;           // (the HUD's: the question, the answer, a word on what it's doing)
+	double ShowUntil = 0, SpeakUntil = 0, ArmedUntil = 0;
+	bool bKey = false, bBusy = false;
+	int32 Checked = 0;                   // (0 not asked, 1 asking, 2 known)
+	bool bCanHear = false, bCanSay = false, bToldNoHear = false;
+	int32 Sent = 0;
 };
 
 // The last shot watched again (V, or the replay bar's buttons): the ball flown along its path once

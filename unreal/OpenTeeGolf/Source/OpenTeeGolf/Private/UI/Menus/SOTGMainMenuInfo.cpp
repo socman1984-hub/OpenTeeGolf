@@ -6,6 +6,7 @@
 #include "UI/Builder/SOTGCourseBuilder.h"
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGKeys.h"
 #include "App/OTGNetSubsystem.h"
 #include "UI/Hud/SOTGHud.h"
 #include "Widgets/Input/SSlider.h"
@@ -350,6 +351,20 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			? FString(TEXT("Can't be changed while you're in an online game: leave it first."))
 			: FString(TEXT("Adds ball speed to every shot except putts, so every club goes farther (about the same share of distance). Meant for playing on your own: in an online game everyone else is told and must accept it, or leave. Rounds played with it are marked \"club boost on\" in History.")), 12, Soft)];
 		Row2(TEXT("Club boost"), W);
+	}
+	// the caddie: the club for each shot from the player's own distances (it changes at the next shot)
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		W->AddSlot().AutoHeight()
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([]() { return otg::prefs::Caddie() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([](ECheckBoxState St) { otg::prefs::SetCaddie(St == ECheckBoxState::Checked); })
+			[Text(TEXT("Suggest a club for each shot from how far I hit mine"), 14, Ink)]
+		];
+		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("Works out what you hit each club from the shots your rounds have kept, and how you're hitting it today, then picks the club for the shot: its lie, the wind and the slope counted. It shows what the shot plays and where to aim, and is the club picked for you until you change it. Until you've hit a club a few times it goes by a typical player's distances, scaled to yours. Off: the club whose typical carry reaches."), 12, Soft)];
+		W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 0)[Ghost(TEXT("Talking to the caddie: set it up, or turn it off"), [this]() { GoToPage(EPage::Caddie); }, 13)];
+		Row2(TEXT("Caddie"), W);
 	}
 	// trees and bushes in the way of a shot: see-through, and how much (it changes at once)
 	{

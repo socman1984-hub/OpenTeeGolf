@@ -1,0 +1,56 @@
+// The caddie's numbers: what a player hits each club, and how they're hitting it today - worked out
+// from the shots the rounds keep (OTGHistory.h), with no round needed. The round's own part
+// (FOTGRoundCaddie, OTGRoundParts.h) turns them into a club for the shot in front of the player.
+//
+// The bag (BuildBag): for each club, the player's usual full swing - the middle ball speed, launch,
+// spin and start line of their latest full swings with it, as the launch monitor measured them (so
+// the wind, the lie and club boost of the day they were hit don't come into it). Part swings are
+// left out: a club's full swings are those near its fastest. A club with few shots leans on the
+// typical strike for it, scaled to how far the player hits their other clubs; with none, it is
+// that. Each club's stock carry and total are that swing flown over flat fairway in still air.
+// Test shots count only for a player with no real ones.
+//
+// Today's form (FormOf): the round's latest full swings against the bag - a little faster or slower,
+// starting left or right, curving more or less - pulled toward "as usual" while there are few.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Round/OTGHistory.h"
+#include "Physics/OTGBallPhysics.h"
+
+namespace otg::caddie
+{
+	struct FClub
+	{
+		FString Code;
+		int32 Shots = 0;          // (the player's full swings it's from: 0, the typical strike scaled to them)
+		double Mph = 0, Vla = 0, Hla = 0, BackSpin = 0, SideSpin = 0;   // (Hla, SideSpin: + right)
+		double CarryM = 0, TotalM = 0;   // (stock: flat fairway, still air)
+	};
+
+	struct OPENTEEGOLF_API FBag
+	{
+		TArray<FClub> Clubs;      // (in the bag's order, driver first; no putter)
+		int32 Shots = 0;          // (full swings it's from, all clubs)
+		double Strength = 1;      // (the player's ball speed against the typical strike's, across their clubs)
+		bool bRealOnly = false;   // (the player has real shots: test shots left out)
+		const FClub* Find(const FString& Code) const;
+	};
+
+	struct FForm
+	{
+		int32 Shots = 0;          // (this round's full swings it's from)
+		double Speed = 1;         // (ball speed against the bag's)
+		double Hla = 0, SideSpin = 0;   // (added to the bag's: degrees, rpm; + right)
+	};
+
+	// The player's bag from every round kept (newest first), and the round being played (Live, whose
+	// file - LivePath - is passed over: what's on disk is behind it). Key: FOTGHistoryPlayer::Key
+	OPENTEEGOLF_API FBag BuildBag(const FString& Key, const FOTGHistoryRound* Live = nullptr, const FString& LivePath = FString());
+	OPENTEEGOLF_API FForm FormOf(const FOTGHistoryRound& Live, const FString& Key, const FBag& Bag);
+	// The club as the player would strike it now (Power: a part swing's share of the ball speed)
+	OPENTEEGOLF_API otg::Shot Strike(const FClub& C, const FForm& F, double Power = 1);
+	// A strike's stock carry and total (metres): flown over flat fairway in still air
+	OPENTEEGOLF_API void Stock(const otg::Shot& S, double& CarryM, double& TotalM);
+}

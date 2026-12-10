@@ -70,6 +70,73 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The caddie (FOTGRoundCaddie): the club for each shot from the player's own distances, shown in the
+	// HUD and picked for them; off, the club whose typical carry reaches, as before
+	inline bool Caddie()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("nocaddie"))) return false;   // (testing)
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("Caddie"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetCaddie(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("Caddie"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
+	// The caddie spoken to at all (FOTGRoundCaddieTalk: the talk key, "Hey Caddie", its answers), whether
+	// its answers are said out loud, and who answers: "auto" (Claude when it can be asked, else a model
+	// on this computer, else the game's own words), "claude", "local" or "plain". The menu's Settings >
+	// Caddie page sets them
+	inline bool CaddieTalk()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CaddieTalk"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline bool CaddieSpeak()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CaddieSpeak"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline FString CaddieBrain()
+	{
+		FString S = TEXT("auto");
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CaddieBrain"), S, GGameUserSettingsIni);
+		return S == TEXT("claude") || S == TEXT("local") || S == TEXT("plain") ? S : FString(TEXT("auto"));
+	}
+	inline void SetCaddieBool(const TCHAR* Key, bool b)   // ("CaddieTalk", "CaddieSpeak")
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), Key, b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void SetCaddieBrain(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("CaddieBrain"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
+	// The caddie listening all round for "Hey Caddie" (FOTGRoundCaddieTalk): the microphone stays open
+	// during a round. Off as the game comes: the talk key (C, held) opens it only while it's down
+	inline bool CaddieWake()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("heycaddie"))) return true;   // (testing)
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CaddieWake"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetCaddieWake(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("CaddieWake"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Trees and bushes in the way of a shot being lined up drawn see-through (FOTGCourseTrees::SeeThrough),
 	// and how see-through: 0.1 (barely) to 0.9 (nearly gone) - the share of their pixels not drawn
 	inline bool SeeThrough()

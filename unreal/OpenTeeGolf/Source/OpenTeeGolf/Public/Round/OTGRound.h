@@ -64,6 +64,9 @@ public:
 	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)
 	void CastTest();                   // (testing)
 	void SurfaceTest();                // (testing) carry and roll by landing surface, logged
+	void CaddieReport() { Caddie.Report(); }   // (OTG.Caddie: the player's bag, today's form and the advice, logged)
+	void CaddieAsk(const FString& Question) { CaddieTalk.Ask(Question); }   // (OTG.Caddie.Ask: a typed question)
+	void CaddieTalkKey(bool bDown) { CaddieTalk.Key(bDown); }               // (the talk key, held)
 	void AimAt(double X, double Z);    // (course metres: the minimap, a click on the ground)
 	void AimAtWorld(const FVector& W);
 	void AimAlongRay(const FVector& Origin, const FVector& Dir);   // (a click: where the line meets the ground)
@@ -166,6 +169,10 @@ private:
 	friend struct FOTGRoundNet;
 	friend struct FOTGRoundReplay;
 	friend struct FOTGRoundHistory;
+	friend struct FOTGRoundCaddie;
+	FOTGRoundCaddie Caddie;     // (the club for the shot, from the player's own distances: OTGCaddie.h)
+	friend struct FOTGRoundCaddieTalk;
+	FOTGRoundCaddieTalk CaddieTalk;   // (the caddie asked out loud, and answering)
 	FOTGRoundTurns Turns;
 	FOTGRoundCamera Camera;
 	FOTGRoundHud HudView;

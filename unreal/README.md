@@ -349,6 +349,42 @@ Everything the golf needs runs inside the game, in C++.
   `OTG.Round.Club 1|-1`, `OTG.Round.Continue`, `OTG.Round.Unplayable`, `OTG.Round.Drop <yd>` (testing), `OTG.Shot <name>`
   (a screenshot). For checking without anyone at the keyboard, `-roundexec="<s>:<command>|..."` runs
   commands at set times after the round starts, and `-RenderOffscreen` renders without a window.
+- The caddie (`Round/OTGCaddie.*`, `Round/OTGRoundCaddie.cpp`): the club for each shot from the player's
+  own distances. The bag is each club's usual full swing (the middle ball speed, launch and spin of the
+  player's latest full swings with it, from the rounds History keeps; a club hardly hit leans on the
+  typical strike scaled to their other clubs), and today's form is this round's swings against it. Each
+  club's swing is flown by the physics from the ball - its lie, the hole's wind, the slope and the air,
+  no trees - and the pick finishes nearest the pin; out of reach, the longest that stays in play; too
+  close for a full swing, a part swing. The HUD's hole box shows it with what the shot plays and where
+  to aim, and it is the club picked until the player changes it. Not on the green, the range or the
+  putt-putt. Settings > Caddie turns it off (`-nocaddie` too); `OTG.Caddie` logs the bag and the advice.
+- The caddie spoken to (`Round/OTGRoundCaddieTalk.cpp`, the helper's `lib/caddie.js`): ask it anything -
+  "what's the play?", "what about the six iron?" - and it answers on the HUD and out loud. The game
+  sends the question with the shot's situation (the pick, what the shot plays, every club flown from
+  the ball, the player's distances and today's form) to the course helper, which has Claude put it
+  into a caddie's words; the model does no arithmetic of its own. Three ways to ask: `OTG.Caddie.Ask
+  <question>` in the console; the talk key held while speaking (C, on the Keys page); or "Hey Caddie"
+  first, with Settings > Caddie's listening on (`-heycaddie` too) - the microphone then stays open
+  during a round, and each thing said is written out on this computer and dropped unless it began with
+  the phrase. Nothing heard leaves the computer but the question asked.
+  The menu's Settings > Caddie page (`UI/Menus/SOTGMainMenuCaddie.cpp`; `-menucaddie` opens on it) sets
+  it all up or turns it off: who answers (the best there is, Claude, a local model, or the game's own
+  words), what each still needs, a check of this computer's graphics memory, memory, cores and free
+  disk before a local model is suggested, the steps to install Ollama with the model's download
+  started from the page, the microphone found, and a test question timed.
+  It works in steps, each optional. With nothing installed, the typed question is answered in the
+  game's own plain words. For Claude's answers: `npm install @anthropic-ai/sdk` in the repository
+  folder, and credentials from the environment (`ant auth login`, or the `ANTHROPIC_API_KEY`
+  environment variable - never written into the project); `OTG_CADDIE_MODEL` picks the model (Haiku
+  as it comes: the quickest). Or free, with nothing leaving the computer: a local model through
+  Ollama - install it, `ollama pull llama3.2` (about 2 GB), and leave it running; the helper finds it
+  at `http://127.0.0.1:11434` (`OTG_CADDIE_LOCAL_URL`, `OTG_CADDIE_LOCAL_MODEL` for another) and asks
+  it when Claude can't be asked. Slower and plainer than Claude, and it shares the computer with the
+  game. `OTG_CADDIE_BRAIN=claude` or `local` keeps it to the one. For
+  listening and the spoken voice, both on this computer: `npm install @huggingface/transformers@3
+  kokoro-js` (about 350 MB; the Whisper and Kokoro models, about 170 MB, are fetched from Hugging Face
+  the first time each is used, into the helper's `data/caddie/models`); `OTG_CADDIE_VOICE` picks the
+  voice.
 - The putt-putt (`Round/OTGMiniGolf.*`): nine holes of mini golf the game makes itself, with no
   course folder. The first six are the web version's (`public/js/practice.js` `puttPutt`): Warm-up,
   Dogleg, The ramp, The windmill, Tunnel and volcano, Zig-zag. Three are new: Camel humps, The pond

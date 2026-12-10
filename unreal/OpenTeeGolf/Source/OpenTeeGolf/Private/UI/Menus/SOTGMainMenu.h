@@ -48,7 +48,7 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie };
 	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
 	// player and course, with the space they take, deleted one or many at a time; a round's scorecard,
 	// numbers and shots; a player's trends over their rounds
@@ -126,6 +126,17 @@ private:
 	TSharedRef<SWidget> KeysPage();
 	FString KeyAction;     // (the action waiting for a key press, and which of its keys: none "")
 	int32 KeySlot = 0;
+	// The caddie's setup (SOTGMainMenuCaddie.cpp): on or off, who answers its questions - Claude, a
+	// model on this computer, or the game's own words - with what each needs and whether it's there,
+	// a check of whether this computer can run a local model before anything is downloaded, the
+	// steps to install one, and a test question timed
+	TSharedRef<SWidget> CaddiePage();
+	void CaddieRefresh();                    // (asks the helper what's there; the page again when it answers)
+	TSharedPtr<class FJsonObject> CaddieState;
+	FString CaddieProblem, CaddieMic, CaddieTestLine;
+	bool bCaddieAsked = false, bCaddieWaiting = false, bCaddieTesting = false, bCaddieSteps = false;
+	int32 CaddieTestGrade = 0;               // (1 quick, 2 fair, 3 too slow or no model answered)
+	double CaddieNextPoll = 0;               // (a download going: asked again each second)
 	TSharedRef<SWidget> UpdateBar();
 	TSharedRef<SWidget> StartupWindow();   // (on start: an update offered, and downloaded, before the game)
 	class UOTGUpdateSubsystem* Updater() const;

@@ -258,6 +258,7 @@ void AOTGPlayerController::SetupInputComponent()
 	HeldAimLeft = otg::keys::Get(TEXT("aim_left"));
 	HeldAimRight = otg::keys::Get(TEXT("aim_right"));
 	HeldFast = otg::keys::Get(TEXT("aim_fast"));
+	HeldTalk = otg::keys::Get(TEXT("caddie_talk"));
 	// a click on the ground aims there - or, with the course designer open on its trees, picks or
 	// adds a tree or rock there (in the free view too)
 	Bind(EKeys::LeftMouseButton, [this](AOTGRound* R) {
@@ -274,6 +275,16 @@ void AOTGPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
 	if (AOTGRound* R = Round(); R && R->IsHeld()) return;   // (behind the loading screen)
+	// the caddie's talk key: it listens while the key's down (in the free view too)
+	{
+		bool bTalk = false;
+		for (const FKey& K : HeldTalk) bTalk |= IsInputKeyDown(K);
+		if (bTalk != bTalkDown)
+		{
+			bTalkDown = bTalk;
+			if (AOTGRound* R = Round()) R->CaddieTalkKey(bTalk);
+		}
+	}
 	// the free view: fly with the keys, look with the mouse (right button held)
 	if (AOTGRound* R = Round(); R && R->IsFreeView())
 	{

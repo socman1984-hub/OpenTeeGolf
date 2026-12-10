@@ -72,6 +72,8 @@ void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const floa
 	SCompoundWidget::Tick(Geometry, Time, Dt);
 	// (the rows asked for their photos as they were drawn: one a frame, the latest first)
 	if (ThumbsWanted.Num()) PhotoOf(ThumbsWanted.Pop(), EPhoto::Thumb);
+	// (the caddie's setup with a download going: its progress asked for again)
+	if (Page == EPage::Caddie && CaddieNextPoll > 0 && FPlatformTime::Seconds() >= CaddieNextPoll) { CaddieNextPoll = 0; CaddieRefresh(); }
 	// (the online game changed: its page again; and a new course here, the course list again)
 	if (UOTGNetSubsystem* N = Net(); N && N->Revision() != SeenNetRev)
 	{
@@ -154,6 +156,21 @@ void SOTGMainMenu::Construct(const FArguments&)
 	if (FParse::Param(FCommandLine::Get(), TEXT("howtotest"))) Page = EPage::Guide;
 	// (-menusettings: opens on the Settings page)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menusettings"))) Page = EPage::Settings;
+	// (-menucaddie: opens on the caddie's setup)
+	if (FParse::Param(FCommandLine::Get(), TEXT("menucaddie"))) Page = EPage::Caddie;
+	// (testing, -caddiepagetest: that page photographed once the helper has answered - Saved/Screenshots/caddie_setup.png - then the game closed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("caddiepagetest")))
+	{
+		Page = EPage::Caddie;
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
+			static int32 Step = 0, Waited = 0;
+			if (!GEngine) return EActiveTimerReturnType::Continue;
+			if (Step == 0 && (CaddieState.IsValid() || !CaddieProblem.IsEmpty() || ++Waited > 40)) Step = 1;
+			else if (Step >= 1 && ++Step == 4) GEngine->Exec(nullptr, TEXT("OTG.Shot caddie_setup"));
+			else if (Step == 8) GEngine->Exec(nullptr, TEXT("quit"));
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
 	// (-menushots: opens on Saved shots)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menushots"))) Page = EPage::Shots;
 	// (-menuhistory: opens on History; -historytest: made-up rounds there, each view photographed)
@@ -428,6 +445,7 @@ void SOTGMainMenu::GoToPage(EPage P)
 	Page = P;
 	KeyAction.Reset();
 	if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
+	if (P == EPage::Caddie) bCaddieAsked = false;   // (looked at afresh each visit)
 	Rebuild();
 }
 
@@ -441,7 +459,7 @@ void SOTGMainMenu::Rebuild()
 		{ TEXT("History"), { { TEXT("History"), EPage::History } } },
 		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
 		{ TEXT("Players"), { { TEXT("Players"), EPage::Players } } },
-		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Keys"), EPage::Keys } } },
+		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Keys"), EPage::Keys }, { TEXT("Caddie"), EPage::Caddie } } },
 		{ TEXT("Help"), { { TEXT("How to"), EPage::Guide }, { TEXT("What's new"), EPage::WhatsNew } } },
 	};
 	// (the course's studio and editor count as the page they were opened from)
@@ -508,6 +526,7 @@ void SOTGMainMenu::Rebuild()
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
 	else if (Page == EPage::Keys) Body->SetContent(KeysPage());
+	else if (Page == EPage::Caddie) Body->SetContent(CaddiePage());
 	else if (Page == EPage::WhatsNew) Body->SetContent(WhatsNewPage());
 	else if (Page == EPage::Online) Body->SetContent(OnlinePage());
 	else if (Page == EPage::Guide) Body->SetContent(GuidePage());
@@ -597,7 +616,7 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 {
 	if (Name == TEXT("biomes") || Name == TEXT("forests")) { OpenStudio(Name == TEXT("forests")); return; }
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
-	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
+	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();
 }

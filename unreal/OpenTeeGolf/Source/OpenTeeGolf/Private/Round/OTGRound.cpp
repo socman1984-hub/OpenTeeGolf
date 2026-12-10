@@ -63,7 +63,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Caddie.Round = CaddieTalk.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -141,6 +141,7 @@ void AOTGRound::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 	R->SlopeGrid.AddReferencedObjects(Collector);
 	R->RangeMode.AddReferencedObjects(Collector);
 	R->Online.AddReferencedObjects(Collector);
+	R->CaddieTalk.AddReferencedObjects(Collector);
 }
 
 void FOTGRoundTurns::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObjects(OtherBalls); }
@@ -393,6 +394,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 {
 	History.Save();   // (a round left part way: the holes finished kept)
+	CaddieTalk.Stop();
 	Scene.ReleaseWeatherSound();
 	if (UGameInstance* GI = GetGameInstance())
 		if (UOTGLaunchMonitorSubsystem* LM = GI->GetSubsystem<UOTGLaunchMonitorSubsystem>())
@@ -740,6 +742,8 @@ void AOTGRound::AutoClub()
 	if (bRange) return SetClub(Club);   // (the range: the club as picked)
 	if (bMini) return SetClub(TEXT("PT"));
 	FString C = TEXT("PT");
+	// (the caddie's pick, from the player's own distances; without it, the club whose typical carry reaches)
+	if (const FOTGCaddieAdvice& A = Caddie.Advise(); A.bOn) return SetClub(A.Club);
 	if (!OnGreen())
 	{
 		const double D = DistToPin() * M_TO_YD;
@@ -773,6 +777,7 @@ void AOTGRound::TellLaunchMonitor(bool bTurn)
 
 void AOTGRound::Tick(float Dt)
 {
+	CaddieTalk.Tick(Dt);
 	SlopeGrid.UpdateSlopeGrid(Dt);
 	// (the units changed - Settings, mid-round: the hole box and wind box drawn again in them at once)
 	if (HudView.UnitsShown >= 0 && HudView.UnitsShown != (otg::units::Metric() ? 1 : 0)) HudView.UpdateHudInfo();

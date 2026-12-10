@@ -52,6 +52,10 @@ public:
 	void SetCourseName(const FString& Name);
 	// What the ball lies on, its colour's dot beside it (empty: hidden)
 	void SetLie(const FString& Lie, const FLinearColor& Colour);
+	// The caddie's club for the shot and why, under the club picked (Line1 empty: hidden)
+	void SetCaddie(const FString& Line1, const FString& Line2);
+	// (the caddie spoken to: what it heard, what it said - or a word on what it's doing; all empty: gone)
+	void SetCaddieTalk(const FString& Heard, const FString& Said);
 	// The pin's yardage and how far above or below it is, over the flag: Screen in the HUD's own units
 	// (bShow false: hidden - the flag off screen or behind the camera)
 	void SetPinTag(bool bShow, const FVector2D& Screen, const FString& Yards, const FString& Elevation, const FLinearColor& ElevColour);
@@ -149,6 +153,10 @@ private:
 	TSharedPtr<STextBlock> CourseText, LieText, PinYards, PinElev;
 	TSharedPtr<SBorder> LieDot;
 	TSharedPtr<SBox> LieRow, PinTag, BallTag, BallRing;
+	TSharedPtr<SVerticalBox> CaddieBox;
+	TSharedPtr<STextBlock> Caddie1, Caddie2;
+	TSharedPtr<SVerticalBox> TalkBox;
+	TSharedPtr<STextBlock> Talk1, Talk2;
 	// the shot data's tiles and their settings
 	TSharedPtr<SBox> TileSlot, ShotSettingsSlot, SideSlot;
 	// (the places: a stack each - tl tc tr bl bc br - with the tiles' own slot at its end; and the parts)

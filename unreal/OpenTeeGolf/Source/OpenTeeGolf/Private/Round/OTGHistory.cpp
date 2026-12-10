@@ -427,6 +427,20 @@ double otg::history::ClubCarryYd(const FString& Code)
 	return C ? C->CarryYd : 0;
 }
 
+const TArray<FString>& otg::history::ClubCodes()
+{
+	static const TArray<FString> Codes = []() { TArray<FString> C; for (const FHistBagClub& B : HistBag) C.Add(B.Code); return C; }();
+	return Codes;
+}
+
+bool otg::history::ClubStrike(const FString& Code, double& Mph, double& Vla, double& Spin)
+{
+	const FHistBagClub* C = HistBagClub(Code);
+	if (!C || C->Mph <= 0) return false;
+	Mph = C->Mph; Vla = C->Vla; Spin = C->Spin;
+	return true;
+}
+
 double otg::history::Expected(uint8 Lie, double Metres)
 {
 	const double Yd = Metres * 1.09361;

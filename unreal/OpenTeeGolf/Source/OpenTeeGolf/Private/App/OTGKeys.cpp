@@ -25,6 +25,7 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("save_shot"), TEXT("Save the last shot"), { EKeys::K } },
 		{ TEXT("replays"), TEXT("Replays on this course"), { EKeys::H } },
 		{ TEXT("unplayable"), TEXT("Unplayable: drop (+1 stroke)"), { EKeys::U } },
+		{ TEXT("caddie_talk"), TEXT("Talk to the caddie (hold)"), { EKeys::C }, true, true },
 		{ TEXT("menu"), TEXT("Menu (and out of the free view)"), { EKeys::Escape }, false, true },
 		{ TEXT("shot_panel"), TEXT("Test shot panel"), { EKeys::T } },
 		{ TEXT("shot_data"), TEXT("Shot data settings"), { EKeys::I } },   // (I, not D: D aims right)

@@ -52,6 +52,20 @@ void SOTGHud::Construct(const FArguments&)
 					]
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[SAssignNew(ClubText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Gold)]
+				// (the caddie: its club for the shot, and why - SetCaddie)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+				[
+					SAssignNew(CaddieBox, SVerticalBox).Visibility(EVisibility::Collapsed)
+					+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Caddie1, STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[SAssignNew(Caddie2, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380)]
+				]
+				// (the caddie spoken to: the question heard, and its answer - SetCaddieTalk)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+				[
+					SAssignNew(TalkBox, SVerticalBox).Visibility(EVisibility::Collapsed)
+					+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Talk1, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SAssignNew(Talk2, STextBlock).Font(Font(13)).ColorAndOpacity(Ink).WrapTextAt(380)]
+				]
 				// (players together: who's playing, whoever is up ringed - SetPlayers)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList, SVerticalBox).Visibility(EVisibility::Collapsed)]);
 	// ...the wind and the weather, who's winning (players together), the minimap
@@ -254,6 +268,23 @@ void SOTGHud::SetLie(const FString& Lie, const FLinearColor& Colour)
 	LieRow->SetVisibility(Lie.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 	LieText->SetText(FText::FromString(Lie));
 	LieDot->SetBorderBackgroundColor(Colour);
+}
+
+void SOTGHud::SetCaddie(const FString& Line1, const FString& Line2)
+{
+	CaddieBox->SetVisibility(Line1.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	Caddie1->SetText(FText::FromString(Line1));
+	Caddie2->SetText(FText::FromString(Line2));
+	Caddie2->SetVisibility(Line2.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+}
+
+void SOTGHud::SetCaddieTalk(const FString& Heard, const FString& Said)
+{
+	TalkBox->SetVisibility(Heard.IsEmpty() && Said.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	Talk1->SetText(FText::FromString(Heard));
+	Talk1->SetVisibility(Heard.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+	Talk2->SetText(FText::FromString(Said));
+	Talk2->SetVisibility(Said.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 }
 
 void SOTGHud::SetPinTag(bool bShow, const FVector2D& Screen, const FString& Yards, const FString& Elevation, const FLinearColor& ElevColour)

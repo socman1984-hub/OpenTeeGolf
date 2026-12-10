@@ -204,6 +204,7 @@ void FOTGRoundHud::UpdateHudInfo()
 		const FOTGShotRecord& P = Round->Replay.Playing;
 		UpdateWindBox();
 		Round->Hud->SetLie(FString(), FLinearColor::White);
+		Round->Hud->SetCaddie(FString(), FString());
 		Round->Hud->SetInfo(FString::Printf(TEXT("Hole %d  ·  Par %d"), P.Hole, P.Par),
 			FString::Printf(TEXT("%sStroke %d from the %s  ·  %s"), P.Player.IsEmpty() ? TEXT("") : *(P.Player + TEXT("  ·  ")), P.Stroke, *P.Lie.ToLower(), *P.WhenText(false)),
 			P.Title.IsEmpty() ? P.Club : P.Club + TEXT("  ·  ") + P.Title);
@@ -213,6 +214,12 @@ void FOTGRoundHud::UpdateHudInfo()
 	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aim %s"), C.Name, *Round->Len(Round->AimDist));
 	UpdateWindBox();
 	Round->Hud->SetInfo(L1, L2, L3);
+	// (the caddie's club for this shot, under the club picked: while the shot's being lined up)
+	{
+		const bool bCaddie = Round->Phase == AOTGRound::EPhase::Ready && !Round->Replay.bOn;
+		const FOTGCaddieAdvice* A = bCaddie ? &Round->Caddie.Advise() : nullptr;
+		Round->Hud->SetCaddie(A && A->bOn ? A->Line1 : FString(), A && A->bOn ? A->Line2 : FString());
+	}
 	// (players together: everyone, whoever is up ringed - top left; who's winning - on the right)
 	{
 		TArray<SOTGHud::FPlayerRow> Rows;

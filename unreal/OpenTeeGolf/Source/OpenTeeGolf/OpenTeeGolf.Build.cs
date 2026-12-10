@@ -26,6 +26,8 @@ public class OpenTeeGolf : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "MoviePlayer" });
 		// (the weather's sound, made as it plays: OTGWeatherSound)
 		PrivateDependencyModuleNames.AddRange(new string[] { "AudioExtensions" });
+		// (the caddie's microphone: OTGRoundCaddieTalk.cpp - the engine's AudioCapture plugin behind it)
+		PrivateDependencyModuleNames.AddRange(new string[] { "AudioCaptureCore" });
 		// (the sky, the time of day and the weather's look: the Meridian Sky plugin - OTGSky.cpp. The
 		// Greensward plugin's grass mats need no code: OTGGrass loads them by path)
 		PrivateDependencyModuleNames.AddRange(new string[] { "MeridianSky" });

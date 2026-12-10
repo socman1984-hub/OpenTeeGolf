@@ -1,0 +1,338 @@
+// The main menu's Caddie page (see SOTGMainMenu.h): the talking caddie set up, or turned off. Who
+// answers its questions - Claude, a model on this computer (Ollama), or the game's own plain words -
+// with what each needs and whether it's there (the course helper says: lib/caddie.js); whether this
+// computer can run a local model at all, checked before anything is downloaded; the steps to install
+// one, the model itself fetched from here; listening and the voice; and a test question, timed.
+
+#include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGKeys.h"
+#include "App/OTGPrefs.h"
+#include "App/OTGHelperSubsystem.h"
+#include "AudioCaptureCore.h"
+#include "Dom/JsonObject.h"
+#include "DynamicRHI.h"
+#include "RHI.h"
+#include "HAL/PlatformMemory.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Notifications/SProgressBar.h"
+
+#include "UI/Menus/SOTGMenuStyle.h"
+
+namespace
+{
+	const FLinearColor CadGood(0.40f, 0.86f, 0.48f, 1.f);
+	const FLinearColor CadFair(1.f, 0.72f, 0.35f, 1.f);
+	const FLinearColor CadBad(1.f, 0.45f, 0.40f, 1.f);
+	const TCHAR* OllamaUrl = TEXT("https://ollama.com/download");
+	const TCHAR* ConsoleUrl = TEXT("https://console.anthropic.com/");
+
+	// Whether this computer can run a small local model (about 2 GB on disk, 3 GB or so in memory
+	// while it answers) next to the game: on the graphics card it's quick, on the processor slow
+	struct FCadPc
+	{
+		int32 RamGB = 0, Cores = 0;
+		double VramGB = 0, DiskGB = 0;
+		FString Gpu;
+		int32 Grade = 3;          // (1 should run well, 2 will run but slowly, 3 not recommended)
+		FString Verdict;
+	};
+	FCadPc CadCheckPc()
+	{
+		FCadPc P;
+		P.RamGB = int32(FPlatformMemory::GetConstants().TotalPhysicalGB);
+		P.Cores = FPlatformMisc::NumberOfCores();
+		P.Gpu = GRHIAdapterName;
+		if (GDynamicRHI)
+		{
+			FTextureMemoryStats S;
+			RHIGetTextureMemoryStats(S);
+			P.VramGB = FMath::Max<int64>(0, S.DedicatedVideoMemory) / 1073741824.0;
+		}
+		// (Ollama keeps its models in the user's own folder)
+		uint64 Total = 0, Free = 0;
+		if (FPlatformMisc::GetDiskTotalAndFreeSpace(FPlatformProcess::UserDir(), Total, Free)) P.DiskGB = Free / 1073741824.0;
+		if (P.RamGB < 8) P.Verdict = TEXT("Not recommended: this computer has too little memory to run a model next to the game. Use Claude, or the game's own words.");
+		else if (P.DiskGB > 0 && P.DiskGB < 5) P.Verdict = TEXT("Not for now: the model needs about 2 GB of disk and Ollama about 2 GB more, and there's less than 5 GB free.");
+		else if (P.VramGB >= 5.5 && P.RamGB >= 12)
+		{
+			P.Grade = 1;
+			P.Verdict = TEXT("Should run well: the graphics card has room for the model beside the game. Expect an answer in a second or two.");
+		}
+		else if (P.RamGB >= 16 && P.Cores >= 6)
+		{
+			P.Grade = 2;
+			P.Verdict = TEXT("It will run, but slowly: the graphics card hasn't the room, so the model runs on the processor. Expect several seconds an answer, and perhaps a lower frame rate while it thinks. Claude would be much quicker.");
+		}
+		else P.Verdict = TEXT("Not recommended: without more graphics memory the model would run on the processor, and this one is short of cores or memory for that next to the game. Use Claude, or the game's own words.");
+		return P;
+	}
+
+	TSharedRef<SWidget> CadDot(const FLinearColor& C)
+	{
+		return SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(C).Padding(0)];
+	}
+	// (a line with its light: green there, amber nearly, red not)
+	TSharedRef<SWidget> CadLine(const FLinearColor& C, const FString& S, int32 Size = 14)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 5, 9, 0)[CadDot(C)]
+			+ SHorizontalBox::Slot().FillWidth(1)[Para(S, Size, Ink)];
+	}
+	TSharedRef<SWidget> CadCheck(const FString& Label, TFunction<bool()> Get, TFunction<void(bool)> Set)
+	{
+		return SNew(SCheckBox)
+			.IsChecked_Lambda([Get]() { return Get() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([Set](ECheckBoxState St) { Set(St == ECheckBoxState::Checked); })
+			[Text(Label, 14, Ink)];
+	}
+}
+
+void SOTGMainMenu::CaddieRefresh()
+{
+	UGameInstance* G = GameInstance();
+	UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
+	if (!H) { CaddieProblem = TEXT("The game's helper isn't there"); return; }
+	if (bCaddieWaiting) return;
+	bCaddieWaiting = true;
+	// (the microphone Windows would give the game)
+	{
+		Audio::FAudioCaptureSynth Synth;
+		Audio::FCaptureDeviceInfo Info;
+		CaddieMic = Synth.GetDefaultCaptureDeviceInfo(Info) ? Info.DeviceName : FString();
+	}
+	TWeakPtr<SOTGMainMenu> Weak = StaticCastSharedRef<SOTGMainMenu>(AsShared());
+	H->Get(TEXT("/api/helper/caddie"), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+		const TSharedPtr<SOTGMainMenu> Me = Weak.Pin();
+		if (!Me.IsValid()) return;
+		Me->bCaddieWaiting = false;
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		if (Code == 200 && Json.IsValid() && Json->TryGetObject(O))
+		{
+			Me->CaddieState = *O;
+			Me->CaddieProblem.Reset();
+			// (a download going: its progress again in a second)
+			const TSharedPtr<FJsonObject>* Pull = nullptr;
+			if ((*O)->TryGetObjectField(TEXT("pull"), Pull) && (*Pull)->GetStringField(TEXT("state")) == TEXT("run")) Me->CaddieNextPoll = FPlatformTime::Seconds() + 1.0;
+		}
+		else
+		{
+			Me->CaddieState.Reset();
+			Me->CaddieProblem = Code ? FString::Printf(TEXT("The game's helper answered %d"), Code) : Raw;
+		}
+		if (Me->Page == EPage::Caddie) Me->Rebuild();
+	});
+}
+
+TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
+{
+	if (!bCaddieAsked) { bCaddieAsked = true; CaddieRefresh(); }
+	const TSharedPtr<FJsonObject> S = CaddieState;
+	auto Has = [&](const TCHAR* K) { bool b = false; if (S.IsValid()) S->TryGetBoolField(K, b); return b; };
+	auto Str = [&](const TCHAR* K) { FString V; if (S.IsValid()) S->TryGetStringField(K, V); return V; };
+	UGameInstance* G = GameInstance();
+	UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
+	TWeakPtr<SOTGMainMenu> Weak = StaticCastSharedRef<SOTGMainMenu>(AsShared());
+	const bool bTalk = otg::prefs::CaddieTalk();
+	const FString Brain = otg::prefs::CaddieBrain();
+	const FString TalkKey = otg::keys::Names(TEXT("caddie_talk"));
+
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Caddie"), 22, Ink, "Bold")]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(bCaddieWaiting ? TEXT("Checking...") : TEXT("Check again"), [this]() { CaddieRefresh(); Rebuild(); }, 13)]
+	];
+	V->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[Para(TEXT("Your caddie picks a club for each shot from how far you hit yours, and you can talk to it: \"what's the play?\", \"what about the six iron?\". Everything here is optional - turn off what you don't want."), 13, Dim)];
+	auto Section = [&](const FString& Title, const TSharedRef<SVerticalBox>& Inside) {
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Heading(Title)];
+		V->AddSlot().AutoHeight()[Card(Inside, FMargin(18, 12))];
+	};
+
+	// ---- on and off
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		W->AddSlot().AutoHeight()[CadCheck(TEXT("Suggest a club for each shot (shown under the club in a round)"), []() { return otg::prefs::Caddie(); }, [this](bool b) { otg::prefs::SetCaddie(b); Rebuild(); })];
+		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[CadCheck(TEXT("Let me talk to the caddie"), []() { return otg::prefs::CaddieTalk(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CaddieTalk"), b); Rebuild(); })];
+		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(bTalk ? FString::Printf(TEXT("In a round, hold %s and ask - or say \"Hey Caddie\" first, if that's turned on below. Off: the microphone is never opened and nothing is sent anywhere."), *TalkKey)
+			: FString(TEXT("Off: the microphone is never opened and nothing is sent anywhere. The club suggestion above is worked out by the game itself and needs none of what's below.")), 12, Dim)];
+		Section(TEXT("On and off"), W);
+	}
+	if (!bTalk) return SNew(SScrollBox) + SScrollBox::Slot()[Box(V, FMargin(20, 16), Solid)];
+
+	if (!CaddieProblem.IsEmpty())
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(CadBad, FString::Printf(TEXT("Couldn't check what's set up: %s. The caddie will answer in the game's own words."), *CaddieProblem))];
+	else if (!S.IsValid())
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(TEXT("Checking what's set up on this computer..."), 14, Soft)];
+
+	// ---- who answers
+	const bool bClaude = Has(TEXT("claude")), bLocal = !Str(TEXT("local")).IsEmpty();
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		TSharedRef<SWrapBox> Chips = SNew(SWrapBox).UseAllottedSize(true);
+		const TPair<const TCHAR*, const TCHAR*> Choices[] = { { TEXT("auto"), TEXT("Best there is") }, { TEXT("claude"), TEXT("Claude") }, { TEXT("local"), TEXT("A model on this computer") }, { TEXT("plain"), TEXT("The game's own words") } };
+		for (const auto& C : Choices)
+		{
+			const FString Id = C.Key;
+			Chips->AddSlot().Padding(0, 0, 8, 6)[Chip(C.Value, [this, Id]() { otg::prefs::SetCaddieBrain(Id); CaddieTestLine.Reset(); Rebuild(); }, Brain == Id)];
+		}
+		W->AddSlot().AutoHeight()[Chips];
+		if (S.IsValid())
+		{
+			// (what will answer as things stand)
+			const FString Now = Brain == TEXT("plain") ? FString(TEXT("The game's own words: the club and why, said plainly. Follow-up questions get the same answer."))
+				: (Brain != TEXT("local") && bClaude) ? FString(TEXT("Claude will answer: quick, and good with follow-up questions. A few cents a round at most."))
+				: (Brain != TEXT("claude") && bLocal) ? FString::Printf(TEXT("The model on this computer will answer (%s): free, and nothing leaves the computer."), *Str(TEXT("local")))
+				: Brain == TEXT("auto") ? FString(TEXT("Neither Claude nor a local model is set up yet, so for now the caddie answers in the game's own words. Set up either below."))
+				: FString::Printf(TEXT("%s isn't set up yet (see below), so for now the caddie answers in the game's own words."), Brain == TEXT("claude") ? TEXT("Claude") : TEXT("A local model"));
+			const bool bModel = Brain != TEXT("plain") && ((Brain != TEXT("local") && bClaude) || (Brain != TEXT("claude") && bLocal));
+			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(bModel || Brain == TEXT("plain") ? CadGood : CadFair, Now)];
+		}
+		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Para(TEXT("Whoever answers, the game works out the distances itself and hands them over: the model only puts them into words. Best there is: Claude if it's set up, else the model on this computer, else the game's own words."), 12, Dim)];
+		Section(TEXT("Who answers"), W);
+	}
+
+	// ---- try it
+	if (S.IsValid())
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
+		[
+			Button(bCaddieTesting ? TEXT("Asking...") : TEXT("Ask a test question"), [this, H, Weak, Brain]() {
+				if (bCaddieTesting || !H) return;
+				bCaddieTesting = true;
+				CaddieTestLine.Reset();
+				// (a made-up shot: 150 to the pin from the fairway, a 7 iron)
+				const FString Body = FString::Printf(TEXT("{\"question\":\"What's the play here?\",\"brain\":\"%s\",\"situation\":{\"round\":\"setup-test\",\"distancesIn\":\"yards\",\"hole\":7,\"par\":4,\"nextStroke\":2,\"lie\":\"fairway\",\"toThePin\":150,")
+					TEXT("\"wind\":{\"mph\":8,\"onTheLineToThePin\":\"into the wind\"},\"recommended\":{\"club\":\"7 Iron\",\"shot\":\"a full swing at the pin\",\"playsLike\":158,\"windAdds\":8,\"expectedCarry\":149,\"expectedTotal\":152,\"aim\":\"at the target\",\"nearlyAsGood\":\"6 Iron\"},")
+					TEXT("\"plain\":\"7 Iron, plays 158 yd (or 6 Iron). wind +8.\"}}"), *Brain);
+				const double T0 = FPlatformTime::Seconds();
+				H->Request(TEXT("POST"), TEXT("/api/helper/caddie/ask"), Body, [Weak, T0](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+					const TSharedPtr<SOTGMainMenu> Me = Weak.Pin();
+					if (!Me.IsValid()) return;
+					Me->bCaddieTesting = false;
+					const double Secs = FPlatformTime::Seconds() - T0;
+					const TSharedPtr<FJsonObject>* O = nullptr;
+					FString Text, Source, Model, Why;
+					if (Code == 200 && Json.IsValid() && Json->TryGetObject(O))
+					{
+						(*O)->TryGetStringField(TEXT("text"), Text);
+						(*O)->TryGetStringField(TEXT("source"), Source);
+						(*O)->TryGetStringField(TEXT("model"), Model);
+						(*O)->TryGetStringField(TEXT("why"), Why);
+					}
+					if (Source == TEXT("claude") || Source == TEXT("local"))
+					{
+						Me->CaddieTestGrade = Secs < 3.5 ? 1 : Secs < 8 ? 2 : 3;
+						Me->CaddieTestLine = FString::Printf(TEXT("%s answered in %.1f seconds%s\n\"%s\""), Source == TEXT("claude") ? TEXT("Claude") : *FString::Printf(TEXT("The model on this computer (%s)"), *Model), Secs,
+							Me->CaddieTestGrade == 1 ? TEXT(": quick enough to talk to.") : Me->CaddieTestGrade == 2 ? TEXT(": usable, a little slow. A local model's first answer is its slowest - ask again.") : TEXT(": too slow to talk to. A local model's first answer is its slowest - ask again; if it stays like this, choose Claude or the game's own words."), *Text);
+					}
+					else
+					{
+						Me->CaddieTestGrade = 3;
+						Me->CaddieTestLine = Code == 200 ? FString::Printf(TEXT("No model answered, so the game's own words were used: \"%s\"%s"), *Text, Why.IsEmpty() ? TEXT("") : *(TEXT("\nWhy: ") + Why))
+							: FString::Printf(TEXT("The game's helper didn't answer (%d: %s)"), Code, *Raw.Left(160));
+					}
+					if (Me->Page == EPage::Caddie) Me->Rebuild();
+				});
+				Rebuild();
+			}, 14)
+		];
+		if (!CaddieTestLine.IsEmpty()) W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[CadLine(CaddieTestGrade == 1 ? CadGood : CaddieTestGrade == 2 ? CadFair : CadBad, CaddieTestLine)];
+		else W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Para(TEXT("Asks whoever is chosen above about a made-up shot, and times the answer: the real check of whether it's quick enough on this computer."), 12, Dim)];
+		Section(TEXT("Try it"), W);
+	}
+
+	// ---- Claude
+	if (S.IsValid() && Brain != TEXT("local") && Brain != TEXT("plain"))
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		if (bClaude) W->AddSlot().AutoHeight()[CadLine(CadGood, FString::Printf(TEXT("Ready (%s). Each question costs a fraction of a cent, billed to your Claude Console account."), *Str(TEXT("claudeModel"))))];
+		else
+		{
+			W->AddSlot().AutoHeight()[CadLine(Has(TEXT("claudeSdk")) ? CadGood : CadBad, Has(TEXT("claudeSdk")) ? FString(TEXT("The game's Claude connection is installed."))
+				: FString(TEXT("This copy of the game doesn't have its Claude connection installed. In the game's helper folder, run: npm install @anthropic-ai/sdk")))];
+			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(Has(TEXT("claudeCredentials")) ? CadGood : CadBad, Has(TEXT("claudeCredentials")) ? (Str(TEXT("claudeWhy")).IsEmpty() ? FString(TEXT("A key was found.")) : Str(TEXT("claudeWhy")))
+				: FString(TEXT("No key found on this computer.")))];
+			W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Para(TEXT("Claude answers through Anthropic's API, which is paid for by use - separate from a Claude subscription (Free, Pro or Max don't cover it). With the model the caddie uses, expect a few cents a round at most.\n\n1.  Make a Claude Console account and add a little credit.\n2.  In the Console, create an API key and copy it.\n3.  In Windows, open the Start menu, type \"environment variables\" and open \"Edit environment variables for your account\". Choose New: the name is ANTHROPIC_API_KEY, the value is the key you copied. OK.\n4.  Close the game and start it again, then come back here.\n\nThe game never asks for the key, shows it or saves it: it stays in Windows."), 13, Soft)];
+			W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 8, 0, 0)[Button(TEXT("Open the Claude Console in the browser"), []() { OpenUrl(ConsoleUrl); }, 13)];
+		}
+		Section(TEXT("Claude"), W);
+	}
+
+	// ---- a model on this computer
+	if (S.IsValid() && Brain != TEXT("claude") && Brain != TEXT("plain"))
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		const FString Want = Str(TEXT("localSuggested"));
+		const TSharedPtr<FJsonObject>* Pull = nullptr;
+		const bool bHasPull = S->TryGetObjectField(TEXT("pull"), Pull);
+		const FString PullState = bHasPull ? (*Pull)->GetStringField(TEXT("state")) : FString();
+		if (bLocal) W->AddSlot().AutoHeight()[CadLine(CadGood, FString::Printf(TEXT("Ready: Ollama is running with %s. Free, and nothing leaves this computer. Use Try it above to see how quick it is here."), *Str(TEXT("local"))))];
+		else
+		{
+			// (can this computer run one at all: said before anything is downloaded)
+			const FCadPc Pc = CadCheckPc();
+			W->AddSlot().AutoHeight()[Text(TEXT("Can this computer run one?"), 14, Ink, "Bold")];
+			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(Pc.Grade == 1 ? CadGood : Pc.Grade == 2 ? CadFair : CadBad, Pc.Verdict)];
+			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Graphics: %s, %.0f GB of its own memory   ·   Memory: %d GB   ·   Processor: %d cores   ·   Free disk: %.0f GB\nAn estimate from this computer's parts. The test question above is the real measure once it's installed."),
+				Pc.Gpu.IsEmpty() ? TEXT("unknown") : *Pc.Gpu, Pc.VramGB, Pc.RamGB, Pc.Cores, Pc.DiskGB), 12, Dim)];
+			if (Pc.Grade == 3 && !bCaddieSteps && !Has(TEXT("localRunning")))
+				W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[Ghost(TEXT("Show me how to install one anyway"), [this]() { bCaddieSteps = true; Rebuild(); }, 12)];
+			else
+			{
+				const bool bRunning = Has(TEXT("localRunning"));
+				W->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[Text(TEXT("Setting it up"), 14, Ink, "Bold")];
+				W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("The model runs inside Ollama, a free program that runs AI models on your own computer. Two steps:"), 13, Soft)];
+				// 1: Ollama itself
+				W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[CadLine(bRunning ? CadGood : CadFair, bRunning ? FString(TEXT("Step 1: Ollama is installed and running."))
+					: FString(TEXT("Step 1: install Ollama. The button opens its download page: choose Download for Windows, run the file it gives you (OllamaSetup.exe) and click Install. When it's done Ollama starts by itself - a small llama appears by the clock, bottom right. You can close any window it opens. Then come back here and press Check again.\nAlready installed? Start it from the Start menu (type Ollama), then Check again.")))];
+				if (!bRunning) W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(19, 6, 0, 0)[Button(TEXT("Open Ollama's download page"), []() { OpenUrl(OllamaUrl); }, 13)];
+				// 2: the model
+				if (PullState == TEXT("run"))
+				{
+					const double Frac = (*Pull)->GetNumberField(TEXT("frac"));
+					W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(CadFair, FString::Printf(TEXT("Step 2: downloading the model (%s)... %d%%. You can leave this page; it carries on."), *Want, FMath::RoundToInt(Frac * 100)))];
+					W->AddSlot().AutoHeight().Padding(19, 6, 0, 0)[SNew(SBox).HeightOverride(8).MaxDesiredWidth(420)[SNew(SProgressBar).Percent(float(Frac))]];
+				}
+				else
+				{
+					W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(PullState == TEXT("failed") ? CadBad : CadFair, PullState == TEXT("failed") ? FString::Printf(TEXT("Step 2: the model's download stopped: %s"), *(*Pull)->GetStringField(TEXT("message")))
+						: FString::Printf(TEXT("Step 2: download the caddie's model (%s, about 2 GB - a few minutes on a fast connection). Ollama fetches and keeps it; the game only asks it to."), *Want))];
+					if (bRunning)
+						W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(19, 6, 0, 0)[Button(PullState == TEXT("failed") ? TEXT("Try the download again") : TEXT("Download the model (about 2 GB)"), [this, H, Weak]() {
+							if (!H) return;
+							H->Request(TEXT("POST"), TEXT("/api/helper/caddie/pull"), TEXT("{}"), [Weak](int32, TSharedPtr<FJsonValue>, const FString&) {
+								if (const TSharedPtr<SOTGMainMenu> Me = Weak.Pin()) Me->CaddieRefresh();
+							});
+						}, 13)];
+					else W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(TEXT("(The download button appears here once Ollama is running.)"), 12, Dim)];
+				}
+				W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(TEXT("After that there's nothing to do each time: Ollama starts with Windows, and the caddie finds it. To remove it later, uninstall Ollama from Windows' Settings > Apps."), 12, Dim)];
+			}
+		}
+		Section(TEXT("A model on this computer (free)"), W);
+	}
+
+	// ---- listening and the voice
+	if (S.IsValid())
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		const bool bHear = Has(TEXT("hear")), bSay = Has(TEXT("say"));
+		W->AddSlot().AutoHeight()[CadLine(bHear ? CadGood : CadBad, bHear ? FString::Printf(TEXT("Listening is installed. Hold %s in a round and ask."), *TalkKey)
+			: FString(TEXT("Listening isn't installed in this copy of the game, so the caddie can't hear you yet. You can still ask in writing: in a round, open the console and type OTG.Caddie.Ask and your question.")))];
+		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(CaddieMic.IsEmpty() ? CadBad : CadGood, CaddieMic.IsEmpty() ? FString(TEXT("No microphone found. Plug one in, or pick one in Windows' Settings > System > Sound > Input, then Check again."))
+			: FString::Printf(TEXT("Microphone: %s (Windows' default: change it in Settings > System > Sound > Input)."), *CaddieMic))];
+		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(bSay ? CadGood : CadBad, bSay ? FString(TEXT("The caddie's voice is installed.")) : FString(TEXT("The caddie's voice isn't installed in this copy of the game: its answers are shown on screen only.")))];
+		if (!bHear || !bSay)
+			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Both run on this computer and are free. To add them, in the game's helper folder run: npm install @huggingface/transformers@3 kokoro-js   (about 350 MB, and about 170 MB more the first time each is used). Then start the game again.")), 12, Dim)];
+		W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadCheck(TEXT("Listen for \"Hey Caddie\" (the microphone stays on during a round)"), []() { return otg::prefs::CaddieWake(); }, [this](bool b) { otg::prefs::SetCaddieWake(b); Rebuild(); })];
+		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("With this on, everything the microphone picks up is written out on this computer and dropped unless it began with \"Hey Caddie\". Only the question you ask goes any further. Off: the microphone is open only while the talk key is held."), 12, Dim)];
+		W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[CadCheck(TEXT("Say the answers out loud"), []() { return otg::prefs::CaddieSpeak(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CaddieSpeak"), b); Rebuild(); })];
+		Section(TEXT("Listening and the voice"), W);
+	}
+	return SNew(SScrollBox) + SScrollBox::Slot()[Box(V, FMargin(20, 16), Solid)];
+}

@@ -605,6 +605,8 @@ void AOTGRound::WeatherChanged()
 	Changing.WxBlend = 1.f;   // (the player's change: any change under way stops)
 	PlaceCourseMarks();       // (the other holes' flags turned to the new wind)
 	Scene.ApplyWeatherToScene();
+	// (the caddie's pick in the new wind, while the player hasn't picked a club of their own)
+	if (Data && Turns.Game && Phase == EPhase::Ready && !bClubPicked && !bRange && !bMini && !Replay.bWatch) AutoClub();
 	HudView.UpdateHudInfo();
 	HudView.UpdateWindBox();
 }
