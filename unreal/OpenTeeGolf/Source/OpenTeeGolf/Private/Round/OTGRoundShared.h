@@ -74,6 +74,14 @@ namespace
 		for (int32 i = 0; i < NumClubs; i++) if (Code == Clubs[i].Code) return i;
 		return 0;
 	}
+	// The launch angle a club counts as for what a bad lie takes from it (otg::LieEffectFor: the lower,
+	// the more it loses). Its typical one - but a hybrid's wide sole and low weight get through grass and
+	// sand a long iron digs into, so it counts as halfway to a 5 iron: half the extra loss of the iron it replaces
+	double LieVla(int32 ClubIdx)
+	{
+		const FClub& C = Clubs[ClubIdx];
+		return C.Code[0] == TEXT('H') && C.Vla < 15 ? (C.Vla + 15) / 2 : C.Vla;
+	}
 	const TCHAR* TeeTypes[] = { TEXT("Black"), TEXT("Blue"), TEXT("White"), TEXT("Green"), TEXT("Yellow"), TEXT("Red"), TEXT("Junior"), TEXT("Par3") };
 
 	FString SurfaceDisplay(otg::Surface S)

@@ -97,7 +97,7 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	{
 		otg::Shot S = otg::caddie::Strike(C, Form, Power);
 		// (what the lie takes from this club: more from a long one, as OnShot plays it)
-		const otg::LieEffect Fx = otg::LieEffectFor(R->Lie, Clubs[ClubIndex(C.Code)].Vla);
+		const otg::LieEffect Fx = otg::LieEffectFor(R->Lie, LieVla(ClubIndex(C.Code)));
 		S.speedMph *= Boost * (bLie ? Fx.speed : 1.0);
 		if (bLie) { S.backSpin *= Fx.spin; S.sideSpin *= Fx.spin; }
 		otg::ShotOptions Q = O;
@@ -111,7 +111,7 @@ void FOTGRoundCaddie::Work(const FString& Key)
 		FCadTry T;
 		T.Club = &C;
 		T.Res = Fly(C, Power, Heading, true, true);
-		T.Risk = 60.0 * (otg::LieEffectFor(R->Lie).speed - otg::LieEffectFor(R->Lie, Clubs[ClubIndex(C.Code)].Vla).speed);
+		T.Risk = 60.0 * (otg::LieEffectFor(R->Lie).speed - otg::LieEffectFor(R->Lie, LieVla(ClubIndex(C.Code))).speed);
 		T.Along = FMath::Sqrt(FMath::Max(0.0, FMath::Square(T.Res.total) - FMath::Square(T.Res.offline)));
 		const otg::Surface At = R->Course.SurfaceAt(T.Res.rest.x, T.Res.rest.z);
 		if (T.Res.result == "water" || At == otg::Surface::Water) { T.bBad = true; T.Bad = TEXT("reaches the water"); }
