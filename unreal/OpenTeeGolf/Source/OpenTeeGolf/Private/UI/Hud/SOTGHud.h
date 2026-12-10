@@ -51,7 +51,8 @@ public:
 	void SetInfo(const FString& Line1, const FString& Line2, const FString& ClubLine);
 	void SetCourseName(const FString& Name);
 	// What the ball lies on, its colour's dot beside it (empty: hidden)
-	void SetLie(const FString& Lie, const FLinearColor& Colour);
+	// (Effect: what the lie does to the shot about to be hit, a line under it - empty: none)
+	void SetLie(const FString& Lie, const FLinearColor& Colour, const FString& Effect = FString());
 	// The caddie's club for the shot and why, under the club picked (Line1 empty: hidden)
 	void SetCaddie(const FString& Line1, const FString& Line2);
 	// (the caddie spoken to: what it heard, what it said - or a word on what it's doing; all empty: gone)
@@ -150,7 +151,7 @@ private:
 	double PerfShown = 0;
 	FString StandKey, PlayersKey;
 	// the course's name, the lie, the pin's tag
-	TSharedPtr<STextBlock> CourseText, LieText, PinYards, PinElev;
+	TSharedPtr<STextBlock> CourseText, LieText, LieFx, PinYards, PinElev;
 	TSharedPtr<SBorder> LieDot;
 	TSharedPtr<SBox> LieRow, PinTag, BallTag, BallRing;
 	TSharedPtr<SVerticalBox> CaddieBox;

@@ -821,7 +821,10 @@ namespace otg
 				v.x = v.x * keep + (rnd() - 0.5) * jit;
 				v.y = v.y * keep + (rnd() - 0.5) * jit;
 				v.z = v.z * keep + (rnd() - 0.5) * jit;
-				if (rnd() < (0.04 + 0.4 * depth * depth) * dense * step)
+				// (a crown's outer fifth is leaves and twigs, its shape only roughly the drawn tree's: the ball is
+				// slowed there, but a branch to knock it down is met further in - else a ball passing the
+				// edge of a crown, where the drawn tree may have a gap, dropped out of the sky)
+				if (rnd() < (0.04 * smooth01(depth / 0.2) + 0.4 * depth * depth) * dense * step)
 				{
 					double rx = rnd() * 2 - 1, ry = rnd() * 2 - 1.3, rz = rnd() * 2 - 1;
 					double rl = hypot3(rx, ry, rz); if (rl == 0) rl = 1;

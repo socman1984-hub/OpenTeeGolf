@@ -812,8 +812,8 @@ void AOTGRound::Tick(float Dt)
 		UE_LOG(LogOTGRound, Display, TEXT("(roundexec) %s"), *Command);
 		if (GEngine) GEngine->Exec(GetWorld(), *Command);
 	}
-	// (lining up a shot among trees: those between the camera and 40 m along the aim hidden from view, so
-	// you can see where you're aiming - only from view: the ball still meets them; back as the ball's hit)
+	// (lining up a shot among trees: those between the camera and the ball hidden from view, so you can
+	// see the ball and where you're aiming - only from view: the ball still meets them; back as the ball's hit)
 	if (AOTGRuntimeCourse* SeeRC = CourseOf(GetWorld()))
 	{
 		if (Phase == EPhase::Ready && !Camera.bFreeView && !OnGreen() && !bMini && otg::prefs::SeeThrough())
@@ -822,8 +822,11 @@ void AOTGRound::Tick(float Dt)
 			const FVector Dir(FMath::Sin(Heading), -FMath::Cos(Heading), 0);
 			// (the hole's overview, from high behind the tee: everything in the view's spread from the
 			// camera to 20 m past the ball - the trees round and behind the tee that hide the hole)
-			if (Camera.OverviewLeft > 0) SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 2000, 600, 2800);
-			else SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 4000, 400);
+			// (no further than 3 m past the ball: a tree ahead of it is in the shot's way and stays drawn.
+			// To 40 m along the aim, the trees a shot was about to hit were the very ones hidden - a clear
+			// view down the line, and the ball knocked down by a tree that wasn't on the screen)
+			if (Camera.OverviewLeft > 0) SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 300, 600, 2800);
+			else SeeRC->SeeThrough(Camera.CamPos, Bw + Dir * 300, 400);
 		}
 		else SeeRC->SeeThrough(FVector::ZeroVector, FVector::ZeroVector, 0);
 	}
@@ -1132,6 +1135,7 @@ void AOTGRound::FillBallTrees()
 	Data->FillTrees(Trees);
 	if (const AOTGRuntimeCourse* RC = CourseOf(GetWorld()))
 	{
+		RC->FitBallTrees(Trees);   // (as the trees are drawn, not as the export measured the web version's)
 		TArray<FOTGBallThing> Bushes, Rocks;
 		RC->BallBushesAndRocks(Bushes, Rocks);
 		for (const FOTGBallThing& B : Bushes)

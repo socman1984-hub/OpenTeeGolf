@@ -23,7 +23,7 @@
 #include "OTGRuntimeCourse.generated.h"
 
 class UOTGCourseData;
-namespace otg { struct FGlbMesh; }
+namespace otg { struct FGlbMesh; struct PlayTrees; }
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -124,6 +124,8 @@ public:
 	// (the bushes and rocks as drawn, for the ball: course metres x z, how far across from the middle and
 	// how high above the ground - AOTGRound::AddBushesAndRocks)
 	void BallBushesAndRocks(TArray<FOTGBallThing>& Bushes, TArray<FOTGBallThing>& Rocks) const;
+	// (the ball's trees - UOTGCourseData::FillTrees - made the height and width of the trees drawn)
+	void FitBallTrees(otg::PlayTrees& Trees) const;
 	// The tree or rock along a line from the camera (the level's cm), before the ground at MaxT cm:
 	// false if none. And one again by where it stands (after the trees are drawn again)
 	bool Pick(const FVector& Origin, const FVector& Dir, double MaxT, FOTGPicked& Out, int32 What = FOTGCourseTrees::PickAll) const { return Trees.Pick(Origin, Dir, MaxT, Out, What); }

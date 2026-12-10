@@ -5,6 +5,7 @@
 #include "App/OTGPrefs.h"
 
 #include "Course/OTGCourseData.h"
+#include "Physics/OTGPlayCourse.h"
 #include "Glb/OTGGlb.h"
 #include "World/OTGGrass.h"
 #include "Camera/PlayerCameraManager.h"
@@ -177,7 +178,11 @@ void FOTGCourseTrees::BuildTrees()
 		FOTGCourseTrees::FDrawn& D = DrawnTrees.AddDefaulted_GetRef();
 		Stands.Add(FVector3f(float(X), float(Y), float(M.Height * S)));
 		D.Base = Foot; D.H = M.Height * S; D.R = FMath::Max(150.0, D.H * 0.22); D.Kind = Kind; D.bAdded = E && E->bAdded; D.Mesh = M.Mesh; D.Instance = Instance;
+		// (how far the model reaches out from its trunk, as drawn: FitBallTrees)
+		const FBox Bx = M.Mesh->GetBoundingBox();
+		D.CrownR = FMath::Max(FMath::Max(FMath::Abs(Bx.Min.X), FMath::Abs(Bx.Max.X)), FMath::Max(FMath::Abs(Bx.Min.Y), FMath::Abs(Bx.Max.Y))) * S;
 	};
+	bTreesAsModels = false;
 	if (TreeRecs.Num() == Course->Data->Trees.Num())
 	{
 		Course->Data->ForEachDesignedTree([&](int32 Src, double X, double Z, double Ground, float Scale, const FOTGTreeEdit* E) {
@@ -206,6 +211,7 @@ void FOTGCourseTrees::BuildTrees()
 	}
 	// (the Simple (cartoon) quality: plain shapes from the ball's trees - OTGCourseToon.cpp)
 	if (otg::prefs::Cartoon()) { BuildToonTrees(); return; }
+	bTreesAsModels = DrawnTrees.Num() > 0;
 	int32 Standins = 0;
 	TSet<UStaticMesh*> Colourable;
 	for (auto& P : ByMesh)
@@ -384,6 +390,54 @@ void AOTGRuntimeCourse::BallBushesAndRocks(TArray<FOTGBallThing>& Bushes, TArray
 		T.H = D.H / 100.0 * 0.5;
 		if (T.R >= 0.12) Rocks.Add(T);
 	}
+}
+
+// The ball's trees made the size of the trees drawn. Their shapes come from the export, which measured
+// the web version's tree models: a tree there 20 m high with a 6 m crown may be drawn here by a model
+// 14 m high and 4 m across (BuildTrees scales a model 0.7 to 1.4 times at most), and the ball then met
+// branches in clear air above and beside the tree on the screen. Each is scaled to its drawn height,
+// its crown no wider than the drawn model reaches; one with no model to draw it isn't there for the ball
+void AOTGRuntimeCourse::FitBallTrees(otg::PlayTrees& Out) const
+{
+	if (!Data || !Trees.bTreesAsModels) return;
+	auto Key = [](double X, double Z) { return FIntPoint(FMath::RoundToInt32(X * 100.0), FMath::RoundToInt32(Z * 100.0)); };
+	TMap<FIntPoint, const FOTGCourseTrees::FDrawn*> Drawn;
+	Drawn.Reserve(Trees.DrawnTrees.Num());
+	for (const FOTGCourseTrees::FDrawn& D : Trees.DrawnTrees) Drawn.Add(Key(D.X, D.Z), &D);
+	int32 Fitted = 0, Gone = 0;
+	double Taller = 0, Wider = 0;
+	std::vector<otg::Tree> Kept;
+	Kept.reserve(Out.all.size());
+	for (otg::Tree T : Out.all)
+	{
+		if (T.bush) { Kept.push_back(T); continue; }
+		const FOTGCourseTrees::FDrawn* const* Found = Drawn.Find(Key(T.x, T.z));
+		if (!Found) { Gone++; continue; }
+		const FOTGCourseTrees::FDrawn& D = **Found;
+		const double G = Data->GroundAt(T.x, T.z);
+		const double Hp = (T.cone ? T.coneBase + T.coneH : T.cy + T.rv) - G, Hd = D.H / 100.0;
+		if (Hp > 0.5 && Hd > 0.5)
+		{
+			const double K = Hd / Hp;
+			auto Up = [&](double Y) { return G + (Y - G) * K; };
+			// (the model's reach: its bounds', within what a tree that high can be - a model with a stray
+			// root or a pivot off its trunk has bounds far wider than its crown)
+			const double Rd = FMath::Clamp((D.CrownR > 0 ? D.CrownR : D.R) / 100.0, 0.08 * Hd, 0.6 * Hd);
+			const double Was = T.cone ? T.coneR : T.rh;
+			T.trunkTop = Up(T.trunkTop);
+			if (T.cone) { T.coneBase = Up(T.coneBase); T.coneH *= K; T.coneR = FMath::Min(T.coneR * FMath::Max(K, 1.0), Rd * 0.9); }
+			else { T.cy = Up(T.cy); T.rv *= K; T.rh = FMath::Min(T.rh * FMath::Max(K, 1.0), Rd * 0.85); }
+			T.trunkR = FMath::Min(T.trunkR, FMath::Max(0.12, 0.2 * Rd));
+			Taller += Hp - Hd;
+			Wider += Was - (T.cone ? T.coneR : T.rh);
+			Fitted++;
+		}
+		Kept.push_back(T);
+	}
+	Out.all = MoveTemp(Kept);
+	Out.Build();
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("The ball's trees fitted to the trees drawn: %d (on average %.1f m lower and %.1f m narrower than the export's), %d with no model left out"),
+		Fitted, Fitted ? Taller / Fitted : 0.0, Fitted ? Wider / Fitted : 0.0, Gone);
 }
 
 // A model whose every material can draw it see-through - build_course.py see_through: they have

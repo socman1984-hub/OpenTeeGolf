@@ -42,13 +42,19 @@ void SOTGHud::Construct(const FArguments&)
 				[
 					SAssignNew(LieRow, SBox).Visibility(EVisibility::Collapsed)
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("LIE"), 12, Soft, "Bold")]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
 						[
-							SNew(SBox).WidthOverride(14).HeightOverride(14)[SAssignNew(LieDot, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))]
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("LIE"), 12, Soft, "Bold")]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
+							[
+								SNew(SBox).WidthOverride(14).HeightOverride(14)[SAssignNew(LieDot, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))]
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SAssignNew(LieText, STextBlock).Font(Font(17, "Bold")).ColorAndOpacity(Ink)]
 						]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SAssignNew(LieText, STextBlock).Font(Font(17, "Bold")).ColorAndOpacity(Ink)]
+						// (what the lie does to the shot about to be hit: SetLie's Effect)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SAssignNew(LieFx, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380).Visibility(EVisibility::Collapsed)]
 					]
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[SAssignNew(ClubText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Gold)]
@@ -263,11 +269,13 @@ void SOTGHud::SetCourseName(const FString& Name)
 	CourseText->SetVisibility(Name.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 }
 
-void SOTGHud::SetLie(const FString& Lie, const FLinearColor& Colour)
+void SOTGHud::SetLie(const FString& Lie, const FLinearColor& Colour, const FString& Effect)
 {
 	LieRow->SetVisibility(Lie.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 	LieText->SetText(FText::FromString(Lie));
 	LieDot->SetBorderBackgroundColor(Colour);
+	LieFx->SetText(FText::FromString(Effect));
+	LieFx->SetVisibility(Effect.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 }
 
 void SOTGHud::SetCaddie(const FString& Line1, const FString& Line2)

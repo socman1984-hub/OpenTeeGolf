@@ -47,6 +47,60 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 #include "UI/OTGUnits.h"
 #include "App/OTGPrefs.h"
 
+namespace
+{
+	// Level fairway everywhere: the ground a club's typical strike is flown over to see what a lie costs it
+	struct FFlatFairway : otg::Course
+	{
+		double HeightAt(double, double) const override { return 0; }
+		otg::V3 NormalAt(double, double) const override { return otg::V3{ 0, 1, 0 }; }
+		otg::Surface SurfaceAt(double, double) const override { return otg::Surface::Fairway; }
+	};
+
+	// How much carry the lie takes off the club's typical strike, percent (0: none, or a putter): the strike
+	// flown clean and with the lie's ball speed and spin (otg::LieEffectFor, as OnShot plays it), in still air
+	int32 LieCarryLoss(otg::Surface Lie, int32 ClubIdx)
+	{
+		static TMap<int32, int32> Known;
+		const int32 Key = int32(Lie) * 64 + ClubIdx;
+		if (const int32* K = Known.Find(Key)) return *K;
+		const FClub& C = Clubs[ClubIdx];
+		int32 Loss = 0;
+		if (C.Mph > 0)
+		{
+			const otg::LieEffect Fx = otg::LieEffectFor(Lie);
+			const FFlatFairway Flat;
+			otg::Shot S;
+			S.speedMph = C.Mph; S.vla = C.Vla; S.backSpin = C.Spin;
+			const double Clean = otg::SimulateShot(Flat, otg::V3{ 0, 0, 0 }, S, otg::ShotOptions()).carry;
+			S.speedMph *= Fx.speed; S.backSpin *= Fx.spin;
+			const double From = otg::SimulateShot(Flat, otg::V3{ 0, 0, 0 }, S, otg::ShotOptions()).carry;
+			if (Clean > 1) Loss = FMath::RoundToInt((1 - From / Clean) * 100);
+		}
+		Known.Add(Key, Loss);
+		return Loss;
+	}
+
+	// What the lie does to the shot about to be hit, for the line under the lie: "Ball speed -10%  ·  spin
+	// -38%  ·  about 14% less carry  ·  runs out more". Nothing on a tee or a green (nothing's lost there)
+	FString LieEffectLine(otg::Surface Lie, const FString& Club)
+	{
+		const otg::LieEffect Fx = otg::LieEffectFor(Lie);
+		const int32 Speed = FMath::RoundToInt((1 - Fx.speed) * 100), Spin = FMath::RoundToInt((1 - Fx.spin) * 100);
+		if (Speed <= 0 && Spin <= 0) return Lie == otg::Surface::Fairway ? FString(TEXT("Clean lie: full distance and spin")) : FString();
+		TArray<FString> Parts;
+		if (Speed > 0) Parts.Add(FString::Printf(TEXT("ball speed -%d%%"), Speed));
+		if (Spin > 0) Parts.Add(FString::Printf(TEXT("spin -%d%%"), Spin));
+		const int32 Loss = LieCarryLoss(Lie, ClubIndex(Club));
+		if (Loss >= 1) Parts.Add(FString::Printf(TEXT("about %d%% less carry"), Loss));
+		// (a third of the spin gone or more: it won't check on landing as the same shot from the fairway)
+		if (Spin >= 30) Parts.Add(TEXT("runs out more"));
+		FString Line = FString::Join(Parts, TEXT("  ·  "));
+		if (Line.Len()) Line[0] = FChar::ToUpper(Line[0]);
+		return Line;
+	}
+}
+
 void FOTGRoundHud::UpdatePinTag()
 {
 	if (!Round->Hud) return;
@@ -196,7 +250,9 @@ void FOTGRoundHud::UpdateHudInfo()
 	// (the lie, on its own line in its colour - not in the air, nor after the hole)
 	{
 		const bool bLie = !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting);
-		Round->Hud->SetLie(bLie ? SurfaceDisplay(Round->Lie) : FString(), LieColour(Round->Lie));
+		// (and what it'll do to the shot, while it's being lined up - a putt's not changed by it)
+		const bool bFx = bLie && Round->Phase == AOTGRound::EPhase::Ready && !Round->OnGreen() && Round->Club != TEXT("PT");
+		Round->Hud->SetLie(bLie ? SurfaceDisplay(Round->Lie) : FString(), LieColour(Round->Lie), bFx ? LieEffectLine(Round->Lie, Round->Club) : FString());
 	}
 	// (watching a saved shot: what it was)
 	if (Round->Replay.bWatch)
