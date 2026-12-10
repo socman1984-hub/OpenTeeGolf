@@ -3,6 +3,8 @@
 #include "Course/OTGCourseSubsystem.h"
 #include "Course/OTGCourseSource.h"
 #include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -355,7 +357,11 @@ void UOTGHelperSubsystem::Ping(int32 Attempt)
 				FPlatformProcess::CloseProc(Self->Proc);
 				HelperLog(TEXT("It stopped as it started"));
 				if (Self->Tries < 3) { Self->Launch(); return; }
-				Self->Finish(false, TEXT("The course helper stopped as it started: ") + (Self->Output.Num() ? Self->Output.Last() : FString()));
+				// (why: its error line, not the last thing it printed - Node ends with its version)
+				FString Said = Self->Output.Num() ? Self->Output.Last() : FString();
+				for (int32 I = Self->Output.Num() - 1; I >= 0; I--) if (Self->Output[I].Contains(TEXT("Error"))) { Said = Self->Output[I]; break; }
+				if (Said.Contains(TEXT("ERR_MODULE_NOT_FOUND"))) Said += TEXT(" - its packages aren't installed: run \"npm ci\" in the helper's folder");
+				Self->Finish(false, TEXT("The course helper stopped as it started: ") + Said);
 				return;
 			}
 			if (Attempt > 60) { Self->Finish(false, TEXT("The course helper didn't answer (") + R.Error + TEXT(")")); return; }

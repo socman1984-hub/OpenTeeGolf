@@ -68,6 +68,7 @@ private:
 	int32 WorldFrom = 0;
 	bool bWorldDone = false, bWorldAsking = false;
 	double NextWorld = 0;
+	FString WorldError;      // (why the list isn't coming: the course helper's failure, shown until it answers)
 	float WorldProgress = 0;
 	int32 WorldSeeded = 0;   // (courses from the list that comes with the game)
 	FString Status;

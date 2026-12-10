@@ -91,7 +91,9 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 					[
-						SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity_Lambda([this]() { return bWorldDone ? FSlateColor(Soft) : FSlateColor(Gold); }).Text_Lambda([this]() {
+						SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity_Lambda([this]() { return !WorldError.IsEmpty() ? FSlateColor(FLinearColor(1.f, 0.45f, 0.35f, 1.f)) : bWorldDone ? FSlateColor(Soft) : FSlateColor(Gold); }).WrapTextAt(780).Text_Lambda([this]() {
+							// (the course helper not running: why, rather than a count that never moves)
+							if (!WorldError.IsEmpty()) return FText::FromString(TEXT("The map's courses can't be loaded. ") + WorldError + TEXT(" (trying again; details in Saved/Logs/helper.log)"));
 							int32 Built = 0;
 							for (const FOTGMapCourse& M : Courses) Built += M.BuiltId.IsEmpty() ? 0 : 1;
 							if (bWorldDone) return FText::FromString(FString::Printf(TEXT("%s golf courses (%d built) - click one to build it, or search"), *FText::AsNumber(Courses.Num()).ToString(), Built));
@@ -154,6 +156,7 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 						[
 							SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400).Text_Lambda([this]() {
 								return FText::FromString(!Status.IsEmpty() ? Status
+									: !WorldError.IsEmpty() ? WorldError
 									: bWorldDone ? FString::Printf(TEXT("%d golf courses on the map"), Courses.Num())
 									: FString::Printf(TEXT("Finding the world's golf courses: %d so far (%d%%)"), Courses.Num(), FMath::RoundToInt(WorldProgress * 100)));
 							})
@@ -247,7 +250,14 @@ void SOTGCourseBuilder::LoadWorld()
 		Self->bWorldAsking = false;
 		Self->NextWorld = FPlatformTime::Seconds() + 2.0;
 		const TSharedPtr<FJsonObject> O = J.IsValid() ? J->AsObject() : nullptr;
-		if (Code != 200 || !O.IsValid()) { Self->NextWorld = FPlatformTime::Seconds() + 10.0; return; }
+		if (Code != 200 || !O.IsValid())
+		{
+			// (said on the map rather than a count stuck at 0; asked again in ten seconds)
+			Self->WorldError = Code == 0 && !Body.IsEmpty() ? Body : FString::Printf(TEXT("The course helper gave no list of courses (%d)"), Code);
+			Self->NextWorld = FPlatformTime::Seconds() + 10.0;
+			return;
+		}
+		Self->WorldError.Reset();
 		const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
 		if (O->TryGetArrayField(TEXT("courses"), Rows))
 			for (const TSharedPtr<FJsonValue>& V : *Rows)
