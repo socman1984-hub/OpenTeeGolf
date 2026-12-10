@@ -76,9 +76,12 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			// (its 30 cm patches drawn half as wide again, as tall: as full as 2400 of them for what 940 cost -
 			// the GPU's time tracks how many there are, not how wide. And the ground under it in its colour)
 			// (jittered a little under half a spacing: fully, some clumps met and left oval bare holes between them)
-			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2400, 70, 100, 0.6f, 0.85f, 1.2f);
+			// (tuned against reference golf-sim screenshots, 2026-12-09: a dense, even, shorter mat of fine blades - the
+			// patches at their true size and twice as many, two thirds the height. It was 2400, scale 0.85-1.2, spread 1.6:
+			// wide blades with gaps between, reading as separate spikes)
+			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 5000, 70, 100, 0.6f, 0.54f, 0.76f);
 			G.bEven = true;
-			G.Spread = 1.6f;
+			G.Spread = 1.0f;
 			G.bUnder = true;
 			// (half the far-off rough's 200 per 100 m² (+1.6 ms down hole 1 against none; as made +3.1, twice +6.1):
 			// the ground under the rough, in its blades' colour far off too, carries the rest of the look for nothing)
@@ -88,7 +91,11 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		// folds them away exactly on its outline - Greensward's 50 cm mats, cut down to 12.5 cm pieces
 		// at an edge, left a staircase round the tees and bunkers, and read darker or lighter than the
 		// mown cuts beside them by the angle they were seen from)
-		const bool bGs = !FParse::Param(FCommandLine::Get(), TEXT("oldgrass"));
+		// (a checkout without Greensward's content - it isn't in git - or the Megascans and KiteDemo plants has nothing to grow
+		// in the deep rough: bare ground. There the game's own tall grasses carry it - short meadow grass over all of it,
+		// tall wild grass in its patches and a few tussocks, in the dark olive-tan build_course.py TURF_GRASS makes them)
+		const bool bNoGs = !FPackageName::DoesPackageExist(TEXT("/Greensward/Mats/SM_GS_Rough_20cm_Dense_Dry10"));
+		const bool bGs = !bNoGs && !FParse::Param(FCommandLine::Get(), TEXT("oldgrass"));
 		// the rough far off, 80 to 400 m: fewer, wider blades in bigger patches (make_turf.py's
 		// rough_far), so the rough keeps a grass texture past where its near blades go - it ended in a
 		// bare band at 100 m, and at 220 m the rough round a long hole's green was the ground's flat,
@@ -107,6 +114,7 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			FGrassKind& G = Add(TEXT("rough_clump"), TEXT("Rough tufts"), { TEXT("rough") }, 70, 60, 90, 1.0f, 0.75f, 1.3f);
 			G.Margin = 0.3f;
 			G.bEven = true;
+			G.bOn = false;   // (off: an even mat, no taller tufts through it - the grass designer turns them on)
 		}
 		// the tall grass, Megascans plants in drifts, kept low and dense as the heathland rough round a
 		// links or heath course is - knee high, 30 to 60 cm, not the 1 to 2 m of a hay meadow: fescue
@@ -114,7 +122,7 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		// in the others, each out to 450 m (their own billboards far off), and our short meadow grass
 		// under them as a base. (Wheat grass and rough meadow grass, 1.2-1.7 m with seed heads, are
 		// out: too tall however they're scaled.) Their colours: make_game_assets.py's fab_tints
-		Add(TEXT("native_short"), TEXT("Short meadow grass"), { TEXT("native") }, 520, 110, 160, 1.0f, 0.75f, 1.25f, 16, 0.31f, 0.39f, true).bOn = !bGs;
+		Add(TEXT("native_short"), TEXT("Short meadow grass"), { TEXT("native") }, bNoGs ? 800 : 520, 110, 160, 1.0f, 0.75f, 1.25f, bNoGs ? 0 : 16, 0.31f, 0.39f, true).bOn = !bGs;
 		// the deep rough (Greensward's, as DZ Grasses' showcase has it): its rough mats over all the
 		// tall grass's ground, 15 to 30 cm, so the rough meets it in a clear step up in height - the
 		// plants above grow through it. Its own greyer green with paler tips, varying across the
@@ -203,11 +211,11 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			Gt(TEXT("gt_bunker_lip"), TEXT("Bunker lips, golf turf tufts (12 cm)"), TEXT("BunkerLip"), { TEXT("rough"), TEXT("fairway"), TEXT("fringe"), TEXT("tee") }, 1000, 30, 45, 0.9f, 1.4f, 16).RimM = 1.0f;
 		}
 		// the game's other tall grasses (TURF_GRASS: made, not grown unless the designer picks them)
-		Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false).bOn = false;
+		Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, bNoGs ? 600 : 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false).bOn = bNoGs;
 		Far(TEXT("native"));
 		Add(TEXT("fescue_gold"), TEXT("Golden fescue, gone over"), { TEXT("native") }, 280, 140, 200, 1.0f, 0.6f, 1.4f, 22, 0.34f, 0.39f, false).bOn = false;
 		Far(TEXT("fescue_gold"));
-		Add(TEXT("tussock"), TEXT("Tussocks"), { TEXT("native") }, 90, 110, 160, 1.0f, 0.6f, 1.5f).bOn = false;
+		Add(TEXT("tussock"), TEXT("Tussocks"), { TEXT("native") }, 90, 110, 160, 1.0f, 0.6f, 1.5f).bOn = bNoGs;
 		Far(TEXT("tussock"));
 		return Out;
 	}();

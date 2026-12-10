@@ -882,6 +882,8 @@ void AOTGRuntimeCourse::LoadPictures()
 // (the fairways' stripes: how strong, against build_course.py's MOW_CONTRAST - full strength read as dark bands)
 static TAutoConsoleVariable<float> CVarMowFairway(TEXT("OTG.Mow.Fairway"), 0.6f, TEXT("The fairways' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
 
+static TAutoConsoleVariable<float> CVarMowGreen(TEXT("OTG.Mow.Green"), 1.f, TEXT("The greens' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
+
 void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 {
 	for (const auto& P : Textures) M->SetTextureParameterValue(P.Key, P.Value);
@@ -891,7 +893,7 @@ void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 	if (Data)
 	{
 		M->SetScalarParameterValue(TEXT("MowFairway"), Data->MowFairwayOn() * CVarMowFairway.GetValueOnGameThread());
-		M->SetScalarParameterValue(TEXT("MowGreen"), Data->MowGreenOn());
+		M->SetScalarParameterValue(TEXT("MowGreen"), Data->MowGreenOn() * CVarMowGreen.GetValueOnGameThread());
 		// (and each surface's colours: the aerial photo's, or the game's - build_course.py PhotoColour_<k>)
 		M->SetScalarParameterValue(TEXT("PhotoColour_fairway"), Data->bPhotoFairway ? 1.f : 0.f);
 		M->SetScalarParameterValue(TEXT("PhotoColour_green"), Data->bPhotoGreen ? 1.f : 0.f);

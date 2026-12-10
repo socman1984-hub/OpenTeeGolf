@@ -152,12 +152,16 @@ ROAD_TINT = (0.062, 0.061, 0.058)
 # look along them, and they fade looking across. The fringe round each green: its own deeper green.
 MOW_WIDTH_M = (3.2, 1.2)
 MOW_CONTRAST = (0.11, 0.08)
+# (the tees: this much of the fairways' stripes - tuned against reference golf-sim screenshots, 2026-12-09, whose tees
+# are an even green close up; at full strength the tee under the ball read as wide fanned bands)
+MOW_TEE = 0.2
 FRINGE = (0.036, 0.057, 0.015)   # (the cart paths' concrete, as prop_material's)
 ROUGH_SHADE = 0.55        # the ground under the rough's blades: this much of its colour close by,
 ROUGH_SHADE_M = (35, 85)  # back to all of it between these distances (m; the rough's blades: 70-100 m)
 TURF_GRAZE_DARK = 0.72    # the mown turf's colour looking along it at the horizon (the blades' sides and shade)
 TURF_GRAZE_EXP = 2.5      # (how quickly it darkens toward the horizon: Fresnel exponent)
-GROUND_SPECULAR = 0.1     # the ground's specular: under about 0.25 Unreal's climb to a mirror at a low angle fades
+GROUND_SPECULAR = 0.03   # (0.1 until 2026-12-09: toward the sun the mown turf took a pale sheen - make_turf.py MOWN_SPEC)
+                             # the ground's specular: under about 0.25 Unreal's climb to a mirror at a low angle fades
                           # (at 0.5, and still at 0.3, the fairways and greens seen along the ground glared with the sky)
 TURF_AMOUNT_MOWN = 1.0   # the same on the fairways, tees, greens and collars (the photo's lime there read as a bright carpet)
 MOWN_PHOTO_OUT = 0.3      # 'near the mown cuts': all of it out to 1.2 m round them, none by 3 m (distance field units) -
@@ -209,14 +213,16 @@ TURF_GRASS = {
     # across, between these lightnesses, "invert" for the other patches - so the tall and the
     # short grass take turns and the flowers come in clumps)
     "native": {"masks": ["native"], "height_cm": (35.0, 85.0), "width_mm": (2.0, 3.5), "lean": 0.65, "blades": 110,
-               "patch_cm": 60, "density": 320, "draw_m": (140, 200), "clumps": 4, "clump_cm": 9, "seed_share": 0.3,
+               "patch_cm": 60, "density": 320, "draw_m": (140, 200), "clumps": 4, "clump_cm": 9, "seed_share": 0.06,
                "scale": (0.7, 1.3), "patch": (16.0, 0.31, 0.39, False),
-               "root": (0.025, 0.04, 0.01), "tip": (0.09, 0.125, 0.035), "dry": (0.3, 0.25, 0.11), "dry_share": 0.2, "vary": 0.25},
+               # (tuned against reference golf-sim screenshots, 2026-12-09: a dark olive-tan fescue, few seed heads - it was
+               # tip (0.09, 0.125, 0.035), dry (0.3, 0.25, 0.11) on a fifth, seed heads on 0.3: a field of it read as ripe wheat)
+               "root": (0.02, 0.028, 0.008), "tip": (0.05, 0.052, 0.02), "dry": (0.09, 0.075, 0.035), "dry_share": 0.35, "vary": 0.25},
     # shorter, greener wild grass between the tall stands
     "native_short": {"masks": ["native"], "height_cm": (15.0, 35.0), "width_mm": (2.5, 4.5), "lean": 0.5, "blades": 160,
-                     "patch_cm": 50, "density": 520, "draw_m": (110, 160), "clumps": 6, "clump_cm": 8, "seed_share": 0.08,
+                     "patch_cm": 50, "density": 520, "draw_m": (110, 160), "clumps": 6, "clump_cm": 8, "seed_share": 0.02,
                      "scale": (0.75, 1.25), "patch": (16.0, 0.31, 0.39, True),
-                     "root": (0.022, 0.036, 0.009), "tip": (0.075, 0.115, 0.03), "dry": (0.24, 0.21, 0.1), "dry_share": 0.1, "vary": 0.28},
+                     "root": (0.02, 0.03, 0.008), "tip": (0.05, 0.058, 0.02), "dry": (0.085, 0.072, 0.033), "dry_share": 0.3, "vary": 0.28},   # (as the tall grass above: it was tip (0.075, 0.115, 0.03), dry (0.24, 0.21, 0.1) on a tenth, seed heads on 0.08)
     # golden fescue, gone over: tall, wispy and floppy, most of it straw and seed heads - its own
     # patches, over the green grass's, so the meadow is a mix (as an unkept fescue rough is)
     "fescue_gold": {"masks": ["native"], "height_cm": (40.0, 95.0), "width_mm": (1.5, 2.8), "lean": 0.85, "blades": 120,
@@ -225,9 +231,9 @@ TURF_GRASS = {
                     "root": (0.03, 0.04, 0.012), "tip": (0.2, 0.17, 0.07), "dry": (0.36, 0.29, 0.13), "dry_share": 0.65, "vary": 0.3},
     # tussocks: dense mounds of blades bent out every way, green and straw, here and there
     "tussock": {"masks": ["native"], "height_cm": (18.0, 45.0), "width_mm": (2.5, 4.0), "lean": 0.9, "blades": 220,
-                "patch_cm": 40, "density": 90, "draw_m": (110, 160), "clumps": 1, "clump_cm": 20, "seed_share": 0.15,
+                "patch_cm": 40, "density": 90, "draw_m": (110, 160), "clumps": 1, "clump_cm": 20, "seed_share": 0.04,
                 "scale": (0.6, 1.5),
-                "root": (0.02, 0.03, 0.009), "tip": (0.1, 0.12, 0.04), "dry": (0.3, 0.25, 0.11), "dry_share": 0.4, "vary": 0.35},
+                "root": (0.02, 0.028, 0.009), "tip": (0.055, 0.058, 0.022), "dry": (0.1, 0.082, 0.038), "dry_share": 0.4, "vary": 0.35},   # (as the tall grass above: it was tip (0.1, 0.12, 0.04), dry (0.3, 0.25, 0.11))
     # wildflowers: thin stems, each with a small head in its colour (the "dry" colour, on the heads)
     "flowers_yellow": {"masks": ["native"], "height_cm": (30.0, 60.0), "width_mm": (1.5, 2.5), "lean": 0.25, "blades": 18,
                        "patch_cm": 45, "density": 70, "draw_m": (70, 100), "clumps": 2, "clump_cm": 10, "seed_share": 1.0,
@@ -1139,7 +1145,7 @@ def build_ground(land):
         try:
             mow_t = "Mow" if RUNTIME else import_texture(os.path.join(EXPORT_DIR, "layer_mow.png"), "T_Mow", "data")
             mow = sample(mow_t, big, -1800, 7000, S.SAMPLERTYPE_LINEAR_COLOR)
-            f = mow_shade(mat, mow, m["green"])
+            f = mow_shade(mat, mow, m["green"], m.get("tee"))
             striped = mown
             if "fringe" in m:
                 nf = E(unreal.MaterialExpressionOneMinus, -950, 7150)
@@ -1876,7 +1882,8 @@ def turf_material(kind, land_size_cm):
                 mw.set_editor_property("texture", unreal.load_asset(CONTENT + "/Textures/T_Mow"))
                 mw.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
                 mel.connect_material_expressions(uv, "", mw, "UVs")
-            f = mow_shade(mat, mw, const(0.0, -1500, 1700))
+            tee_w = tex("T_Mask_tee", uv, -1500, 1900) if RUNTIME or unreal.EditorAssetLibrary.does_asset_exist(CONTENT + "/Textures/T_Mask_tee") else None
+            f = mow_shade(mat, mw, const(0.0, -1500, 1700), tee_w)
             if RUNTIME or unreal.EditorAssetLibrary.does_asset_exist(CONTENT + "/Textures/T_Mask_fringe"):
                 frm = tex("T_Mask_fringe", uv, -1500, 1800)
                 kk = E(unreal.MaterialExpressionLinearInterpolate, -800, 1700)
@@ -1901,8 +1908,9 @@ def turf_material(kind, land_size_cm):
     col = op(unreal.MaterialExpressionMultiply, col, tint, -500, 380, "", "RGB")
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(op(unreal.MaterialExpressionMultiply, col, const(0.7, -650, 560), -500, 520), "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
-    mel.connect_material_property(const(0.62, -500, 700), "", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(const(0.35, -500, 780), "", unreal.MaterialProperty.MP_SPECULAR)
+    # (the tall grass: dull - at roughness 0.62, specular 0.35 a field of it far off went cream-white toward the sun)
+    mel.connect_material_property(const(0.85, -500, 700), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(const(0.06, -500, 780), "", unreal.MaterialProperty.MP_SPECULAR)
     # Far off, the blades shrink down into the ground (their height above the patch's foot, scaled
     # by how far into the fade the camera is), so the grass thins away instead of popping
     try:
@@ -2137,7 +2145,7 @@ def hash01(x, y, k):
 
 # ------------------------------------------------------------------ mowing stripes
 
-def mow_shade(mat, mow, green_w):
+def mow_shade(mat, mow, green_w, tee_w=None):
     """A brightness factor (about 1) for the mowing stripes: mow is the sampled layer_mow (its red
     and green the mower's direction), green_w how much of this is green (finer, gentler stripes)."""
     E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
@@ -2200,6 +2208,8 @@ def mow_shade(mat, mow, green_w):
         return p
     contrast = lerp(op(unreal.MaterialExpressionMultiply, const(MOW_CONTRAST[0]), param("MowFairway")),
                     op(unreal.MaterialExpressionMultiply, const(MOW_CONTRAST[1]), param("MowGreen")), green_w)
+    if tee_w is not None:   # (the tees: MOW_TEE of it)
+        contrast = op(unreal.MaterialExpressionMultiply, contrast, lerp(const(1.0), const(MOW_TEE), tee_w))
     return op(unreal.MaterialExpressionAdd, const(1.0), op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, pm, lk), contrast))
 
 

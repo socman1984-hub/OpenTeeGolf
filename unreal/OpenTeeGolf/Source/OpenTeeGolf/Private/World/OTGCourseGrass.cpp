@@ -434,10 +434,13 @@ static float NativePlantLight()
 static TAutoConsoleVariable<float> CVarMatStraw(TEXT("OTG.Grass.MatStraw"), 1.2f, TEXT("The deep rough's dry blades: their red against their tips' (their green the tips', their blue 1.8 less than this)"));
 static FLinearColor MatStraw() { const float S = CVarMatStraw.GetValueOnGameThread(); return FLinearColor(S, 1.f, FMath::Max(0.f, 1.8f - S), 1.f); }
 static FLinearColor BladeLit() { return FLinearColor(CVarBladeLitR.GetValueOnGameThread(), CVarBladeLitG.GetValueOnGameThread(), CVarBladeLitB.GetValueOnGameThread(), 1.f); }
+static TAutoConsoleVariable<float> CVarPalGreenRed(TEXT("OTG.Palette.GreenRed"), 1.f, TEXT("The greens' red against the palette's one hue (1: the same hue as every cut)"));
+static TAutoConsoleVariable<float> CVarPalGreenBlue(TEXT("OTG.Palette.GreenBlue"), 1.f, TEXT("The greens' blue against the palette's one hue (1: the same hue as every cut)"));
 static TAutoConsoleVariable<float> CVarPalRoughRed(TEXT("OTG.Palette.RoughRed"), 0.88f, TEXT("The rough's blades' red against the palette's (their tips are yellower than the ground they were made for)"));
 static TAutoConsoleVariable<float> CVarPalNative(TEXT("OTG.Palette.Native"), 1.1f, TEXT("The deep rough's straw: its lightness against the rough's (OTGPalette.h Of)"));
 static TAutoConsoleVariable<float> CVarPalNativeStraw(TEXT("OTG.Palette.NativeStraw"), 0.5f, TEXT("The deep rough: how far from the rough's green to its own straw colour (0..1; golf sims that read as real keep their fescue a gold, hue about 50 degrees, against olive turf)"));
 static TAutoConsoleVariable<float> CVarPalSand(TEXT("OTG.Palette.Sand"), 0.08f, TEXT("The bunkers' sand: its lightness against as made (build_course.py TURF bunker; the turf is dark and exposed up to mid-grey, so the sand sat in the tone curve's shoulder - 0.6 still read near white)"));
+static TAutoConsoleVariable<float> CVarPalSandRed(TEXT("OTG.Palette.SandRed"), 1.f, TEXT("The bunkers' sand: its red against as made (1 as made; above: a redder tan, where SandYellow alone leaves it olive beside the turf)"));
 static TAutoConsoleVariable<float> CVarPalSandYellow(TEXT("OTG.Palette.SandYellow"), 0.4f, TEXT("The bunkers' sand: how much warmer than made (0 as made, 1 a deep tan)"));
 static TAutoConsoleVariable<float> CVarPalMat(TEXT("OTG.Palette.MatLight"), 1.f, TEXT("Greensward's mats (the deep rough) against our blades in the same colour, lighter or darker (how they read lit: OTG.Grass.MatLit*)"));
 static TAutoConsoleVariable<float> CVarRoughUnder(TEXT("OTG.Grass.RoughUnder"), 1.f, TEXT("The ground under the rough's blades close by, where the grass designer has it in their colour: how far (0..1)"));
@@ -480,7 +483,7 @@ void FOTGCourseTurf::TintGround()
 	// white it glared beside the turf and its grain was lost)
 	{
 		const float L = FMath::Max(0.f, CVarPalSand.GetValueOnGameThread()), Y = FMath::Clamp(CVarPalSandYellow.GetValueOnGameThread(), 0.f, 1.f);
-		Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_bunker"), FLinearColor(L, L * (1.f - 0.1f * Y), L * (1.f - 0.35f * Y), 1.f));
+		Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_bunker"), FLinearColor(L * FMath::Max(0.f, CVarPalSandRed.GetValueOnGameThread()), L * (1.f - 0.1f * Y), L * (1.f - 0.35f * Y), 1.f));
 	}
 	// (the first cut's band, the mown turf's ground: as wide as the grass has it, 0 when it's off)
 	if (Grass.IsValid()) Course->GroundMat->SetScalarParameterValue(TEXT("FirstCutM"), otg::FGrass::FirstCutM(Grass->Kinds()));
