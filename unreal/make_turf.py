@@ -45,7 +45,9 @@ import unreal
 #   clump_mix: the share of blades in clumps (the rest spread evenly)
 #   patch_cm: a round patch this wide (blades thinning out at its edge, so the patches overlap
 #   without seams)
-MOWN_SPEC = 0.1   # the mown cuts' blades' specular (see cut_material) - and the rough's: at 0.5 (roughness 0.48)
+MOWN_SPEC = 0.03  # (0.1 until 2026-12-09: looking toward the sun the greens still took a pale khaki sheen, twice
+                  # as bright across the green - with specular off they were their own colour)
+                  # the mown cuts' blades' specular (see cut_material) - and the rough's: at 0.5 (roughness 0.48)
                   # its blades mirrored the sky, a blue-grey frost over the rough beside its green ground
 
 TURF_CUTS = {

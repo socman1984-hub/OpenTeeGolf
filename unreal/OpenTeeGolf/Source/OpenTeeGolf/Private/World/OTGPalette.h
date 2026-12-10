@@ -73,7 +73,11 @@ namespace otg
 				: S == TEXT("fringe") ? Cv(TEXT("OTG.Palette.Fringe"), 0.043f)
 				: S == TEXT("rough") ? Cv(TEXT("OTG.Palette.Rough"), 0.043f)
 				: Cv(TEXT("OTG.Palette.Fairway"), 0.045f);
-			return FLinearColor(G * Cv(TEXT("OTG.Palette.Red"), 0.8f), G, G * Cv(TEXT("OTG.Palette.Blue"), 0.28f));
+			// (the greens: their red and blue against the one hue's, OTG.Palette.GreenRed / GreenBlue - 1: the hue as it is;
+			// above: a yellower, paler green, as bentgrass cut that short reads beside the fairways)
+			const bool bGreen = S == TEXT("green");
+			return FLinearColor(G * Cv(TEXT("OTG.Palette.Red"), 0.8f) * (bGreen ? Cv(TEXT("OTG.Palette.GreenRed"), 1.f) : 1.f), G,
+				G * Cv(TEXT("OTG.Palette.Blue"), 0.28f) * (bGreen ? Cv(TEXT("OTG.Palette.GreenBlue"), 1.f) : 1.f));
 		}
 
 		// What to multiply a surface's made colour by to draw it in the palette's
