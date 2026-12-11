@@ -497,9 +497,10 @@ void UOTGHelperSubsystem::Where(double Lat, double Lon, FDone Done)
 	Get(FString::Printf(TEXT("/api/builder/where?lat=%.6f&lon=%.6f"), Lat, Lon), MoveTemp(Done));
 }
 
-void UOTGHelperSubsystem::Check(const FString& OsmType, int64 OsmId, FDone Done)
+void UOTGHelperSubsystem::Check(const FString& OsmType, int64 OsmId, FDone Done, const FString& Area)
 {
-	Get(FString::Printf(TEXT("/api/builder/check?type=%s&id=%lld"), *FGenericPlatformHttp::UrlEncode(OsmType), OsmId), MoveTemp(Done));
+	Get(FString::Printf(TEXT("/api/builder/check?type=%s&id=%lld%s"), *FGenericPlatformHttp::UrlEncode(OsmType), OsmId,
+		Area.IsEmpty() ? TEXT("") : *(TEXT("&area=") + FGenericPlatformHttp::UrlEncode(Area))), MoveTemp(Done));
 }
 
 void UOTGHelperSubsystem::Enqueue(TSharedRef<FJsonObject> B)
@@ -523,7 +524,7 @@ void UOTGHelperSubsystem::Enqueue(TSharedRef<FJsonObject> B)
 	});
 }
 
-void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours)
+void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours, const FString& Area, int32 FarKm)
 {
 	const TSharedRef<FJsonObject> A = MakeShared<FJsonObject>();
 	A->SetStringField(TEXT("osmType"), OsmType);
@@ -532,6 +533,15 @@ void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FStri
 	A->SetStringField(TEXT("location"), Location);
 	if (!Group.IsEmpty()) A->SetStringField(TEXT("group"), Group);
 	if (bPhotoColours) A->SetStringField(TEXT("surface"), TEXT("photo"));
+	TArray<FString> Box;
+	if (Area.ParseIntoArray(Box, TEXT(",")) == 4)
+	{
+		const TSharedRef<FJsonObject> R = MakeShared<FJsonObject>();
+		const TCHAR* Keys[] = { TEXT("minlat"), TEXT("minlon"), TEXT("maxlat"), TEXT("maxlon") };
+		for (int32 i = 0; i < 4; i++) R->SetNumberField(Keys[i], FCString::Atod(*Box[i]));
+		A->SetObjectField(TEXT("area"), R);
+	}
+	if (FarKm > 0) A->SetNumberField(TEXT("farKm"), FarKm);
 	const TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
 	B->SetStringField(TEXT("kind"), TEXT("build"));
 	B->SetStringField(TEXT("name"), Name);

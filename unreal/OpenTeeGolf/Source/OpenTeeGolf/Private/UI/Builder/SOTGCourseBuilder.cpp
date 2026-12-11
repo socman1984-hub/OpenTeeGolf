@@ -168,6 +168,8 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 	];
 	Map->SetCourses(&Courses);
 	Map->OnPick = [this](int32 I) { Pick(I, false); };
+	// (the box let go: what's mapped in it looked at again)
+	Map->OnArea = [this]() { bAreaChanged = !(Map->GetArea() == OwnArea); Check(); };
 	if (UOTGHelperSubsystem* H = Helper())
 	{
 		// (bound weakly: the helper outlives this page, and a course can finish after it's closed)
@@ -208,7 +210,26 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 		else if (TestStep == 1) { SearchBox->SetText(FText::FromString(TestQuery)); Search(); TestStep = 2; TestAt = FPlatformTime::Seconds() + 1; }
 		else if (TestStep == 2 && Found.Num()) { Pick(Found[0], true); if (Courses.IsValidIndex(Picked) && Courses[Picked].BuiltId.IsEmpty()) Check(); TestStep = 3; TestAt = FPlatformTime::Seconds() + 25; }
 		else if (TestStep == 2 && !Status.StartsWith(TEXT("Searching")) && FPlatformTime::Seconds() > TestAt + 60) { UE_LOG(LogTemp, Warning, TEXT("buildertest: nothing found")); Quit(); TestStep = 0; }
-		else if (TestStep == 3 && !bChecking && !bPhotosLoading) { Shot(TEXT("builder_picked")); TestStep = bTestBuild ? 4 : 9; TestAt = FPlatformTime::Seconds() + 3; }
+		else if (TestStep == 3 && !bChecking && !bPhotosLoading)
+		{
+			Shot(TEXT("builder_picked"));
+			TestStep = FParse::Param(FCommandLine::Get(), TEXT("buildertestarea")) && Checked.IsValid() ? 30 : bTestBuild ? 4 : 9;
+			TestAt = FPlatformTime::Seconds() + 3;
+		}
+		// (the box: shown, then half as big again each way and looked at, as a drag would)
+		else if (TestStep == 30) { OpenArea(); TestStep = 31; TestAt = FPlatformTime::Seconds() + 12; }
+		else if (TestStep == 31) { Shot(TEXT("builder_area")); TestStep = 32; TestAt = FPlatformTime::Seconds() + 1; }
+		else if (TestStep == 32)
+		{
+			SOTGWorldMap::FArea A = Map->GetArea();
+			const double H2 = (A.MaxLat - A.MinLat) * 0.25, W = (A.MaxLon - A.MinLon) * 0.25;
+			A.MinLat -= H2; A.MaxLat += H2; A.MinLon -= W; A.MaxLon += W;
+			Map->SetArea(A, true);
+			if (Map->OnArea) Map->OnArea();
+			TestStep = 33; TestAt = FPlatformTime::Seconds() + 3;
+		}
+		else if (TestStep == 33 && !bChecking) { TestStep = 34; TestAt = FPlatformTime::Seconds() + 10; }
+		else if (TestStep == 34) { Shot(TEXT("builder_area_bigger")); TestStep = bTestBuild ? 4 : 9; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 4)
 		{
 			if (Courses.IsValidIndex(Picked) && !Courses[Picked].BuiltId.IsEmpty()) { UE_LOG(LogTemp, Display, TEXT("buildertest: built already (%s): exporting"), *Courses[Picked].BuiltId); if (H) H->Export(Courses[Picked].BuiltId); }
@@ -374,6 +395,9 @@ void SOTGCourseBuilder::Pick(int32 I, bool bFly)
 	if (!Courses.IsValidIndex(I)) return;
 	Picked = I;
 	Map->SetPicked(I);
+	bAreaChanged = false;
+	CloseArea();
+	OwnArea = SOTGWorldMap::FArea();
 	Checked.Reset();
 	bCheckFailed = false;
 	Group.Empty();
@@ -409,10 +433,12 @@ void SOTGCourseBuilder::Check()
 	bCheckFailed = false;
 	CheckStarted = FPlatformTime::Seconds();
 	const int32 I = Picked;
+	const int32 Serial = ++CheckSerial;
 	TWeakPtr<SOTGCourseBuilder> Weak = SharedThis(this);
-	H->Check(Courses[I].OsmType, Courses[I].OsmId, [Weak, I](int32 Code, TSharedPtr<FJsonValue> J, const FString& Body) {
+	const FString Area = bAreaChanged && Map->HasArea() ? Map->GetArea().Param() : FString();
+	H->Check(Courses[I].OsmType, Courses[I].OsmId, [Weak, I, Serial](int32 Code, TSharedPtr<FJsonValue> J, const FString& Body) {
 		TSharedPtr<SOTGCourseBuilder> Self = Weak.Pin();
-		if (!Self.IsValid() || Self->Picked != I) return;
+		if (!Self.IsValid() || Self->Picked != I || Self->CheckSerial != Serial) return;
 		Self->bChecking = false;
 		const TSharedPtr<FJsonObject> O = J.IsValid() ? J->AsObject() : nullptr;
 		FString Err;
@@ -424,12 +450,27 @@ void SOTGCourseBuilder::Check()
 			return;
 		}
 		Self->Checked = O;
+		// (the area it looked in: the course's own the first time, the box to start from)
+		const TSharedPtr<FJsonObject>* Ar = nullptr;
+		if (!Self->OwnArea.IsValid() && O->TryGetObjectField(TEXT("area"), Ar))
+		{
+			SOTGWorldMap::FArea A;
+			A.MinLat = (*Ar)->GetNumberField(TEXT("minlat")); A.MinLon = (*Ar)->GetNumberField(TEXT("minlon"));
+			A.MaxLat = (*Ar)->GetNumberField(TEXT("maxlat")); A.MaxLon = (*Ar)->GetNumberField(TEXT("maxlon"));
+			Self->OwnArea = A;
+		}
 		const FString Mapped = O->GetStringField(TEXT("name"));
 		Self->NameDraft = Mapped.IsEmpty() || Mapped == TEXT("Unnamed course") ? Self->Courses[I].Name : Mapped;
 		const TArray<TSharedPtr<FJsonValue>>* G = nullptr;
-		if (O->TryGetArrayField(TEXT("groups"), G) && G->Num()) Self->Group = (*G)[0]->AsObject()->GetStringField(TEXT("name"));
+		if (O->TryGetArrayField(TEXT("groups"), G) && G->Num())
+		{
+			// (the set picked kept, while the box still has it)
+			bool bHave = false;
+			for (const TSharedPtr<FJsonValue>& V : *G) bHave |= V->AsObject()->GetStringField(TEXT("name")) == Self->Group;
+			if (!bHave) Self->Group = (*G)[0]->AsObject()->GetStringField(TEXT("name"));
+		}
 		Self->Rebuild();
-	});
+	}, Area);
 	Rebuild();
 }
 
@@ -439,8 +480,37 @@ void SOTGCourseBuilder::StartBuild()
 	if (!H || !Courses.IsValidIndex(Picked) || H->ActiveFor(FString(), Courses[Picked].OsmId)) return;
 	const FOTGMapCourse& M = Courses[Picked];
 	const FString Name = NameDraft.TrimStartAndEnd();
-	H->Build(M.OsmType, M.OsmId, Name.IsEmpty() ? M.Name : Name, M.Location, Group);
+	const FString Area = bChoosing && bAreaChanged && Map->HasArea() ? Map->GetArea().Param() : FString();
+	H->Build(M.OsmType, M.OsmId, Name.IsEmpty() ? M.Name : Name, M.Location, Group, false, Area, bChoosing ? FCString::Atoi(*FarKm) : 0);
+	// (built as it was looked at: the card keeps what's mapped in the box)
+	bAreaChanged = false;
+	CloseArea();
 	Rebuild();
+}
+
+void SOTGCourseBuilder::OpenArea()
+{
+	if (!Courses.IsValidIndex(Picked) || !OwnArea.IsValid()) return;
+	bChoosing = true;
+	// (on the aerial photos: what's there to take in)
+	if (LayerBefore.IsEmpty()) LayerBefore = Map->GetLayer();
+	Map->SetLayer(TEXT("photo"));
+	Map->SetArea(OwnArea, true);
+	Rebuild();
+}
+
+void SOTGCourseBuilder::CloseArea()
+{
+	if (!bChoosing) return;
+	bChoosing = false;
+	if (Map.IsValid())
+	{
+		Map->ClearArea();
+		if (!LayerBefore.IsEmpty()) Map->SetLayer(LayerBefore);
+	}
+	LayerBefore.Empty();
+	// (the box put back: what's mapped is the course's own again)
+	if (bAreaChanged) { bAreaChanged = false; Check(); }
 }
 
 void SOTGCourseBuilder::JobDone(const FOTGHelperJob& J)
