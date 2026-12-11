@@ -58,6 +58,7 @@ Each course pack is built from data the web version of OpenTeeGolf downloads for
 | Elevation (Norway) | [Kartverket Høydedata](https://hoydedata.no) (NHM DTM) | CC BY 4.0 |
 | Elevation (Canada) | [Natural Resources Canada HRDEM](https://datacube.services.geo.ca) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | Elevation (Japan) | [GSI Digital Elevation Model 5 m](https://maps.gsi.go.jp/development/ichiran.html), Geospatial Information Authority of Japan | GSI terms of use; source credited in-game |
+| Elevation (Australia) | [Digital Elevation Model of Australia derived from LiDAR 5 m](https://ecat.ga.gov.au/geonetwork/srv/api/records/22be4b55-2466-4320-e053-10a3070a5236), © Commonwealth of Australia (Geoscience Australia) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Elevation (everywhere else) | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen Terrarium) | Various open sources; see the registry page for attribution |
 | Aerial photos (US courses) | USGS/USDA [NAIP](https://naip-usdaonline.hub.arcgis.com/) | Public domain |
 | Aerial photos (elsewhere) | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) | Esri, Maxar, Earthstar Geographics and the GIS User Community. Personal, non-commercial use: a pack of a course outside the US is not for sharing. |

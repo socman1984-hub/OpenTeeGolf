@@ -79,9 +79,13 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			// (tuned against reference golf-sim screenshots, 2026-12-09: a dense, even, shorter mat of fine blades - the
 			// patches at their true size and twice as many, two thirds the height. It was 2400, scale 0.85-1.2, spread 1.6:
 			// wide blades with gaps between, reading as separate spikes)
-			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 5000, 70, 100, 0.6f, 0.54f, 0.76f);
+			// (2026-12-10, against reference golf-sim screenshots of the rough from the ball: mostly the ground's texture - the golf turf pack's
+			// rough grass, OTGCourseGround.cpp - with half as many blades, thin (make_turf.py), over it. At 5000 the
+			// blades were a dense carpet of dark spikes over all of the ground)
+			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2500, 70, 100, 0.6f, 0.54f, 0.76f);
 			G.bEven = true;
 			G.Spread = 1.0f;
+			G.BladeWidth = 1.f;   // (make_turf.py's blades are thin as made now, 1.5-3 mm)
 			G.bUnder = true;
 			// (half the far-off rough's 200 per 100 m² (+1.6 ms down hole 1 against none; as made +3.1, twice +6.1):
 			// the ground under the rough, in its blades' colour far off too, carries the rest of the look for nothing)
@@ -96,6 +100,10 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		// tall wild grass in its patches and a few tussocks, in the dark olive-tan build_course.py TURF_GRASS makes them)
 		const bool bNoGs = !FPackageName::DoesPackageExist(TEXT("/Greensward/Mats/SM_GS_Rough_20cm_Dense_Dry10"));
 		const bool bGs = !bNoGs && !FParse::Param(FCommandLine::Get(), TEXT("oldgrass"));
+		// (Greensward's mats in the deep rough only when asked, -gsdeep, or the designer ticks them: spread
+		// sparse, each 50 cm mat stretched to 1.8 m, they lay on the ground as squares with straight
+		// sides and a dark line along each base - the game's own grasses in loose drifts in their place)
+		const bool bGsDeep = bGs && FParse::Param(FCommandLine::Get(), TEXT("gsdeep"));
 		// the rough far off, 80 to 400 m: fewer, wider blades in bigger patches (make_turf.py's
 		// rough_far), so the rough keeps a grass texture past where its near blades go - it ended in a
 		// bare band at 100 m, and at 220 m the rough round a long hole's green was the ground's flat,
@@ -122,7 +130,7 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		// in the others, each out to 450 m (their own billboards far off), and our short meadow grass
 		// under them as a base. (Wheat grass and rough meadow grass, 1.2-1.7 m with seed heads, are
 		// out: too tall however they're scaled.) Their colours: make_game_assets.py's fab_tints
-		Add(TEXT("native_short"), TEXT("Short meadow grass"), { TEXT("native") }, bNoGs ? 800 : 520, 110, 160, 1.0f, 0.75f, 1.25f, bNoGs ? 0 : 16, 0.31f, 0.39f, true).bOn = !bGs;
+		Add(TEXT("native_short"), TEXT("Short meadow grass"), { TEXT("native") }, bNoGs ? 800 : 520, 110, 160, 1.0f, 0.75f, 1.25f, bNoGs ? 0 : 16, 0.31f, 0.39f, true).bOn = !bGsDeep;
 		// the deep rough (Greensward's, as DZ Grasses' showcase has it): its rough mats over all the
 		// tall grass's ground, 15 to 30 cm, so the rough meets it in a clear step up in height - the
 		// plants above grow through it. Its own greyer green with paler tips, varying across the
@@ -138,6 +146,7 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			G.GsMats = { TEXT("Rough_20cm_Dense_Dry10"), TEXT("Rough_20cm_Medium_Dry00"), TEXT("Rough_30cm_Medium_Dry10"), TEXT("Rough_15cm_Dense_Dry10") };
 			G.TileCm = 50;
 			G.CellM = 32;
+			G.bOn = bGsDeep;
 		}
 		{
 			// (out to 60 m: further off its pale tufts ran together into cream-yellow drifts across the
@@ -211,11 +220,14 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			Gt(TEXT("gt_bunker_lip"), TEXT("Bunker lips, golf turf tufts (12 cm)"), TEXT("BunkerLip"), { TEXT("rough"), TEXT("fairway"), TEXT("fringe"), TEXT("tee") }, 1000, 30, 45, 0.9f, 1.4f, 16).RimM = 1.0f;
 		}
 		// the game's other tall grasses (TURF_GRASS: made, not grown unless the designer picks them)
-		Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, bNoGs ? 600 : 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false).bOn = bNoGs;
+		// (both a dry tan-brown: in the deep rough's own colour - on a course drawn from an aerial photo its grey olive,
+		// OTG.Photo.Native - they read grey-white in the sun from the tee, 2026-12-11 at Majestic Springs 1st)
+		auto Tan = [](FGrassKind& G) -> FGrassKind& { G.Hue = -25; G.Sat = 1.6f; G.Bright = 0.7f; return G; };
+		Tan(Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, bNoGs ? 600 : 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false)).bOn = !bGsDeep;
 		Far(TEXT("native"));
 		Add(TEXT("fescue_gold"), TEXT("Golden fescue, gone over"), { TEXT("native") }, 280, 140, 200, 1.0f, 0.6f, 1.4f, 22, 0.34f, 0.39f, false).bOn = false;
 		Far(TEXT("fescue_gold"));
-		Add(TEXT("tussock"), TEXT("Tussocks"), { TEXT("native") }, 90, 110, 160, 1.0f, 0.6f, 1.5f).bOn = bNoGs;
+		Tan(Add(TEXT("tussock"), TEXT("Tussocks"), { TEXT("native") }, 90, 110, 160, 1.0f, 0.6f, 1.5f)).bOn = !bGsDeep;
 		Far(TEXT("tussock"));
 		return Out;
 	}();
@@ -276,7 +288,9 @@ void otg::FGrass::Derive(TArray<FGrassKind>& Kinds)
 		if (F.FarOf == TEXT("rough"))
 		{
 			F.Density = DF->Density * P->FarMul;
-			F.bOn = P->bOn && P->FarMul > 0;
+			// (and none at all when the near rough's set to none: until 2026-12-11 its far blades went on growing from
+			// 80 m out, "How many: none" leaving scattered blades down the hole)
+			F.bOn = P->bOn && P->FarMul > 0 && P->Density > 0;
 		}
 		const float S = (P->ScaleLo + P->ScaleHi) / FMath::Max(0.01f, DP->ScaleLo + DP->ScaleHi);
 		F.ScaleLo = DF->ScaleLo * S; F.ScaleHi = DF->ScaleHi * S;
@@ -405,7 +419,11 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 			K = &Out.Add_GetRef(A);
 		}
 		if (!K->FarOf.IsEmpty()) return true;   // (follows its near kind)
-		if (Version >= 2 || Name != TEXT("heather")) O->TryGetBoolField(TEXT("on"), K->bOn);
+		// (and up to version 2 Greensward's mats grew in the deep rough by default, the game's own tall
+		// grasses off - saved as they were, chosen or not: there the deep rough takes today's, the
+		// game's own grasses, the mats off)
+		const bool bOldDeep = Version < 3 && (Name == TEXT("deep_rough") || Name == TEXT("native") || Name == TEXT("tussock"));
+		if ((Version >= 2 || Name != TEXT("heather")) && !bOldDeep) O->TryGetBoolField(TEXT("on"), K->bOn);
 		FString Surface;
 		// (the rough stays one even colour: only kinds in its colours grow on it)
 		if (O->TryGetStringField(TEXT("surface"), Surface) && (Surface == TEXT("native") || (Surface == TEXT("rough") && K->bEven))) K->Masks = { Surface };
@@ -445,7 +463,7 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 bool otg::FGrass::SaveKinds(const FString& Dir, const TArray<FGrassKind>& Kinds)
 {
 	const TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
-	J->SetNumberField(TEXT("version"), 2);
+	J->SetNumberField(TEXT("version"), 3);
 	TArray<TSharedPtr<FJsonValue>> List;
 	for (const FGrassKind& K : Kinds) if (K.FarOf.IsEmpty() && K.Biome <= 0) List.Add(MakeShared<FJsonValueObject>(KindJson(BaseKind(K))));
 	J->SetArrayField(TEXT("kinds"), List);

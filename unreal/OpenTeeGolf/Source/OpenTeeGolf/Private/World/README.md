@@ -9,7 +9,7 @@ Each part is a class of its own (`Public/World/OTGCourseParts.h`):
 
 | Part | Files | What it builds |
 |---|---|---|
-| `FOTGCourseGround` | `OTGCourseGround.cpp` | The heightmap as tiles of mesh (four levels of detail), the ponds' banks lifted clear of the water, the ground's height anywhere. |
+| `FOTGCourseGround` | `OTGCourseGround.cpp`, `OTGCourseSculpt.cpp` | The heightmap as tiles of mesh (four levels of detail), the ponds' banks lifted clear of the water, the ground's height anywhere; the ground shaped in a round (the designer's Ground tab), only the tiles it touched drawn again. |
 | `FOTGCourseWater` | `OTGCourseWater.cpp`, `OTGWater.cpp`, `OTGRiverRocks.cpp` | Ponds, creeks and the sea, as Tidewright water or the game's own; the water's height over a point. |
 | `FOTGCourseTrees` | `OTGCourseTrees.cpp` | Trees and rocks as the tree design has them, and picking them in the tree designer. |
 | `FOTGCourseFarLand` | `OTGCourseFarLand.cpp` | The land beyond the course: the real land round it, or hills made up. |
@@ -24,6 +24,7 @@ reports their objects to the garbage collector (`AddReferencedObjects`).
 | File | What it is |
 |---|---|
 | `OTGGrass.h`, `OTGGrass.cpp`, `OTGGrassKinds.cpp` | `otg::FGrass`: grass streamed round the camera in cells, placed off the game thread. Its kinds are the game's own blades, Megascans plants and Greensward mats. |
+| `OTGGroundEdits.h`, `OTGGroundEdits.cpp` | `FOTGGroundEdits`: the ground as the designer's Ground tab shaped it, saved per course as changes to the export's heights (`ground_edits.json`); and its brushes (raise, lower, smooth, flatten, set height, roll, put back, mound, hollow, ramp). |
 | `OTGTreeDesign.h` | `FOTGTreeDesign`: the tree designer's changes, saved per course; forest presets and a course's forests. |
 | `OTGBiomes.h`, `OTGBiomes.cpp` | Grass biomes and forest presets, the library they're kept in (Documents\OpenTeeGolf\Library), and a course's biomes (`biomes.json`). |
 | `OTGPreviewStage.h`, `OTGPreviewStage.cpp`, `OTGCoursePreview.cpp` | The studio's live preview: a plot built by the course's own code in the menu's level, with its own sun, sky and camera. |

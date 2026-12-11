@@ -615,6 +615,30 @@ void AOTGRound::PlaceCourseMarks()
 	}
 }
 
+void AOTGRound::PlaceHoleMarks()
+{
+	const FOTGHole& H = Hole();
+	// the flag, and a marker on the tee
+	const otg::V3 P = Pin();
+	PinMesh->SetWorldLocation(World(P) + FVector(0, 0, bMini ? FlagTopCm / 2 : 115));
+	PinMesh->SetWorldScale3D(FVector(0.02, 0.02, bMini ? FlagTopCm / 100 : 2.3));
+	FlagMesh->SetVisibility(false);   // (the cloth flag instead: UpdateFlag)
+	// (the cup: a dark disc 10.8 cm across, just above the green)
+	CupMesh->SetWorldLocation(World(P) + FVector(0, 0, 0.3));
+	CupMesh->SetWorldScale3D(FVector(0.108, 0.108, 0.002));
+	PlaceCourseMarks();   // (and every other hole's, and the tee markers)
+	// (the engine's cylinder and cone are a metre across and tall, centred: a peg 6 mm thick showing
+	// 3 cm, a cup 1.5 cm across turned wide side up, the ball resting in it TeeLiftCm up)
+	const FVector TeeAt = World(TeeOf(H, TeeName));
+	TeeMesh->SetWorldLocation(TeeAt + FVector(0, 0, 1.5));
+	TeeMesh->SetWorldScale3D(FVector(0.006, 0.006, 0.03));
+	TeeHeadMesh->SetWorldLocation(TeeAt + FVector(0, 0, 3.0));
+	TeeHeadMesh->SetWorldRotation(FRotator(180, 0, 0));
+	TeeHeadMesh->SetWorldScale3D(FVector(0.015, 0.015, 0.012));
+	TeeMesh->SetVisibility(!bMini);   // (putt-putt: off a mat on the felt)
+	TeeHeadMesh->SetVisibility(!bMini);
+}
+
 void AOTGRound::StartHole(int32 Index)
 {
 	if (Replay.Share != FOTGRoundReplay::EShare::None) Replay.EndShare(FString());
@@ -638,25 +662,8 @@ void AOTGRound::StartHole(int32 Index)
 	HudView.ShowScorecard(false);
 	if (Hud) Hud->SetShotData(FString(), FString());
 	if (Hud && !Replay.bWatch) Hud->HideReplayBar();
-	// the flag, and a marker on the tee
+	PlaceHoleMarks();
 	const otg::V3 P = Pin();
-	PinMesh->SetWorldLocation(World(P) + FVector(0, 0, bMini ? FlagTopCm / 2 : 115));
-	PinMesh->SetWorldScale3D(FVector(0.02, 0.02, bMini ? FlagTopCm / 100 : 2.3));
-	FlagMesh->SetVisibility(false);   // (the cloth flag instead: UpdateFlag)
-	// (the cup: a dark disc 10.8 cm across, just above the green)
-	CupMesh->SetWorldLocation(World(P) + FVector(0, 0, 0.3));
-	CupMesh->SetWorldScale3D(FVector(0.108, 0.108, 0.002));
-	PlaceCourseMarks();   // (and every other hole's, and the tee markers)
-	// (the engine's cylinder and cone are a metre across and tall, centred: a peg 6 mm thick showing
-	// 3 cm, a cup 1.5 cm across turned wide side up, the ball resting in it TeeLiftCm up)
-	const FVector TeeAt = World(TeeOf(H, TeeName));
-	TeeMesh->SetWorldLocation(TeeAt + FVector(0, 0, 1.5));
-	TeeMesh->SetWorldScale3D(FVector(0.006, 0.006, 0.03));
-	TeeHeadMesh->SetWorldLocation(TeeAt + FVector(0, 0, 3.0));
-	TeeHeadMesh->SetWorldRotation(FRotator(180, 0, 0));
-	TeeHeadMesh->SetWorldScale3D(FVector(0.015, 0.015, 0.012));
-	TeeMesh->SetVisibility(!bMini);   // (putt-putt: off a mat on the felt)
-	TeeHeadMesh->SetVisibility(!bMini);
 	bAutoPuttDue = false;
 	ShowPuttCircle();
 	ResetAim(false);

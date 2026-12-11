@@ -2,6 +2,7 @@
 // frame), and finding a surface or a kind nearby. (The kinds: OTGGrassKinds.cpp.)
 
 #include "World/OTGGrass.h"
+#include "World/OTGPalette.h"
 
 #include "Course/OTGCourseData.h"
 #include "World/OTGKiteDemo.h"
@@ -474,10 +475,14 @@ void otg::FGrass::Update(const FVector& Camera)
 			// little to shade, and at a low sun their square tiles came out lit or shaded tile by tile -
 			// a checkerboard across a tee. And no grass in the distance-field scene (shadows and Lumen
 			// traced against it): a tile there is a coarse block, which shades its neighbours in squares
-			ISM->SetCastShadow(!K.bMown && !K.bOnOwn);
+			// (nor the rough's - its blades, the first cut's, its tufts, far and near: a few thin blades over its
+			// ground's grass texture, their contact shadows were black squares at their feet all over the rough,
+			// twice as speckled as golf sims that read as real show it from the ball. 2026-12-10)
+			const bool bContact = !K.bMown && !K.bOnOwn && otg::Palette::SurfaceOf(K.BaseName()) != TEXT("rough");
+			ISM->SetCastShadow(bContact);
 			ISM->bCastDynamicShadow = false;
 			ISM->bCastStaticShadow = false;
-			ISM->bCastContactShadow = !K.bMown && !K.bOnOwn;
+			ISM->bCastContactShadow = bContact;
 			ISM->bAffectDistanceFieldLighting = false;
 			ISM->bVisibleInRayTracing = false;   // (rebuilt into the ray-tracing scene each frame, for nothing: ~1 ms)
 			// (the shrubs under the trees, though, are lit as the trees are: they cast shadows - each bush
@@ -492,6 +497,10 @@ void otg::FGrass::Update(const FVector& Camera)
 				ISM->bAffectDistanceFieldLighting = true;
 				ISM->SetEvaluateWorldPositionOffset(false);
 			}
+			// (the rough and the mown cuts stand still - make_turf.py, no wind: their blades write no motion. Written,
+			// TSR took the ground round every thin blade as moving and smeared it, in patches across the rough -
+			// 2026-12-11, Majestic Springs 1st. Only the tall grass, which sways, keeps its motion)
+			if (!K.Masks.Contains(TEXT("native"))) ISM->bWorldPositionOffsetWritesVelocity = false;
 			ISM->SetMobility(EComponentMobility::Movable);
 			ISM->InstanceStartCullDistance = int32(K.DrawFrom * 100);
 			ISM->InstanceEndCullDistance = int32(K.DrawTo * 100);

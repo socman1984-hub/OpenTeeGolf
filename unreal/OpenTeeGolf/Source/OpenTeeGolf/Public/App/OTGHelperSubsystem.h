@@ -90,11 +90,14 @@ public:
 	void Search(const FString& Words, FDone Done);                        // { results: [...] }
 	void World(int32 From, FDone Done);                                   // the world's mapped courses
 	void Where(double Lat, double Lon, FDone Done);                       // { location }
-	void Check(const FString& OsmType, int64 OsmId, FDone Done);          // what's mapped, its hole groups
+	// what's mapped, its hole groups (Area: "minlat,minlon,maxlat,maxlon", the box the player drew
+	// round it on the builder's map - empty, the course's own)
+	void Check(const FString& OsmType, int64 OsmId, FDone Done, const FString& Area = FString());
 	// ---- the queue: each of these adds a course to it (built, then put in the game; it runs in the
 	// background, two builds and one export at a time, and carries on next time if the game closes)
 	// Build a course (Name, Location, Group optional), then put it in the game
-	void Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours = false);
+	// (Area as Check's; FarKm: how far the distant land reaches, 0 the most)
+	void Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours = false, const FString& Area = FString(), int32 FarKm = 0);
 	// Update a built course from OpenStreetMap (kept: the editor's trees, grass and looks)
 	void Update(const FString& CourseId);
 	// Export a built course to the game's courses folder (about 5-15 minutes)

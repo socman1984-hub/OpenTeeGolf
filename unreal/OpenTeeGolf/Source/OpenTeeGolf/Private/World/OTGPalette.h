@@ -54,7 +54,18 @@ namespace otg
 		// A cut's colour (linear): the one hue - red and blue as shares of the green, OTG.Palette.Red
 		// and .Blue - at the cut's own lightness (its green, OTG.Palette.<cut>); the photo's, for a cut
 		// with the aerial photo's colours (FromPhoto)
+		inline FLinearColor OfMown(const FString& S, bool bPhoto);
 		inline FLinearColor Of(const FString& S, bool bPhoto = true)
+		{
+			// (the rough - the palette's or the aerial photo's - warmer: its red OTG.Palette.RoughOlive of what it was,
+			// its blue OTG.Palette.RoughOliveBlue. Golf sims that read as real keep their rough an olive, hue about 73
+			// degrees on screen at ball height, where ours read 82, a fresher green (Pebble Beach 7th, 2026-12-10).
+			// The deep rough keeps its own: it starts from the rough as it was)
+			FLinearColor C = OfMown(S, bPhoto);
+			if (S == TEXT("rough")) { C.R *= Cv(TEXT("OTG.Palette.RoughOlive"), 1.2f); C.B *= Cv(TEXT("OTG.Palette.RoughOliveBlue"), 1.1f); }
+			return C;
+		}
+		inline FLinearColor OfMown(const FString& S, bool bPhoto)
 		{
 			// (the deep rough: the rough's green - or the photo's own deep rough - with straw in it,
 			// OTG.Palette.NativeStraw of the way to a gold of its lightness (OTG.Palette.Native against the
@@ -63,7 +74,7 @@ namespace otg
 			if (S == TEXT("native"))
 			{
 				const FLinearColor* PN = bPhoto ? FromPhoto().Find(S) : nullptr;
-				const FLinearColor Base = PN ? *PN : Of(TEXT("rough"), bPhoto);
+				const FLinearColor Base = PN ? *PN : OfMown(TEXT("rough"), bPhoto);
 				const float Gs = Base.G * Cv(TEXT("OTG.Palette.Native"), 1.1f);
 				const FLinearColor Straw(Gs * 1.25f, Gs, Gs * 0.3f);
 				return FMath::Lerp(Base, Straw, Cv(TEXT("OTG.Palette.NativeStraw"), 0.5f));

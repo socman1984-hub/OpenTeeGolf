@@ -96,6 +96,12 @@ struct FOTGCourseGround
 	bool WallBetween(const FVector2D& A, const FVector2D& B, FOTGWaterWall& Out) const;   // (land cm)
 	double CourseCmAt(double X, double Y) const;   // (the course's own ground before the walls, cm, at land cm)
 	TArray<uint16> HeightsBeforeWalls, DataHeightsBeforeWalls;   // (the drawn ground's and the ball's, before any wall)
+	// The ground shaped in the course designer's Ground tab (OTGCourseSculpt.cpp): the change each
+	// sample had (the ball's ground already has it: UOTGCourseData::ChangeGround) put into the drawn
+	// ground and the heights the walls start from, the tiles it touched marked to draw again
+	void Offset(const TMap<int32, int32>& Applied);
+	TSet<int32> TilesToRedraw;
+	void RedrawTiles(const TSet<int32>& Which);
 	TMap<int32, TObjectPtr<UStaticMeshComponent>> TileAt;        // (each drawn tile by its number: Tiles holds them)
 	double GroundAt(double X, double Y) const;
 	// (the ground's tiles near the course - its surfaces or trees in them or the next ones - drawn;

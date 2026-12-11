@@ -31,6 +31,7 @@ void SOTGCourseDesigner::Construct(const FArguments&)
 			+ SWidgetSwitcher::Slot()[SAssignNew(RockPanel, SOTGTreeDesigner)]
 			+ SWidgetSwitcher::Slot()[SAssignNew(BushPanel, SOTGTreeDesigner)]
 			+ SWidgetSwitcher::Slot()[SAssignNew(BridgePanel, SOTGBridgeDesigner)]
+			+ SWidgetSwitcher::Slot()[SAssignNew(GroundPanel, SOTGGroundDesigner)]
 		]
 	];
 	RockPanel->SetMode(SOTGTreeDesigner::ModeRocks);
@@ -40,14 +41,14 @@ void SOTGCourseDesigner::Construct(const FArguments&)
 
 void SOTGCourseDesigner::ShowTab(int32 Tab)
 {
-	Current = FMath::Clamp(Tab, 0, 4);
+	Current = FMath::Clamp(Tab, 0, 5);
 	Switch->SetActiveWidgetIndex(Current);
 	// (the trees', rocks' and bushes' tabs each keep their own copy of the course's tree design: the one
 	// shown takes it afresh, with what the others changed)
 	if (Current >= 1 && Current <= 3 && Course.IsValid() && Trees().IsValid()) Trees()->Open(Course.Get());
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-	const TCHAR* Names[] = { TEXT("Grass"), TEXT("Trees"), TEXT("Rocks"), TEXT("Bushes"), TEXT("Bridges") };
-	for (int32 t = 0; t < 5; t++)
+	const TCHAR* Names[] = { TEXT("Grass"), TEXT("Trees"), TEXT("Rocks"), TEXT("Bushes"), TEXT("Bridges"), TEXT("Ground") };
+	for (int32 t = 0; t < 6; t++)
 		Row->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[Button(Names[t], [this, t]() { ShowTab(t); }, 13, Current == t)];
 	TabRow->SetContent(Row);
 }
@@ -60,5 +61,6 @@ void SOTGCourseDesigner::Open(AOTGRuntimeCourse* InCourse)
 	RockPanel->Open(InCourse);
 	BushPanel->Open(InCourse);
 	BridgePanel->Open(InCourse);
+	GroundPanel->Open(InCourse);
 	ShowTab(Current);
 }

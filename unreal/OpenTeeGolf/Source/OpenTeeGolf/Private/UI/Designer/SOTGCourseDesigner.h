@@ -1,6 +1,6 @@
 // The course's designers, opened in a round over the course itself, every change seen at once: the
-// grass (SOTGGrassDesigner.h), the trees, the rocks and the bushes (SOTGTreeDesigner.h, a tab each) and
-// the bridges (SOTGBridgeDesigner.h), on tabs (R).
+// grass (SOTGGrassDesigner.h), the trees, the rocks and the bushes (SOTGTreeDesigner.h, a tab each), the
+// bridges (SOTGBridgeDesigner.h) and the ground's shape (SOTGGroundDesigner.h), on tabs (R).
 
 #pragma once
 
@@ -9,6 +9,7 @@
 #include "UI/Designer/SOTGGrassDesigner.h"
 #include "UI/Designer/SOTGTreeDesigner.h"
 #include "UI/Designer/SOTGBridgeDesigner.h"
+#include "UI/Designer/SOTGGroundDesigner.h"
 
 class AOTGRuntimeCourse;
 class SBox;
@@ -26,19 +27,23 @@ public:
 	TArray<TSharedPtr<SOTGTreeDesigner>> TreeTabs() const { return { TreePanel, RockPanel, BushPanel }; }
 	TSharedPtr<SOTGGrassDesigner> GrassTab() const { return GrassPanel; }
 	TSharedPtr<SOTGBridgeDesigner> BridgeTab() const { return BridgePanel; }
-	// (a click on the course: the trees' or the bridges' tab's to use, when it's showing)
+	TSharedPtr<SOTGGroundDesigner> GroundTab() const { return GroundPanel; }
+	bool IsGroundShown() const { return Current == 5 && GroundPanel.IsValid(); }
+	// (a click on the course: the trees', the bridges' or the ground's tab's to use, when it's showing)
 	bool WorldClick(const FVector& Origin, const FVector& Dir, bool bGround, const FVector& Ground)
 	{
+		if (Current == 5) return GroundPanel.IsValid() && GroundPanel->WorldClick(Origin, Dir);
 		if (Current == 4) return BridgePanel.IsValid() && BridgePanel->WorldClick(Origin, Dir, bGround, Ground);
 		return Current >= 1 && Current <= 3 && Trees().IsValid() && Trees()->WorldClick(Origin, Dir, bGround, Ground);
 	}
-	void ShowTab(int32 Tab);   // 0 the grass, 1 the trees, 2 the rocks, 3 the bushes, 4 the bridges
+	void ShowTab(int32 Tab);   // 0 the grass, 1 the trees, 2 the rocks, 3 the bushes, 4 the bridges, 5 the ground
 
 private:
 	TSharedPtr<SOTGGrassDesigner> GrassPanel;
 	TSharedPtr<SOTGTreeDesigner> TreePanel, RockPanel, BushPanel;
 	TWeakObjectPtr<AOTGRuntimeCourse> Course;
 	TSharedPtr<SOTGBridgeDesigner> BridgePanel;
+	TSharedPtr<SOTGGroundDesigner> GroundPanel;
 	TSharedPtr<class SWidgetSwitcher> Switch;
 	TSharedPtr<SBox> TabRow;
 	int32 Current = 0;

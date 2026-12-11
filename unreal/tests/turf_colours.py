@@ -68,6 +68,7 @@ def main():
     ap.add_argument("--hole", default="7")
     ap.add_argument("--out", default=os.path.join(PROJECT, "Saved", "TurfColours"))
     ap.add_argument("--cmd", default="", help="console commands run first (; between them), e.g. palette settings")
+    ap.add_argument("--args", default="", help="more command-line arguments, for settings read as a course loads, e.g. -dpcvars=OTG.Photo.Fairway=130/160/80")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     shot = os.path.join(PROJECT, "Saved", "Screenshots", "otg_shot.png")
@@ -82,7 +83,7 @@ def main():
             cmds = [c.strip() for c in a.cmd.split(";") if c.strip()] + ["ShowFlag.EyeAdaptation 0", "OTG.Round.Time 12", "OTG.Round.Weather cloud 0", "OTG.Look.Swatch %s 20 450" % s]
             args = [EDITOR, os.path.join(PROJECT, "OpenTeeGolf.uproject"), "-game", "-windowed", "-resx=1600", "-resy=900",
                     "-course=" + a.course, "-hole=" + a.hole, "-weather=calm", "-shot=70", "-shotwait=10",
-                    "-shotcmd=" + ";".join(c.replace(" ", "+") for c in cmds)]
+                    "-shotcmd=" + ";".join(c.replace(" ", "+") for c in cmds)] + a.args.split()
             try:
                 subprocess.run(args, timeout=300)
             except subprocess.TimeoutExpired:

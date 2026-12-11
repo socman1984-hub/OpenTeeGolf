@@ -137,6 +137,28 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The sound devices (otg::audio, OTGAudioDevices.h): the microphone the caddie listens on, by its
+	// name, and the speakers or headphones the whole game plays through, by Windows' id for them.
+	// "" for either: Windows' default, followed as it changes
+	inline FString Microphone()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Microphone"), S, GGameUserSettingsIni);
+		return S;
+	}
+	inline FString Speakers()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Speakers"), S, GGameUserSettingsIni);
+		return S;
+	}
+	inline void SetSoundDevice(const TCHAR* Key, const FString& S)   // ("Microphone", "Speakers")
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), Key, *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Trees and bushes in the way of a shot being lined up drawn see-through (FOTGCourseTrees::SeeThrough),
 	// and how see-through: 0.1 (barely) to 0.9 (nearly gone) - the share of their pixels not drawn
 	inline bool SeeThrough()

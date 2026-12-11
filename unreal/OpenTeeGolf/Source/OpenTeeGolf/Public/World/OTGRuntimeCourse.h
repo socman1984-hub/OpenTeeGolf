@@ -158,6 +158,23 @@ public:
 	// cm, on its top - added to Ends for the posts)
 	void MarkWall(int32 I, TArray<FVector>& Ends);
 	double GroundHeightAt(double X, double Z) const;   // (course metres: the ground's height there, metres)
+	// The ground shaped in the course designer's Ground tab (SOTGGroundDesigner, OTGCourseSculpt.cpp):
+	// units added to the heightmap's samples (j * N + i) - the ball's ground (the course data's) and the
+	// drawn ground both - returning how many changed (Applied: what each really changed by); the tiles
+	// they touched drawn again (a few times a second while a brush is held); and, let go, what stands on
+	// the ground in Box (course metres x z) put back on it - the grass grown again, the trees, rocks and
+	// bushes there stood on the new ground. Saved for the course (ground_edits.json)
+	int32 ShapeGround(const TMap<int32, int32>& Want, TMap<int32, int32>& Applied);
+	void RedrawShapedGround();
+	void GroundShapeDone(const FBox2D& Box);
+	bool SaveGroundEdits(FString* Where = nullptr) const;
+	UOTGCourseData* CourseData() const { return Data; }
+	double DrawnGroundCmAt(double X, double Z) const;   // (the drawn ground's height, cm over the course's base, at course metres)
+	// (where a line from the camera, the level's cm, first meets the ground: course metres x z and the level's cm)
+	bool GroundAlong(const FVector& Origin, const FVector& Dir, FVector2D& OutXZ, FVector& OutWorld) const;
+	// (the brush's ring on the ground round (X, Z), course metres, called each frame while it's wanted;
+	// bAlt: shown in another colour - Shift held, the brush doing the opposite)
+	void MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt);
 	FVector CourseToWorldAt(double X, double Y, double Z) const;   // (course metres to the level's cm)
 
 	// The studio's preview plot (AOTGPreviewStage, OTGCoursePreview.cpp): built with no export folder -
@@ -198,6 +215,9 @@ private:
 	UPROPERTY() TObjectPtr<class UStaticMesh> PointMarkMesh;
 	double PointMarksAt = 0;   // (when last asked for)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> WallMark;
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> RingMark;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> RingMat;
+	double RingMarkAt = 0;
 	FString WallMarkKey;   // (the wall the beads are along now)
 	double WallMarkAt = 0;
 	void SetPictures(UMaterialInstanceDynamic* M) const;

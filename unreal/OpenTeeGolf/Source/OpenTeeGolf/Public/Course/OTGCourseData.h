@@ -12,6 +12,7 @@
 #include "Engine/DataAsset.h"
 #include "World/OTGTreeDesign.h"
 #include "World/OTGBridges.h"
+#include "World/OTGGroundEdits.h"
 #include "OTGCourseData.generated.h"
 
 namespace otg
@@ -165,6 +166,15 @@ public:
 	void ForEachDesignedTree(TFunctionRef<void(int32 Src, double X, double Z, double Ground, float Scale, const FOTGTreeEdit* Edit)> Fn) const;
 	// (an added tree's shape for the ball: from its species and height, standing on Ground)
 	static FOTGTreeShape AddedShape(const FOTGTreeEdit& E);
+	// The ground as the course designer's Ground tab shaped it (ground_edits.json, OTGGroundEdits.h): as
+	// it is now (already in Heights) and as last saved. ChangeGround adds units to samples (j * N + i) -
+	// Heights and GroundEdits both, each kept within the height range - and returns how many changed
+	// (Applied: what each really changed by); RevertUnsavedGround puts Heights back as saved (the course
+	// opened again after a round that shaped it and didn't save)
+	FOTGGroundEdits GroundEdits, GroundEditsSaved;
+	int32 ChangeGround(const TMap<int32, int32>& Want, TMap<int32, int32>* Applied = nullptr);
+	void RevertUnsavedGround();
+
 	double GroundAt(double X, double Z) const;          // (course metres; the heightmap's)
 	uint8 SurfaceCodeAt(double X, double Z) const;      // (otg::Surface; 0 off the course)
 	// Course metres (x east, z north, y up) to the level's centimetres (X east, Y south, Z up), and back

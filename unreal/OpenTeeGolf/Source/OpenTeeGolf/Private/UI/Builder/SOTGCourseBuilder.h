@@ -10,8 +10,6 @@
 //    courses folder - with how far it is; then Play. A course already in the game is edited or
 //    brought up to date from the Play page (SOTGMainMenu::EditLink), not here.
 //
-// ragma once
-
 #pragma once
 
 #include "CoreMinimal.h"
@@ -55,6 +53,16 @@ private:
 	void Search();
 	void Check();
 	void StartBuild();
+	// Choosing what to build: the map on the aerial photos with a box round the course - what's in it
+	// is built, a neighbouring course too - and how far the distant land reaches (Build opens it)
+	void OpenArea();
+	void CloseArea();
+	bool bChoosing = false;
+	SOTGWorldMap::FArea OwnArea;   // (the course's own, as the helper first gave it)
+	bool bAreaChanged = false;     // (the player moved or resized the box)
+	FString FarKm = TEXT("40");    // (km the distant land reaches: 10, 20, 40)
+	FString LayerBefore;
+	int32 CheckSerial = 0;         // (a newer look at what's mapped wins over one still coming)
 	void JobDone(const struct FOTGHelperJob& Job);
 
 	TSharedPtr<SOTGWorldMap> Map;
@@ -103,7 +111,8 @@ private:
 	void ChoosePhoto(const FString& Provider);
 	TSharedRef<SWidget> PhotoPicker(const FString& CourseId, bool bInGame);
 	// (-buildertest=<words>: search, pick the first, a screenshot; -buildertestbuild: build it too,
-	// and quit when it's in the game - testing without the mouse)
+	// and quit when it's in the game; -buildertestarea: the box shown, made bigger, and looked at -
+	// testing without the mouse)
 	FString TestQuery;
 	int32 TestStep = 0;
 	double TestAt = 0;

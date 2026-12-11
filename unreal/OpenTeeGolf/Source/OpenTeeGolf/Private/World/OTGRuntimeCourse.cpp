@@ -759,9 +759,9 @@ static void PhotoTurfColours(const otg::FPicture& Photo, const TMap<FString, otg
 // 'Aerial photo colors' and its grass blades all draw this photo.
 static TAutoConsoleVariable<float> CVarPhotoLook(TEXT("OTG.Photo.Look"), 1.f, TEXT("The aerial photo recoloured, each surface to its summer colour (OTG.Photo.Fairway etc.): 0 as downloaded, 1 all the way (read as a course loads)"));
 static TAutoConsoleVariable<float> CVarPhotoLookKeep(TEXT("OTG.Photo.LookKeep"), 0.6f, TEXT("The aerial photo recoloured: how much of each pixel's own light and colour, against its surface's average, is kept (1 all, 0 one flat colour)"));
-static TAutoConsoleVariable<FString> CVarPhotoGreen(TEXT("OTG.Photo.Green"), TEXT("128,176,110"), TEXT("The aerial photo's greens and collars recoloured to this (sRGB R,G,B)"));
-static TAutoConsoleVariable<FString> CVarPhotoFairway(TEXT("OTG.Photo.Fairway"), TEXT("118,166,100"), TEXT("The aerial photo's fairways and tees recoloured to this (sRGB R,G,B)"));
-static TAutoConsoleVariable<FString> CVarPhotoRough(TEXT("OTG.Photo.Rough"), TEXT("74,112,46"), TEXT("The aerial photo's rough recoloured to this (sRGB R,G,B)"));
+static TAutoConsoleVariable<FString> CVarPhotoGreen(TEXT("OTG.Photo.Green"), TEXT("152,172,88"), TEXT("The aerial photo's greens and collars recoloured to this (sRGB R,G,B; an olive as golf sims that read as real keep it - 128,176,110 until 2026-12-10 read hue 93 on screen at Pebble Beach 7th, 140,172,92 read 79, 148,172,90 75)"));
+static TAutoConsoleVariable<FString> CVarPhotoFairway(TEXT("OTG.Photo.Fairway"), TEXT("134,160,80"), TEXT("The aerial photo's fairways and tees recoloured to this (sRGB R,G,B; 118,166,100 until 2026-12-10 read hue 87 on screen at Pebble Beach 7th, 130,160,80 read 75 - the rough's olive, OTG.Palette.RoughOlive)"));
+static TAutoConsoleVariable<FString> CVarPhotoRough(TEXT("OTG.Photo.Rough"), TEXT("92,140,50"), TEXT("The aerial photo's rough recoloured to this (sRGB R,G,B; a step darker than the fairways, as golf sims that read as real keep it - 74,112,46 until 2026-12-11 read two thirds as light as the fairway on screen at Majestic Springs 1st, 92,140,58 0.88)"));
 static TAutoConsoleVariable<FString> CVarPhotoNative(TEXT("OTG.Photo.Native"), TEXT("104,104,72"), TEXT("The aerial photo's deep rough recoloured to this (sRGB R,G,B)"));
 static TAutoConsoleVariable<FString> CVarPhotoWoods(TEXT("OTG.Photo.Woods"), TEXT("48,74,38"), TEXT("The aerial photo's greens outside the course (woods, fields) recoloured to this (sRGB R,G,B)"));
 

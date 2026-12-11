@@ -326,6 +326,18 @@ void UOTGHelperSubsystem::Launch()
 	Proc = FPlatformProcess::CreateProc(*Node, *Args, false, true, true, &Pid, 0, *Dir, PipeWrite, nullptr, PipeWrite);
 	ProcId = Pid;
 	if (!Proc.IsValid()) { HelperLog(TEXT("CreateProc failed: ") + Node); Finish(false, FString::Printf(TEXT("The course helper didn't start (%s)"), *Node)); return; }
+#if PLATFORM_WINDOWS
+	// (Windows runs a program with no window in front at its power-saving pace - on a CPU with slow
+	// cores, there: the caddie's voice, made in the helper, took 8 s a sentence for 2 with it off)
+	{
+		struct FThrottle { uint32 Version, ControlMask, StateMask; } T{ 1, 1 /* execution speed */, 0 /* not throttled */ };
+		using FSet = int32(__stdcall*)(void*, int32, void*, uint32);   // (kernel32's SetProcessInformation)
+		void* K32 = FPlatformProcess::GetDllHandle(TEXT("kernel32.dll"));
+		const FSet Set = K32 ? (FSet)FPlatformProcess::GetDllExport(K32, TEXT("SetProcessInformation")) : nullptr;
+		if (!Set || !Set(Proc.Get(), 4 /* ProcessPowerThrottling */, &T, sizeof(T)))
+			HelperLog(FString::Printf(TEXT("Couldn't stop Windows slowing the helper (%u)"), FPlatformMisc::GetLastError()));
+	}
+#endif
 	UE_LOG(LogOTGHelper, Display, TEXT("Course helper: %s %s on port %d (pid %u, %s)"), *Node, *Args, Port, Pid, bDev ? TEXT("development copy") : TEXT("release"));
 	HelperLog(FString::Printf(TEXT("Started %s %s in %s on port %d (pid %u, %s)"), *Node, *Args, *Dir, Port, Pid, bDev ? TEXT("development copy") : TEXT("release")));
 	Ping(0);
@@ -485,9 +497,10 @@ void UOTGHelperSubsystem::Where(double Lat, double Lon, FDone Done)
 	Get(FString::Printf(TEXT("/api/builder/where?lat=%.6f&lon=%.6f"), Lat, Lon), MoveTemp(Done));
 }
 
-void UOTGHelperSubsystem::Check(const FString& OsmType, int64 OsmId, FDone Done)
+void UOTGHelperSubsystem::Check(const FString& OsmType, int64 OsmId, FDone Done, const FString& Area)
 {
-	Get(FString::Printf(TEXT("/api/builder/check?type=%s&id=%lld"), *FGenericPlatformHttp::UrlEncode(OsmType), OsmId), MoveTemp(Done));
+	Get(FString::Printf(TEXT("/api/builder/check?type=%s&id=%lld%s"), *FGenericPlatformHttp::UrlEncode(OsmType), OsmId,
+		Area.IsEmpty() ? TEXT("") : *(TEXT("&area=") + FGenericPlatformHttp::UrlEncode(Area))), MoveTemp(Done));
 }
 
 void UOTGHelperSubsystem::Enqueue(TSharedRef<FJsonObject> B)
@@ -511,7 +524,7 @@ void UOTGHelperSubsystem::Enqueue(TSharedRef<FJsonObject> B)
 	});
 }
 
-void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours)
+void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FString& Name, const FString& Location, const FString& Group, bool bPhotoColours, const FString& Area, int32 FarKm)
 {
 	const TSharedRef<FJsonObject> A = MakeShared<FJsonObject>();
 	A->SetStringField(TEXT("osmType"), OsmType);
@@ -520,6 +533,15 @@ void UOTGHelperSubsystem::Build(const FString& OsmType, int64 OsmId, const FStri
 	A->SetStringField(TEXT("location"), Location);
 	if (!Group.IsEmpty()) A->SetStringField(TEXT("group"), Group);
 	if (bPhotoColours) A->SetStringField(TEXT("surface"), TEXT("photo"));
+	TArray<FString> Box;
+	if (Area.ParseIntoArray(Box, TEXT(",")) == 4)
+	{
+		const TSharedRef<FJsonObject> R = MakeShared<FJsonObject>();
+		const TCHAR* Keys[] = { TEXT("minlat"), TEXT("minlon"), TEXT("maxlat"), TEXT("maxlon") };
+		for (int32 i = 0; i < 4; i++) R->SetNumberField(Keys[i], FCString::Atod(*Box[i]));
+		A->SetObjectField(TEXT("area"), R);
+	}
+	if (FarKm > 0) A->SetNumberField(TEXT("farKm"), FarKm);
 	const TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
 	B->SetStringField(TEXT("kind"), TEXT("build"));
 	B->SetStringField(TEXT("name"), Name);

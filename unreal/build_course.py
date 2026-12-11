@@ -158,6 +158,43 @@ MOW_TEE = 0.2
 FRINGE = (0.036, 0.057, 0.015)   # (the cart paths' concrete, as prop_material's)
 ROUGH_SHADE = 0.55        # the ground under the rough's blades: this much of its colour close by,
 ROUGH_SHADE_M = (35, 85)  # back to all of it between these distances (m; the rough's blades: 70-100 m)
+# The rough's patches: soft areas a few metres across a little lighter and yellower or darker and
+# bluer, with a few drier spots - golf sims that read as real show their rough mottled so, where ours
+# was one even green. One field over the course (world position, value noise), read the same by the
+# ground (build_course.py) and by the blades standing on it (make_turf.py cut_material, at each blade's
+# root), so the two agree. Its strength the material's RoughVary (OTG.Grass.RoughVary at run time).
+ROUGH_PATCH_M = (7.0, 1.8)  # the field's two sizes (m)
+ROUGH_PATCH_LIGHT = 0.12    # lighter or darker by up to this
+ROUGH_PATCH_WARM = 0.07     # the lighter patches this much redder (yellower)..
+ROUGH_PATCH_COOL = 0.12     # ..and this much less blue; the darker ones the other way
+ROUGH_PATCH_DRY = 0.18      # the dry spots (a third field's highest): this far toward straw
+
+
+def hlsl_value_noise(out, p, tag):
+    """HLSL lines: float <out> = smooth value noise at float2 <p> (one per whole unit), 0..1 (Dave
+    Hoskins' hash: no sin, so it holds over a course's thousands of cells)"""
+    lines = ["float2 %s_i = floor(%s); float2 %s_f = frac(%s); %s_f = %s_f * %s_f * (3 - 2 * %s_f);" % ((tag, p) * 2 + (tag,) * 4)]
+    hs = []
+    for j, off in enumerate(("0, 0", "1, 0", "0, 1", "1, 1")):
+        h = "%s_h%d" % (tag, j)
+        lines.append("float3 %s = frac(float3(%s_i + float2(%s), (%s_i + float2(%s)).x).xyz * 0.1031); %s += dot(%s, %s.yzx + 33.33);" % (h, tag, off, tag, off, h, h, h))
+        hs.append("frac((%s.x + %s.y) * %s.z)" % (h, h, h))
+    lines.append("float %s = lerp(lerp(%s, %s, %s_f.x), lerp(%s, %s, %s_f.x), %s_f.y);" % (out, hs[0], hs[1], tag, hs[2], hs[3], tag, tag))
+    return "\n".join(lines) + "\n"
+
+
+def rough_patch_code(p="P", v="V"):
+    """HLSL (a Custom node's body): the rough's colour, times this, at world position float2 <p> (cm),
+    <v> of the way (0: none)"""
+    big, small = ROUGH_PATCH_M
+    code = hlsl_value_noise("rp_a", "%s / %.1f" % (p, big * 100.0), "rpa")
+    code += hlsl_value_noise("rp_b", "%s / %.1f + 31.7" % (p, small * 100.0), "rpb")
+    code += hlsl_value_noise("rp_c", "%s / %.1f + 71.3" % (p, small * 60.0), "rpc")
+    code += ("float rp_d = clamp(((0.6 * rp_a + 0.4 * rp_b) - 0.5) * 2.5, -1, 1);\n"
+             "float3 rp_m = (1 + %.4f * rp_d) * float3(1 + %.4f * rp_d, 1, 1 - %.4f * rp_d);\n"
+             "rp_m = lerp(rp_m, rp_m * float3(1.25, 1.05, 0.6), smoothstep(0.74, 0.92, rp_c) * %.4f);\n"
+             "return lerp(float3(1, 1, 1), rp_m, %s);") % (ROUGH_PATCH_LIGHT, ROUGH_PATCH_WARM, ROUGH_PATCH_COOL, ROUGH_PATCH_DRY, v)
+    return code
 TURF_GRAZE_DARK = 0.72    # the mown turf's colour looking along it at the horizon (the blades' sides and shade)
 TURF_GRAZE_EXP = 2.5      # (how quickly it darkens toward the horizon: Fresnel exponent)
 GROUND_SPECULAR = 0.03   # (0.1 until 2026-12-09: toward the sun the mown turf took a pale sheen - make_turf.py MOWN_SPEC)
@@ -169,6 +206,7 @@ MOWN_PHOTO_OUT = 0.3      # 'near the mown cuts': all of it out to 1.2 m round t
 TURF_AMOUNT = 0.88     # how much of the turf colour over the photo's (the rest the photo's own)
 WET_BANK = (0.4, 0.55)   # the ground darkens towards the water from 0.6 m out (mask 0.4), to this much at the edge
 EDGE_SOFT_M = 0.3         # how wide the blend is at the edge of each surface
+BUNKER_EDGE_SOFT_M = 0.08 # the sand's (the material's BunkerEdge): wider, a yellow-olive ring of sand and rough mixed
 TREE_CULL_CM = (90000, 130000)   # trees fade out between 900 and 1300 m
 CONIFERS = {"pine", "loblolly", "redcedar", "douglasfir", "ponderosa", "spruce", "cypress", "baldcypress", "hemlock", "juniper", "holly"}
 
@@ -694,8 +732,18 @@ def build_ground(land):
     for i, k in enumerate(list(m)):
         y = 200 + i * 220
         ss = E(unreal.MaterialExpressionSmoothStep, -1800, y)
-        mel.connect_material_expressions(const(0.5 - half, -1950, y - 50), "", ss, "Min")
-        mel.connect_material_expressions(const(0.5 + half, -1950, y + 50), "", ss, "Max")
+        if k == "bunker":
+            # (the sand's own, narrower: across the 30 cm blend half sand and half rough came out a
+            # yellow-olive ring round every bunker. BunkerEdge in metres, a parameter to tune)
+            be = E(unreal.MaterialExpressionScalarParameter, -2150, y)
+            be.set_editor_property("parameter_name", "BunkerEdge")
+            be.set_editor_property("default_value", BUNKER_EDGE_SOFT_M)
+            bh = op(unreal.MaterialExpressionMultiply, be, const(1.0 / 12.0, -2150, y + 60), -2050, y)
+            mel.connect_material_expressions(op(unreal.MaterialExpressionSubtract, const(0.5, -2050, y - 60), bh, -1950, y - 50), "", ss, "Min")
+            mel.connect_material_expressions(op(unreal.MaterialExpressionAdd, const(0.5, -2050, y + 60), bh, -1950, y + 50), "", ss, "Max")
+        else:
+            mel.connect_material_expressions(const(0.5 - half, -1950, y - 50), "", ss, "Min")
+            mel.connect_material_expressions(const(0.5 + half, -1950, y + 50), "", ss, "Max")
         mel.connect_material_expressions(m[k], "R", ss, "Value")
         m[k] = ss
     # The collar right up to each green: the collar's mask is a band of its own, not a distance field
@@ -1213,7 +1261,14 @@ def build_ground(land):
         mel.connect_material_expressions(const(1.0, -1100, 7860), "", ru_fade, "A")
         mel.connect_material_expressions(ruf, "", ru_fade, "B")
         mel.connect_material_expressions(near_k, "", ru_fade, "Alpha")
-        rough_near = op(unreal.MaterialExpressionMultiply, shaded, ru_fade, -900, 7720)
+        # (in it right up to the first cut's band - only that is the mown turf's ground: kept off the 3 m
+        # round the mown cuts with the shade above, the rough there was the bare ground's lime, a bright
+        # strip along every fairway with the blades thinner over it)
+        under_w = m["rough"]
+        if band is not None:
+            under_w = E(unreal.MaterialExpressionSaturate, -1000, 7760)
+            mel.connect_material_expressions(op(unreal.MaterialExpressionSubtract, m["rough"], band, -1100, 7760), "", under_w, "")
+        rough_near = op(unreal.MaterialExpressionMultiply, under_w, ru_fade, -900, 7720)
     except Exception:
         warn("Rough's shade under its blades skipped:" + chr(10) + traceback.format_exc())
     paved_uv = {}
@@ -1343,6 +1398,36 @@ def build_ground(land):
             graded = ug
         except Exception:
             warn("The ground under the rough in its blades' colour skipped:" + chr(10) + traceback.format_exc())
+    # The rough's patches (ROUGH_PATCH_*): the same field its blades are coloured by, on the rough's
+    # ground near and far - not the deep rough, the paths, roads, sand or water its mask runs under
+    try:
+        rv = E(unreal.MaterialExpressionScalarParameter, -900, 8300)
+        rv.set_editor_property("parameter_name", "RoughVary")
+        rv.set_editor_property("default_value", 1.0)
+        on_rough = op(unreal.MaterialExpressionMultiply, m["rough"], rv, -750, 8300)
+        for j, k_ in enumerate(("native", "path", "road", "bunker", "water")):
+            if k_ in m:
+                on_rough = op(unreal.MaterialExpressionMultiply, on_rough,
+                              op(unreal.MaterialExpressionSubtract, const(1.0, -900, 8380 + j * 60), m[k_], -800, 8380 + j * 60, "", ""), -700, 8380 + j * 60)
+        pwp = E(unreal.MaterialExpressionWorldPosition, -900, 8700)
+        pxy = E(unreal.MaterialExpressionComponentMask, -800, 8700)
+        for ch in "rgba":
+            pxy.set_editor_property(ch, ch in "rg")
+        mel.connect_material_expressions(pwp, "", pxy, "")
+        pc = E(unreal.MaterialExpressionCustom, -600, 8500)
+        pc.set_editor_property("code", rough_patch_code())
+        pc.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+        pins = []
+        for n_ in ("P", "V"):
+            ci = unreal.CustomInput()
+            ci.set_editor_property("input_name", n_)
+            pins.append(ci)
+        pc.set_editor_property("inputs", pins)
+        mel.connect_material_expressions(pxy, "", pc, "P")
+        mel.connect_material_expressions(on_rough, "", pc, "V")
+        graded = op(unreal.MaterialExpressionMultiply, graded, pc, -450, -200)
+    except Exception:
+        warn("The rough's patches skipped:" + chr(10) + traceback.format_exc())
     base = op(unreal.MaterialExpressionMultiply, graded, mix, -400, 0)
     wetk = E(unreal.MaterialExpressionSaturate, -600, 150)
     mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply,

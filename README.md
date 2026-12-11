@@ -88,7 +88,7 @@ http://localhost:8080/builder.html.
    * Water becomes penalty areas, and the course boundary becomes out of bounds.
    * Terrain is 1 m lidar wherever a country publishes it openly: the US (USGS), the
      Netherlands (AHN), England and Scotland, France (IGN), Flanders, North Rhine-Westphalia,
-     Norway and Canada, plus 5 m in Japan (GSI). Denmark (SDFI's DHM) works too once you put a
+     Norway and Canada, plus 5 m in Japan (GSI) and Australia (Geoscience Australia). Denmark (SDFI's DHM) works too once you put a
      free Dataforsyningen token (from dataforsyningen.dk) in `data/settings.json` as
      `"dataforsyningenToken"`. Elsewhere, and in gaps in a survey, it uses global elevation
      tiles (~30 m detail) from AWS Open Data.
@@ -444,7 +444,7 @@ player, from these free public services (details and terms in [NOTICE.md](NOTICE
 
 * Course shapes and buildings: © OpenStreetMap contributors (ODbL)
 * Elevation: USGS 3DEP (public domain), national lidar from the Netherlands, England, Scotland,
-  France, Flanders, North Rhine-Westphalia, Norway, Denmark, Canada and Japan (see NOTICE.md), and AWS
+  France, Flanders, North Rhine-Westphalia, Norway, Denmark, Canada, Japan and Australia (see NOTICE.md), and AWS
   Terrain Tiles
 * Tree heights: Meta & World Resources Institute canopy height maps (CC BY 4.0)
 * Aerial photos: USGS/USDA NAIP (public domain) and Esri World Imagery

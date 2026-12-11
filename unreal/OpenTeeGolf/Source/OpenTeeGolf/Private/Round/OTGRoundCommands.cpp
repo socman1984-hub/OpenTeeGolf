@@ -36,6 +36,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "UI/Hud/SOTGHud.h"
+#include "UI/Designer/SOTGGroundDesigner.h"
 #include "UI/Hud/SOTGRange.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -62,6 +63,7 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs SurfTestCmd(TEXT("OTG.Round.SurfaceTest"), TEXT("(testing) shots fanned out from the ball: carry, roll and bounce by the surface each lands on, in the log"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->SurfaceTest(); }));
 	FAutoConsoleCommandWithWorldAndArgs CaddieCmd(TEXT("OTG.Caddie"), TEXT("The caddie's numbers in the log: what the player hits each club, today's form, and its club for this shot"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieReport(); }));
 	FAutoConsoleCommandWithWorldAndArgs CaddieAskCmd(TEXT("OTG.Caddie.Ask"), TEXT("OTG.Caddie.Ask <a question>: ask the caddie in writing - its answer on the HUD, in the log, and spoken when its voice is installed"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieAsk(FString::Join(A, TEXT(" "))); }));
+	FAutoConsoleCommandWithWorldAndArgs CaddieKeyCmd(TEXT("OTG.Caddie.Key"), TEXT("OTG.Caddie.Key 1|0: (testing) the talk key (C) held down or let go"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieKey(A.Num() && A[0] != TEXT("0")); }));
 	FAutoConsoleCommandWithWorldAndArgs CastCmd(TEXT("OTG.Round.CastTest"), TEXT("(testing) what a ball meets flying at the flagstick and at the nearest trunk"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CastTest(); }));
 	FAutoConsoleCommandWithWorldAndArgs PanelCmd(TEXT("OTG.Round.ShotPanel"), TEXT("The test shot panel (the T key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleShotPanel(); }));
 	FAutoConsoleCommandWithWorldAndArgs ShotDataCmd(TEXT("OTG.Round.ShotData"), TEXT("Which shot numbers show, and where (the I key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleShotSettings(); }));
@@ -190,8 +192,48 @@ namespace
 			R->DesignClickAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : -1);
+		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : -1);
 	}));
+	// (testing the ground tab - the designer open on it first, OTG.Round.GrassDesigner ground: course metres x z)
+	FAutoConsoleCommandWithWorldAndArgs GroundToolCmd(TEXT("OTG.Ground.Tool"), TEXT("OTG.Ground.Tool raise|lower|smooth|flatten|set|ramp|mound|hollow|roll|putback: (testing) the ground tab's tool"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner() && A.Num()) R->GroundDesigner()->SetToolKey(A[0]);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GroundBrushCmd(TEXT("OTG.Ground.Brush"), TEXT("OTG.Ground.Brush size|strength|edge|height|mound|only|protect <value>: (testing) the ground tab's brush (size: m across; only: green|fringe|fairway|tee|bunker|rough|offgreen|any)"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner() && A.Num() >= 2) R->GroundDesigner()->SetBrush(A[0], A[1]);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GroundHoldCmd(TEXT("OTG.Ground.Hold"), TEXT("OTG.Ground.Hold <x> <z> <seconds> [invert]: (testing) the held brush at a point, as a stroke"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner() && A.Num() >= 3) R->GroundDesigner()->HoldAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), A.Num() > 3 && A[3] != TEXT("0"));
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GroundStampCmd(TEXT("OTG.Ground.Stamp"), TEXT("OTG.Ground.Stamp <x> <z>: (testing) a mound (or, the hollow tool picked, a hollow) at a point"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner() && A.Num() >= 2) R->GroundDesigner()->StampAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GroundRampCmd(TEXT("OTG.Ground.Ramp"), TEXT("OTG.Ground.Ramp <x> <z> <x> <z>: (testing) a ramp from one point to another"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner() && A.Num() >= 4) R->GroundDesigner()->RampAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]));
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GroundUndoCmd(TEXT("OTG.Ground.Undo"), TEXT("OTG.Ground.Undo [redo]: (testing) the last stroke undone, or done again"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner()) { if (A.Num() && A[0] == TEXT("redo")) R->GroundDesigner()->Redo(); else R->GroundDesigner()->Undo(); }
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GroundSaveCmd(TEXT("OTG.Ground.Save"), TEXT("OTG.Ground.Save: (testing) the shaped ground saved for the course (ground_edits.json)"),
+		FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
+			FString Where;
+			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner()) UE_LOG(LogTemp, Display, TEXT("Ground save: %s (%s)"), R->GroundDesigner()->Save(&Where) ? TEXT("saved") : TEXT("FAILED"), *Where);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs GroundAtCmd(TEXT("OTG.Ground.At"), TEXT("OTG.Ground.At <x> <z>: (testing) the ground's height there - the ball's, the drawn ground's - and the samples shaped"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			AOTGRound* R = RoundIn(W);
+			AOTGRuntimeCourse* C = CourseOf(W);
+			if (!R || !C || !C->CourseData() || A.Num() < 2) return;
+			const double X = FCString::Atod(*A[0]), Z = FCString::Atod(*A[1]);
+			const UOTGCourseData* D = C->CourseData();
+			UE_LOG(LogTemp, Display, TEXT("Ground at %.1f %.1f: data %.3f m, ball %.3f m, drawn %.3f m; %d samples shaped (%d saved)"), X, Z, D->GroundAt(X, Z), R->BallGroundAt(X, Z),
+				D->HeightBase + C->DrawnGroundCmAt(X, Z) / 100.0, D->GroundEdits.Units.Num(), D->GroundEditsSaved.Units.Num());
+		}));
 	// (testing the bridges tab - the designer open on it first, OTG.Round.GrassDesigner bridges: a click
 	// on the course, a bridge from one point to another in course metres, the picked or new one changed)
 	FAutoConsoleCommandWithWorldAndArgs BridgeClickCmd(TEXT("OTG.Bridges.Click"), TEXT("OTG.Bridges.Click <0..1 across> <0..1 down> [pick|add]: (testing) a click on the course in the designer's bridges tab"),

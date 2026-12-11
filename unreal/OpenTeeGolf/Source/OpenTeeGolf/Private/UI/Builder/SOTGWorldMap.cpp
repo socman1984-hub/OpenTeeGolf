@@ -108,6 +108,7 @@ const FSlateBrush* SOTGWorldMap::Tile(int32 Z, int32 X, int32 Y) const
 int32 SOTGWorldMap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	const FVector2D Size = G.GetLocalSize();
+	LastSize = Size;
 	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
 	FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), White, ESlateDrawEffect::None, FLinearColor(0.08f, 0.1f, 0.12f, 1.f));
 	// the tiles: the zoom level nearest, scaled to the zoom between
@@ -178,6 +179,40 @@ int32 SOTGWorldMap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateR
 			FSlateDrawElement::MakeText(Out, Layer + 9, G.ToPaintGeometry(T, FSlateLayoutTransform(P + FVector2D(-T.X / 2 + 6, 17))), M.Name, F, ESlateDrawEffect::None, FLinearColor::White);
 		}
 	}
+	// the box being chosen: the map outside it dimmed, its outline and handles, how big it is
+	if (bArea && Area.IsValid())
+	{
+		const FVector2D A = ScreenOf(G, Area.MaxLat, Area.MinLon), B = ScreenOf(G, Area.MinLat, Area.MaxLon);
+		const FLinearColor Dim(0, 0, 0, 0.5f), GoldC(1.f, 0.82f, 0.25f, 1.f);
+		auto Rect = [&](int32 L, FVector2D P, FVector2D S, const FLinearColor& C) {
+			if (S.X > 0 && S.Y > 0) FSlateDrawElement::MakeBox(Out, L, G.ToPaintGeometry(S, FSlateLayoutTransform(P)), White, ESlateDrawEffect::None, C);
+		};
+		Rect(Layer + 6, FVector2D(0, 0), FVector2D(Size.X, FMath::Clamp(A.Y, 0.0, Size.Y)), Dim);
+		Rect(Layer + 6, FVector2D(0, FMath::Max(B.Y, 0.0)), FVector2D(Size.X, Size.Y - FMath::Max(B.Y, 0.0)), Dim);
+		const double Top = FMath::Clamp(A.Y, 0.0, Size.Y), Bottom = FMath::Clamp(B.Y, 0.0, Size.Y);
+		Rect(Layer + 6, FVector2D(0, Top), FVector2D(FMath::Clamp(A.X, 0.0, Size.X), Bottom - Top), Dim);
+		Rect(Layer + 6, FVector2D(FMath::Max(B.X, 0.0), Top), FVector2D(Size.X - FMath::Max(B.X, 0.0), Bottom - Top), Dim);
+		const TArray<FVector2D> Edge = { A, FVector2D(B.X, A.Y), B, FVector2D(A.X, B.Y), A };
+		FSlateDrawElement::MakeLines(Out, Layer + 7, G.ToPaintGeometry(), Edge, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.6f), true, 5.f);
+		FSlateDrawElement::MakeLines(Out, Layer + 8, G.ToPaintGeometry(), Edge, ESlateDrawEffect::None, GoldC, true, 2.5f);
+		// (handles: the corners and the middle of each edge, the one under the mouse white)
+		const FVector2D M = (A + B) / 2;
+		const struct { FVector2D P; int32 Bits; } Handles[] = {
+			{ A, 1 | 8 }, { FVector2D(B.X, A.Y), 2 | 8 }, { B, 2 | 4 }, { FVector2D(A.X, B.Y), 1 | 4 },
+			{ FVector2D(M.X, A.Y), 8 }, { FVector2D(M.X, B.Y), 4 }, { FVector2D(A.X, M.Y), 1 }, { FVector2D(B.X, M.Y), 2 } };
+		for (const auto& H : Handles)
+		{
+			const bool bOn = (Grab ? Grab : HoverGrab) == H.Bits;
+			Rect(Layer + 8, H.P - FVector2D(8, 8), FVector2D(16, 16), FLinearColor(0, 0, 0, 0.7f));
+			Rect(Layer + 9, H.P - FVector2D(6, 6), FVector2D(12, 12), bOn ? FLinearColor::White : GoldC);
+		}
+		const FString Label = FString::Printf(TEXT("%.1f x %.1f km"), Area.WidthKm(), Area.HeightKm());
+		const FSlateFontInfo F = Font(12, "Bold");
+		const FVector2D T = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, F) + FVector2D(14, 6);
+		const FVector2D TP(FMath::Clamp(M.X - T.X / 2, 4.0, Size.X - T.X - 4), FMath::Clamp(A.Y - T.Y - 12, 4.0, Size.Y - T.Y - 4));
+		Rect(Layer + 9, TP, T, FLinearColor(0, 0, 0, 0.75f));
+		FSlateDrawElement::MakeText(Out, Layer + 10, G.ToPaintGeometry(T, FSlateLayoutTransform(TP + FVector2D(7, 3))), Label, F, ESlateDrawEffect::None, GoldC);
+	}
 	// whose map it is
 	const FString Credit = Layer_ == TEXT("map") ? FString(TEXT("© OpenStreetMap contributors")) : FString(TEXT("Imagery © Esri, Maxar, Earthstar Geographics"));
 	FSlateDrawElement::MakeBox(Out, Layer + 10, G.ToPaintGeometry(FVector2D(330, 20), FSlateLayoutTransform(FVector2D(Size.X - 330, Size.Y - 20))), White, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.55f));
@@ -233,14 +268,56 @@ FReply SOTGWorldMap::OnMouseButtonDown(const FGeometry& G, const FPointerEvent& 
 	bDragging = true;
 	bMoved = false;
 	DragFrom = DragLast = G.AbsoluteToLocal(E.GetScreenSpacePosition());
+	// (on the box: it's the box that's dragged, not the map)
+	Grab = bArea && E.GetEffectingButton() == EKeys::LeftMouseButton ? HitArea(G, DragFrom) : 0;
 	return FReply::Handled().CaptureMouse(SharedThis(this));
+}
+
+int32 SOTGWorldMap::HitArea(const FGeometry& G, const FVector2D& L) const
+{
+	if (!bArea || !Area.IsValid()) return 0;
+	const FVector2D A = ScreenOf(G, Area.MaxLat, Area.MinLon), B = ScreenOf(G, Area.MinLat, Area.MaxLon);
+	constexpr double R = 10;
+	if (L.X < A.X - R || L.X > B.X + R || L.Y < A.Y - R || L.Y > B.Y + R) return 0;
+	int32 Bits = 0;
+	if (FMath::Abs(L.X - A.X) <= R) Bits |= 1; else if (FMath::Abs(L.X - B.X) <= R) Bits |= 2;
+	if (FMath::Abs(L.Y - B.Y) <= R) Bits |= 4; else if (FMath::Abs(L.Y - A.Y) <= R) Bits |= 8;
+	return Bits ? Bits : 16;
+}
+
+void SOTGWorldMap::SetArea(const FArea& A, bool bFit)
+{
+	bArea = A.IsValid();
+	Area = A;
+	if (!bFit || !bArea) return;
+	// (the box in the middle, about two thirds of the map across)
+	const FVector2D Span = ToPx(A.MinLat, A.MaxLon, 0) - ToPx(A.MaxLat, A.MinLon, 0);
+	const double Fit = FMath::Min(LastSize.X * 0.62 / FMath::Max(Span.X, 1e-9), LastSize.Y * 0.62 / FMath::Max(Span.Y, 1e-9));
+	FlyTo((A.MinLat + A.MaxLat) / 2, (A.MinLon + A.MaxLon) / 2, FMath::Log2(Fit));
 }
 
 FReply SOTGWorldMap::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 {
-	if (!bDragging) return FReply::Unhandled();
+	if (!bDragging) { HoverGrab = HitArea(G, G.AbsoluteToLocal(E.GetScreenSpacePosition())); return FReply::Unhandled(); }
 	const FVector2D L = G.AbsoluteToLocal(E.GetScreenSpacePosition());
 	if (FVector2D::Distance(L, DragFrom) > 4) bMoved = true;
+	if (Grab)
+	{
+		// (the box's edges follow the mouse; no smaller than about 100 m, no bigger than MaxAreaDeg)
+		double MLat, MLon, PLat, PLon;
+		const FVector2D C = ToPx(Lat, Lon, Zoom) - G.GetLocalSize() / 2;
+		FromPx(C + L, Zoom, MLat, MLon);
+		FromPx(C + DragLast, Zoom, PLat, PLon);
+		constexpr double MinDeg = 0.001;
+		FArea& A = Area;
+		if (Grab == 16) { A.MinLat += MLat - PLat; A.MaxLat += MLat - PLat; A.MinLon += MLon - PLon; A.MaxLon += MLon - PLon; }
+		if (Grab & 1) A.MinLon = FMath::Clamp(MLon, A.MaxLon - MaxAreaDeg, A.MaxLon - MinDeg);
+		if (Grab & 2) A.MaxLon = FMath::Clamp(MLon, A.MinLon + MinDeg, A.MinLon + MaxAreaDeg);
+		if (Grab & 4) A.MinLat = FMath::Clamp(MLat, A.MaxLat - MaxAreaDeg, A.MaxLat - MinDeg);
+		if (Grab & 8) A.MaxLat = FMath::Clamp(MLat, A.MinLat + MinDeg, A.MinLat + MaxAreaDeg);
+		DragLast = L;
+		return FReply::Handled();
+	}
 	// (the map follows the mouse)
 	const FVector2D C = ToPx(Lat, Lon, Zoom) - (L - DragLast);
 	FromPx(C, Zoom, Lat, Lon);
@@ -253,7 +330,13 @@ FReply SOTGWorldMap::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& E)
 {
 	if (!bDragging) return FReply::Unhandled();
 	bDragging = false;
-	if (!bMoved && E.GetEffectingButton() == EKeys::LeftMouseButton)
+	if (Grab)
+	{
+		Grab = 0;
+		if (bMoved && OnArea) OnArea();
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+	if (!bMoved && E.GetEffectingButton() == EKeys::LeftMouseButton && !bArea)
 	{
 		const int32 Hit = HitCourse(G, G.AbsoluteToLocal(E.GetScreenSpacePosition()));
 		if (Hit <= -2 && Dots.IsValidIndex(-2 - Hit))
@@ -282,5 +365,11 @@ FReply SOTGWorldMap::OnMouseWheel(const FGeometry& G, const FPointerEvent& E)
 
 FCursorReply SOTGWorldMap::OnCursorQuery(const FGeometry&, const FPointerEvent&) const
 {
+	const int32 B = Grab ? Grab : HoverGrab;
+	if (B == 16) return FCursorReply::Cursor(EMouseCursor::CardinalCross);
+	if (B == (1 | 8) || B == (2 | 4)) return FCursorReply::Cursor(EMouseCursor::ResizeSouthEast);
+	if (B == (2 | 8) || B == (1 | 4)) return FCursorReply::Cursor(EMouseCursor::ResizeSouthWest);
+	if (B & 3) return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
+	if (B & 12) return FCursorReply::Cursor(EMouseCursor::ResizeUpDown);
 	return FCursorReply::Cursor(bDragging && bMoved ? EMouseCursor::GrabHandClosed : EMouseCursor::GrabHand);
 }

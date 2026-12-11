@@ -55,6 +55,8 @@ void FOTGCourseGround::BuildGround(TFunction<void(float, const FString&)> Progre
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: %d tiles of %d samples, %d levels of detail"), Tiles.Num(), TileQuads, Lods);
 }
 
+static TAutoConsoleVariable<int32> CVarRoughPack(TEXT("OTG.Turf.RoughPack"), 1, TEXT("The rough's ground, where a course has none picked: the golf turf pack's rough grass (0: the rough's own, baked from its blades; read as the course is built)"));
+
 void FOTGCourseGround::PrepareGround()
 {
 	// (the Simple (cartoon) quality: the flat colours by the masks, build_course.py build_toon_ground)
@@ -66,7 +68,18 @@ void FOTGCourseGround::PrepareGround()
 	Course->SetPictures(Course->GroundMat);
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: mowing %s on the fairways, %s on the greens"), *Course->Data->MowFairway, *Course->Data->MowGreen);
 	// (the fairways' and greens' colour, as the grass designer saved it)
-	for (const auto& P : Course->Turf.SavedTurfLooks()) Course->Turf.SetTurfLook(P.Key, P.Value);
+	TMap<FString, FOTGTurfLook> Looks = Course->Turf.SavedTurfLooks();
+	// (and the rough's ground, where the course has none picked: the golf turf pack's rough grass when it's in
+	// the game - a close photograph of grass, under the rough's sparser blades, as golf sims that read as real
+	// draw their rough: mostly the ground's texture, a few thin blades over it. OTG.Turf.RoughPack 0: the
+	// rough's own baked ground)
+	if (!Looks.Contains(TEXT("rough")) && CVarRoughPack.GetValueOnGameThread() != 0 && FOTGCourseTurf::TurfPreview(TEXT("GolfTurf_Rough")))
+	{
+		FOTGTurfLook L;
+		L.Texture = TEXT("GolfTurf_Rough");
+		Looks.Add(TEXT("rough"), L);
+	}
+	for (const auto& P : Looks) Course->Turf.SetTurfLook(P.Key, P.Value);
 	LiftPondBanks();
 	SettleWater();
 	Course->Water.PlanCreeks();   // (and HoldPonds, where a creek leaves a pond over it)
@@ -654,7 +667,13 @@ void FOTGCourseGround::ApplyWalls(bool bRedraw)
 		for (int32 ty = FMath::Max(0, FMath::FloorToInt32(B.Min.Y / TileCm)); ty <= FMath::Min(TileCount - 1, FMath::FloorToInt32(B.Max.Y / TileCm)); ty++)
 			for (int32 tx = FMath::Max(0, FMath::FloorToInt32(B.Min.X / TileCm)); tx <= FMath::Min(TileCount - 1, FMath::FloorToInt32(B.Max.X / TileCm)); tx++)
 				Redo.Add(ty * TileCount + tx);
-	for (const int32 Idx : Redo)
+	RedrawTiles(Redo);
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Water walls: %d ground tiles drawn again"), Redo.Num());
+}
+
+void FOTGCourseGround::RedrawTiles(const TSet<int32>& Which)
+{
+	for (const int32 Idx : Which)
 	{
 		if (TObjectPtr<UStaticMeshComponent>* C = TileAt.Find(Idx))
 		{
@@ -663,7 +682,6 @@ void FOTGCourseGround::ApplyWalls(bool bRedraw)
 		}
 		BuildGroundTiles(Idx, Idx + 1);
 	}
-	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Water walls: %d ground tiles drawn again"), Redo.Num());
 }
 
 // A pond held by its bank where a creek leaves it from below (PondHolds: PlanCreeks). There the ground

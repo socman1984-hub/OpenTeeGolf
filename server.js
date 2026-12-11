@@ -32,14 +32,14 @@ import { ensureParking } from './lib/parking.js';
 import { ensureRoads } from './lib/roads.js';
 import { ensurePhoto, photoMeta, photoStale, savePhoto } from './lib/coursephoto.js';
 import { ensureCanopy } from './lib/canopy.js';
-import { ensureFarLand } from './lib/farland.js';
+import { ensureFarLand, farHalfFor } from './lib/farland.js';
 import { MevoClient, DEFAULT_SETUP, fastWaitOf } from './lib/mevo.js';
 import { FrpController } from './lib/frp.js';
 import { BridgeProcess, BRIDGES } from './lib/bridges.js';
 import { UnrealRound } from './lib/unrealplay.js';
 import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progress as helperProgress, cancelExport, watchParent, cleanStale, findBrowser, exportCourse, exportBusy } from './lib/helper.js';
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
-import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddiePull } from './lib/caddie.js';
+import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
 const BUILDING_TYPE_IDS = new Set(BUILDING_TYPES.map((t) => t.id));
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -607,7 +607,7 @@ async function runUpdate(id, log) {
     keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
   } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
-    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes }, log);
+    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes, area: b.area || null, farKm: b.farKm || null }, log);
     if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
       Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {} });
@@ -656,7 +656,7 @@ function courseGeo(f) {
 
 // Build a course (the endpoint, and the game's queue): { courseId, needsReview }
 async function runBuild(b, log) {
-  const r = await withForeground(() => buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: b.name || null, location: b.location || '' }, log));
+  const r = await withForeground(() => buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: b.name || null, location: b.location || '', area: b.area || null, farKm: b.farKm || null }, log));
   // (grass colours chosen in the builder)
   if (b.surface === 'photo') { const cd0 = readCourseData(r.dataFile); cd0.Surface = 'photo'; fs.writeFileSync(r.dataFile, JSON.stringify(cd0, null, 1)); }
   ensurePhoto(path.dirname(r.dataFile), photoInfo(r.dataFile), { log: (m) => console.log(`[photo] ${m}`) });
@@ -713,6 +713,7 @@ const httpServer = http.createServer(async (req, res) => {
         if (p === '/api/helper/caddie/ask') return json(res, await caddieAsk(b));
         if (p === '/api/helper/caddie/hear') return json(res, await caddieHear(String(b.file || '')));
         if (p === '/api/helper/caddie/say') return json(res, await caddieSay(b.text));
+        if (p === '/api/helper/caddie/warm') return json(res, caddieWarm());
         if (p === '/api/helper/caddie/pull') return json(res, caddiePull(b.model));
       } catch (err) { return json(res, { error: err.message }, err.code >= 400 && err.code < 600 ? err.code : 500); }
     }
@@ -926,7 +927,7 @@ const httpServer = http.createServer(async (req, res) => {
       const geo = geoFor(readCourseData(f), real);
       if (!geo) return json(res, { available: false });
       try {
-        return json(res, { available: true, ...(await withTask(m[1], 'farland', () => ensureFarLand(satDir(f), geo, real.grid, reporter(m[1], 'farland')))) });
+        return json(res, { available: true, ...(await withTask(m[1], 'farland', () => ensureFarLand(satDir(f), geo, real.grid, reporter(m[1], 'farland'), farHalfFor(readCourseData(f)?.GolfSimBuilder?.farKm)))) });
       } catch (err) {
         console.warn(`Distant land unavailable: ${err.message}`);
         return json(res, { available: false, error: err.message });
@@ -1204,7 +1205,10 @@ const httpServer = http.createServer(async (req, res) => {
     }
     if (p === '/api/builder/check') {
       const id = url.searchParams.get('id');
-      return json(res, await withForeground(() => checkCourse(url.searchParams.get('type'), id, (msg) => broadcast('check', { osmId: +id, msg }))));
+      // (area=minlat,minlon,maxlat,maxlon: the box the player drew round it)
+      const a = (url.searchParams.get('area') || '').split(',').map(Number);
+      const area = a.length === 4 ? { minlat: a[0], minlon: a[1], maxlat: a[2], maxlon: a[3] } : null;
+      return json(res, await withForeground(() => checkCourse(url.searchParams.get('type'), id, (msg) => broadcast('check', { osmId: +id, msg }), area)));
     }
     if (p === '/api/builder/build' && req.method === 'POST') {
       const b = await readBody(req);

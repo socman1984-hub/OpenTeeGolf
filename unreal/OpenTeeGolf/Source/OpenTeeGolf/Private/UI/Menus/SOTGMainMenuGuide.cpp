@@ -43,7 +43,7 @@ namespace
 			{ 0.71f, 0.17f, 0.98f, 0.29f, TEXT("The tabs") },
 			{ 0.71f, 0.32f, 0.98f, 0.97f, TEXT("The tab's tools") } };
 		static const TArray<FHowToArea> Round = {
-			{ 0.03f, 0.10f, 0.36f, 0.20f, TEXT("Grass  Trees  Rocks  Bushes  Bridges") },
+			{ 0.03f, 0.10f, 0.36f, 0.20f, TEXT("Grass  Trees  Rocks  Bushes  Bridges  Ground") },
 			{ 0.03f, 0.23f, 0.36f, 0.79f, TEXT("The tab: what a click does, and the settings") },
 			{ 0.03f, 0.82f, 0.36f, 0.92f, TEXT("Save for this course") },
 			{ 0.40f, 0.10f, 0.97f, 0.92f, TEXT("The course: click on it") } };
@@ -88,11 +88,12 @@ namespace
 			} },
 			{ TEXT("Change it in a round"), TEXT("Press R on the course itself and see every change at once."), {
 				{ TEXT("Start a round"), TEXT("Pick the course on the Play page and press Start the round. Or pick it here and start now: a message reminds you about R when the round begins."), EHowToScreen::Play, 4, EHowToDo::Round },
-				{ TEXT("Press R"), TEXT("The course designer opens on the left, over the course, and every change shows at once. Its tabs are Grass, Trees, Rocks, Bushes and Bridges. Press R again to close it. (It's turned off in online games, so everyone plays the same course.)"), EHowToScreen::Round, 0 },
+				{ TEXT("Press R"), TEXT("The course designer opens on the left, over the course, and every change shows at once. Its tabs are Grass, Trees, Rocks, Bushes, Bridges and Ground. Press R again to close it. (It's turned off in online games, so everyone plays the same course.)"), EHowToScreen::Round, 0 },
 				{ TEXT("Grass"), TEXT("The Grass tab sets the texture of each cut of grass, and the plants the rough and tall grass are made of: add a plant, remove one, or change its size, how much of it grows and its colour. Show me flies the view to where it grows."), EHowToScreen::Round, 1 },
 				{ TEXT("Trees, rocks and bushes"), TEXT("Under Click on the course to, choose Pick one, Add a tree (or rock, or bush) or Take out, then click on the course. For a tree you pick, you can change its species, model, height and leaf colour, Move it (then click where it goes), Take it out, or put it back As it was. The sliders below change them all at once."), EHowToScreen::Round, 3 },
 				{ TEXT("Bridges and walls"), TEXT("On the Bridges tab, choose Add a bridge, or Add a wall at the water's edge, and click where it goes, then pick what it's made of. Or pick one to change it or take it out."), EHowToScreen::Round, 3 },
-				{ TEXT("Save for this course"), TEXT("Changes show at once, but they're only kept when you press Save for this course. As saved goes back to your last save; As mapped (or The game's own) goes back to how the course started. The ball hits the trees, rocks, bushes and bridges you add, and the course editor shows what you changed."), EHowToScreen::Round, 2 },
+				{ TEXT("Shape the ground"), TEXT("On the Ground tab, pick a tool and hold the left mouse button on the course: Raise, Lower, Smooth, Flatten (to where you start), Set height, Roll (gentle swells) and Put back. Mound and Hollow work with one click, and Ramp with two: where it starts and where it ends. A ring shows the brush; the mouse wheel sizes it, Ctrl + wheel sets its strength, and Shift does the opposite. Only on keeps it to one surface. Ctrl+Z undoes a stroke, and the ball plays the new ground at once."), EHowToScreen::Round, 3 },
+				{ TEXT("Save for this course"), TEXT("Changes show at once, but they're only kept when you press Save for this course. As saved goes back to your last save; As mapped (or The game's own) goes back to how the course started. The ball hits the trees, rocks, bushes and bridges you add and rolls on the ground you shape, and the course editor shows the trees you changed."), EHowToScreen::Round, 2 },
 			} },
 		};
 		return L;

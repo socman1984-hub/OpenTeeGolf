@@ -1,6 +1,7 @@
 // See OTGGameMode.h.
 
 #include "App/OTGGameMode.h"
+#include "App/OTGAudioDevices.h"
 #include "GameFramework/PlayerInput.h"
 
 #include "Components/InputComponent.h"
@@ -85,6 +86,7 @@ void AOTGGameMode::HandleStartingNewPlayer_Implementation(APlayerController* New
 void AOTGGameMode::StartPlay()
 {
 	Super::StartPlay();
+	otg::audio::ApplySpeakers();   // (the speakers chosen in Settings > Sound)
 	UOTGCourseSubsystem* Courses = GetGameInstance() ? GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
 	UOTGCourseData* Course = Courses ? Courses->Current.Get() : nullptr;
 	// (a round only in the course's own level; anywhere else, the menu)
@@ -269,6 +271,24 @@ void AOTGPlayerController::SetupInputComponent()
 		if (R->DesignClick(Origin, Dir)) return;
 		if (!R->IsFreeView()) R->AimAlongRay(Origin, Dir);
 	}, true);
+	// the course designer's Ground tab: the mouse wheel sizes the brush (Ctrl: its strength), Ctrl+Z
+	// undoes a stroke and Ctrl+Y does it again (in the free view too)
+	auto Wheel = [this](const FKey& Key, int32 Dir) {
+		FInputKeyBinding B(FInputChord(Key), IE_Pressed);
+		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, Dir]() {
+			if (AOTGRound* R = Round(); R && !R->IsHeld()) R->DesignWheel(Dir, IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl));
+		});
+		InputComponent->KeyBindings.Add(B);
+	};
+	Wheel(EKeys::MouseScrollUp, 1);
+	Wheel(EKeys::MouseScrollDown, -1);
+	auto Undo = [this](const FKey& Key, bool bRedo) {
+		FInputKeyBinding B(FInputChord(Key, false, true, false, false), IE_Pressed);
+		B.KeyDelegate.GetDelegateForManualSet().BindLambda([this, bRedo]() { if (AOTGRound* R = Round(); R && !R->IsHeld()) R->DesignUndo(bRedo); });
+		InputComponent->KeyBindings.Add(B);
+	};
+	Undo(EKeys::Z, false);
+	Undo(EKeys::Y, true);
 }
 
 void AOTGPlayerController::PlayerTick(float Dt)
@@ -284,6 +304,14 @@ void AOTGPlayerController::PlayerTick(float Dt)
 			bTalkDown = bTalk;
 			if (AOTGRound* R = Round()) R->CaddieTalkKey(bTalk);
 		}
+	}
+	// the course designer's Ground tab: the brush's ring under the cursor, at work while the left
+	// button's held (Shift: the opposite)
+	if (AOTGRound* R = Round())
+	{
+		FVector Origin, Dir;
+		if (DeprojectMousePositionToWorld(Origin, Dir))
+			R->DesignHover(Origin, Dir, IsInputKeyDown(EKeys::LeftMouseButton), IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift), Dt);
 	}
 	// the free view: fly with the keys, look with the mouse (right button held)
 	if (AOTGRound* R = Round(); R && R->IsFreeView())

@@ -374,16 +374,17 @@ Everything the golf needs runs inside the game, in C++.
   disk before a local model is suggested, the steps to install Ollama with the model's download
   started from the page, the microphone found, and a test question timed.
   It works in steps, each optional. With nothing installed, the typed question is answered in the
-  game's own plain words. For Claude's answers: `npm install @anthropic-ai/sdk` in the repository
-  folder, and credentials from the environment (`ant auth login`, or the `ANTHROPIC_API_KEY`
+  game's own plain words. For Claude's answers: the Anthropic SDK (a dependency, shipped in the
+  release's helper), and credentials from the environment (`ant auth login`, or the `ANTHROPIC_API_KEY`
   environment variable - never written into the project); `OTG_CADDIE_MODEL` picks the model (Haiku
   as it comes: the quickest). Or free, with nothing leaving the computer: a local model through
   Ollama - install it, `ollama pull llama3.2` (about 2 GB), and leave it running; the helper finds it
   at `http://127.0.0.1:11434` (`OTG_CADDIE_LOCAL_URL`, `OTG_CADDIE_LOCAL_MODEL` for another) and asks
   it when Claude can't be asked. Slower and plainer than Claude, and it shares the computer with the
   game. `OTG_CADDIE_BRAIN=claude` or `local` keeps it to the one. For
-  listening and the spoken voice, both on this computer: `npm install @huggingface/transformers@3
-  kokoro-js` (about 350 MB; the Whisper and Kokoro models, about 170 MB, are fetched from Hugging Face
+  listening and the spoken voice, both on this computer: `@huggingface/transformers` and `kokoro-js`,
+  optional dependencies that `npm install` brings and the release ships (`scripts/helper-deps.js`
+  lists what the helper copies; the Whisper and Kokoro models, about 170 MB, are fetched from Hugging Face
   the first time each is used, into the helper's `data/caddie/models`); `OTG_CADDIE_VOICE` picks the
   voice.
 - The putt-putt (`Round/OTGMiniGolf.*`): nine holes of mini golf the game makes itself, with no

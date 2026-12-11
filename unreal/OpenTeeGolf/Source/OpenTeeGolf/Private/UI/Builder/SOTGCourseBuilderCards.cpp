@@ -191,6 +191,36 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 			+ SHorizontalBox::Slot().AutoWidth()[bBusy ? StaticCastSharedRef<SWidget>(SNullWidget::NullWidget) : StaticCastSharedRef<SWidget>(Button(TEXT("Build anyway"), [this]() { StartBuild(); }, 13, true))]
 		];
 	}
+	// choosing what to build: the box on the map (SOTGWorldMap), what's in it, how far the land reaches
+	if (bChoosing)
+	{
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Choose what to build"), 15, Gold, "Bold")];
+		V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Ink).WrapTextAt(400)
+			.Text(FText::FromString(TEXT("Everything OpenStreetMap has inside the gold box is built: drag its corners and edges to take in more or less - a neighbouring course too - or its middle to move it.")))];
+		V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Soft).Text_Lambda([this]() {
+				if (!Map.IsValid() || !Map->HasArea()) return FText::GetEmpty();
+				const SOTGWorldMap::FArea& A = Map->GetArea();
+				return FText::FromString(FString::Printf(TEXT("The box: %.1f x %.1f km%s"), A.WidthKm(), A.HeightKm(), bAreaChanged ? TEXT(" (yours)") : TEXT(" (the course's own)")));
+			})]
+			+ SHorizontalBox::Slot().AutoWidth()[bAreaChanged
+				? StaticCastSharedRef<SWidget>(Button(TEXT("Put it back"), [this]() { Map->SetArea(OwnArea, true); bAreaChanged = false; Check(); }, 11))
+				: StaticCastSharedRef<SWidget>(SNullWidget::NullWidget)]
+		];
+		// (the land out to the horizon: real heights and photos, lib/farland.js)
+		V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("Distant land"), 13, Soft)]
+			+ SHorizontalBox::Slot().AutoWidth()[Dropdown({ TEXT("10"), TEXT("20"), TEXT("40") }, FarKm,
+				[](const FString& K) { return FString::Printf(TEXT("%s km round it%s"), *K, K == TEXT("40") ? TEXT(" (the most)") : TEXT("")); },
+				[this](const FString& K) { FarKm = K; Rebuild(); }, 12)]
+		];
+		V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
+			.Text(FText::FromString(TEXT("Past the box, the real hills and aerial photos reach this far, with nothing growing on them. Less is a smaller download and a quicker load.")))];
+	}
 	if (Checked.IsValid())
 	{
 		auto N = [this](const TCHAR* K) { return int32(Checked->GetNumberField(K)); };
@@ -219,27 +249,36 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 			V->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Q == TEXT("good") ? Green : Q == TEXT("partial") ? Gold : Warn).WrapTextAt(400).Text(FText::FromString(Note->AsString()))];
 		// (a club with more than one set of holes: which to build)
 		const TArray<TSharedPtr<FJsonValue>>& Groups = Checked->GetArrayField(TEXT("groups"));
+		// (the helper's "*": every set, one after another, numbered on from the first)
 		if (Groups.Num() > 1)
 		{
 			V->AddSlot().AutoHeight().Padding(0, 8, 0, 2)[Text(TEXT("Which holes"), 13, Soft)];
-			TSharedRef<SVerticalBox> GB = SNew(SVerticalBox);
+			TArray<FString> Names;
+			TMap<FString, FString> Labels;
 			for (const TSharedPtr<FJsonValue>& GV : Groups)
 			{
 				const TSharedPtr<FJsonObject> G = GV->AsObject();
 				const FString Name = G->GetStringField(TEXT("name"));
-				const FString Label = FString::Printf(TEXT("%s (%d holes, par %d)"), Name.IsEmpty() ? TEXT("The holes") : *Name, int32(G->GetNumberField(TEXT("holes"))), int32(G->GetNumberField(TEXT("par"))));
-				GB->AddSlot().AutoHeight().Padding(0, 2)[Button(Label, [this, Name]() { Group = Name; Rebuild(); }, 12, Group == Name)];
+				const int32 Holes = int32(G->GetNumberField(TEXT("holes"))), Par = int32(G->GetNumberField(TEXT("par")));
+				Names.Add(Name);
+				Labels.Add(Name, Name == TEXT("*") ? FString::Printf(TEXT("Every hole, as one course (%d holes%s)"), Holes, Par ? *FString::Printf(TEXT(", par %d"), Par) : TEXT(""))
+					: FString::Printf(TEXT("%s (%d holes%s)"), Name.IsEmpty() ? TEXT("The holes") : *Name, Holes, Par ? *FString::Printf(TEXT(", par %d"), Par) : TEXT("")));
 			}
-			V->AddSlot().AutoHeight()[GB];
+			V->AddSlot().AutoHeight()[Dropdown(Names, Group, [Labels](const FString& K) { const FString* L = Labels.Find(K); return L ? *L : K; }, [this](const FString& K) { Group = K; Rebuild(); }, 12)];
 		}
 		V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Its name in the game"), 12, Soft)];
 		V->AddSlot().AutoHeight()[SAssignNew(NameBox, SEditableTextBox).Text(FText::FromString(NameDraft)).Font(Font(14))
 			.OnTextChanged_Lambda([this](const FText& T) { NameDraft = T.ToString(); })];
-		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
-		[
-			bBusy ? StaticCastSharedRef<SWidget>(Text(TEXT("In the queue: ") + Queued->Message, 12, Soft))
-				: StaticCastSharedRef<SWidget>(Button(bLine ? TEXT("Add it to the queue") : TEXT("Build this course"), [this]() { StartBuild(); }, 15, true))
-		];
+		// (Build opens the box to choose what's built; there, it builds)
+		TSharedRef<SHorizontalBox> Go = SNew(SHorizontalBox);
+		if (bBusy) Go->AddSlot().AutoWidth()[Text(TEXT("In the queue: ") + Queued->Message, 12, Soft)];
+		else if (!bChoosing) Go->AddSlot().AutoWidth()[Button(TEXT("Build this course"), [this]() { if (OwnArea.IsValid()) OpenArea(); else StartBuild(); }, 15, true)];
+		else
+		{
+			Go->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(bLine ? TEXT("Add it to the queue") : TEXT("Build what's in the box"), [this]() { StartBuild(); }, 15, !bChecking)];
+			Go->AddSlot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Back"), [this]() { CloseArea(); Rebuild(); }, 12)];
+		}
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Go];
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
 			.Text(FText::FromString(TEXT("It downloads the map data, the ground's heights and aerial photos, builds the course, then gets it ready for the game - about 5 to 20 minutes, most of it the last step.")))];
 	}
