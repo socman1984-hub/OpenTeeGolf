@@ -308,7 +308,8 @@ Everything the golf needs runs inside the game, in C++.
 - Launch monitors: `OTGLaunchMonitorSubsystem` takes shots the same ways the web version does,
   ported from `server.js`, `lib/mevo.js` and `lib/frp.js`:
   - OpenConnect on TCP 921, for FS Golf. It's always listening, and it reports when another
-    program already has the port.
+    program already has the port. rēlā, the MLM2PRO Connector (Rapsodo MLM2PRO) and VX Connector
+    (ProTee VX, experimental) send there too, each with its own choice in the menu.
   - The Mevo+ directly over its Wi-Fi. The client handshakes, sets the detection mode by club and
     distance, applies the saved setup, arms on the player's turn, and stays disarmed after a shot
     until the next turn. It reconnects when the Mevo+ drops, disarms it when the game quits, and

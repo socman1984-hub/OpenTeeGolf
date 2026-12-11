@@ -11,7 +11,9 @@
 // directly over its Wi-Fi, a Garmin R10 or Square Golf through their bridge programs, any Flight
 // Relay Protocol device, or rēlā (docs.rela.golf: a connector for many launch monitors, sending to
 // the OpenConnect listener), or a Rapsodo MLM2PRO through the community MLM2PRO Connector, which
-// also sends to the OpenConnect listener
+// also sends to the OpenConnect listener, or a ProTee VX through the community VX Connector
+// (github.com/zonkey-acoustic/vx-connector), which relays ProTee Labs' shots to the OpenConnect
+// listener on this PC
 UENUM(BlueprintType)
 enum class EOTGConnection : uint8
 {
@@ -22,6 +24,7 @@ enum class EOTGConnection : uint8
 	Frp UMETA(DisplayName = "Flight Relay Protocol device"),
 	Rela UMETA(DisplayName = "rela (OpenConnect)"),
 	Rapsodo UMETA(DisplayName = "Rapsodo MLM2PRO (MLM2PRO Connector, OpenConnect)"),
+	ProTee UMETA(DisplayName = "ProTee VX (VX Connector, OpenConnect)"),
 };
 
 USTRUCT(BlueprintType)

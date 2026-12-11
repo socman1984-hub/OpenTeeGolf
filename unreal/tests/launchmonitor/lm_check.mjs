@@ -224,8 +224,52 @@ async function rapsodoRun() {
   check((replies.join('').match(/"Code":200/g) || []).length >= 2, 'heartbeat and shot answered');
 }
 
+// ---------------------------------------------------------------- ProTee VX (VX Connector)
+// VX Connector relays ProTee Labs' own messages to the OpenConnect listener, each ending in a
+// newline, with no heartbeats; it needs the player's information (201) to tell ProTee Labs the
+// game is ready. A swing whose club data came late arrives as two messages with one shot number:
+// the ball alone, then the club alone, which must not count as a second shot.
+async function proteeRun() {
+  console.log('ProTee VX through VX Connector (OpenConnect)');
+  const ocPort = await freePort();
+  const replies = [];
+  let sent = false;
+  const send = () => {
+    if (sent) return;
+    sent = true;
+    const sock = net.connect(ocPort, '127.0.0.1', () => {
+      const base = { DeviceID: 'ProTee VX', Units: 'Yards', APIversion: '1' };
+      const ball = { Speed: 141.8, SpinAxis: -6.2, TotalSpin: 3350, HLA: -0.9, VLA: 13.4 };
+      const line = (m) => sock.write(JSON.stringify(m) + '\n');
+      line({ ...base, ShotNumber: 11, BallData: ball, ClubData: { Speed: 98.6, Path: 1.2 }, ShotDataOptions: { ContainsBallData: true, ContainsClubData: true } });
+      setTimeout(() => line({ ...base, ShotNumber: 12, BallData: { ...ball, Speed: 88.5 }, ShotDataOptions: { ContainsBallData: true, ContainsClubData: false } }), 6200);
+      setTimeout(() => line({ ...base, ShotNumber: 12, ClubData: { Speed: 71.3 }, ShotDataOptions: { ContainsBallData: false, ContainsClubData: true } }), 7000);
+      setTimeout(() => sock.end(), 8500);
+    });
+    sock.setEncoding('utf8');
+    sock.on('data', (d) => replies.push(d));
+    sock.on('error', () => {});
+  };
+  const { shots, lines } = await runGame(['-lm=protee', `-ocport=${ocPort}`, '-execat="2:OTG.LM.Status|8:OTG.LM.Status"'], {
+    seconds: 18,
+    onLine: (l) => { if (/OpenConnect listener on port/.test(l)) setTimeout(send, 4000); },
+  });
+  check(lines.some((l) => /Waiting for VX Connector on port/.test(l)), 'waits for VX Connector (its own name)');
+  check(lines.some((l) => /protee: connected/.test(l)), 'connected once VX Connector joined');
+  const oc = shots.filter((s) => s.source === 'launch-monitor');
+  check(oc.length === 2, `two ProTee VX shots, the late club data not a third (got ${oc.length})`);
+  if (oc[0]) sameShot(oc[0], toShot({ Speed: 141.8, SpinAxis: -6.2, TotalSpin: 3350, HLA: -0.9, VLA: 13.4 }), 'ProTee VX shot');
+  check(oc[0]?.device === 'ProTee VX', `device "${oc[0]?.device}"`);
+  check(Math.abs((oc[0]?.clubSpeedMph ?? NaN) - 98.6) < 1e-3, `club speed ${oc[0]?.clubSpeedMph?.toFixed(2)} mph`);
+  check(Math.abs((oc[1]?.speedMph ?? NaN) - 88.5) < 1e-3, `the ball-only shot played (${oc[1]?.speedMph?.toFixed(1)} mph)`);
+  const all = replies.join('');
+  check(/"Code":201/.test(all), 'told VX Connector the player (what it relays to ProTee Labs as ready)');
+  check((all.match(/"Code":200/g) || []).length >= 3, 'both shots and the late club data answered');
+}
+
 await mevoRun();
 await rapsodoRun();
+await proteeRun();
 await mevoDropRun();
 await frpRun();
 await bridgeRun();
