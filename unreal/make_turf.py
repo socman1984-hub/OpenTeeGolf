@@ -93,6 +93,16 @@ SEGS_OF = {"rough_far": 2, "rough_clump": 4}
 # a striped blade's lean and the stripes' width per stripe kind (build_course.py MOW_WIDTH_M)
 FIRST_CUT_M = 1.5          # the first cut's width (the game's FirstCutM; 0 when it's off)
 BLADE_JITTER = 0.008       # each blade's own edge, either way (mask units: 1/6 a metre each; 0.008 = 5 cm)
+# The rough's blades in patches (golf sims that read as real show their rough in soft streaks, lighter
+# where the blades lie toward the light): over a few metres they lean one way together, by
+# PATCH_LEAN of their height at most, a field of directions PATCH_LEAN_M across; and grow a little
+# taller or shorter together, PATCH_HEIGHT either way. Their colour the rough's patches, as the ground
+# under them (build_course.py ROUGH_PATCH_*), and each patch of blades a little lighter or darker
+# than the next, CLUMP_VARY either way
+PATCH_LEAN = 0.35
+PATCH_LEAN_M = 3.0
+PATCH_HEIGHT = 0.15
+CLUMP_VARY = 0.05
 
 
 def _rand_for(kind):
@@ -321,6 +331,9 @@ def cut_material(kind, land_size_cm):
     mel.connect_material_expressions(rt_w, "", rt_xy, "")
     ruv = op(unreal.MaterialExpressionDivide, op(unreal.MaterialExpressionSubtract, xy, rt_xy, -2200, 160), size, -2100, 160)
     t_up, t_rand, t_dry = channel(0, "r", -1700, 260), channel(0, "g", -1700, 320), channel(1, "r", -1700, 380)
+    # (the rough's blades: where each blade's root is in the world, cm - its patches, PATCH_*)
+    patchy = rule == "rough"
+    root_xy = op(unreal.MaterialExpressionSubtract, xy, rt_xy, -2200, 230) if patchy else None
 
     # which blades stay: the masks where each vertex stands
     names = KEEP[rule]
@@ -372,6 +385,16 @@ def cut_material(kind, land_size_cm):
                  "float pm = smoothstep(0.42, 0.58, tri) * 2 - 1;\n"
                  "o.xy -= d * pm * LZ * LZ * %.5f;\n") % (width, cfg.get("mow_lean", 0.3) / hmax)
         ins += [("Mow", mow, "RGB"), ("WP", wp, "")]
+    if patchy:
+        # (leaning together a few metres at a time, one way in this patch, another in the next - the
+        # field's value two full turns of direction - and taller or shorter together)
+        code += hlsl_value_noise("pl_a", "R / %.1f" % (PATCH_LEAN_M * 100.0), "pla")
+        code += hlsl_value_noise("pl_b", "R / %.1f + 13.1" % (PATCH_LEAN_M * 70.0), "plb")
+        code += hlsl_value_noise("pl_c", "R / %.1f + 47.9" % (PATCH_LEAN_M * 80.0), "plc")
+        code += ("float pl_t = pl_a * 12.566;\n"
+                 "o.xy += float2(cos(pl_t), sin(pl_t)) * (0.4 + 0.6 * pl_b) * LZ * LZ * %.5f;\n"
+                 "o.z += LZ * %.4f * (pl_c * 2 - 1);\n") % (PATCH_LEAN / hmax, PATCH_HEIGHT)
+        ins += [("R", root_xy, "")]
     code += "o *= K;\no.z -= (1 - K) * (LZ + 3) + LZ * Fade;\nreturn o;"
     wpo = custom(code, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ins, -1100, 1200)
     mel.connect_material_property(wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
@@ -389,6 +412,24 @@ def cut_material(kind, land_size_cm):
         # (and its own hue: a little yellower or bluer, from its random value)
         col = custom("float h = frac(Rand * 7.31); float3 t = lerp(float3(1.1, 1.03, 0.72), float3(0.86, 1.0, 1.18), h); return Col * lerp(float3(1, 1, 1), t, %.3f);" % cfg["hue"],
                      unreal.CustomMaterialOutputType.CMOT_FLOAT3, [("Rand", t_rand, ""), ("Col", col, "")], -950, 300)
+    if patchy:
+        # (the rough's patches, as the ground under the blade has them - worked out once a vertex, the
+        # blade's root the same up it - and each patch of blades its own a little lighter or darker)
+        try:
+            pf = custom(rough_patch_code("R", "V"), unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                        [("R", root_xy, ""), ("V", scalar("RoughVary", 1.0, -1100, 160), "")], -950, 120)
+            try:
+                vi = E(unreal.MaterialExpressionVertexInterpolator, -850, 120)
+                mel.connect_material_expressions(pf, "", vi, "")
+                pf = vi
+            except Exception:
+                warn("Turf %s: the rough's patches worked out per pixel (%s)" % (kind, traceback.format_exc().splitlines()[-1]))
+            col = op(unreal.MaterialExpressionMultiply, col, pf, -800, 300)
+            pir = E(unreal.MaterialExpressionPerInstanceRandom, -1000, 60)
+            cv = op(unreal.MaterialExpressionAdd, const(1.0 - CLUMP_VARY, -1000, 20), op(unreal.MaterialExpressionMultiply, pir, const(2 * CLUMP_VARY, -1000, 100), -900, 60), -850, 40)
+            col = op(unreal.MaterialExpressionMultiply, col, cv, -750, 300)
+        except Exception:
+            warn("Turf %s: no patches (%s)" % (kind, traceback.format_exc().splitlines()[-1]))
     ph = param_sample(mat, "Photo", uv, -1900, 600, S.SAMPLERTYPE_COLOR)
     photo_blur(ph)
     lum = E(unreal.MaterialExpressionDotProduct, -1700, 600)

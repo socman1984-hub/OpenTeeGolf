@@ -393,6 +393,8 @@ static TAutoConsoleVariable<float> CVarPalGreen(TEXT("OTG.Palette.Green"), 0.05f
 static TAutoConsoleVariable<float> CVarPalFairway(TEXT("OTG.Palette.Fairway"), 0.045f, TEXT("The fairways' and tees' lightness"));
 static TAutoConsoleVariable<float> CVarPalFringe(TEXT("OTG.Palette.Fringe"), 0.043f, TEXT("The collars' lightness"));
 static TAutoConsoleVariable<float> CVarPalRough(TEXT("OTG.Palette.Rough"), 0.043f, TEXT("The rough's (and first cut's) lightness"));
+static TAutoConsoleVariable<float> CVarPalRoughOlive(TEXT("OTG.Palette.RoughOlive"), 1.2f, TEXT("The rough's red against what it was, the palette's or the aerial photo's - above 1 an olive, as golf sims that read as real keep it: 1.2 read hue 74 at ball height on Pebble Beach 7th where 1 read 82, 1.3 69 (OTGPalette.h Of; the ground at once, the blades a new hole or OTG.Grass.Reset)"));
+static TAutoConsoleVariable<float> CVarPalRoughOliveBlue(TEXT("OTG.Palette.RoughOliveBlue"), 1.1f, TEXT("The rough's blue against what it was (OTG.Palette.RoughOlive)"));
 // (the rough's own blades as they're lit: standing up, low down in each other's shade, they read
 // darker than the flat ground in the same colour - so the rough with its blades was a darker green
 // than with them off. Their colour turned by this so they read as their ground: measured, the rough
@@ -444,8 +446,11 @@ static TAutoConsoleVariable<float> CVarPalSandRed(TEXT("OTG.Palette.SandRed"), 1
 static TAutoConsoleVariable<float> CVarPalSandYellow(TEXT("OTG.Palette.SandYellow"), 0.4f, TEXT("The bunkers' sand: how much warmer than made (0 as made, 1 a deep tan)"));
 static TAutoConsoleVariable<float> CVarPalMat(TEXT("OTG.Palette.MatLight"), 1.f, TEXT("Greensward's mats (the deep rough) against our blades in the same colour, lighter or darker (how they read lit: OTG.Grass.MatLit*)"));
 static TAutoConsoleVariable<float> CVarRoughUnder(TEXT("OTG.Grass.RoughUnder"), 1.f, TEXT("The ground under the rough's blades close by, where the grass designer has it in their colour: how far (0..1)"));
-static TAutoConsoleVariable<float> CVarRoughUnderLight(TEXT("OTG.Grass.RoughUnderLight"), 0.7f, TEXT("The ground under the rough's blades: how light against the blades' colour (darker: shade between the blades, as golf sims that read as real show the near rough - at 1 it read as a flat carpet)"));
+static TAutoConsoleVariable<float> CVarRoughUnderLight(TEXT("OTG.Grass.RoughUnderLight"), 0.95f, TEXT("The ground under the rough's blades: how light against the blades' colour (0.7 until 2026-12-10, dark between dense blades; with fewer, thinner blades over the golf turf pack's rough grass the ground carries the look, as light as the blades)"));
 static TAutoConsoleVariable<float> CVarRoughUnderFar(TEXT("OTG.Grass.RoughUnderFar"), 0.6f, TEXT("The ground under the rough in its blades' colour past where they're drawn: how much of it (0..1)"));
+// (the rough's patches - soft areas a few metres across, lighter and yellower or darker and bluer, the ground and the
+// blades on it alike: build_course.py ROUGH_PATCH_*, make_turf.py PATCH_* - how strongly)
+static TAutoConsoleVariable<float> CVarRoughVary(TEXT("OTG.Grass.RoughVary"), 1.f, TEXT("The rough's patches, lighter and yellower or darker and bluer a few metres at a time, ground and blades alike: how strongly (0 one even green; a new hole or OTG.Grass.Reset)"));
 static TAutoConsoleVariable<float> CVarRoughUnderGrey(TEXT("OTG.Grass.RoughUnderGrey"), 0.f, TEXT("The ground under the rough's blades: how far toward grey (the blades read greyer than their colour, with the sky's sheen on them)"));
 static TAutoConsoleVariable<float> CVarPalCut1(TEXT("OTG.Palette.FirstCut"), 0.92f, TEXT("The first cut's blades against the rough's colour (darker: its short blades, lit through from the side, read lighter than their colour - at 1.04 a pale ring round every green)"));
 
@@ -476,6 +481,7 @@ void FOTGCourseTurf::TintGround()
 		Course->GroundMat->SetVectorParameterValue(TEXT("RoughUnderColour"), FLinearColor(Under.R, Under.G, Under.B, 1.f));
 		Course->GroundMat->SetScalarParameterValue(TEXT("RoughUnder"), R && R->bOn && R->bUnder ? CVarRoughUnder.GetValueOnGameThread() : 0.f);
 		Course->GroundMat->SetScalarParameterValue(TEXT("RoughUnderFar"), CVarRoughUnderFar.GetValueOnGameThread());
+		Course->GroundMat->SetScalarParameterValue(TEXT("RoughVary"), FMath::Max(0.f, CVarRoughVary.GetValueOnGameThread()));
 	}
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_fringe"), otg::Palette::Factor(TEXT("fringe")));
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_native"), otg::Palette::Factor(TEXT("native")));
@@ -538,6 +544,7 @@ void FOTGCourseTurf::TintGrass()
 					const FLinearColor Trim = S == TEXT("rough") ? FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f) * BladeLit() : FLinearColor::White;
 					M->SetVectorParameterValue(TEXT("Tint"), K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Cut1 * Trim));
 					M->SetScalarParameterValue(TEXT("FirstCutM"), FirstCut);
+					M->SetScalarParameterValue(TEXT("RoughVary"), FMath::Max(0.f, CVarRoughVary.GetValueOnGameThread()));
 					// (the fairways' and greens' blades take the look their ground does: SetTurfLook)
 					M->SetVectorParameterValue(TEXT("TurfTint"), TurfLookTint(K.Name));
 					continue;
