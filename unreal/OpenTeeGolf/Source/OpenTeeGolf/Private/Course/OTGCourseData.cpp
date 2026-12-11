@@ -176,8 +176,44 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 		}
 		DropZones.Add(Z);
 	}
-	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %s, %d holes, %d trees, heights %d^2, surfaces %dx%d"), *CourseName, Holes.Num(), Trees.Num(), HeightSamples, SurfaceW, SurfaceH);
+	// the ground as the course designer's Ground tab shaped it (ground_edits.json), on the export's own
+	GroundEdits = FOTGGroundEdits::Load(Dir, *this);
+	for (auto& P : GroundEdits.Units)
+	{
+		const int32 Was = Heights[P.Key], Now = FMath::Clamp(Was + P.Value, 0, 65535);
+		Heights[P.Key] = uint16(Now);
+		P.Value = Now - Was;   // (what it really changed by, at the top or bottom of the height range)
+	}
+	GroundEditsSaved = GroundEdits;
+	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %s, %d holes, %d trees, heights %d^2, surfaces %dx%d, %d ground samples shaped"), *CourseName, Holes.Num(), Trees.Num(), HeightSamples, SurfaceW, SurfaceH, GroundEdits.Units.Num());
 	return true;
+}
+
+int32 UOTGCourseData::ChangeGround(const TMap<int32, int32>& Want, TMap<int32, int32>* Applied)
+{
+	const int32 Total = Heights.Num();
+	int32 Changed = 0;
+	for (const auto& P : Want)
+	{
+		if (P.Key < 0 || P.Key >= Total || !P.Value) continue;
+		const int32 Was = Heights[P.Key], Now = FMath::Clamp(Was + P.Value, 0, 65535);
+		if (Now == Was) continue;
+		Heights[P.Key] = uint16(Now);
+		int32& E = GroundEdits.Units.FindOrAdd(P.Key);
+		E += Now - Was;
+		if (!E) GroundEdits.Units.Remove(P.Key);
+		if (Applied) Applied->FindOrAdd(P.Key) += Now - Was;
+		Changed++;
+	}
+	return Changed;
+}
+
+void UOTGCourseData::RevertUnsavedGround()
+{
+	const TMap<int32, int32> Back = GroundEdits.To(GroundEditsSaved);
+	if (!Back.Num()) return;
+	ChangeGround(Back);
+	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %d ground samples shaped but not saved put back"), Back.Num());
 }
 
 void UOTGCourseData::FillPlayCourse(otg::PlayCourse& Out) const

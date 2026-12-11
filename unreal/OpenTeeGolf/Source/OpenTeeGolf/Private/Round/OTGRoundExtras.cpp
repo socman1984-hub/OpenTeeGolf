@@ -485,6 +485,7 @@ void AOTGRound::ToggleGrassDesigner(int32 Tab)
 		}
 		Hud->Designer()->GrassTab()->OnShow = [Self](const FString& Kind) { if (Self.IsValid()) Self->ShowGrass(Kind); };
 		Hud->Designer()->BridgeTab()->OnChanged = [Self]() { if (Self.IsValid()) Self->RefreshBridges(); };
+		Hud->Designer()->GroundTab()->OnChanged = [Self](const TMap<int32, int32>& Changed, bool bFinal) { if (Self.IsValid()) Self->GroundShaped(Changed, bFinal); };
 		Hud->Designer()->Open(C);
 		if (Tab >= 0) Hud->Designer()->ShowTab(Tab);
 	}
@@ -547,6 +548,62 @@ void AOTGRound::ShowArea(const TArray<FVector2D>& Pts)
 	const FVector Dir = (Mid - From).GetSafeNormal2D();
 	const double Yaw = Dir.IsNearlyZero() ? Camera.FreeRot.Yaw : FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
 	Camera.FreeLookAt(Mid, R * 1.5, R * 1.3, Yaw);
+}
+
+// ------------------------------------------------------------------ the ground shaped (the designer's Ground tab)
+
+void AOTGRound::GroundShaped(const TMap<int32, int32>& Changed, bool bFinal)
+{
+	if (!Data) return;
+	// the ball's ground: those samples as the course data has them now (all of it, if it's out of step)
+	if (Course.heights.size() == size_t(Data->Heights.Num()))
+	{
+		for (const auto& P : Changed)
+			if (Data->Heights.IsValidIndex(P.Key)) Course.heights[P.Key] = Data->Heights[P.Key];
+	}
+	else Data->FillPlayCourse(Course);
+	if (!bFinal) return;
+	// the stroke done: what the ball hits (the rocks stand on the lowest ground round them), the flag,
+	// cups, tee and markers, the ball and the aim back on the ground, the slope grid drawn again
+	BuildCollider();
+	if (!bRange && !bMini && Data->Holes.IsValidIndex(HoleIndex)) PlaceHoleMarks();
+	if (Phase == EPhase::Ready)
+	{
+		Ball = OnGround(Ball.x, Ball.z);
+		PlaceBall(Ball);
+		ShowAim();
+	}
+	SlopeGrid.GridFor = FVector::ZeroVector;
+}
+
+double AOTGRound::BallGroundAt(double X, double Z) const
+{
+	return Course.GroundAt(X, Z);
+}
+
+SOTGGroundDesigner* AOTGRound::GroundDesigner() const
+{
+	return Hud && Hud->Designer() ? Hud->Designer()->GroundTab().Get() : nullptr;
+}
+
+void AOTGRound::DesignHover(const FVector& Origin, const FVector& Dir, bool bDown, bool bShift, float Dt)
+{
+	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsGroundShown()) return;
+	Hud->Designer()->GroundTab()->Hover(Origin, Dir, bDown, bShift, Dt);
+}
+
+bool AOTGRound::DesignWheel(int32 Dir, bool bCtrl)
+{
+	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsGroundShown()) return false;
+	Hud->Designer()->GroundTab()->Wheel(Dir, bCtrl);
+	return true;
+}
+
+bool AOTGRound::DesignUndo(bool bRedo)
+{
+	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsGroundShown()) return false;
+	if (bRedo) Hud->Designer()->GroundTab()->Redo(); else Hud->Designer()->GroundTab()->Undo();
+	return true;
 }
 
 bool AOTGRound::DesignClick(const FVector& Origin, const FVector& Dir)

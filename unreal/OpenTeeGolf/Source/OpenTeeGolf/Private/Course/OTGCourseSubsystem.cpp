@@ -247,7 +247,11 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 	for (const FOTGCourseInfo& C : ListCourses())
 	{
 		if (C.Id != Id || C.ExportDir.IsEmpty()) continue;
-		if (LastExport && LastExport->CourseId == Id && LastExport->ExportDir == C.ExportDir) return LastExport;
+		if (LastExport && LastExport->CourseId == Id && LastExport->ExportDir == C.ExportDir)
+		{
+			LastExport->RevertUnsavedGround();   // (shaped in the last round but not saved: as saved)
+			return LastExport;
+		}
 		UOTGCourseData* D = NewObject<UOTGCourseData>(const_cast<UOTGCourseSubsystem*>(this));
 		FString Why;
 		if (!D->LoadFromExport(C.ExportDir, &Why)) { UE_LOG(LogOTGCourses, Warning, TEXT("%s: %s"), *Id, *Why); return nullptr; }

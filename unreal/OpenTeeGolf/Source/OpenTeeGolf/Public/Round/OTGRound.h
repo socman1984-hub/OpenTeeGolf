@@ -110,6 +110,17 @@ public:
 	void EditBridge(const FString& Field, const FString& Value);
 	void AddBridgeAt(double AX, double AZ, double BX, double BZ);
 	void AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look);   // (testing: a wall along a pond's edge)
+	// The designer's Ground tab: the ground shaped (the samples and by how many units - the ball's
+	// ground those samples again; bFinal, the stroke done: what it hits, the flag, tee and ball put back
+	// on it), the cursor's line each frame (the brush's ring there; at work while the left button's
+	// down), the mouse wheel (size; Ctrl: strength) and undo / do again (Ctrl+Z, Ctrl+Y) - false when
+	// the tab isn't showing
+	void GroundShaped(const TMap<int32, int32>& Changed, bool bFinal);
+	void DesignHover(const FVector& Origin, const FVector& Dir, bool bDown, bool bShift, float Dt);
+	bool DesignWheel(int32 Dir, bool bCtrl);
+	bool DesignUndo(bool bRedo);
+	class SOTGGroundDesigner* GroundDesigner() const;
+	double BallGroundAt(double X, double Z) const;      // (testing: the ball's ground there, course metres)   // (testing: OTG.Ground.*, the designer open on the Ground tab)
 	void EditPicked(const FString& Field, const FString& Value);   // (testing: OTG.Trees.Edit)   // (testing: the trees tab's click tool, 0 pick .. 3 take out)
 	// Where a line from the camera meets the course's ground (its own heights: no collision needed)
 	bool GroundAlongRay(const FVector& Origin, const FVector& Dir, FVector& Out) const;
@@ -278,6 +289,7 @@ private:
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> MarkCups;
 	UPROPERTY() TMap<FString, TObjectPtr<class UInstancedStaticMeshComponent>> TeeMarks;
 	void PlaceCourseMarks();
+	void PlaceHoleMarks();   // (this hole's flag, cup and tee, and PlaceCourseMarks: on the ground as it is now)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttCircle;   // (auto-putt: the circle round the hole, painted on the green)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WindMPC;   // (the wind for the trees and grass)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> FabWindMPC;   // (the Megascans plants' wind)

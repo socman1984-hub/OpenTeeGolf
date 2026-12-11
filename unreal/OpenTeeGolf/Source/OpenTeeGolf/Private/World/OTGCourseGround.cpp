@@ -667,7 +667,13 @@ void FOTGCourseGround::ApplyWalls(bool bRedraw)
 		for (int32 ty = FMath::Max(0, FMath::FloorToInt32(B.Min.Y / TileCm)); ty <= FMath::Min(TileCount - 1, FMath::FloorToInt32(B.Max.Y / TileCm)); ty++)
 			for (int32 tx = FMath::Max(0, FMath::FloorToInt32(B.Min.X / TileCm)); tx <= FMath::Min(TileCount - 1, FMath::FloorToInt32(B.Max.X / TileCm)); tx++)
 				Redo.Add(ty * TileCount + tx);
-	for (const int32 Idx : Redo)
+	RedrawTiles(Redo);
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Water walls: %d ground tiles drawn again"), Redo.Num());
+}
+
+void FOTGCourseGround::RedrawTiles(const TSet<int32>& Which)
+{
+	for (const int32 Idx : Which)
 	{
 		if (TObjectPtr<UStaticMeshComponent>* C = TileAt.Find(Idx))
 		{
@@ -676,7 +682,6 @@ void FOTGCourseGround::ApplyWalls(bool bRedraw)
 		}
 		BuildGroundTiles(Idx, Idx + 1);
 	}
-	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Water walls: %d ground tiles drawn again"), Redo.Num());
 }
 
 // A pond held by its bank where a creek leaves it from below (PondHolds: PlanCreeks). There the ground

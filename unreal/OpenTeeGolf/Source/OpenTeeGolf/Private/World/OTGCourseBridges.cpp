@@ -328,6 +328,7 @@ void AOTGRuntimeCourse::MarkWall(int32 I, TArray<FVector>& Ends)
 void AOTGRuntimeCourse::UpdateMarkPoints()
 {
 	if (WallMark && WallMark->IsVisible() && FPlatformTime::Seconds() - WallMarkAt > 0.25) WallMark->SetVisibility(false);
+	if (RingMark && RingMark->IsVisible() && FPlatformTime::Seconds() - RingMarkAt > 0.25) RingMark->SetVisibility(false);
 	if (!PointMarks.Num() || FPlatformTime::Seconds() - PointMarksAt < 0.25) return;
 	for (UStaticMeshComponent* C : PointMarks) if (C && C->IsVisible()) C->SetVisibility(false);
 }
