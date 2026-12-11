@@ -81,8 +81,11 @@ TURF_CUTS = {
     # carpet up close; 70 at 8-13 mm - drawn 1.6 to 2.5 times that, the patches spread - read as thick as
     # leeks. 120 at 4-7 mm, and copies of the patch with thinner blades, ROUGH_WIDTHS: the grass designer's
     # Blade width picks the one drawn nearest the width asked for, the spread counted)
-    "rough": {"keep": "rough", "masks": ["rough"], "height_cm": (8.0, 16.0), "width_mm": (4.0, 7.0), "lean": 0.4, "blades": 120, "segs": 5, "up": 0.6, "taper": 4.0,
-              "patch_cm": 30, "density": 2400, "draw_m": (70, 100), "clumps": 6, "clump_cm": 4.5, "clump_mix": 0.2,
+    # (2026-12-10: thin blades spaced out, none in tufts, as golf sims that read as real draw their rough over its
+    # ground's grass texture - at 4-7 mm with a fifth of them bunched in 4.5 cm tufts, the tufts were what stood
+    # out from the ball, fat and smeared)
+    "rough": {"keep": "rough", "masks": ["rough"], "height_cm": (8.0, 16.0), "width_mm": (1.5, 3.0), "lean": 0.4, "blades": 90, "segs": 5, "up": 0.6, "taper": 4.0,
+              "patch_cm": 30, "density": 2400, "draw_m": (70, 100), "clumps": 0, "clump_cm": 4.5, "clump_mix": 0.0,
               "root": (0.022, 0.036, 0.011), "tip": (0.085, 0.122, 0.038), "dry": (0.14, 0.13, 0.06), "dry_share": 0.06, "vary": 0.22,
               "hue": 1.0, "ao_root": 0.3, "rough": 0.85, "spec": MOWN_SPEC, "sss": 1.8, "depth": (0.55, 0.7)},
 }

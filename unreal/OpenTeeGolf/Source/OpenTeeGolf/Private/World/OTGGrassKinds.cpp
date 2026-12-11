@@ -80,12 +80,12 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			// patches at their true size and twice as many, two thirds the height. It was 2400, scale 0.85-1.2, spread 1.6:
 			// wide blades with gaps between, reading as separate spikes)
 			// (2026-12-10, against reference golf-sim screenshots of the rough from the ball: mostly the ground's texture - the golf turf pack's
-			// rough grass, OTGCourseGround.cpp - with half as many blades, three quarters as wide, over it. At 5000 the
+			// rough grass, OTGCourseGround.cpp - with half as many blades, thin (make_turf.py), over it. At 5000 the
 			// blades were a dense carpet of dark spikes over all of the ground)
 			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2500, 70, 100, 0.6f, 0.54f, 0.76f);
 			G.bEven = true;
 			G.Spread = 1.0f;
-			G.BladeWidth = 0.75f;
+			G.BladeWidth = 1.f;   // (make_turf.py's blades are thin as made now, 1.5-3 mm)
 			G.bUnder = true;
 			// (half the far-off rough's 200 per 100 m² (+1.6 ms down hole 1 against none; as made +3.1, twice +6.1):
 			// the ground under the rough, in its blades' colour far off too, carries the rest of the look for nothing)
