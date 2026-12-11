@@ -497,6 +497,10 @@ void otg::FGrass::Update(const FVector& Camera)
 				ISM->bAffectDistanceFieldLighting = true;
 				ISM->SetEvaluateWorldPositionOffset(false);
 			}
+			// (the rough and the mown cuts stand still - make_turf.py, no wind: their blades write no motion. Written,
+			// TSR took the ground round every thin blade as moving and smeared it, in patches across the rough -
+			// 2026-12-11, Majestic Springs 1st. Only the tall grass, which sways, keeps its motion)
+			if (!K.Masks.Contains(TEXT("native"))) ISM->bWorldPositionOffsetWritesVelocity = false;
 			ISM->SetMobility(EComponentMobility::Movable);
 			ISM->InstanceStartCullDistance = int32(K.DrawFrom * 100);
 			ISM->InstanceEndCullDistance = int32(K.DrawTo * 100);
