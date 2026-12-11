@@ -61,6 +61,12 @@ Rapsodo MLM2PRO        Through the free MLM2PRO Connector. Set it up as its own 
                        when the Connector says so), send to this PC (127.0.0.1) and port 921,
                        then connect the MLM2PRO (steady red light). Putts don't come from the
                        MLM2PRO.
+ProTee VX              Experimental. Through VX Connector (github.com/zonkey-acoustic/vx-connector),
+                       an unofficial program, not supported by ProTee, that a ProTee Labs update
+                       can stop working. Run it on this PC, right-click its tray icon and choose
+                       Switch to OpenAPI Compatible. Then in ProTee Labs, under Game Options, set
+                       Game to GSPro and click Connect (dismiss its warning that OpenAPI is no
+                       longer supported). The tray icon turns green when both are connected.
 Other (FRP)            Any launch monitor that speaks the Flight Relay Protocol: enter its address.
 
 The status turns green when the launch monitor is ready. No launch monitor? Press T on the course

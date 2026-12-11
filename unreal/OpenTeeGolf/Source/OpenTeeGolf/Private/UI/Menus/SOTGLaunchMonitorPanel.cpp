@@ -89,7 +89,7 @@ void SOTGLaunchMonitorPanel::Rebuild()
 		K.ControlW = CW;
 		const TPair<EOTGConnection, FString> Options[] = {
 			{ EOTGConnection::FSGolf, TEXT("FS Golf (OpenConnect)") }, { EOTGConnection::Direct, TEXT("Mevo+ directly") },
-			{ EOTGConnection::R10, TEXT("Garmin R10") }, { EOTGConnection::Square, TEXT("Square Golf") }, { EOTGConnection::Rela, TEXT("rēlā") }, { EOTGConnection::Rapsodo, TEXT("Rapsodo MLM2PRO") }, { EOTGConnection::Frp, TEXT("Other (FRP)") },
+			{ EOTGConnection::R10, TEXT("Garmin R10") }, { EOTGConnection::Square, TEXT("Square Golf") }, { EOTGConnection::Rela, TEXT("rēlā") }, { EOTGConnection::Rapsodo, TEXT("Rapsodo MLM2PRO") }, { EOTGConnection::ProTee, TEXT("ProTee VX") }, { EOTGConnection::Frp, TEXT("Other (FRP)") },
 		};
 		TArray<FString> Ids;
 		TMap<FString, FString> Names;
@@ -115,6 +115,9 @@ void SOTGLaunchMonitorPanel::Rebuild()
 			case EOTGConnection::Square: return TEXT("Turn the Square Golf on; the game runs its bridge program.");
 			case EOTGConnection::Rela: return FString::Printf(TEXT("In rēlā (docs.rela.golf), connect your launch monitor, and in Settings > Simulator Connection set the host to this PC (127.0.0.1 if rēlā runs here) and the port to %d. Then start it."), L->GetOpenConnectPort());
 			case EOTGConnection::Rapsodo: return FString::Printf(TEXT("Run the free MLM2PRO Connector, set up as its own instructions say (including the authorisation in the Rapsodo app, which expires: redo it when the Connector says so). In the Connector's settings send to this PC (127.0.0.1 if it runs here) and the port to %d, then connect the MLM2PRO (steady red light). Putts don't come from the MLM2PRO."), L->GetOpenConnectPort());
+			case EOTGConnection::ProTee: return L->GetOpenConnectPort() == 921
+				? TEXT("Experimental, through VX Connector (github.com/zonkey-acoustic/vx-connector): an unofficial program, not supported by ProTee, that a ProTee Labs update can stop working. Run it on this PC, right-click its tray icon and choose Switch to OpenAPI Compatible. Then in ProTee Labs, under Game Options, set Game to GSPro and click Connect (dismiss its warning that OpenAPI is no longer supported). The tray icon turns green when both are connected.")
+				: FString::Printf(TEXT("VX Connector only sends to port 921, and this game is listening on port %d: start the game without -ocport to use a ProTee VX."), L->GetOpenConnectPort());
 			default: return TEXT("The device's Flight Relay Protocol address (ws://...).");
 			}
 		};
@@ -137,7 +140,7 @@ void SOTGLaunchMonitorPanel::Rebuild()
 		FSetCard K;
 		TSharedRef<SHorizontalBox> Btns = SNew(SHorizontalBox);
 		Btns->AddSlot().AutoWidth()[Button(TEXT("Test shot"), [this]() { if (UOTGLaunchMonitorSubsystem* X = LM()) X->InjectShot(150, 12, 0, 2700, 0); }, 14)];
-		if (!(C == EOTGConnection::FSGolf || C == EOTGConnection::Rela || C == EOTGConnection::Rapsodo))
+		if (!(C == EOTGConnection::FSGolf || C == EOTGConnection::Rela || C == EOTGConnection::Rapsodo || C == EOTGConnection::ProTee))
 			Btns->AddSlot().AutoWidth().Padding(8, 0, 0, 0)[Button(L->IsDeviceOff() ? TEXT("Connect") : TEXT("Disconnect"), [this]() {
 				if (UOTGLaunchMonitorSubsystem* X = LM()) { if (X->IsDeviceOff()) X->ConnectDevice(); else X->DisconnectDevice(); }
 				Rebuild();

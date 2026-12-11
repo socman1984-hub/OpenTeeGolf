@@ -9,6 +9,13 @@ Shots from a launch monitor, inside the game (what the web version's `server.js`
   The Rapsodo MLM2PRO comes the same way, through the community MLM2PRO Connector set to this PC, port 921
   (the `Rapsodo` connection). The Connector talks Bluetooth to the MLM2PRO and needs its authorisation in
   the Rapsodo app; putts don't come from it.
+  The ProTee VX comes the same way (the `ProTee` connection, experimental and not yet tried with a real
+  VX), through the community VX Connector (github.com/zonkey-acoustic/vx-connector). It runs on this PC,
+  set to "OpenAPI Compatible", and relays ProTee Labs' shots to port 921 (only that port, only this PC).
+  ProTee Labs dropped its own OpenAPI connection in v1.11.11, and VX Connector stands in for GSPro's
+  connector to get the shots, so a ProTee Labs update can stop it working. It tells ProTee Labs the game
+  is ready for the next shot when the game sends the player's information, which the round does on
+  every turn.
 - **Mevo+ directly:** the PC joins the Mevo+'s Wi-Fi and talks to the radar itself (`OTGMevoClient`, `OTGMevoWire`), plus the camera's live view for lining up the ball (`OTGMevoVideo`).
 - **Garmin R10 / Square Golf:** through their bridge programs (`bridges/`), over FRP (Flight Relay Protocol).
 - **Any FRP device** at an address (`OTGFrp`).
