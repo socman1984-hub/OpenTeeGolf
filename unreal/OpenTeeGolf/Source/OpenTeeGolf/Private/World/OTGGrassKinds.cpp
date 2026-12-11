@@ -220,11 +220,14 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			Gt(TEXT("gt_bunker_lip"), TEXT("Bunker lips, golf turf tufts (12 cm)"), TEXT("BunkerLip"), { TEXT("rough"), TEXT("fairway"), TEXT("fringe"), TEXT("tee") }, 1000, 30, 45, 0.9f, 1.4f, 16).RimM = 1.0f;
 		}
 		// the game's other tall grasses (TURF_GRASS: made, not grown unless the designer picks them)
-		Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, bNoGs ? 600 : 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false).bOn = !bGsDeep;
+		// (both a dry tan-brown: in the deep rough's own colour - on a course drawn from an aerial photo its grey olive,
+		// OTG.Photo.Native - they read grey-white in the sun from the tee, 2026-12-11 at Majestic Springs 1st)
+		auto Tan = [](FGrassKind& G) -> FGrassKind& { G.Hue = -25; G.Sat = 1.6f; G.Bright = 0.7f; return G; };
+		Tan(Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, bNoGs ? 600 : 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false)).bOn = !bGsDeep;
 		Far(TEXT("native"));
 		Add(TEXT("fescue_gold"), TEXT("Golden fescue, gone over"), { TEXT("native") }, 280, 140, 200, 1.0f, 0.6f, 1.4f, 22, 0.34f, 0.39f, false).bOn = false;
 		Far(TEXT("fescue_gold"));
-		Add(TEXT("tussock"), TEXT("Tussocks"), { TEXT("native") }, 90, 110, 160, 1.0f, 0.6f, 1.5f).bOn = !bGsDeep;
+		Tan(Add(TEXT("tussock"), TEXT("Tussocks"), { TEXT("native") }, 90, 110, 160, 1.0f, 0.6f, 1.5f)).bOn = !bGsDeep;
 		Far(TEXT("tussock"));
 		return Out;
 	}();
