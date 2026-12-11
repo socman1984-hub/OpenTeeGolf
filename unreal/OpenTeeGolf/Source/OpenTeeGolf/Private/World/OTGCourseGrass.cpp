@@ -658,6 +658,26 @@ static bool TurfTextureMaps(const FString& Folder, UTexture* Out[3])
 	return Out[0] && Out[1] && Out[2];
 }
 
+// Each surface's grass where the course has none saved: the golf turf pack's for it, picked outright so the grass
+// designer and course editor name it ("Golf turf: fairway"), where the pack is in the game - the tall grass's ground
+// its rough (build_course.py GOLF_TURF_SLOTS). The rough's and the tall grass's: a close photograph of grass under
+// their sparser blades, as golf sims that read as real draw their rough. OTG.Turf.RoughPack 0: those two their own
+// baked ground, as before
+static TAutoConsoleVariable<int32> CVarRoughPack(TEXT("OTG.Turf.RoughPack"), 1, TEXT("The rough's and the tall grass's ground, where a course has none picked: the golf turf pack's rough grass (0: their own, baked from the rough's blades; read as the course is built)"));
+
+FOTGTurfLook FOTGCourseTurf::DefaultTurfLook(const FString& Slot)
+{
+	static const TMap<FString, FString> Pack = {
+		{ TEXT("fairway"), TEXT("Fairway") }, { TEXT("tee"), TEXT("Tee") }, { TEXT("green"), TEXT("Green") },
+		{ TEXT("fringe"), TEXT("Fringe") }, { TEXT("cut1"), TEXT("SemiRough") }, { TEXT("rough"), TEXT("Rough") }, { TEXT("native"), TEXT("Rough") } };
+	FOTGTurfLook L;
+	const FString* N = Pack.Find(Slot);
+	if (!N || ((Slot == TEXT("rough") || Slot == TEXT("native")) && CVarRoughPack.GetValueOnGameThread() == 0)) return L;
+	const FString Key = GolfTurfPrefix + *N;
+	if (TurfPreview(Key)) L.Texture = Key;
+	return L;
+}
+
 // A grass surface's colour map, the one the game uses (4K or 2K): the course editor's picture of it
 UTexture* FOTGCourseTurf::TurfPreview(const FString& Folder)
 {

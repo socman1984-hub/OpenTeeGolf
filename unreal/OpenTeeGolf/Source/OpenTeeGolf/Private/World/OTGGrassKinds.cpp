@@ -221,8 +221,9 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		}
 		// the game's other tall grasses (TURF_GRASS: made, not grown unless the designer picks them)
 		// (both a dry tan-brown: in the deep rough's own colour - on a course drawn from an aerial photo its grey olive,
-		// OTG.Photo.Native - they read grey-white in the sun from the tee, 2026-12-11 at Majestic Springs 1st)
-		auto Tan = [](FGrassKind& G) -> FGrassKind& { G.Hue = -25; G.Sat = 1.6f; G.Bright = 0.7f; return G; };
+		// OTG.Photo.Native - they read grey-white in the sun from the tee, 2026-12-11 at Majestic Springs 1st; 25° golder
+		// read orange and fake there, 6° bluer at the same strength and brightness a natural straw, set by eye in the designer)
+		auto Tan = [](FGrassKind& G) -> FGrassKind& { G.Hue = 6; G.Sat = 1.6f; G.Bright = 0.7f; return G; };
 		Tan(Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, bNoGs ? 600 : 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false)).bOn = !bGsDeep;
 		Far(TEXT("native"));
 		Add(TEXT("fescue_gold"), TEXT("Golden fescue, gone over"), { TEXT("native") }, 280, 140, 200, 1.0f, 0.6f, 1.4f, 22, 0.34f, 0.39f, false).bOn = false;

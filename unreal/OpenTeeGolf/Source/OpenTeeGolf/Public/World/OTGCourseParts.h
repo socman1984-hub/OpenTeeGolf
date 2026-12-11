@@ -327,6 +327,9 @@ struct FOTGCourseTurf
 	static class UTexture* TurfPreview(const FString& Folder);   // (a grass surface's colour map, as the game uses it: the course editor's pictures)
 	// (a surface's own grass, as the game draws it when none is picked - and which of TurfTextures' folders it is, if one)
 	static class UTexture* TurfOwnPreview(const FString& Slot, FString* Folder = nullptr);
+	// (a surface's look when the course has none saved: the golf turf pack's own grass for it where the pack is in
+	// the game - "Golf turf: fairway", "...: rough" and so on, the tall grass's ground its rough - else none picked)
+	static FOTGTurfLook DefaultTurfLook(const FString& Slot);
 	static class UMaterialInterface* TurfMixPreviewMaterial();   // (build_course.py M_TurfMixPreview: the course editor's look at a mix)
 	void ApplyTurfTexture(const FString& Slot);
 	// (the grasses mixed in: each one's share of the ground, 0-1 - those saved, or equal shares with the main

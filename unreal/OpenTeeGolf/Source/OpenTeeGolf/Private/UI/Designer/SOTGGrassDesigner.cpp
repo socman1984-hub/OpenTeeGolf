@@ -38,7 +38,7 @@ void SOTGGrassDesigner::SetTurf(const TMap<FString, FOTGTurfLook>& Looks)
 	for (const FString& S : FOTGCourseTurf::TurfSlots())
 	{
 		const FOTGTurfLook* L = Looks.Find(S);
-		Course->SetTurfLook(S, L ? *L : FOTGTurfLook());
+		Course->SetTurfLook(S, L ? *L : FOTGCourseTurf::DefaultTurfLook(S));   // (none saved: the golf turf pack's)
 	}
 }
 
@@ -76,7 +76,7 @@ TSharedRef<SWidget> SOTGGrassDesigner::TurfRow(const FString& Surface, const FSt
 	if (Surface != TEXT("fairway") && Surface != TEXT("green"))
 	{
 		V->AddSlot().AutoHeight().Padding(130, 2, 0, 0).HAlign(HAlign_Left)
-			[Button(TEXT("Game's own"), [this, Surface]() { if (Course.IsValid()) { Course->SetTurfLook(Surface, FOTGTurfLook()); bUnsaved = true; Rebuild(); } }, 11)];
+			[Button(TEXT("Game's own"), [this, Surface]() { if (Course.IsValid()) { Course->SetTurfLook(Surface, FOTGCourseTurf::DefaultTurfLook(Surface)); bUnsaved = true; Rebuild(); } }, 11)];
 		return V;
 	}
 	auto Colour =[this, &V, Surface](const FString& Name, float Lo, float Hi, float FOTGTurfLook::* Field, TFunction<FString(float)> Fmt) {
@@ -113,7 +113,7 @@ TSharedRef<SWidget> SOTGGrassDesigner::TurfRow(const FString& Surface, const FSt
 	Colour(TEXT("Colour strength"), G::SatLo, G::SatHi, &FOTGTurfLook::Sat, [](float F) { return FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("as mown")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
 	Colour(TEXT("Brightness"), G::BrightLo, G::BrightHi, &FOTGTurfLook::Bright, [](float F) { return FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("as mown")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
 	V->AddSlot().AutoHeight().Padding(130, 2, 0, 0).HAlign(HAlign_Left)
-		[Button(TEXT("As mown"), [this, Surface]() { if (Course.IsValid()) { Course->SetTurfLook(Surface, FOTGTurfLook()); bUnsaved = true; Rebuild(); } }, 11)];
+		[Button(TEXT("As mown"), [this, Surface]() { if (Course.IsValid()) { Course->SetTurfLook(Surface, FOTGCourseTurf::DefaultTurfLook(Surface)); bUnsaved = true; Rebuild(); } }, 11)];
 	return V;
 }
 
