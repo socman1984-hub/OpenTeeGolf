@@ -147,6 +147,7 @@ private:
 	double CaddieNextPoll = 0;               // (a download going: asked again each second)
 	TSharedRef<SWidget> UpdateBar();
 	TSharedRef<SWidget> StartupWindow();   // (on start: an update offered, and downloaded, before the game)
+	TSharedRef<SWidget> DriverWindow();    // (on start: the graphics driver is out of date - App/OTGDriverCheck.h)
 	class UOTGUpdateSubsystem* Updater() const;
 	bool bUpdateLater = false;   // (the update bar put off until the game starts again)
 	UOTGCourseSubsystem* Courses() const;

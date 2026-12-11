@@ -677,6 +677,11 @@ Everything the golf needs runs inside the game, in C++.
   into `Update\staging`, checks each file, and on "Restart now" an `apply.cmd` swaps them in after
   the game closes. Raise the version in `package.json` for each release. Testing: `-updateurl=` a
   manifest's address, `-updateauto` (download and restart without asking), `-noupdate`.
+- An out-of-date graphics driver is said on start, over the menu (and over the scenery's first
+  download): an NVIDIA driver older than the one Unreal Engine suggests for the card
+  (`Engine/Config/BaseHardware.ini`) can close the game while it loads. Once per driver version,
+  with a button to NVIDIA's download page (`App/OTGDriverCheck.h`). Testing: `-drivertest=560.94`
+  stands in for the installed driver and saves `Saved/Screenshots/driver_notice.png`.
 
 Code layout: the game module is in folders by area (App, Course, World, Round, UI), and the pieces
 that stand alone are project plugins (ball physics, launch monitor, minimap, wind box, shot tracer,

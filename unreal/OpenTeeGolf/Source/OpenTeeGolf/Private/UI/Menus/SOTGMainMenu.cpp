@@ -17,6 +17,7 @@
 #include "GeneralProjectSettings.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "App/OTGUpdateSubsystem.h"
+#include "App/OTGDriverCheck.h"
 #include "App/OTGHelperSubsystem.h"
 #include "App/OTGNetSubsystem.h"
 #include "UObject/Package.h"
@@ -302,6 +303,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and
 		// its download - before the game starts
 		+ SOverlay::Slot()[StartupWindow()]
+		// and over that (the scenery's first download goes on beneath): an out-of-date graphics driver
+		+ SOverlay::Slot()[DriverWindow()]
 	];
 	OnlineTest();
 	GuideTest();
@@ -398,6 +401,44 @@ TSharedRef<SWidget> SOTGMainMenu::StartupWindow()
 						[SNew(SBox).Visibility(When({ S::Failed }))[Button(TEXT("Try again"), [Do]() { Do([](UOTGUpdateSubsystem& U) { U.Download(true); }); }, 14, true)]]
 						+ SHorizontalBox::Slot().AutoWidth()
 						[SNew(SBox).Visibility(When({ S::Idle, S::Checking }))[Button(TEXT("Skip"), [Do]() { Do([](UOTGUpdateSubsystem& U) { U.CloseStartupWindow(); }); }, 14)]]
+					]
+					, FMargin(28, 24))
+			]
+		];
+}
+
+TSharedRef<SWidget> SOTGMainMenu::DriverWindow()
+{
+	const otg::driver::FNotice& N = otg::driver::Get();
+	if (!N.bOld) return SNullWidget::NullWidget;
+	// (testing, -drivertest=<version>: photographed - Saved/Screenshots/driver_notice.png)
+	FString Test;
+	if (FParse::Value(FCommandLine::Get(), TEXT("drivertest="), Test))
+		RegisterActiveTimer(3.f, FWidgetActiveTimerDelegate::CreateLambda([](double, float) {
+			if (GEngine) GEngine->Exec(nullptr, TEXT("OTG.Shot driver_notice"));
+			return EActiveTimerReturnType::Stop;
+		}));
+	const FString Line = FString::Printf(TEXT("Your %s is using driver %s%s. Unreal Engine, which draws the game, recommends %s or newer. An older driver can close the game without warning, most often while it loads. Updating it is free and takes a few minutes."),
+		*N.Card, *N.Installed, N.Date.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from %s)"), *N.Date), *N.Suggested);
+	const FString Url = N.Url;
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.005f, 0.012f, 0.008f, 0.82f))
+		.Visibility_Lambda([]() { return otg::driver::Get().bOld ? EVisibility::Visible : EVisibility::Collapsed; })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(620)
+			[
+				Card(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Graphics driver"), 11, Gold)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+					[SNew(STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true).Text(FText::FromString(TEXT("Your graphics driver is out of date")))]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+					[SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(Line))]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Carry on"), []() { otg::driver::Dismiss(); }, 14)]
+						// (the page opens in the browser; the window stays until it's answered)
+						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Get the new driver"), [Url]() { FPlatformProcess::LaunchURL(*Url, nullptr, nullptr); }, 14, true)]
 					]
 					, FMargin(28, 24))
 			]
