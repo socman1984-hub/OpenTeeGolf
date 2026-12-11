@@ -1,6 +1,7 @@
 // See OTGGameMode.h.
 
 #include "App/OTGGameMode.h"
+#include "App/OTGAudioDevices.h"
 #include "GameFramework/PlayerInput.h"
 
 #include "Components/InputComponent.h"
@@ -85,6 +86,7 @@ void AOTGGameMode::HandleStartingNewPlayer_Implementation(APlayerController* New
 void AOTGGameMode::StartPlay()
 {
 	Super::StartPlay();
+	otg::audio::ApplySpeakers();   // (the speakers chosen in Settings > Sound)
 	UOTGCourseSubsystem* Courses = GetGameInstance() ? GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
 	UOTGCourseData* Course = Courses ? Courses->Current.Get() : nullptr;
 	// (a round only in the course's own level; anywhere else, the menu)

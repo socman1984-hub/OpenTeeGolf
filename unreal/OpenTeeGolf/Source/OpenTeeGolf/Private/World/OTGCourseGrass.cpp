@@ -427,6 +427,7 @@ static FLinearColor MatLit(const FString& Surface)
 // again as the aerial photo's deep rough is darker than the game's)
 static TAutoConsoleVariable<float> CVarNativePlantLight(TEXT("OTG.Grass.NativePlantLight"), 0.6f, TEXT("The deep rough's Megascans plants: their lightness (Base Color, Translucency and Leaf Backside Controls) with the game's colours"));
 static TAutoConsoleVariable<float> CVarNativePlantLightPhoto(TEXT("OTG.Grass.NativePlantLightPhoto"), 1.f, TEXT("The deep rough's Megascans plants: their lightness with the aerial photo's colours, x the photo's deep rough's lightness against the game's"));
+static TAutoConsoleVariable<float> CVarNativePlantSat(TEXT("OTG.Grass.NativePlantSat"), 1.f, TEXT("The deep rough's Megascans plants: how strong their own colour is (Base Color and Translucency Controls' first; under 1 paler, over it browner: their straw seed heads read grey-white lit from behind)"));
 static float NativePlantLight()
 {
 	auto Lum = [](const FLinearColor& C) { return C.R * 0.2126f + C.G * 0.7152f + C.B * 0.0722f; };
@@ -557,8 +558,9 @@ void FOTGCourseTurf::TintGrass()
 				// (in the deep rough, as light as its ground: NativePlantLight - their tints change nothing seen, lit
 				// mostly through and from behind; their blades' backs and the light through them brought down too)
 				const float L = K.Masks.Num() && K.Masks[0] == TEXT("native") ? NativePlantLight() : 1.f;
-				M->SetVectorParameterValue(TEXT("Base Color Controls"), FLinearColor(T.Controls.R * X, T.Controls.G * Y * L, T.Controls.B, T.Controls.A));
-				M->SetVectorParameterValue(TEXT("Translucency Controls"), FLinearColor(T.ThroughControls.R, T.ThroughControls.G * Y * L, T.ThroughControls.B, T.ThroughControls.A));
+				const float Xs = K.Masks.Num() && K.Masks[0] == TEXT("native") ? FMath::Max(0.f, CVarNativePlantSat.GetValueOnGameThread()) : 1.f;
+				M->SetVectorParameterValue(TEXT("Base Color Controls"), FLinearColor(T.Controls.R * X * Xs, T.Controls.G * Y * L, T.Controls.B, T.Controls.A));
+				M->SetVectorParameterValue(TEXT("Translucency Controls"), FLinearColor(T.ThroughControls.R * Xs, T.ThroughControls.G * Y * L, T.ThroughControls.B, T.ThroughControls.A));
 				M->SetVectorParameterValue(TEXT("Base Color Controls Leaf Backside"), FLinearColor(T.BackControls.R, T.BackControls.G * Y * L, T.BackControls.B, T.BackControls.A));
 			}
 }

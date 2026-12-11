@@ -129,8 +129,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 
 TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 {
-	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-	V->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Text(TEXT("Players"), 22, Ink, "Bold")];
+	TArray<TSharedRef<SWidget>> Cards;
 	const TArray<FLinearColor> Colours = FOTGPlayers::Colours();
 	// (each player a card: name, handicap and remove on top; then each choice laid out in full - every
 	// colour, both hands, every tee - the chosen one green, or ringed for a colour)
@@ -172,7 +171,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 			Tees->AddSlot()[Chip(T.IsEmpty() ? FString(TEXT("Round's tees")) : T, [this, i, T]() { if (Draft.IsValidIndex(i)) { Draft[i].Tee = T; Rebuild(); } }, P.Tee == T, T.IsEmpty() ? FLinearColor::Transparent : TeeColour(T))];
 		}
 		TSharedRef<SVerticalBox> CardBody = SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
@@ -197,6 +196,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 					Rebuild();
 				}, 13)]
 			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)[Divider()]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Choice(TEXT("Colour"), Swatches)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
 			[
@@ -205,11 +205,10 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 					+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Left handed"), [this, i]() { if (Draft.IsValidIndex(i)) { Draft[i].bLeftHanded = true; Rebuild(); } }, P.bLeftHanded)])
 			]
 			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Tees"), Tees)];
-		V->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[SNew(SBorder).BorderImage(InsetBrush()).Padding(FMargin(16, 14))[CardBody]];
+		Cards.Add(Card(CardBody, FMargin(24, 18)));
 	}
-	if (!Draft.Num()) V->AddSlot().AutoHeight()[Text(TEXT("No players yet."), 14, Soft)];
-	V->AddSlot().AutoHeight().Padding(0, 12, 0, 0)
-	[
+	if (!Draft.Num()) Cards.Add(Card(Para(TEXT("No players yet. Add a player to give them a name, colour, hand and tees."), 14, Soft), FMargin(24, 18)));
+	return SetPage(SetHeader(TEXT("Players"), TEXT("Everyone who plays on this computer: their name, colour, handicap, which hand they play with and their usual tees. Save to keep your changes."),
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Add a player"), [this]() { Draft.Add(FOTGPlayers::NewProfile(FString::Printf(TEXT("Player %d"), Draft.Num() + 1), Draft.Num())); Rebuild(); }, 15)]
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save the players"), [this]() {
@@ -220,7 +219,5 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 			Remember();
 			Page = EPage::Play;
 			Rebuild();
-		}, 15, true)]
-	];
-	return SNew(SScrollBox) + SScrollBox::Slot()[Box(V, FMargin(20, 16), Solid)];
+		}, 15, true)]), Cards, 1100.f);
 }

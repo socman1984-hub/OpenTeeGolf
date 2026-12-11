@@ -10,6 +10,7 @@
 #include "App/OTGHelperSubsystem.h"
 #include "UI/Hud/SOTGHud.h"
 #include "UI/OTGUnits.h"
+#include "App/OTGAudioDevices.h"
 #include "AudioCaptureCore.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "Components/AudioComponent.h"
@@ -27,9 +28,54 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 // The microphone, and what's being said into it
 struct FOTGCaddieMic
 {
-	Audio::FAudioCaptureSynth Synth;
+	// (the microphone chosen in Settings, else Windows' default: otg::audio::MicrophoneIndex)
+	Audio::FAudioCapture Capture;
+	FCriticalSection Lock;
+	TArray<float> Incoming;        // (filled on the capture thread, taken each tick)
+	int32 InRate = 48000, InChannels = 1;
 	int32 Rate = 48000, Channels = 1;
 	bool bOpen = false;
+	~FOTGCaddieMic() { Close(); }
+	bool Open(int32 DeviceIndex)
+	{
+		Audio::FAudioCaptureDeviceParams Params;
+		Params.DeviceIndex = DeviceIndex;
+		// (the float form: the engine's exported way in - its newer one isn't, outside the engine)
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const bool bOk = Capture.OpenCaptureStream(Params, [this](const float* Audio, int32 Frames, int32 Ch, int32 SampleRate, double, bool) {
+			FScopeLock L(&Lock);
+			InRate = SampleRate;
+			InChannels = Ch;
+			// (a few seconds at most waiting: a stalled game doesn't pile it up)
+			if (Incoming.Num() < 4 * 48000 * 2) Incoming.Append(Audio, Frames * Ch);
+		}, 1024);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (!bOk) return false;
+		if (!Capture.StartStream()) { Capture.CloseStream(); return false; }
+		bOpen = true;
+		return true;
+	}
+	void Close()
+	{
+		// (stopped and closed both: only stopped, the next Open's reopen asked the engine to stop it
+		// again, a stream already stopped - an assertion, the game gone the second time C was held)
+		if (bOpen)
+		{
+			Capture.AbortStream();
+			Capture.CloseStream();
+		}
+		bOpen = false;
+		FScopeLock L(&Lock);
+		Incoming.Reset();
+	}
+	void Take(TArray<float>& Out)
+	{
+		FScopeLock L(&Lock);
+		Out = MoveTemp(Incoming);
+		Incoming.Reset();
+		Rate = FMath::Max(8000, InRate);
+		Channels = FMath::Max(1, InChannels);
+	}
 	TArray<float> Raw;             // (as it comes: the device's rate and channels)
 	double Phase = 0, Acc = 0;     // (bringing it down to 16 kHz: the samples so far of the next one)
 	int32 AccN = 0;
@@ -215,7 +261,9 @@ TSharedRef<FJsonObject> FOTGRoundCaddie::Situation()
 void FOTGRoundCaddieTalk::Show()
 {
 	if (!Round || !Round->Hud) return;
-	Round->Hud->SetCaddieTalk(Heard.IsEmpty() ? Note : TEXT("You: ") + Heard, Said);
+	// (the question, and under it a note while the answer waits on something - the voice loading)
+	const FString Top = Heard.IsEmpty() ? Note : Note.IsEmpty() ? TEXT("You: ") + Heard : TEXT("You: ") + Heard + TEXT("\n") + Note;
+	Round->Hud->SetCaddieTalk(Top, Said);
 }
 
 void FOTGRoundCaddieTalk::Tell(const FString& What, double Seconds)
@@ -287,43 +335,124 @@ void FOTGRoundCaddieTalk::Speak(const FString& Text)
 	// comes before that is answered in text only)
 	if (Checked == 0) Check();
 	if (!HS || !bCanSay || !otg::prefs::CaddieSpeak() || FParse::Param(FCommandLine::Get(), TEXT("nosound"))) return;
+	if (!bVoiceReady)
+	{
+		// (a note under the answer - Tell would clear the answer itself)
+		Note = TEXT("The caddie's voice is getting ready (the first time, it downloads it: about 90 MB)...");
+		Show();
+		ShowUntil = FMath::Max(ShowUntil, FPlatformTime::Seconds() + 60);   // (the answer kept up till it's spoken)
+	}
+	// Spoken a sentence at a time: the voice is made on this computer at about one and a half times
+	// the speed it's heard, so a 20-second answer made whole kept the player waiting 12 seconds in
+	// silence after its text was up. Now the first sentence is made (a second or two) and played while
+	// the next is made, each queued on to the end of the same sound.
+	SayGen++;
+	SayQueue.Reset();
+	bSaying = false;
+	if (Sound) Sound->Stop();
+	Sound = nullptr;
+	Wave = nullptr;
+	SpeakUntil = 0;
+	SayAsked = FPlatformTime::Seconds();
+	FString Cur;
+	const FString Words = Text.TrimStartAndEnd();
+	for (int32 i = 0; i < Words.Len(); i++)
+	{
+		Cur.AppendChar(Words[i]);
+		const bool bEnd = (Words[i] == '.' || Words[i] == '?' || Words[i] == '!') && (i + 1 == Words.Len() || FChar::IsWhitespace(Words[i + 1]));
+		// (a sentence of at least a few words: "Mr." or a lone "Yes." joins the next)
+		if (bEnd && Cur.TrimStartAndEnd().Len() >= 20) { SayQueue.Add(Cur.TrimStartAndEnd()); Cur.Reset(); }
+	}
+	if (!Cur.TrimStartAndEnd().IsEmpty())
+	{
+		if (SayQueue.Num() && Cur.TrimStartAndEnd().Len() < 20) SayQueue.Last() += TEXT(" ") + Cur.TrimStartAndEnd();
+		else SayQueue.Add(Cur.TrimStartAndEnd());
+	}
+	// (and a long sentence cut at its commas and colons: the first piece is made in a second and the
+	// voice starts, each next one made while the last is heard - a 10-second first sentence took 7 s
+	// before a word was said, and a long second one left a 4-second pause)
+	TArray<FString> Pieces;
+	for (const FString& Sentence : SayQueue)
+	{
+		FString Rest = Sentence;
+		const int32 MinLen = Pieces.Num() ? 30 : 15;   // (the very first piece as short as it comes)
+		while (Rest.Len() > 70)
+		{
+			int32 Cut = INDEX_NONE;
+			for (int32 i = MinLen; i < Rest.Len() - 20; i++)
+				if ((Rest[i] == ',' || Rest[i] == ':' || Rest[i] == ';') && FChar::IsWhitespace(Rest[i + 1])) { Cut = i; break; }
+			if (Cut == INDEX_NONE) break;
+			Pieces.Add(Rest.Left(Cut + 1));
+			Rest = Rest.Mid(Cut + 2).TrimStartAndEnd();
+		}
+		Pieces.Add(Rest);
+	}
+	SayQueue = MoveTemp(Pieces);
+	SayNext();
+}
+
+void FOTGRoundCaddieTalk::SayNext()
+{
+	AOTGRound* R = Round;
+	UOTGHelperSubsystem* HS = TalkHelper(R);
+	if (!HS || bSaying || !SayQueue.Num()) return;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
-	Body->SetStringField(TEXT("text"), Text);
+	Body->SetStringField(TEXT("text"), SayQueue[0]);
+	SayQueue.RemoveAt(0);
+	bSaying = true;
+	const int32 Gen = SayGen;
 	TWeakObjectPtr<AOTGRound> Weak(R);
-	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/say"), TalkJson(Body), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/say"), TalkJson(Body), [Weak, Gen](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
 		AOTGRound* R = Weak.Get();
 		if (!R) return;
 		FOTGRoundCaddieTalk& T = R->CaddieTalk;
+		if (T.SayGen != Gen) return;   // (a newer answer's being spoken: this one's left)
+		T.bSaying = false;
 		const TSharedPtr<FJsonObject>* O = nullptr;
 		FString File;
 		if (Code != 200 || !Json.IsValid() || !Json->TryGetObject(O) || !(*O)->TryGetStringField(TEXT("file"), File))
 		{
 			if (Code == 501) T.bCanSay = false;
+			T.SayQueue.Reset();
 			UE_LOG(LogOTGRound, Warning, TEXT("Caddie: couldn't speak (%d: %s)"), Code, *Raw.Left(200));
 			return;
 		}
+		T.bVoiceReady = true;
+		if (T.Note.StartsWith(TEXT("The caddie's voice is getting ready"))) { T.Note.Reset(); T.Show(); }
 		// (a 16-bit mono WAV, its 44-byte header first: lib/caddie.js writes it so)
 		TArray<uint8> B;
-		if (!FFileHelper::LoadFileToArray(B, *File) || B.Num() <= 44) return;
+		if (!FFileHelper::LoadFileToArray(B, *File) || B.Num() <= 44) { T.SayNext(); return; }
 		uint32 Rate = 24000;
 		FMemory::Memcpy(&Rate, B.GetData() + 24, 4);
 		const int32 Bytes = (B.Num() - 44) & ~1;
-		if (T.Sound) T.Sound->Stop();
-		T.Wave = NewObject<USoundWaveProcedural>(R);
-		T.Wave->SetSampleRate(Rate);
-		T.Wave->NumChannels = 1;
-		T.Wave->Duration = INDEFINITELY_LOOPING_DURATION;
-		T.Wave->SoundGroup = SOUNDGROUP_Voice;
-		T.Wave->bLooping = false;
-		T.Wave->QueueAudio(B.GetData() + 44, Bytes);
-		T.Sound = UGameplayStatics::CreateSound2D(R, T.Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false);
-		if (!T.Sound) return;
-		T.Sound->bIsUISound = true;   // (heard with the game paused too)
-		T.Sound->Play();
+		const double Secs = double(Bytes) / 2 / FMath::Max(1u, Rate);
+		const double Now = FPlatformTime::Seconds();
+		if (!T.Sound || !T.Wave)
+		{
+			T.Wave = NewObject<USoundWaveProcedural>(R);
+			T.Wave->SetSampleRate(Rate);
+			T.Wave->NumChannels = 1;
+			T.Wave->Duration = INDEFINITELY_LOOPING_DURATION;
+			T.Wave->SoundGroup = SOUNDGROUP_Voice;
+			T.Wave->bLooping = false;
+			T.Wave->QueueAudio(B.GetData() + 44, Bytes);
+			T.Sound = UGameplayStatics::CreateSound2D(R, T.Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false);
+			if (!T.Sound) { T.SayQueue.Reset(); return; }
+			T.Sound->bIsUISound = true;   // (heard with the game paused too)
+			T.Sound->Play();
+			T.SpeakUntil = Now + Secs + 0.4;
+			UE_LOG(LogOTGRound, Display, TEXT("Caddie: speaking %.1f s after the answer%s"), Now - T.SayAsked, T.Sound->IsPlaying() ? TEXT("") : TEXT(" (but its sound isn't playing)"));
+		}
+		else
+		{
+			// (the next sentence on the end of what's playing - after a moment's quiet if it ran out first)
+			T.Wave->QueueAudio(B.GetData() + 44, Bytes);
+			T.SpeakUntil = FMath::Max(T.SpeakUntil - 0.4, Now) + Secs + 0.4;
+		}
 		// (a made-as-it-plays sound never ends by itself: stopped when its samples have run out - and
 		// nothing is listened to while the caddie's own voice is in the room)
-		T.SpeakUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate) + 0.4;
 		T.ShowUntil = FMath::Max(T.ShowUntil, T.SpeakUntil + 4);
+		T.SayNext();
 	});
 }
 
@@ -348,6 +477,15 @@ void FOTGRoundCaddieTalk::Check()
 			(*O)->TryGetBoolField(TEXT("say"), T.bCanSay);
 			(*O)->TryGetBoolField(TEXT("ask"), bAsk);
 		}
+		// (the voice loaded now, while the question's being asked: the first time it's downloaded, a
+		// minute or more - left to the first answer, that answer came on screen and the voice never did)
+		if (T.bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound")))
+			if (UOTGHelperSubsystem* HS = TalkHelper(R))
+				HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/warm"), TEXT("{}"), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString&) {
+					const TSharedPtr<FJsonObject>* O = nullptr;
+					if (AOTGRound* R = Weak.Get(); R && Code == 200 && Json.IsValid() && Json->TryGetObject(O))
+						(*O)->TryGetBoolField(TEXT("voice"), R->CaddieTalk.bVoiceReady);
+				});
 		UE_LOG(LogOTGRound, Display, TEXT("Caddie: it can %s, %s and %s%s"), T.bCanHear ? TEXT("listen") : TEXT("not listen (speech packages not installed)"), T.bCanSay ? TEXT("speak") : TEXT("not speak"),
 			bAsk ? TEXT("ask a model (Claude, or a local one)") : TEXT("not ask a model (it answers in the game's own words)"), Code == 200 ? TEXT("") : *FString::Printf(TEXT(" - the helper answered %d: %s"), Code, *Raw.Left(160)));
 	});
@@ -363,7 +501,7 @@ void FOTGRoundCaddieTalk::Key(bool bDown)
 		if (Checked == 0) Check();
 		if (Checked == 2 && !bCanHear)
 		{
-			Tell(TEXT("The caddie can't hear you yet: its listening isn't installed (see the README). In the console: OTG.Caddie.Ask <your question>"), 9);
+			Tell(TEXT("The caddie can't hear you yet: its listening is missing (run the installer again to repair it). In the console: OTG.Caddie.Ask <your question>"), 9);
 			return;
 		}
 		if (Mic) { Mic->Said = Mic->Pre; Mic->bSpeech = false; }
@@ -374,8 +512,11 @@ void FOTGRoundCaddieTalk::Key(bool bDown)
 
 void FOTGRoundCaddieTalk::Stop()
 {
-	if (Mic && Mic->bOpen) { Mic->Synth.AbortCapturing(); Mic->bOpen = false; }
+	if (Mic) Mic->Close();
 	Mic.Reset();
+	SayGen++;
+	SayQueue.Reset();
+	bSaying = false;
 	if (Sound) Sound->Stop();
 }
 
@@ -391,7 +532,7 @@ void FOTGRoundCaddieTalk::Tick(float Dt)
 		Note.Reset();
 		Show();
 	}
-	if (SpeakUntil > 0 && Now > SpeakUntil)
+	if (SpeakUntil > 0 && Now > SpeakUntil && !bSaying && !SayQueue.Num())
 	{
 		SpeakUntil = 0;
 		if (Sound) Sound->Stop();
@@ -406,7 +547,7 @@ void FOTGRoundCaddieTalk::Listen(float Dt)
 	if (!bWanted)
 	{
 		// (the microphone isn't left open with nothing to listen for)
-		if (Mic && Mic->bOpen) { Mic->Synth.AbortCapturing(); Mic->bOpen = false; }
+		if (Mic) Mic->Close();
 		return;
 	}
 	if (Checked == 0) Check();
@@ -416,7 +557,7 @@ void FOTGRoundCaddieTalk::Listen(float Dt)
 		if (bWake && !bToldNoHear)
 		{
 			bToldNoHear = true;
-			Tell(TEXT("\"Hey Caddie\" is on, but the caddie's listening isn't installed (see the README)"), 9);
+			Tell(TEXT("\"Hey Caddie\" is on, but the caddie's listening is missing (run the installer again to repair it)"), 9);
 		}
 		return;
 	}
@@ -424,25 +565,21 @@ void FOTGRoundCaddieTalk::Listen(float Dt)
 	FOTGCaddieMic& M = *Mic;
 	if (!M.bOpen)
 	{
-		Audio::FCaptureDeviceInfo Info;
-		if (!M.Synth.GetDefaultCaptureDeviceInfo(Info) || !M.Synth.OpenDefaultStream() || !M.Synth.StartCapturing())
+		FString Name;
+		const int32 Index = otg::audio::MicrophoneIndex(Name);
+		if (Name.IsEmpty() || !M.Open(Index))
 		{
 			bCanHear = false;
-			Tell(TEXT("The caddie can't hear you: no microphone could be opened"), 9);
+			Tell(TEXT("The caddie can't hear you: no microphone could be opened (Settings > Sound)"), 9);
 			UE_LOG(LogOTGRound, Warning, TEXT("Caddie: no microphone could be opened"));
 			return;
 		}
-		M.Rate = FMath::Max(8000, Info.PreferredSampleRate);
-		M.Channels = FMath::Max(1, Info.InputChannels);
-		M.bOpen = true;
-		UE_LOG(LogOTGRound, Display, TEXT("Caddie: listening on %s (%d Hz, %d channel%s)%s"), *Info.DeviceName, M.Rate, M.Channels, M.Channels == 1 ? TEXT("") : TEXT("s"),
-			bWake ? TEXT(" for \"Hey Caddie\"") : TEXT(""));
+		UE_LOG(LogOTGRound, Display, TEXT("Caddie: listening on %s%s"), *Name, bWake ? TEXT(" for \"Hey Caddie\"") : TEXT(""));
 	}
 
 	// this tick's sound, at 16 kHz mono (each sample the mean of the device's that fall in it), and how loud
 	M.Chunk.Reset();
-	M.Raw.Reset();
-	M.Synth.GetAudioData(M.Raw);
+	M.Take(M.Raw);
 	double SumSq = 0;
 	const double Step = double(TalkRate) / M.Rate;
 	for (int32 i = 0; i + M.Channels <= M.Raw.Num(); i += M.Channels)

@@ -326,6 +326,18 @@ void UOTGHelperSubsystem::Launch()
 	Proc = FPlatformProcess::CreateProc(*Node, *Args, false, true, true, &Pid, 0, *Dir, PipeWrite, nullptr, PipeWrite);
 	ProcId = Pid;
 	if (!Proc.IsValid()) { HelperLog(TEXT("CreateProc failed: ") + Node); Finish(false, FString::Printf(TEXT("The course helper didn't start (%s)"), *Node)); return; }
+#if PLATFORM_WINDOWS
+	// (Windows runs a program with no window in front at its power-saving pace - on a CPU with slow
+	// cores, there: the caddie's voice, made in the helper, took 8 s a sentence for 2 with it off)
+	{
+		struct FThrottle { uint32 Version, ControlMask, StateMask; } T{ 1, 1 /* execution speed */, 0 /* not throttled */ };
+		using FSet = int32(__stdcall*)(void*, int32, void*, uint32);   // (kernel32's SetProcessInformation)
+		void* K32 = FPlatformProcess::GetDllHandle(TEXT("kernel32.dll"));
+		const FSet Set = K32 ? (FSet)FPlatformProcess::GetDllExport(K32, TEXT("SetProcessInformation")) : nullptr;
+		if (!Set || !Set(Proc.Get(), 4 /* ProcessPowerThrottling */, &T, sizeof(T)))
+			HelperLog(FString::Printf(TEXT("Couldn't stop Windows slowing the helper (%u)"), FPlatformMisc::GetLastError()));
+	}
+#endif
 	UE_LOG(LogOTGHelper, Display, TEXT("Course helper: %s %s on port %d (pid %u, %s)"), *Node, *Args, Port, Pid, bDev ? TEXT("development copy") : TEXT("release"));
 	HelperLog(FString::Printf(TEXT("Started %s %s in %s on port %d (pid %u, %s)"), *Node, *Args, *Dir, Port, Pid, bDev ? TEXT("development copy") : TEXT("release")));
 	Ping(0);

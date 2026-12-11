@@ -156,6 +156,29 @@ void SOTGMainMenu::Construct(const FArguments&)
 	if (FParse::Param(FCommandLine::Get(), TEXT("howtotest"))) Page = EPage::Guide;
 	// (-menusettings: opens on the Settings page)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menusettings"))) Page = EPage::Settings;
+	// (testing, -settingstest: every Settings view photographed - Saved/Screenshots/settings_<n>.png -
+	// then the game closed; -menutest also the other tabs' pages)
+	if (FParse::Param(FCommandLine::Get(), TEXT("settingstest")) || FParse::Param(FCommandLine::Get(), TEXT("menutest")))
+	{
+		const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("menutest"));
+		RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this, bAll](double, float) {
+			static int32 Step = -2;
+			if (!GEngine) return EActiveTimerReturnType::Continue;
+			const TArray<TFunction<void()>> Views = bAll
+				? TArray<TFunction<void()>>{ [this]() { GoToPage(EPage::Play); }, [this]() { GoToPage(EPage::Online); }, [this]() { GoToPage(EPage::Practice); }, [this]() { GoToPage(EPage::Shots); },
+					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); } }
+				: TArray<TFunction<void()>>{ [this]() { SettingsCat = 0; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 1; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 2; GoToPage(EPage::Settings); },
+					[this]() { SettingsCat = 3; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 4; GoToPage(EPage::Settings); },
+					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); } };
+			++Step;
+			if (Step < 0) return EActiveTimerReturnType::Continue;
+			const int32 I = Step / 2;
+			if (I >= Views.Num()) { GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
+			if (Step % 2 == 0) Views[I]();
+			else GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s_%d"), bAll ? TEXT("menu") : TEXT("settings"), I));
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
 	// (-menucaddie: opens on the caddie's setup)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menucaddie"))) Page = EPage::Caddie;
 	// (testing, -caddiepagetest: that page photographed once the helper has answered - Saved/Screenshots/caddie_setup.png - then the game closed)
@@ -560,7 +583,7 @@ void SOTGMainMenu::Rebuild()
 		}
 		Body->SetContent(Studio.ToSharedRef());
 	}
-	else Body->SetContent(SNew(SScrollBox) + SScrollBox::Slot()[Box(SNew(SOTGLaunchMonitorPanel), FMargin(20, 16), Solid)]);
+	else Body->SetContent(SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SOTGLaunchMonitorPanel).Wide(true)]);
 }
 
 // The picked course's way into the editor: there when the helper has what it was built from

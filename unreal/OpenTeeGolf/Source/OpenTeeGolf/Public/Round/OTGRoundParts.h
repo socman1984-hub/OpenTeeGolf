@@ -455,6 +455,7 @@ private:
 	void Listen(float Dt);
 	void Send(bool bDirect);             // (what was just said, to be written out)
 	void Speak(const FString& Text);
+	void SayNext();                      // (the next sentence of what's being said, to the helper)
 	void Show();
 	void Tell(const FString& What, double Seconds = 6);
 
@@ -463,9 +464,14 @@ private:
 	TObjectPtr<class UAudioComponent> Sound;
 	FString Heard, Said, Note;           // (the HUD's: the question, the answer, a word on what it's doing)
 	double ShowUntil = 0, SpeakUntil = 0, ArmedUntil = 0;
+	TArray<FString> SayQueue;            // (the answer's sentences still to be made into speech)
+	int32 SayGen = 0;                    // (which answer: a sentence come back for an older one is dropped)
+	bool bSaying = false;                // (a sentence with the helper now)
+	double SayAsked = 0;                 // (when the answer was given to be spoken: the log's wait)
 	bool bKey = false, bBusy = false;
 	int32 Checked = 0;                   // (0 not asked, 1 asking, 2 known)
 	bool bCanHear = false, bCanSay = false, bToldNoHear = false;
+	bool bVoiceReady = false;           // (its voice loaded in the helper: the first time, a download)
 	int32 Sent = 0;
 };
 

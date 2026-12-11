@@ -66,6 +66,7 @@ public:
 	void SurfaceTest();                // (testing) carry and roll by landing surface, logged
 	void CaddieReport() { Caddie.Report(); }   // (OTG.Caddie: the player's bag, today's form and the advice, logged)
 	void CaddieAsk(const FString& Question) { CaddieTalk.Ask(Question); }   // (OTG.Caddie.Ask: a typed question)
+	void CaddieKey(bool bDown) { CaddieTalk.Key(bDown); }                   // (OTG.Caddie.Key: testing the talk key)
 	void CaddieTalkKey(bool bDown) { CaddieTalk.Key(bDown); }               // (the talk key, held)
 	void AimAt(double X, double Z);    // (course metres: the minimap, a click on the ground)
 	void AimAtWorld(const FVector& W);

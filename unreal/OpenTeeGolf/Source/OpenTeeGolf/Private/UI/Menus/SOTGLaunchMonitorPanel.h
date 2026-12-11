@@ -17,7 +17,8 @@ struct FSlateBrush;
 class SOTGLaunchMonitorPanel : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SOTGLaunchMonitorPanel) {}
+	SLATE_BEGIN_ARGS(SOTGLaunchMonitorPanel) : _Wide(false) {}
+		SLATE_ARGUMENT(bool, Wide)   // (the main menu's page: wide, with a heading; the pause menu's: narrow)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args);
@@ -38,6 +39,7 @@ private:
 	bool bShownLive = false;
 
 	TSharedPtr<SBox> Body;
+	bool bWide = false;
 	TSharedPtr<STextBlock> StatusText, DetailText;
 	FString Address;
 	FOTGMevoSetup Draft;

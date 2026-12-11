@@ -39,7 +39,7 @@ import { BridgeProcess, BRIDGES } from './lib/bridges.js';
 import { UnrealRound } from './lib/unrealplay.js';
 import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progress as helperProgress, cancelExport, watchParent, cleanStale, findBrowser, exportCourse, exportBusy } from './lib/helper.js';
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
-import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddiePull } from './lib/caddie.js';
+import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
 const BUILDING_TYPE_IDS = new Set(BUILDING_TYPES.map((t) => t.id));
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -713,6 +713,7 @@ const httpServer = http.createServer(async (req, res) => {
         if (p === '/api/helper/caddie/ask') return json(res, await caddieAsk(b));
         if (p === '/api/helper/caddie/hear') return json(res, await caddieHear(String(b.file || '')));
         if (p === '/api/helper/caddie/say') return json(res, await caddieSay(b.text));
+        if (p === '/api/helper/caddie/warm') return json(res, caddieWarm());
         if (p === '/api/helper/caddie/pull') return json(res, caddiePull(b.model));
       } catch (err) { return json(res, { error: err.message }, err.code >= 400 && err.code < 600 ? err.code : 500); }
     }

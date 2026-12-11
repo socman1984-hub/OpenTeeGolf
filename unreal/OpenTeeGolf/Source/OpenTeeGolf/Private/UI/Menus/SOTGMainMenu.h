@@ -121,6 +121,7 @@ private:
 	int32 OnlinePort = 7787;
 	FString HostProblem;
 	TSharedRef<SWidget> SettingsPage();
+	int32 SettingsCat = 0;   // (Settings > Game: the part shown - Display, Sound, Playing, Screen layout, Updates and files)
 	// The round's keys (OTGKeys.h): each action's two, a click on one then a key press to change it
 	// (SOTGMainMenuKeys.cpp)
 	TSharedRef<SWidget> KeysPage();
@@ -131,6 +132,13 @@ private:
 	// a check of whether this computer can run a local model before anything is downloaded, the
 	// steps to install one, and a test question timed
 	TSharedRef<SWidget> CaddiePage();
+	// The sound devices (otg::audio): the microphone the caddie listens on and the speakers the game
+	// plays through, as drop-downs (Settings > Sound; the microphone's on the Caddie page too)
+	TSharedRef<SWidget> MicPicker();
+	TSharedRef<SWidget> SpeakerPicker();
+	TArray<TPair<FString, FString>> SpeakerList;   // (Windows' id, name: asked for on the audio thread)
+	FString SpeakerNow;
+	bool bSpeakersAsked = false;
 	void CaddieRefresh();                    // (asks the helper what's there; the page again when it answers)
 	TSharedPtr<class FJsonObject> CaddieState;
 	FString CaddieProblem, CaddieMic, CaddieTestLine;

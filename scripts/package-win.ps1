@@ -65,6 +65,25 @@ foreach ($dep in 'geotiff', '@petamoriken\float16', 'lerc', 'pako', 'parse-heade
   Copy-Item -Recurse (Join-Path $root "node_modules\$dep") $dst
 }
 
+# The caddie's Claude connection (the Anthropic SDK) and its listening and voice (Whisper and Kokoro
+# through @huggingface/transformers and kokoro-js), with all they need (scripts/helper-deps.js), so
+# players never install anything; no source maps, the SDK's TypeScript sources or onnxruntime's
+# builds for other systems. (The two speech models, about 170 MB, download on first use.)
+Push-Location $root
+try { $deps = @(node scripts/helper-deps.js) } finally { Pop-Location }
+if ($LASTEXITCODE -ne 0 -or -not $deps) { throw 'Listing the caddie''s packages failed.' }
+foreach ($dep in $deps) {
+  $src = Join-Path $root "node_modules\$dep"
+  $dst = Join-Path $stage "node_modules\$dep"
+  New-Item -ItemType Directory -Force $dst | Out-Null
+  $skip = @()
+  if ($dep -eq '@anthropic-ai/sdk') { $skip = @('/XD', (Join-Path $src 'src')) }
+  if ($dep -eq 'onnxruntime-node') { $b = Join-Path $src 'bin\napi-v3'; $skip = @('/XD', (Join-Path $b 'darwin'), (Join-Path $b 'linux'), (Join-Path $b 'win32\arm64')) }
+  robocopy $src $dst /E /XF *.map @skip /NFL /NDL /NJH /NJS /NP | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "Copying node_modules\$dep failed" }
+}
+$global:LASTEXITCODE = 0
+
 # The Garmin R10 and Square Golf bridges (lib/bridges.js downloads and checks the pinned releases)
 Push-Location $root
 try { node -e "import('./lib/bridges.js').then((m) => Promise.all(['r10', 'square'].map((k) => m.ensureBridge(k)))).catch((e) => { console.error(e.message); process.exit(1); })" }

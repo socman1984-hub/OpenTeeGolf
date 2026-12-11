@@ -213,6 +213,104 @@ namespace
 		if (D.GetTotalDays() < 31) return FString::Printf(TEXT("%d days ago"), int32(D.GetTotalDays()));
 		return (Utc + (FDateTime::Now() - FDateTime::UtcNow())).ToString(TEXT("%d %b %Y"));
 	}
+	// ---------------------------------------------------------------- settings pages' layout
+	// A card of settings: its title (and a line on what's in it) over its rows, each row a setting's
+	// name and what it does on the left and its control in one column on the right, faint lines
+	// between them. Used by Settings' Game, Launch monitor, Keys and Caddie pages.
+
+	TSharedRef<SWidget> Divider()
+	{
+		return SNew(SBox).HeightOverride(1)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.07f)).Padding(0)];
+	}
+	// (the controls' column: every dropdown the same width, so they line up)
+	constexpr float SetControlW = 340.f;
+	TSharedRef<SWidget> SetDrop(const TSharedRef<SWidget>& W) { return SNew(SBox).WidthOverride(SetControlW)[W]; }
+	// a tick box on its own, for a row whose label says what it is
+	TSharedRef<SWidget> SetTick(TFunction<bool()> Get, TFunction<void(bool)> Set)
+	{
+		return SNew(SCheckBox)
+			.IsChecked_Lambda([Get]() { return Get() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([Set](ECheckBoxState St) { Set(St == ECheckBoxState::Checked); })
+			[SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).Text_Lambda([Get]() { return FText::FromString(Get() ? TEXT("On") : TEXT("Off")); })];
+	}
+	struct FSetCard
+	{
+		TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+		int32 N = 0;
+		float ControlW = SetControlW;   // (narrower in the round's pause menu)
+		void Gap() { if (N++) Rows->AddSlot().AutoHeight().Padding(0, 2)[Divider()]; }
+		// a setting: its name, what it does (may be empty), and its control
+		void Add(const FString& Label, const FString& Help, const TSharedRef<SWidget>& Control, TAttribute<bool> Enabled = true)
+		{
+			Gap();
+			TSharedRef<SVerticalBox> L = SNew(SVerticalBox);
+			L->AddSlot().AutoHeight()[Text(Label, 15, Ink, "Bold")];
+			if (!Help.IsEmpty()) L->AddSlot().AutoHeight().Padding(0, 3, 0, 0)[Para(Help, 12, Dim)];
+			Rows->AddSlot().AutoHeight().Padding(0, 10)
+			[
+				SNew(SHorizontalBox).IsEnabled(Enabled)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 28, 0)[L]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).MinDesiredWidth(ControlW)[Control]]
+			];
+		}
+		// something the whole card's width (a status line, a camera picture, steps)
+		void Wide(const TSharedRef<SWidget>& W, FMargin Pad = FMargin(0, 10)) { Gap(); Rows->AddSlot().AutoHeight().Padding(Pad)[W]; }
+		TSharedRef<SWidget> Make(const FString& Title, const FString& About = FString(), const TSharedRef<SWidget>& Action = SNullWidget::NullWidget) const
+		{
+			TSharedRef<SVerticalBox> Head = SNew(SVerticalBox);
+			Head->AddSlot().AutoHeight()[Caps(Title, 12, Accent)];
+			if (!About.IsEmpty()) Head->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(About, 13, Dim)];
+			return Card(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Head]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16, 0, 0, 0)[Action]
+				]
+				+ SVerticalBox::Slot().AutoHeight()[Rows], FMargin(24, 18));
+		}
+	};
+	// a settings page's heading: its title and a line under it, an action on the right
+	TSharedRef<SWidget> SetHeader(const FString& Title, const FString& About, const TSharedRef<SWidget>& Action = SNullWidget::NullWidget)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(Title, 24, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[Para(About, 13, Dim)]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16, 0, 0, 0)[Action];
+	}
+	// a settings page: its heading over its cards, scrolled, no wider than reads well
+	TSharedRef<SWidget> SetPage(const TSharedRef<SWidget>& Header, const TArray<TSharedRef<SWidget>>& Cards, float MaxW = 1100.f)
+	{
+		TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[Header];
+		for (const TSharedRef<SWidget>& C : Cards) V->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[C];
+		return SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SBox).MaxDesiredWidth(MaxW)[V]];
+	}
+	// the side list of a page's parts: each a row, the one shown lit
+	TSharedRef<SWidget> SideNav(const TArray<TPair<FString, FString>>& Items, int32 On, TFunction<void(int32)> Pick)
+	{
+		TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+		for (int32 i = 0; i < Items.Num(); i++)
+		{
+			const bool bOn = i == On;
+			V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(16, 11))
+				.OnClicked_Lambda([Pick, i]() { if (Pick) Pick(i); return FReply::Handled(); })
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Items[i].Key)).Font(Font(16, "Bold")).ColorAndOpacity(bOn ? Ink : Soft)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SNew(STextBlock).Text(FText::FromString(Items[i].Value)).Font(Font(11)).ColorAndOpacity(Dim).AutoWrapText(true)]
+				]
+			];
+		}
+		return SNew(SBox).WidthOverride(250)[Card(V, FMargin(10, 10))];
+	}
+
 	// the weather's short name ("Live (the course's weather now)": "Live")
 	FString ShortName(const FString& S)
 	{

@@ -112,294 +112,265 @@ TSharedRef<SWidget> SOTGMainMenu::WhatsNewPage()
 		+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[List]];
 }
 
-// Display and graphics, applied and saved at once (GameUserSettings.ini)
+// Settings > Game: the game's settings in five parts - Display, Sound, Playing, Screen layout,
+// Updates and files - picked in a list down the side, each a card of rows (a setting's name and
+// what it does on the left, its control on the right). Display ones are applied and saved at once
+// (GameUserSettings.ini); the rest are otg::prefs.
 TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 {
 	UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-	V->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Text(TEXT("Settings"), 22, Ink, "Bold")];
-	if (!GS) return Box(V, FMargin(20, 16), Solid);
+	if (!GS) return SetPage(SetHeader(TEXT("Settings"), TEXT("Settings aren't available here.")), {});
 	auto Apply = [this, GS]() { GS->ApplySettings(false); GS->SaveSettings(); Rebuild(); };
-	auto Row2 = [&](const FString& Label, const TSharedRef<SWidget>& W) {
-		V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)[Heading(Label)];
-		V->AddSlot().AutoHeight()[W];
+	const TArray<TPair<FString, FString>> Parts = {
+		{ TEXT("Display"), TEXT("Screen, quality, speed") },
+		{ TEXT("Sound"), TEXT("Speakers and microphone") },
+		{ TEXT("Playing"), TEXT("Units, greens, the ball, help") },
+		{ TEXT("Screen layout"), TEXT("Where things show in a round") },
+		{ TEXT("Updates and files"), TEXT("Updates, the courses folder") },
 	};
-	// how the game fills the screen
+	SettingsCat = FMath::Clamp(SettingsCat, 0, Parts.Num() - 1);
+	TArray<TSharedRef<SWidget>> Cards;
+	FString About;
+
+	if (SettingsCat == 0)
 	{
-		TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
-		const TPair<EWindowMode::Type, FString> Modes[] = { { EWindowMode::WindowedFullscreen, TEXT("Full screen (borderless)") }, { EWindowMode::Fullscreen, TEXT("Full screen") }, { EWindowMode::Windowed, TEXT("In a window") } };
-		for (const auto& M : Modes)
+		About = TEXT("How the game fills your screen, and how good it looks against how fast it runs. Changes apply at once.");
+		// ---- the screen
 		{
-			const EWindowMode::Type Mode = M.Key;
-			W->AddSlot().Padding(0, 0, 6, 6)[Button(M.Value, [GS, Mode, Apply]() { GS->SetFullscreenMode(Mode); Apply(); }, 14, GS->GetFullscreenMode() == Mode)];
+			FSetCard C;
+			const EWindowMode::Type Mode = GS->GetFullscreenMode();
+			C.Add(TEXT("Display mode"), TEXT("Borderless is quickest to switch away from; full screen can run a little faster."),
+				SetDrop(Dropdown({ TEXT("borderless"), TEXT("full"), TEXT("window") },
+					Mode == EWindowMode::Fullscreen ? TEXT("full") : Mode == EWindowMode::Windowed ? TEXT("window") : TEXT("borderless"),
+					[](const FString& M) { return FString(M == TEXT("full") ? TEXT("Full screen") : M == TEXT("window") ? TEXT("In a window") : TEXT("Full screen (borderless)")); },
+					[GS, Apply](const FString& M) { GS->SetFullscreenMode(M == TEXT("full") ? EWindowMode::Fullscreen : M == TEXT("window") ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen); Apply(); }, 14)));
+			// (the screen's own sizes, biggest first)
+			TArray<FIntPoint> Sizes;
+			UKismetSystemLibrary::GetSupportedFullscreenResolutions(Sizes);
+			Sizes.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X * A.Y > B.X * B.Y; });
+			auto Name = [](const FIntPoint& S) { return FString::Printf(TEXT("%d x %d"), S.X, S.Y); };
+			TArray<FString> Res;
+			for (const FIntPoint& S : Sizes) if (S.X >= 1280 && Res.Num() < 10) Res.AddUnique(Name(S));
+			const FString NowRes = Name(GS->GetScreenResolution());
+			Res.AddUnique(NowRes);
+			C.Add(TEXT("Resolution"), TEXT("Your screen's own size is the sharpest."),
+				SetDrop(Dropdown(Res, NowRes, nullptr, [GS, Apply](const FString& R) {
+					FString X, Y;
+					if (R.Split(TEXT(" x "), &X, &Y)) { GS->SetScreenResolution(FIntPoint(FCString::Atoi(*X), FCString::Atoi(*Y))); Apply(); }
+				}, 14)));
+			C.Add(TEXT("Vertical sync"), TEXT("Stops tearing in the picture; caps the frame rate at your screen's."),
+				SetTick([GS]() { return GS->IsVSyncEnabled(); }, [GS, Apply](bool b) { GS->SetVSyncEnabled(b); Apply(); }));
+			Cards.Add(C.Make(TEXT("Screen")));
 		}
-		Row2(TEXT("Display"), W);
-	}
-	// the resolution (the screen's own sizes)
-	{
-		TArray<FIntPoint> Sizes;
-		UKismetSystemLibrary::GetSupportedFullscreenResolutions(Sizes);
-		Sizes.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X * A.Y > B.X * B.Y; });
-		TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
-		const FIntPoint Now = GS->GetScreenResolution();
-		int32 Shown = 0;
-		for (const FIntPoint& S : Sizes)
+		// ---- quality and speed
 		{
-			if (S.X < 1280 || ++Shown > 8) continue;
-			W->AddSlot().Padding(0, 0, 6, 6)[Button(FString::Printf(TEXT("%d x %d"), S.X, S.Y), [GS, S, Apply]() { GS->SetScreenResolution(S); Apply(); }, 13, Now == S)];
+			FSetCard C;
+			const int32 Level = GS->GetOverallScalabilityLevel();
+			const bool bCartoon = otg::prefs::Cartoon();
+			TArray<FString> Q = { TEXT("cartoon"), TEXT("0"), TEXT("1"), TEXT("2"), TEXT("3") };
+			if (Level < 0 && !bCartoon) Q.Add(TEXT("custom"));
+			const FString NowQ = bCartoon ? FString(TEXT("cartoon")) : Level < 0 ? FString(TEXT("custom")) : FString::FromInt(Level);
+			C.Add(TEXT("Graphics quality"), bCartoon
+					? TEXT("Simple (cartoon): flat colours, no grass blades or ground mist, still water. For slow PCs; it shows from the next course you open.")
+					: Level < 0 ? TEXT("Custom: shadows, effects, foliage and view distance are at different levels. Pick one to set them all the same.")
+					: TEXT("Lower it if the game runs slowly: grass, trees and shadows cost the most. Simple (cartoon) is for slow PCs."),
+				SetDrop(Dropdown(Q, NowQ,
+					[](const FString& V) {
+						if (V == TEXT("cartoon")) return FString(TEXT("Simple (cartoon)"));
+						if (V == TEXT("custom")) return FString(TEXT("Custom (mixed)"));
+						const TCHAR* Names[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
+						return FString(Names[FMath::Clamp(FCString::Atoi(*V), 0, 3)]);
+					},
+					[GS, Apply](const FString& V) {
+						if (V == TEXT("custom")) return;
+						// (a quality level sets the render resolution to 100% too: kept as chosen)
+						float N, Keep, Lo, Hi;
+						GS->GetResolutionScaleInformationEx(N, Keep, Lo, Hi);
+						const bool bC = V == TEXT("cartoon");
+						GS->SetOverallScalabilityLevel(bC ? 0 : FCString::Atoi(*V));
+						GS->SetResolutionScaleValueEx(Keep);
+						otg::prefs::SetCartoon(bC);
+						Apply();
+					}, 14)));
+			C.Add(TEXT("Pick for this PC"), TEXT("Runs a quick test of your graphics card and processor and sets the quality to suit."),
+				SNew(SBox).HAlign(HAlign_Left)[Button(TEXT("Test and pick"), [GS, Apply]() {
+					GS->RunHardwareBenchmark();
+					GS->ApplyHardwareBenchmarkResults();
+					// (a slow graphics card - Unreal's score under 25, where an average one is 100, and Low for
+					// everything: Simple (cartoon))
+					const float Gpu = GS->GetLastGPUBenchmarkResult();
+					otg::prefs::SetCartoon(Gpu > 0 && (Gpu < 25.f || GS->GetOverallScalabilityLevel() == 0));
+					UE_LOG(LogTemp, Display, TEXT("Pick for this PC: graphics card score %.0f, CPU %.0f: %s"), Gpu, GS->GetLastCPUBenchmarkResult(), otg::prefs::Cartoon() ? TEXT("Simple (cartoon)") : TEXT("as Unreal picked"));
+					Apply();
+				}, 14)]);
+			// render resolution: the picture drawn smaller and sharpened up to the screen (TSR) - the
+			// biggest single saving, most of the cost is per pixel
+			float N, Now, Lo, Hi;
+			GS->GetResolutionScaleInformationEx(N, Now, Lo, Hi);
+			TArray<FString> Sc = { TEXT("100"), TEXT("85"), TEXT("75"), TEXT("67") };
+			const FString NowSc = FString::FromInt(FMath::RoundToInt(Now));
+			Sc.AddUnique(NowSc);
+			C.Add(TEXT("Render resolution"), TEXT("Below 100% the game draws fewer pixels and sharpens them up to your screen: much faster, a little softer. 75% suits most PCs."),
+				SetDrop(Dropdown(Sc, NowSc, [](const FString& V) { return V == TEXT("100") ? FString(TEXT("Native (100%)")) : V + TEXT("%"); },
+					[GS, Apply](const FString& V) { GS->SetResolutionScaleValueEx(FCString::Atof(*V)); Apply(); }, 14)));
+			Cards.Add(C.Make(TEXT("Quality and speed")));
 		}
-		Row2(TEXT("Resolution"), W);
 	}
-	// graphics quality (Unreal's scalability levels: shadows, foliage, effects, view distance)
+	else if (SettingsCat == 1)
 	{
-		TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
-		const FString Names[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
-		const int32 Level = GS->GetOverallScalabilityLevel();
-		const bool bCartoon = otg::prefs::Cartoon();
-		// Simple (cartoon), for slow PCs: Low, and the course in flat colours with no grass blades
-		// (otg::prefs::Cartoon) - taking effect the next time a course is built
-		W->AddSlot().Padding(0, 0, 6, 6)[Button(TEXT("Simple (cartoon)"), [GS, Apply]() {
-			float N, Keep, Lo, Hi;
-			GS->GetResolutionScaleInformationEx(N, Keep, Lo, Hi);
-			GS->SetOverallScalabilityLevel(0);
-			GS->SetResolutionScaleValueEx(Keep);
-			otg::prefs::SetCartoon(true);
-			Apply();
-		}, 14, bCartoon)];
-		for (int32 i = 0; i < 4; i++)
-			W->AddSlot().Padding(0, 0, 6, 6)[Button(Names[i], [GS, i, Apply]() {
-				// (a quality level sets the render resolution to 100% too: kept as chosen)
-				float N, Keep, Lo, Hi;
-				GS->GetResolutionScaleInformationEx(N, Keep, Lo, Hi);
-				GS->SetOverallScalabilityLevel(i);
-				GS->SetResolutionScaleValueEx(Keep);
-				otg::prefs::SetCartoon(false);
-				Apply();
-			}, 14, !bCartoon && Level == i)];
-		// (the parts set to different levels - by Pick for this PC, or by hand: no one level, shown as such)
-		if (Level < 0) W->AddSlot().Padding(0, 0, 6, 6)[Button(TEXT("Custom (mixed)"), []() {}, 14, true)];
-		W->AddSlot().Padding(8, 0, 6, 6)[Button(TEXT("Pick for this PC"), [GS, Apply]() {
-			GS->RunHardwareBenchmark();
-			GS->ApplyHardwareBenchmarkResults();
-			// (a slow graphics card - Unreal's score under 25, where an average one is 100, and Low for
-			// everything: Simple (cartoon))
-			const float Gpu = GS->GetLastGPUBenchmarkResult();
-			otg::prefs::SetCartoon(Gpu > 0 && (Gpu < 25.f || GS->GetOverallScalabilityLevel() == 0));
-			UE_LOG(LogTemp, Display, TEXT("Pick for this PC: graphics card score %.0f, CPU %.0f: %s"), Gpu, GS->GetLastCPUBenchmarkResult(), otg::prefs::Cartoon() ? TEXT("Simple (cartoon)") : TEXT("as Unreal picked"));
-			Apply();
-		}, 13)];
-		Row2(TEXT("Graphics quality"), W);
-		if (Level < 0)
-			V->AddSlot().AutoHeight().Padding(0, 2)[Text(TEXT("Custom: shadows, effects, foliage and view distance are at different levels. Pick one above to set them all the same."), 12, Soft)];
-		V->AddSlot().AutoHeight().Padding(0, 2)[Text(TEXT("Lower it if the game runs slowly: the grass, trees and shadows cost the most."), 12, Soft)];
-		V->AddSlot().AutoHeight().Padding(0, 2)[Text(bCartoon ? TEXT("Simple (cartoon): the course in flat colours, no grass blades or ground mist, still water. For slow PCs; it shows from the next course you open.")
-			: TEXT("Simple (cartoon) draws the course in flat colours with no grass blades: for slow PCs."), 12, Soft)];
+		// the speakers or headphones the game plays through, and the microphone the caddie listens on
+		// (otg::audio; "" for either: Windows' default)
+		About = TEXT("Where the game's sound plays, and the microphone the caddie listens on.");
+		FSetCard C;
+		C.Add(TEXT("Speakers"), TEXT("Windows' default follows whatever Windows is set to."), SetDrop(SpeakerPicker()));
+		C.Add(TEXT("Microphone"), TEXT("The one the caddie listens on when you talk to it."), SetDrop(MicPicker()));
+		Cards.Add(C.Make(TEXT("Sound devices")));
 	}
-	// render resolution: the picture drawn smaller and sharpened up to the screen (TSR) - the
-	// biggest single saving, most of the cost is per pixel
+	else if (SettingsCat == 2)
 	{
-		TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
-		float N, Now, Lo, Hi;
-		GS->GetResolutionScaleInformationEx(N, Now, Lo, Hi);
-		const TPair<int32, const TCHAR*> Scales[] = { { 100, TEXT("Native (100%)") }, { 85, TEXT("85%") }, { 75, TEXT("75%") }, { 67, TEXT("67%") } };
-		for (const auto& Sc : Scales)
+		About = TEXT("How numbers read, how the course plays, and the help you get while you play.");
+		// ---- how things read and play
 		{
-			const int32 Pct = Sc.Key;
-			W->AddSlot().Padding(0, 0, 6, 6)[Button(Sc.Value, [GS, Pct, Apply]() { GS->SetResolutionScaleValueEx(float(Pct)); Apply(); }, 14, FMath::RoundToInt(Now) == Pct)];
+			FSetCard C;
+			// the units numbers show in: distances, heights, speeds, the temperature (display only)
+			C.Add(TEXT("Units"), TEXT("How distances, heights, speeds and the temperature read everywhere in the game."),
+				SetDrop(Dropdown({ TEXT("Imperial"), TEXT("Metric") }, otg::units::Metric() ? TEXT("Metric") : TEXT("Imperial"),
+					[](const FString& U) { return U == TEXT("Metric") ? FString(TEXT("Metric (metres, km/h, °C)")) : FString(TEXT("Imperial (yards, feet, mph, °F)")); },
+					[this](const FString& U) { otg::units::SetMetric(U == TEXT("Metric")); Rebuild(); }, 14)));
+			// the greens' speed: each course's own, or one for all of them (otg::prefs::GreenSpeed)
+			const TArray<FString> Speeds = { TEXT("course"), TEXT("7"), TEXT("7.5"), TEXT("8"), TEXT("8.5"), TEXT("9"), TEXT("9.5"), TEXT("10"), TEXT("10.5"), TEXT("11"), TEXT("12"), TEXT("13") };
+			const float GNow = otg::prefs::GreenSpeed();
+			const FString GCur = GNow > 0.f ? FString::SanitizeFloat(GNow, 0) : FString(TEXT("course"));
+			C.Add(TEXT("Green speed"), TEXT("How fast putts run on every course: lower is slower. \"As each course has it\" uses the course editor's Green speed (most are 10). Online games always use the course's own."),
+				SetDrop(Dropdown(Speeds, Speeds.Contains(GCur) ? GCur : FString(TEXT("course")),
+					[](const FString& V) {
+						if (V == TEXT("course")) return FString(TEXT("As each course has it"));
+						const float F = FCString::Atof(*V);
+						return FString::Printf(TEXT("Stimp %s%s"), *V, F <= 8.f ? TEXT(" (slow)") : F >= 11.f ? TEXT(" (fast)") : F == 10.f ? TEXT(" (most courses' own)") : TEXT(""));
+					},
+					[this](const FString& V) { otg::prefs::SetGreenSpeed(V == TEXT("course") ? 0.f : FCString::Atof(*V)); Rebuild(); }, 14)));
+			// club boost: more ball speed on every shot but a putt (otg::prefs::ClubBoost) - for playing on your own
+			const TArray<FString> Boosts = { TEXT("0"), TEXT("3"), TEXT("5"), TEXT("8"), TEXT("10"), TEXT("15"), TEXT("20"), TEXT("25") };
+			const FString BCur = FString::FromInt(FMath::RoundToInt(otg::prefs::ClubBoost()));
+			UOTGNetSubsystem* Ns = UOTGNetSubsystem::Get();
+			const bool bOnline = Ns && Ns->InSession();
+			C.Add(TEXT("Club boost"), bOnline
+					? FString(TEXT("Can't be changed while you're in an online game: leave it first."))
+					: FString(TEXT("Adds ball speed to every shot except putts, so every club goes farther. For playing on your own: in an online game everyone else must accept it, or leave. Rounds played with it are marked \"club boost on\" in History.")),
+				SetDrop(SNew(SBox).IsEnabled(!bOnline)
+				[
+					Dropdown(Boosts, Boosts.Contains(BCur) ? BCur : FString(TEXT("0")),
+						[](const FString& V) { return V == TEXT("0") ? FString(TEXT("Off")) : FString::Printf(TEXT("+%s%% ball speed"), *V); },
+						[this](const FString& V) { otg::prefs::SetClubBoost(FCString::Atof(*V)); Rebuild(); }, 14)
+				]));
+			// playing: the scorecard after each hole, or straight on
+			C.Add(TEXT("Skip the scorecard between holes"), TEXT("Go straight to the next hole after holing out. Tab shows the scorecard any time; off, it shows after each hole, counting down to the next."),
+				SetTick([]() { return otg::prefs::SkipScorecard(); }, [](bool b) { otg::prefs::SetSkipScorecard(b); }));
+			Cards.Add(C.Make(TEXT("The game")));
 		}
-		Row2(TEXT("Render resolution"), W);
-		V->AddSlot().AutoHeight().Padding(0, 2)[Text(TEXT("Below 100% the game draws fewer pixels and sharpens them up to your screen: much faster, a little softer. 75% suits most PCs."), 12, Soft)];
+		// ---- help while you play
+		{
+			FSetCard C;
+			// the ball when the grass hides it: a ring round it, a tag over it, or nothing
+			C.Add(TEXT("Ball in long grass"), TEXT("How your ball shows when it sits deep enough in the rough or long grass to be hidden."),
+				SetDrop(Dropdown({ TEXT("outline"), TEXT("tag"), TEXT("none") }, otg::prefs::BallMarker(),
+					[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag over it")) : M == TEXT("none") ? FString(TEXT("Nothing (find it yourself)")) : FString(TEXT("An outline round the ball")); },
+					[this](const FString& M) { otg::prefs::SetBallMarker(M); Rebuild(); }, 14)));
+			// trees and bushes in the way of a shot: see-through, and how much (it changes at once)
+			C.Add(TEXT("See through plants in the way"), TEXT("Trees and bushes between you and where you're aiming fade while you line up a shot. Only how they look: the ball still meets them."),
+				SetTick([]() { return otg::prefs::SeeThrough(); }, [](bool b) { otg::prefs::SetSeeThrough(b); }));
+			C.Add(TEXT("How see-through"), FString(),
+				SNew(SBox).WidthOverride(SetControlW)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+					[
+						SNew(SSlider)
+						.Value_Lambda([]() { return (otg::prefs::SeeThroughAmount() - 0.1f) / 0.8f; })
+						.OnValueChanged_Lambda([](float X) { otg::prefs::SetSeeThroughAmount(0.1f + 0.8f * X); })
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)
+					[
+						SNew(SBox).WidthOverride(48)[SNew(STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)
+							.Text_Lambda([]() { return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(otg::prefs::SeeThroughAmount() * 100))); })]
+					]
+				],
+				TAttribute<bool>::CreateLambda([]() { return otg::prefs::SeeThrough(); }));
+			// the caddie: the club for each shot from the player's own distances (it changes at the next shot)
+			C.Add(TEXT("Club suggestions"), TEXT("The caddie picks the club for each shot from how far you hit yours, with the lie, wind and slope counted. Until you've hit a club a few times it goes by a typical player's distances, scaled to yours."),
+				SetTick([]() { return otg::prefs::Caddie(); }, [](bool b) { otg::prefs::SetCaddie(b); }));
+			Cards.Add(C.Make(TEXT("Help while you play"), FString(), Ghost(TEXT("Talking to the caddie  >"), [this]() { GoToPage(EPage::Caddie); }, 13)));
+		}
 	}
-	// updates: where things stand, and a button to look now
+	else if (SettingsCat == 3)
 	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		W->AddSlot().AutoHeight()
-		[
-			SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Ink).AutoWrapText(true)
-			.Text_Lambda([this]() { UOTGUpdateSubsystem* U = Updater(); return FText::FromString(U ? U->StatusLine() : FString(TEXT("Updates aren't available here."))); })
-		];
-		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)
-		[
-			Button(TEXT("Check for updates"), [this]() { bUpdateLater = false; if (UOTGUpdateSubsystem* U = Updater()) U->Check(true); }, 13)
-		];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("The game checks each time it starts and downloads only the files that changed."), 12, Soft)];
-		Row2(TEXT("Updates"), W);
-	}
-	// where the game finds exported courses (the web version writes them to the default)
-	if (UOTGCourseSubsystem* C = Courses())
-	{
-		const FString Folder = C->CoursesFolder();
-		const bool bDefault = Folder == UOTGCourseSubsystem::DefaultCoursesFolder();
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		W->AddSlot().AutoHeight()
-		[
-			SNew(SEditableTextBox).Text(FText::FromString(Folder)).Font(Font(13))
-			.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) {
-				if (How == ETextCommit::OnCleared) return;
-				if (UOTGCourseSubsystem* S = Courses()) { S->SetCoursesFolder(T.ToString().TrimStartAndEnd()); CourseList = S->ListCourses(); }
-				Rebuild();
-			})
-		];
-		TSharedRef<SWrapBox> Btns = SNew(SWrapBox).UseAllottedSize(true);
-		Btns->AddSlot().Padding(0, 6, 6, 0)[Button(TEXT("Open it"), [Folder]() { IFileManager::Get().MakeDirectory(*Folder, true); FPlatformProcess::ExploreFolder(*Folder); }, 13)];
-		if (!bDefault)
-			Btns->AddSlot().Padding(0, 6, 6, 0)[Button(TEXT("Back to the usual place"), [this]() { if (UOTGCourseSubsystem* S = Courses()) { S->SetCoursesFolder(FString()); CourseList = S->ListCourses(); } Rebuild(); }, 13)];
-		W->AddSlot().AutoHeight()[Btns];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("The web version's Export to Unreal puts courses in the usual place (Documents\\OpenTeeGolf\\Courses)."), 12, Soft)];
-		Row2(TEXT("Courses folder"), W);
-	}
-	// the units numbers show in: distances, heights, speeds, the temperature (display only)
-	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
-		[
-			otg::ui::Dropdown({ TEXT("Imperial"), TEXT("Metric") }, otg::units::Metric() ? TEXT("Metric") : TEXT("Imperial"),
-				[](const FString& U) { return U == TEXT("Metric") ? FString(TEXT("Metric (metres, km/h, °C)")) : FString(TEXT("Imperial (yards, feet, mph, °F)")); },
-				[this](const FString& U) { otg::units::SetMetric(U == TEXT("Metric")); Rebuild(); }, 14)
-		];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("How distances, heights, speeds and the temperature read everywhere in the game. It changes at once."), 12, Soft)];
-		Row2(TEXT("Units"), W);
-	}
-	// where each part of the round's screen shows (SOTGHud::HudParts; the shot data's own place too) -
-	// the same choices as the round's shot data settings (I), there seen at once
-	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		auto Row = [&](const FString& Label, const TSharedRef<SWidget>& Pick) {
-			W->AddSlot().AutoHeight().Padding(0, 2)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(300)[Text(Label, 14, Ink)]]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).MinDesiredWidth(180)[Pick]]
-			];
-		};
+		// where each part of the round's screen shows (SOTGHud::HudParts; the shot data's own place too) -
+		// the same choices as the round's shot data settings (I), there seen at once
+		About = TEXT("Where each part shows while you play. Parts put in the same place stack. In a round, I (shot data) changes these too, and you see it at once.");
+		FSetCard C;
 		for (const SOTGHud::FHudPart& P : SOTGHud::HudParts())
 		{
 			const FString Id = P.Id;
 			const bool bOnOff = P.bOnOff;
 			const TArray<FString> Places = bOnOff ? TArray<FString>{ FString(P.Default), FString(TEXT("off")) } : SOTGHud::HudPlaces();
-			Row(P.Label, otg::ui::Dropdown(Places, otg::prefs::HudPlace(Id, P.Default),
+			C.Add(P.Label, FString(), SetDrop(Dropdown(Places, otg::prefs::HudPlace(Id, P.Default),
 				[bOnOff](const FString& Pl) { return bOnOff ? FString(Pl == TEXT("off") ? TEXT("Hidden") : TEXT("Shown")) : SOTGHud::HudPlaceLabel(Pl); },
-				[this, Id](const FString& Pl) { otg::prefs::SetHudPlace(Id, Pl); Rebuild(); }, 14));
+				[this, Id](const FString& Pl) { otg::prefs::SetHudPlace(Id, Pl); Rebuild(); }, 14)));
 		}
-		Row(TEXT("The shot data (ball speed, carry...)"), otg::ui::Dropdown(SOTGHud::ShotPlaces(), SOTGHud::ShotPlace(), [](const FString& Pl) { return SOTGHud::ShotPlaceLabel(Pl); },
-			[this](const FString& Pl) { SOTGHud::SetShotPlace(Pl); Rebuild(); }, 14));
-		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Button(TEXT("Put them all back"), [this]() { otg::prefs::ResetHudPlaces(); SOTGHud::SetShotPlace(TEXT("bottom")); Rebuild(); }, 13)];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("Where each part shows while you play. Parts put in the same place stack. In a round, I (shot data) changes them too, and you see it at once."), 12, Soft)];
-		Row2(TEXT("Screen layout"), W);
+		C.Add(TEXT("The shot data (ball speed, carry...)"), FString(), SetDrop(Dropdown(SOTGHud::ShotPlaces(), SOTGHud::ShotPlace(), [](const FString& Pl) { return SOTGHud::ShotPlaceLabel(Pl); },
+			[this](const FString& Pl) { SOTGHud::SetShotPlace(Pl); Rebuild(); }, 14)));
+		Cards.Add(C.Make(TEXT("The round's screen"), FString(),
+			Button(TEXT("Put them all back"), [this]() { otg::prefs::ResetHudPlaces(); SOTGHud::SetShotPlace(TEXT("bottom")); Rebuild(); }, 13)));
 	}
-	// playing: the scorecard after each hole, or straight on
+	else
 	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		W->AddSlot().AutoHeight()
-		[
-			SNew(SCheckBox)
-			.IsChecked_Lambda([]() { return otg::prefs::SkipScorecard() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-			.OnCheckStateChanged_Lambda([](ECheckBoxState St) { otg::prefs::SetSkipScorecard(St == ECheckBoxState::Checked); })
-			[Text(TEXT("Go straight to the next hole after holing out (skip the scorecard)"), 14, Ink)]
-		];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("Tab shows the scorecard any time. Off: it shows after each hole, counting down to the next."), 12, Soft)];
-		Row2(TEXT("Between holes"), W);
+		About = TEXT("Keeping the game up to date, and where it finds the courses you export.");
+		// updates: where things stand, and a button to look now
+		{
+			FSetCard C;
+			C.Wide(SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 20, 0)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Font(Font(15, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)
+						.Text_Lambda([this]() { UOTGUpdateSubsystem* U = Updater(); return FText::FromString(U ? U->StatusLine() : FString(TEXT("Updates aren't available here."))); })
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[Para(FString::Printf(TEXT("You have version %s. The game checks each time it starts and downloads only the files that changed."), *GetDefault<UGeneralProjectSettings>()->ProjectVersion), 12, Dim)]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					Button(TEXT("Check for updates"), [this]() { bUpdateLater = false; if (UOTGUpdateSubsystem* U = Updater()) U->Check(true); }, 14)
+				]);
+			Cards.Add(C.Make(TEXT("Updates")));
+		}
+		// where the game finds exported courses (the web version writes them to the default)
+		if (UOTGCourseSubsystem* Cs = Courses())
+		{
+			FSetCard C;
+			const FString Folder = Cs->CoursesFolder();
+			const bool bDefault = Folder == UOTGCourseSubsystem::DefaultCoursesFolder();
+			TSharedRef<SHorizontalBox> Btns = SNew(SHorizontalBox);
+			Btns->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Open it"), [Folder]() { IFileManager::Get().MakeDirectory(*Folder, true); FPlatformProcess::ExploreFolder(*Folder); }, 13)];
+			if (!bDefault)
+				Btns->AddSlot().AutoWidth()[Button(TEXT("Back to the usual place"), [this]() { if (UOTGCourseSubsystem* S = Courses()) { S->SetCoursesFolder(FString()); CourseList = S->ListCourses(); } Rebuild(); }, 13)];
+			C.Wide(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SEditableTextBox).Style(&SearchStyle()).Text(FText::FromString(Folder)).Font(Font(14))
+					.OnTextCommitted_Lambda([this](const FText& T, ETextCommit::Type How) {
+						if (How == ETextCommit::OnCleared) return;
+						if (UOTGCourseSubsystem* S = Courses()) { S->SetCoursesFolder(T.ToString().TrimStartAndEnd()); CourseList = S->ListCourses(); }
+						Rebuild();
+					})
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Btns]);
+			Cards.Add(C.Make(TEXT("Courses folder"), TEXT("The web version's Export to Unreal puts courses in the usual place (Documents\\OpenTeeGolf\\Courses). Type another folder and press Enter to look there instead.")));
+		}
 	}
-	// the ball when the grass hides it: a ring round it, a tag over it, or nothing
-	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
-		[
-			otg::ui::Dropdown({ TEXT("outline"), TEXT("tag"), TEXT("none") }, otg::prefs::BallMarker(),
-				[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag over it")) : M == TEXT("none") ? FString(TEXT("Nothing (find it yourself)")) : FString(TEXT("An outline round the ball")); },
-				[this](const FString& M) { otg::prefs::SetBallMarker(M); Rebuild(); }, 14)
-		];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("When your ball sits in the rough or long grass, deep enough to be hidden."), 12, Soft)];
-		Row2(TEXT("Ball in long grass"), W);
-	}
-	// the greens' speed: each course's own, or one for all of them (otg::prefs::GreenSpeed)
-	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		const TArray<FString> Speeds = { TEXT("course"), TEXT("7"), TEXT("7.5"), TEXT("8"), TEXT("8.5"), TEXT("9"), TEXT("9.5"), TEXT("10"), TEXT("10.5"), TEXT("11"), TEXT("12"), TEXT("13") };
-		const float Now = otg::prefs::GreenSpeed();
-		const FString Cur = Now > 0.f ? FString::SanitizeFloat(Now, 0) : FString(TEXT("course"));
-		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
-		[
-			otg::ui::Dropdown(Speeds, Speeds.Contains(Cur) ? Cur : FString(TEXT("course")),
-				[](const FString& V) {
-					if (V == TEXT("course")) return FString(TEXT("As each course has it"));
-					const float F = FCString::Atof(*V);
-					return FString::Printf(TEXT("Stimp %s%s"), *V, F <= 8.f ? TEXT(" (slow)") : F >= 11.f ? TEXT(" (fast)") : F == 10.f ? TEXT(" (most courses' own)") : TEXT(""));
-				},
-				[this](const FString& V) { otg::prefs::SetGreenSpeed(V == TEXT("course") ? 0.f : FCString::Atof(*V)); Rebuild(); }, 14)
-		];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("How fast putts run on every course: lower is slower. As each course has it uses the course editor's Green speed (most are 10). Online games always use the course's own."), 12, Soft)];
-		Row2(TEXT("Green speed"), W);
-	}
-	// club boost: more ball speed on every shot but a putt (otg::prefs::ClubBoost) - for playing on your own
-	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		const TArray<FString> Boosts = { TEXT("0"), TEXT("3"), TEXT("5"), TEXT("8"), TEXT("10"), TEXT("15"), TEXT("20"), TEXT("25") };
-		const FString Cur = FString::FromInt(FMath::RoundToInt(otg::prefs::ClubBoost()));
-		UOTGNetSubsystem* N = UOTGNetSubsystem::Get();
-		const bool bOnline = N && N->InSession();
-		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
-		[
-			SNew(SBox).IsEnabled(!bOnline)
-			[
-				otg::ui::Dropdown(Boosts, Boosts.Contains(Cur) ? Cur : FString(TEXT("0")),
-					[](const FString& V) { return V == TEXT("0") ? FString(TEXT("Off")) : FString::Printf(TEXT("+%s%% ball speed"), *V); },
-					[this](const FString& V) { otg::prefs::SetClubBoost(FCString::Atof(*V)); Rebuild(); }, 14)
-			]
-		];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(bOnline
-			? FString(TEXT("Can't be changed while you're in an online game: leave it first."))
-			: FString(TEXT("Adds ball speed to every shot except putts, so every club goes farther (about the same share of distance). Meant for playing on your own: in an online game everyone else is told and must accept it, or leave. Rounds played with it are marked \"club boost on\" in History.")), 12, Soft)];
-		Row2(TEXT("Club boost"), W);
-	}
-	// the caddie: the club for each shot from the player's own distances (it changes at the next shot)
-	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		W->AddSlot().AutoHeight()
-		[
-			SNew(SCheckBox)
-			.IsChecked_Lambda([]() { return otg::prefs::Caddie() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-			.OnCheckStateChanged_Lambda([](ECheckBoxState St) { otg::prefs::SetCaddie(St == ECheckBoxState::Checked); })
-			[Text(TEXT("Suggest a club for each shot from how far I hit mine"), 14, Ink)]
-		];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("Works out what you hit each club from the shots your rounds have kept, and how you're hitting it today, then picks the club for the shot: its lie, the wind and the slope counted. It shows what the shot plays and where to aim, and is the club picked for you until you change it. Until you've hit a club a few times it goes by a typical player's distances, scaled to yours. Off: the club whose typical carry reaches."), 12, Soft)];
-		W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 0)[Ghost(TEXT("Talking to the caddie: set it up, or turn it off"), [this]() { GoToPage(EPage::Caddie); }, 13)];
-		Row2(TEXT("Caddie"), W);
-	}
-	// trees and bushes in the way of a shot: see-through, and how much (it changes at once)
-	{
-		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		W->AddSlot().AutoHeight()
-		[
-			SNew(SCheckBox)
-			.IsChecked_Lambda([]() { return otg::prefs::SeeThrough() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-			.OnCheckStateChanged_Lambda([](ECheckBoxState St) { otg::prefs::SetSeeThrough(St == ECheckBoxState::Checked); })
-			[Text(TEXT("See through trees and bushes in the way while lining up a shot"), 14, Ink)]
-		];
-		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
-		[
-			SNew(SHorizontalBox).IsEnabled_Lambda([]() { return otg::prefs::SeeThrough(); })
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(110)[Text(TEXT("How see-through"), 12, Soft)]]
-			+ SHorizontalBox::Slot().FillWidth(1).MaxWidth(320).VAlign(VAlign_Center)
-			[
-				SNew(SSlider)
-				.Value_Lambda([]() { return (otg::prefs::SeeThroughAmount() - 0.1f) / 0.8f; })
-				.OnValueChanged_Lambda([](float X) { otg::prefs::SetSeeThroughAmount(0.1f + 0.8f * X); })
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
-			[
-				SNew(SBox).WidthOverride(60)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Ink)
-					.Text_Lambda([]() { return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(otg::prefs::SeeThroughAmount() * 100))); })]
-			]
-		];
-		W->AddSlot().AutoHeight().Padding(0, 4)[Text(TEXT("Trees and bushes between you and where you're aiming fade so you can see the shot. Only how they look: the ball still meets them."), 12, Soft)];
-		Row2(TEXT("Plants in the way"), W);
-	}
-	V->AddSlot().AutoHeight().Padding(0, 8)
-	[
-		SNew(SCheckBox).IsChecked_Lambda([GS]() { return GS->IsVSyncEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-		.OnCheckStateChanged_Lambda([GS, Apply](ECheckBoxState S) { GS->SetVSyncEnabled(S == ECheckBoxState::Checked); Apply(); })
-		[Text(TEXT("Vertical sync (no tearing; caps the frame rate at the screen's)"), 14, Ink)]
-	];
-	return SNew(SScrollBox) + SScrollBox::Slot()[Box(V, FMargin(20, 16), Solid)];
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 20, 0)[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[SideNav(Parts, SettingsCat, [this](int32 i) { SettingsCat = i; Rebuild(); })]]
+		+ SHorizontalBox::Slot().FillWidth(1)[SetPage(SetHeader(Parts[SettingsCat].Key, About), Cards, 1150.f)];
 }

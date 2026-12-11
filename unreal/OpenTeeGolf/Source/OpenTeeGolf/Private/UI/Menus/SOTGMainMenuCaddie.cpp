@@ -8,6 +8,7 @@
 #include "App/OTGKeys.h"
 #include "App/OTGPrefs.h"
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGAudioDevices.h"
 #include "AudioCaptureCore.h"
 #include "Dom/JsonObject.h"
 #include "DynamicRHI.h"
@@ -97,11 +98,9 @@ void SOTGMainMenu::CaddieRefresh()
 	if (!H) { CaddieProblem = TEXT("The game's helper isn't there"); return; }
 	if (bCaddieWaiting) return;
 	bCaddieWaiting = true;
-	// (the microphone Windows would give the game)
+	// (the microphone the caddie would listen on)
 	{
-		Audio::FAudioCaptureSynth Synth;
-		Audio::FCaptureDeviceInfo Info;
-		CaddieMic = Synth.GetDefaultCaptureDeviceInfo(Info) ? Info.DeviceName : FString();
+		otg::audio::MicrophoneIndex(CaddieMic);   // (the one chosen, else Windows' default)
 	}
 	TWeakPtr<SOTGMainMenu> Weak = StaticCastSharedRef<SOTGMainMenu>(AsShared());
 	H->Get(TEXT("/api/helper/caddie"), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
@@ -140,17 +139,22 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 	const FString TalkKey = otg::keys::Names(TEXT("caddie_talk"));
 
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-	V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
+	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
 	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Caddie"), 22, Ink, "Bold")]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(bCaddieWaiting ? TEXT("Checking...") : TEXT("Check again"), [this]() { CaddieRefresh(); Rebuild(); }, 13)]
+		SetHeader(TEXT("Caddie"), TEXT("Your caddie picks a club for each shot from how far you hit yours, and you can talk to it: \"what's the play?\", \"what about the six iron?\". Everything here is optional - turn off what you don't want."),
+			Button(bCaddieWaiting ? TEXT("Checking...") : TEXT("Check again"), [this]() { CaddieRefresh(); Rebuild(); }, 13))
 	];
-	V->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[Para(TEXT("Your caddie picks a club for each shot from how far you hit yours, and you can talk to it: \"what's the play?\", \"what about the six iron?\". Everything here is optional - turn off what you don't want."), 13, Dim)];
 	auto Section = [&](const FString& Title, const TSharedRef<SVerticalBox>& Inside) {
-		V->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Heading(Title)];
-		V->AddSlot().AutoHeight()[Card(Inside, FMargin(18, 12))];
+		V->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
+		[
+			Card(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Caps(Title, 12, Accent)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Divider()]
+				+ SVerticalBox::Slot().AutoHeight()[Inside], FMargin(24, 18))
+		];
 	};
+	// (the page: no wider than reads well)
+	auto Done = [&V]() { return SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SBox).MaxDesiredWidth(1100)[V]]; };
 
 	// ---- on and off
 	{
@@ -161,7 +165,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 			: FString(TEXT("Off: the microphone is never opened and nothing is sent anywhere. The club suggestion above is worked out by the game itself and needs none of what's below.")), 12, Dim)];
 		Section(TEXT("On and off"), W);
 	}
-	if (!bTalk) return SNew(SScrollBox) + SScrollBox::Slot()[Box(V, FMargin(20, 16), Solid)];
+	if (!bTalk) return Done();
 
 	if (!CaddieProblem.IsEmpty())
 		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(CadBad, FString::Printf(TEXT("Couldn't check what's set up: %s. The caddie will answer in the game's own words."), *CaddieProblem))];
@@ -253,9 +257,9 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 		if (bClaude) W->AddSlot().AutoHeight()[CadLine(CadGood, FString::Printf(TEXT("Ready (%s). Each question costs a fraction of a cent, billed to your Claude Console account."), *Str(TEXT("claudeModel"))))];
 		else
 		{
-			W->AddSlot().AutoHeight()[CadLine(Has(TEXT("claudeSdk")) ? CadGood : CadBad, Has(TEXT("claudeSdk")) ? FString(TEXT("The game's Claude connection is installed."))
-				: FString(TEXT("This copy of the game doesn't have its Claude connection installed. In the game's helper folder, run: npm install @anthropic-ai/sdk")))];
-			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(Has(TEXT("claudeCredentials")) ? CadGood : CadBad, Has(TEXT("claudeCredentials")) ? (Str(TEXT("claudeWhy")).IsEmpty() ? FString(TEXT("A key was found.")) : Str(TEXT("claudeWhy")))
+			// (the Claude connection comes with the game: missing only from a damaged install)
+			if (!Has(TEXT("claudeSdk"))) W->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[CadLine(CadBad, TEXT("Part of the game is missing: its Claude connection. Run the OpenTeeGolf installer again to repair it."))];
+			W->AddSlot().AutoHeight()[CadLine(Has(TEXT("claudeCredentials")) ? CadGood : CadBad, Has(TEXT("claudeCredentials")) ? (Str(TEXT("claudeWhy")).IsEmpty() ? FString(TEXT("A key was found.")) : Str(TEXT("claudeWhy")))
 				: FString(TEXT("No key found on this computer.")))];
 			W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Para(TEXT("Claude answers through Anthropic's API, which is paid for by use - separate from a Claude subscription (Free, Pro or Max don't cover it). With the model the caddie uses, expect a few cents a round at most.\n\n1.  Press the button below and make a Claude Console account (it's a different account from the Claude chat app's, though the same email works).\n2.  In the Console, open Settings, then Billing, and buy a little credit: the smallest amount lasts a long time here.\n3.  Still in Settings, open Limits and set a monthly spend limit you're comfortable with, so nothing can run away.\n4.  Open API keys and choose Create key. Give it any name. The key is a long line of letters starting \"sk-ant\". It's shown only this once: press Copy before you close that window.\n5.  In Windows, open the Start menu, type \"environment variables\" and open \"Edit environment variables for your account\" (not the \"system\" one).\n6.  In the top half, under \"User variables\", press New. Variable name: ANTHROPIC_API_KEY   Variable value: paste the key. Press OK, then OK again.\n7.  Close the game completely and start it again, then come back to this page.\n\nIt worked when the line above turns green and says Ready, and Ask a test question (above) says Claude answered. Still red? Check the name is spelt exactly ANTHROPIC_API_KEY and that the game was restarted.\n\nTreat the key like a password: don't share it or post it. The game never asks for it, shows it or saves it - it stays in Windows. To stop using Claude, delete the key in the Console."), 13, Soft)];
 			W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 8, 0, 0)[Button(TEXT("Open the Claude Console in the browser"), []() { OpenUrl(ConsoleUrl); }, 13)];
@@ -322,17 +326,92 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
 		const bool bHear = Has(TEXT("hear")), bSay = Has(TEXT("say"));
-		W->AddSlot().AutoHeight()[CadLine(bHear ? CadGood : CadBad, bHear ? FString::Printf(TEXT("Listening is installed. Hold %s in a round and ask."), *TalkKey)
-			: FString(TEXT("Listening isn't installed in this copy of the game, so the caddie can't hear you yet. You can still ask in writing: in a round, open the console and type OTG.Caddie.Ask and your question.")))];
-		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(CaddieMic.IsEmpty() ? CadBad : CadGood, CaddieMic.IsEmpty() ? FString(TEXT("No microphone found. Plug one in, or pick one in Windows' Settings > System > Sound > Input, then Check again."))
-			: FString::Printf(TEXT("Microphone: %s (Windows' default: change it in Settings > System > Sound > Input)."), *CaddieMic))];
-		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(bSay ? CadGood : CadBad, bSay ? FString(TEXT("The caddie's voice is installed.")) : FString(TEXT("The caddie's voice isn't installed in this copy of the game: its answers are shown on screen only.")))];
+		W->AddSlot().AutoHeight()[CadLine(bHear ? CadGood : CadBad, bHear ? FString::Printf(TEXT("Listening is ready. Hold %s in a round and ask."), *TalkKey)
+			: FString(TEXT("Part of the game is missing: the caddie's listening, so it can't hear you. You can still ask in writing: in a round, open the console and type OTG.Caddie.Ask and your question.")))];
+		if (CaddieMic.IsEmpty()) W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(CadBad, TEXT("No microphone found. Plug one in, then Check again."))];
+		else W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Text(TEXT("Microphone"), 14, Ink)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MicPicker()]
+		];
+		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(bSay ? CadGood : CadBad, bSay ? FString(TEXT("The caddie's voice is ready. The first time it's used it downloads its speech models (about 170 MB).")) : FString(TEXT("Part of the game is missing: the caddie's voice, so its answers are shown on screen only.")))];
 		if (!bHear || !bSay)
-			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Both run on this computer and are free. To add them, in the game's helper folder run: npm install @huggingface/transformers@3 kokoro-js   (about 350 MB, and about 170 MB more the first time each is used). Then start the game again.")), 12, Dim)];
+			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Both come with the game and run on this computer, free. Run the OpenTeeGolf installer again to repair them.")), 12, Dim)];
 		W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadCheck(TEXT("Listen for \"Hey Caddie\" (the microphone stays on during a round)"), []() { return otg::prefs::CaddieWake(); }, [this](bool b) { otg::prefs::SetCaddieWake(b); Rebuild(); })];
 		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("With this on, everything the microphone picks up is written out on this computer and dropped unless it began with \"Hey Caddie\". Only the question you ask goes any further. Off: the microphone is open only while the talk key is held."), 12, Dim)];
 		W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[CadCheck(TEXT("Say the answers out loud"), []() { return otg::prefs::CaddieSpeak(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CaddieSpeak"), b); Rebuild(); })];
 		Section(TEXT("Listening and the voice"), W);
 	}
-	return SNew(SScrollBox) + SScrollBox::Slot()[Box(V, FMargin(20, 16), Solid)];
+	return Done();
+}
+
+// ------------------------------------------------------------------ the sound devices
+
+TSharedRef<SWidget> SOTGMainMenu::MicPicker()
+{
+	// ("" Windows' default; else a microphone's name)
+	TArray<FString> Ids = { FString() };
+	TMap<FString, FString> Names;
+	FString DefName;
+	for (const otg::audio::FDevice& D : otg::audio::Microphones())
+	{
+		Ids.Add(D.Id);
+		Names.Add(D.Id, D.Name);
+		if (D.bDefault) DefName = D.Name;
+	}
+	FString Cur = otg::prefs::Microphone();
+	if (!Cur.IsEmpty() && !Ids.Contains(Cur)) { Ids.Add(Cur); Names.Add(Cur, Cur + TEXT(" (not plugged in)")); }
+	return otg::ui::Dropdown(Ids, Cur,
+		[Names, DefName](const FString& Id) {
+			if (Id.IsEmpty()) return DefName.IsEmpty() ? FString(TEXT("Windows' default")) : FString::Printf(TEXT("Windows' default (%s)"), *DefName);
+			const FString* N = Names.Find(Id);
+			return N ? *N : Id;
+		},
+		[this](const FString& Id) {
+			otg::prefs::SetSoundDevice(TEXT("Microphone"), Id);
+			otg::audio::MicrophoneIndex(CaddieMic);
+			Rebuild();
+		}, 14);
+}
+
+TSharedRef<SWidget> SOTGMainMenu::SpeakerPicker()
+{
+	if (!bSpeakersAsked)
+	{
+		bSpeakersAsked = true;
+		TWeakPtr<SOTGMainMenu> Weak = StaticCastSharedRef<SOTGMainMenu>(AsShared());
+		otg::audio::ListSpeakers([Weak](const TArray<otg::audio::FDevice>& All, const FString& Now) {
+			const TSharedPtr<SOTGMainMenu> Me = Weak.Pin();
+			if (!Me.IsValid()) return;
+			Me->SpeakerList.Reset();
+			for (const otg::audio::FDevice& D : All) Me->SpeakerList.Add({ D.Id, D.Name + (D.bDefault ? TEXT(" *") : TEXT("")) });
+			Me->SpeakerNow = Now;
+			if (Me->Page == EPage::Settings) Me->Rebuild();
+		});
+	}
+	if (SpeakerList.IsEmpty()) return Text(TEXT("Finding the speakers..."), 13, Soft);
+	TArray<FString> Ids = { FString() };
+	TMap<FString, FString> Names;
+	FString DefName;
+	for (const TPair<FString, FString>& D : SpeakerList)
+	{
+		Ids.Add(D.Key);
+		if (D.Value.EndsWith(TEXT(" *"))) { DefName = D.Value.LeftChop(2); Names.Add(D.Key, DefName); }
+		else Names.Add(D.Key, D.Value);
+	}
+	FString Cur = otg::prefs::Speakers();
+	if (!Cur.IsEmpty() && !Ids.Contains(Cur)) { Ids.Add(Cur); Names.Add(Cur, TEXT("The speakers chosen before (not plugged in)")); }
+	return otg::ui::Dropdown(Ids, Cur,
+		[Names, DefName](const FString& Id) {
+			if (Id.IsEmpty()) return DefName.IsEmpty() ? FString(TEXT("Windows' default")) : FString::Printf(TEXT("Windows' default (%s)"), *DefName);
+			const FString* N = Names.Find(Id);
+			return N ? *N : Id;
+		},
+		[this](const FString& Id) {
+			otg::prefs::SetSoundDevice(TEXT("Speakers"), Id);
+			otg::audio::UseSpeakers(Id);
+			bSpeakersAsked = false;   // (asked again: the one playing now)
+			Rebuild();
+		}, 14);
 }

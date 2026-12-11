@@ -206,6 +206,7 @@ MOWN_PHOTO_OUT = 0.3      # 'near the mown cuts': all of it out to 1.2 m round t
 TURF_AMOUNT = 0.88     # how much of the turf colour over the photo's (the rest the photo's own)
 WET_BANK = (0.4, 0.55)   # the ground darkens towards the water from 0.6 m out (mask 0.4), to this much at the edge
 EDGE_SOFT_M = 0.3         # how wide the blend is at the edge of each surface
+BUNKER_EDGE_SOFT_M = 0.08 # the sand's (the material's BunkerEdge): wider, a yellow-olive ring of sand and rough mixed
 TREE_CULL_CM = (90000, 130000)   # trees fade out between 900 and 1300 m
 CONIFERS = {"pine", "loblolly", "redcedar", "douglasfir", "ponderosa", "spruce", "cypress", "baldcypress", "hemlock", "juniper", "holly"}
 
@@ -731,8 +732,18 @@ def build_ground(land):
     for i, k in enumerate(list(m)):
         y = 200 + i * 220
         ss = E(unreal.MaterialExpressionSmoothStep, -1800, y)
-        mel.connect_material_expressions(const(0.5 - half, -1950, y - 50), "", ss, "Min")
-        mel.connect_material_expressions(const(0.5 + half, -1950, y + 50), "", ss, "Max")
+        if k == "bunker":
+            # (the sand's own, narrower: across the 30 cm blend half sand and half rough came out a
+            # yellow-olive ring round every bunker. BunkerEdge in metres, a parameter to tune)
+            be = E(unreal.MaterialExpressionScalarParameter, -2150, y)
+            be.set_editor_property("parameter_name", "BunkerEdge")
+            be.set_editor_property("default_value", BUNKER_EDGE_SOFT_M)
+            bh = op(unreal.MaterialExpressionMultiply, be, const(1.0 / 12.0, -2150, y + 60), -2050, y)
+            mel.connect_material_expressions(op(unreal.MaterialExpressionSubtract, const(0.5, -2050, y - 60), bh, -1950, y - 50), "", ss, "Min")
+            mel.connect_material_expressions(op(unreal.MaterialExpressionAdd, const(0.5, -2050, y + 60), bh, -1950, y + 50), "", ss, "Max")
+        else:
+            mel.connect_material_expressions(const(0.5 - half, -1950, y - 50), "", ss, "Min")
+            mel.connect_material_expressions(const(0.5 + half, -1950, y + 50), "", ss, "Max")
         mel.connect_material_expressions(m[k], "R", ss, "Value")
         m[k] = ss
     # The collar right up to each green: the collar's mask is a band of its own, not a distance field
