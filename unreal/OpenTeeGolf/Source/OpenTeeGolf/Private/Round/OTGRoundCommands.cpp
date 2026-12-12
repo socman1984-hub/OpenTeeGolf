@@ -47,6 +47,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
 #include "UI/Designer/SOTGRoughDesigner.h"
+#include "UI/Designer/SOTGWaterDesigner.h"
 
 namespace
 {
@@ -193,7 +194,7 @@ namespace
 			R->DesignClickAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : A[0] == TEXT("rough") ? 6 : -1);
+		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : A[0] == TEXT("rough") ? 6 : A[0] == TEXT("water") ? 7 : -1);
 	}));
 	// (testing the ground tab - the designer open on it first, OTG.Round.GrassDesigner ground: course metres x z)
 	FAutoConsoleCommandWithWorldAndArgs GroundToolCmd(TEXT("OTG.Ground.Tool"), TEXT("OTG.Ground.Tool raise|lower|smooth|flatten|set|ramp|mound|hollow|roll|putback: (testing) the ground tab's tool"),
@@ -238,6 +239,24 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
 			FString Where;
 			if (AOTGRound* R = RoundIn(W); R && R->RoughDesigner()) UE_LOG(LogTemp, Display, TEXT("Rough save: %s (%s)"), R->RoughDesigner()->Save(&Where) ? TEXT("saved") : TEXT("FAILED"), *Where);
+		}));
+	// (testing the water tab - the designer open on it first, OTG.Round.GrassDesigner water: course metres x z)
+	FAutoConsoleCommandWithWorldAndArgs WaterPlantCmd(TEXT("OTG.Water.Plant"), TEXT("OTG.Water.Plant lilypads|cattails|reeds|remove <x> <z> <size m across> [seconds]: (testing) the water tab's brush held at a point"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 4) R->WaterDesigner()->PlantAt(A[0], FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]), A.Num() > 4 ? FCString::Atod(*A[4]) : 2.0);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs WaterLookCmd(TEXT("OTG.Water.Look"), TEXT("OTG.Water.Look edge|bottom <key>: (testing) the water's edge (mud, grass, sand, stones) or the pond bottom (silt, mud, gravel, sand)"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 2) R->WaterDesigner()->SetLook(A[0], A[1]);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs WaterUndoCmd(TEXT("OTG.Water.Undo"), TEXT("OTG.Water.Undo [redo]: (testing) the water tab's last change undone, or done again"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner()) { if (A.Num() && A[0] == TEXT("redo")) R->WaterDesigner()->Redo(); else R->WaterDesigner()->Undo(); }
+		}));
+	FAutoConsoleCommandWithWorldAndArgs WaterSaveCmd(TEXT("OTG.Water.Save"), TEXT("OTG.Water.Save: (testing) the water saved for the course (water_design.json)"),
+		FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
+			FString Where;
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner()) UE_LOG(LogTemp, Display, TEXT("Water save: %s (%s)"), R->WaterDesigner()->Save(&Where) ? TEXT("saved") : TEXT("FAILED"), *Where);
 		}));
 	FAutoConsoleCommandWithWorldAndArgs RoughAtCmd(TEXT("OTG.Rough.At"), TEXT("OTG.Rough.At <x> <z>: (testing) the ball's surface there (its lie) and the course data's"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {

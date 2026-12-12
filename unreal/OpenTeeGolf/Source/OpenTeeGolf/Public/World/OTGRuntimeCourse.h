@@ -20,6 +20,7 @@
 #include "World/OTGTreeDesign.h"
 #include "World/OTGBridges.h"
 #include "World/OTGCourseParts.h"
+#include "World/OTGWaterDesign.h"
 #include "OTGRuntimeCourse.generated.h"
 
 class UOTGCourseData;
@@ -175,6 +176,17 @@ public:
 	// it. Saved for the course (rough_edits.json)
 	void RoughPainted(const FBox2D& Box, bool bFinal);
 	bool SaveRoughEdits(FString* Where = nullptr) const;
+	// The water as the course designer's Water tab has it (SOTGWaterDesigner, OTGCourseWaterPlants.cpp,
+	// OTGWaterDesign.h): the edge's and the pond bottom's look (the ground material's Bank_* and Bed_*)
+	// and the plants in and round the water - lily pads, cattails, reeds - drawn at once; as saved for
+	// the course (water_design.json); and whether a plant of a kind can grow at a point (course metres:
+	// lily pads on open water at least 30 cm deep, cattails and reeds in the shallows or within a few
+	// metres of the water, never on the greens, fairways, tees, bunkers or paths)
+	const FOTGWaterDesign& WaterDesign() const { return WaterLook; }
+	const FOTGWaterDesign& WaterDesignSaved() const { return WaterLookSaved; }
+	void SetWaterDesign(const FOTGWaterDesign& D);
+	bool SaveWaterDesign(FString* Where = nullptr);
+	bool CanGrowWaterPlant(EOTGWaterPlant Kind, double X, double Z) const;
 	UOTGCourseData* CourseData() const { return Data; }
 	double DrawnGroundCmAt(double X, double Z) const;   // (the drawn ground's height, cm over the course's base, at course metres)
 	// (where a line from the camera, the level's cm, first meets the ground: course metres x z and the level's cm)
@@ -257,4 +269,9 @@ private:
 	double NativeTexAt = 0;
 	void RedrawNative(const FBox2D& Box);
 	void ApplyRoughEdits();   // (at load: the saved deep rough drawn into the native mask)
+	FOTGWaterDesign WaterLook, WaterLookSaved;
+	bool bWaterPlantsBuilt = false;
+	UPROPERTY() TArray<TObjectPtr<class UHierarchicalInstancedStaticMeshComponent>> WaterPlantParts;   // (a mesh each: WaterPlantMesh)
+	void ApplyWaterLook(UMaterialInstanceDynamic* M) const;
+	void BuildWaterPlants();
 };

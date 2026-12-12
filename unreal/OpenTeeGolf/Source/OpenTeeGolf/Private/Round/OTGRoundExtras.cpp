@@ -616,6 +616,11 @@ SOTGRoughDesigner* AOTGRound::RoughDesigner() const
 	return Hud && Hud->Designer() ? Hud->Designer()->RoughTab().Get() : nullptr;
 }
 
+SOTGWaterDesigner* AOTGRound::WaterDesigner() const
+{
+	return Hud && Hud->Designer() ? Hud->Designer()->WaterTab().Get() : nullptr;
+}
+
 // ------------------------------------------------------------------ the deep rough painted (the designer's Deep rough tab)
 
 void AOTGRound::LogSurfaceAt(double X, double Z) const

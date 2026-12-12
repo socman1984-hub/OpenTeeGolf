@@ -878,6 +878,7 @@ void AOTGRuntimeCourse::LoadPictures()
 		if (UTexture2D* T = otg::MakeTexture(PhotoPix, otg::ETexKind::Photo, this)) Textures.Add(TEXT("Photo"), T);
 	PhotoTurfColours(PhotoPix, MaskPixels, Data);
 	ApplyRoughEdits();
+	WaterLook = WaterLookSaved = FOTGWaterDesign::Load(Dir);   // (the water's looks set with the pictures, SetPictures; its plants once the course is built, Tick)
 }
 
 // (the fairways' stripes: how strong, against build_course.py's MOW_CONTRAST - full strength read as dark bands)
@@ -900,6 +901,7 @@ void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 		M->SetScalarParameterValue(TEXT("PhotoColour_green"), Data->bPhotoGreen ? 1.f : 0.f);
 		M->SetScalarParameterValue(TEXT("PhotoColour_rough"), Data->bPhotoRough ? 1.f : 0.f);
 	}
+	ApplyWaterLook(M);   // (the designer's Water tab: the edge and the pond bottom)
 	M->SetScalarParameterValue(TEXT("PhotoTurfLum"), FMath::Max(0.002f, CVarPhotoTurfLum.GetValueOnGameThread()));
 	M->SetScalarParameterValue(TEXT("PhotoTurfGrey"), FMath::Clamp(CVarPhotoTurfGrey.GetValueOnGameThread(), 0.f, 1.f));
 	M->SetScalarParameterValue(TEXT("PhotoTurfGain"), FMath::Max(0.1f, CVarPhotoBladeGain.GetValueOnGameThread()));
@@ -945,6 +947,7 @@ void AOTGRuntimeCourse::Tick(float Dt)
 		}
 		return;
 	}
+	if (!bWaterPlantsBuilt && Data) { bWaterPlantsBuilt = true; BuildWaterPlants(); }   // (the water there to stand them on)
 	if (!Turf.Grass.IsValid()) return;
 	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	if (PC && PC->PlayerCameraManager) Turf.Grass->Update(PC->PlayerCameraManager->GetCameraLocation());

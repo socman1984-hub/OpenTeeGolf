@@ -94,6 +94,14 @@ BANK_M = 0.9
 BANK_DARK = 0.5
 BANK_GRASS = 0.4
 BANK_SOFT = (0.2, 0.55)
+# The designer's Water tab (OTGWaterDesign.h) picks the water's edge and the pond bottom from a few looks:
+# they're the material's Bank_* and Bed_* parameters (each 0 = as above, so a course with none picked looks
+# the same), blending in textures the ground already reads - the bunkers' sand, the bed's pebbles - never new
+# ones (the ground is near 64). The sand, wet: BED_SAND_TINT under the water, BANK_SAND_TINT on the bank;
+# the pebbles on a stony bank BANK_STONE_TINT
+BED_SAND_TINT = (0.55, 0.52, 0.45)
+BANK_SAND_TINT = (0.8, 0.77, 0.7)
+BANK_STONE_TINT = (0.55, 0.55, 0.5)
 BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAME_TEXTURES)), "unreal", "textures"))
 # The car parks' asphalt (Content/AsphaltMat's set 4: fine stones, even wear) and the cart paths'
 # (Content/Asphalt_Rough_01: newer, finer, even - set 4 read as a dusty dirt track close up), at 2048 and
@@ -723,6 +731,13 @@ def build_ground(land):
     def const(v, x, y):
         c = E(unreal.MaterialExpressionConstant, x, y)
         c.set_editor_property("r", v)
+        return c
+
+    def sparam(name, v, x, y):
+        """A number the game sets at run time (the designer's Water tab: Bank_*, Bed_*)"""
+        c = E(unreal.MaterialExpressionScalarParameter, x, y)
+        c.set_editor_property("parameter_name", name)
+        c.set_editor_property("default_value", v)
         return c
 
     S = unreal.MaterialSamplerType
@@ -1508,7 +1523,8 @@ def build_ground(land):
             mel.connect_material_expressions(raw["stream"], "R", streamk, "Value")
         else:
             streamk = const(0.0, -1350, 5250)
-        gravel = op(unreal.MaterialExpressionMultiply, patchy(patches, 0.40, 0.47, -1650, 5400), const(POND_GRAVEL, -1500, 5450), -1350, 5400)
+        gravel = op(unreal.MaterialExpressionMultiply, patchy(patches, 0.40, 0.47, -1650, 5400),
+                    op(unreal.MaterialExpressionMultiply, const(POND_GRAVEL, -1600, 5450), sparam("Bed_Gravel", 1.0, -1700, 5480), -1500, 5450), -1350, 5400)
         # (and only in the deeper middle of the channel: its edges are mud too, the line wandering)
         inner = E(unreal.MaterialExpressionSmoothStep, -1250, 5350)
         mel.connect_material_expressions(op(unreal.MaterialExpressionAdd, const(BED_INNER[0], -1400, 5350), wav, -1300, 5350), "", inner, "Min")
@@ -1518,17 +1534,28 @@ def build_ground(land):
         mel.connect_material_expressions(gravel, "", stones, "A")
         mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, flat, inner, -1250, 5250), "", stones, "B")
         mel.connect_material_expressions(streamk, "", stones, "Alpha")
+        # (the Water tab's gravel bottom: stones all over - Bed_Stones; the stream's channel keeps its own)
+        stones = op(unreal.MaterialExpressionMax, stones, sparam("Bed_Stones", 0.0, -1250, 5300), -1150, 5250)
         stony = E(unreal.MaterialExpressionLinearInterpolate, -1100, 3500)
         mel.connect_material_expressions(mud_c, "", stony, "A")
         mel.connect_material_expressions(bed, "", stony, "B")
         mel.connect_material_expressions(stones, "", stony, "Alpha")
         bed = stony
-        silty = op(unreal.MaterialExpressionMultiply, patchy(silt_p, 0.26, 0.44, -1600, 4100), const(BED_SILT_MAX, -1500, 4250), -1400, 4100)
+        silty = op(unreal.MaterialExpressionMultiply, patchy(silt_p, 0.26, 0.44, -1600, 4100),
+                   op(unreal.MaterialExpressionMultiply, const(BED_SILT_MAX, -1550, 4250), sparam("Bed_Silt", 1.0, -1650, 4280), -1500, 4250), -1400, 4100)
         silted = E(unreal.MaterialExpressionLinearInterpolate, -1150, 3500)
         mel.connect_material_expressions(bed, "", silted, "A")
         mel.connect_material_expressions(const3(BED_SILT, -1300, 4200), "", silted, "B")
         mel.connect_material_expressions(silty, "", silted, "Alpha")
         bed = silted
+        # (the Water tab's sandy bottom: the bunkers' sand, wet - Bed_Sand)
+        sand_s = sample(tex["sand"], mud_uv, -1800, 4300, S.SAMPLERTYPE_COLOR)
+        sand_bed = op(unreal.MaterialExpressionMultiply, sand_s, const3(BED_SAND_TINT, -1650, 4350), -1550, 4300, "RGB", "")
+        sanded = E(unreal.MaterialExpressionLinearInterpolate, -1100, 3450)
+        mel.connect_material_expressions(bed, "", sanded, "A")
+        mel.connect_material_expressions(sand_bed, "", sanded, "B")
+        mel.connect_material_expressions(sparam("Bed_Sand", 0.0, -1250, 3450), "", sanded, "Alpha")
+        bed = sanded
         # deeper toward the middle: the water's distance field runs 0.5 on the shore to 1 three metres in
         # (dark by BED_DEEP_M: the water's murk hides the bed a little further in, and where the bed was still
         # light there, it ended in a hard line)
@@ -1544,17 +1571,27 @@ def build_ground(land):
         # the bank: wet mud out from the edge, as wide as the patches say (in places only a narrow wet rim:
         # with none, the blend was a step right on the waterline - a hard, ragged edge)
         lo = op(unreal.MaterialExpressionSubtract, const(0.5 - 0.25 / 6.0, -1000, 5600),
-                op(unreal.MaterialExpressionMultiply, patchy(patches, BANK_SOFT[0], BANK_SOFT[1], -1300, 5700), const(BANK_M / 6.0, -1100, 5750), -1000, 5700), -900, 5600)
+                op(unreal.MaterialExpressionMultiply, patchy(patches, BANK_SOFT[0], BANK_SOFT[1], -1300, 5700),
+                   op(unreal.MaterialExpressionMultiply, const(BANK_M / 6.0, -1150, 5750), sparam("Bank_Width", 1.0, -1250, 5780), -1100, 5750), -1000, 5700), -900, 5600)
         bank = E(unreal.MaterialExpressionSmoothStep, -800, 5600)
         mel.connect_material_expressions(lo, "", bank, "Min")
         mel.connect_material_expressions(const(0.5, -900, 5700), "", bank, "Max")
         mel.connect_material_expressions(raw["water"], "R", bank, "Value")
         bank_amt["k"] = bank
         bank_mud = op(unreal.MaterialExpressionMultiply, mud_c, const(BANK_DARK, -800, 5500), -700, 5500)
-        bank_c = E(unreal.MaterialExpressionLinearInterpolate, -600, 5450)   # (grass through the mud)
-        mel.connect_material_expressions(bank_mud, "", bank_c, "A")
+        # (the Water tab's edges: a sandy beach - Bank_Sand - or stones - Bank_Stones - for the mud)
+        bank_sandy = E(unreal.MaterialExpressionLinearInterpolate, -650, 5520)
+        mel.connect_material_expressions(bank_mud, "", bank_sandy, "A")
+        mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, sand_s, const3(BANK_SAND_TINT, -800, 5560), -720, 5560, "RGB", ""), "", bank_sandy, "B")
+        mel.connect_material_expressions(sparam("Bank_Sand", 0.0, -800, 5600), "", bank_sandy, "Alpha")
+        bank_stony = E(unreal.MaterialExpressionLinearInterpolate, -620, 5560)
+        mel.connect_material_expressions(bank_sandy, "", bank_stony, "A")
+        mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, small, const3(BANK_STONE_TINT, -800, 5640), -720, 5640, "RGB", ""), "", bank_stony, "B")
+        mel.connect_material_expressions(sparam("Bank_Stones", 0.0, -800, 5680), "", bank_stony, "Alpha")
+        bank_c = E(unreal.MaterialExpressionLinearInterpolate, -600, 5450)   # (grass through the mud: Bank_Grass, BANK_GRASS unless picked)
+        mel.connect_material_expressions(bank_stony, "", bank_c, "A")
         mel.connect_material_expressions(base, "", bank_c, "B")
-        mel.connect_material_expressions(const(BANK_GRASS, -700, 5420), "", bank_c, "Alpha")
+        mel.connect_material_expressions(sparam("Bank_Grass", BANK_GRASS, -700, 5420), "", bank_c, "Alpha")
         banked = E(unreal.MaterialExpressionLinearInterpolate, -350, -100)
         mel.connect_material_expressions(base, "", banked, "A")
         mel.connect_material_expressions(bank_c, "", banked, "B")

@@ -125,6 +125,7 @@ public:
 	// whichever brush tab shows)
 	void SurfacesPainted(bool bFinal);
 	class SOTGRoughDesigner* RoughDesigner() const;
+	class SOTGWaterDesigner* WaterDesigner() const;   // (testing: OTG.Water.*)
 	void LogSurfaceAt(double X, double Z) const;   // (testing: OTG.Rough.At - the ball's surface there, the course data's, the lie now)
 	double BallGroundAt(double X, double Z) const;      // (testing: the ball's ground there, course metres)   // (testing: OTG.Ground.*, the designer open on the Ground tab)
 	void EditPicked(const FString& Field, const FString& Value);   // (testing: OTG.Trees.Edit)   // (testing: the trees tab's click tool, 0 pick .. 3 take out)
