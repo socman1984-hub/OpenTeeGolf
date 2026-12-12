@@ -214,6 +214,7 @@ void UOTGLaunchMonitorSubsystem::StopDevice()
 	if (Mevo) { Mevo->Shutdown(); Mevo.Reset(); }
 	if (Frp) { Frp->Stop(); Frp.Reset(); }
 	if (Bridge) { Bridge->Stop(); Bridge.Reset(); }
+	OTGBridgeLogClose();
 }
 
 void UOTGLaunchMonitorSubsystem::StartDevice()
@@ -235,6 +236,8 @@ void UOTGLaunchMonitorSubsystem::StartDevice()
 	case EOTGConnection::Square:
 	{
 		const FString Kind = KindName(Connection);
+		OTGBridgeLogOpen();
+		OTGBridgeLog(FString::Printf(TEXT("%s, club %s, %s"), *FOTGBridgeProcess::NameOf(Kind), *Club, *Handed));
 		Bridge = MakeShared<FOTGBridgeProcess>(Kind, BridgePort, Connection == EOTGConnection::Square ? SquareArgs() : TArray<FString>(), BridgeCommand, BridgeOut.ToSharedRef());
 		Frp = MakeShared<FOTGFrpController>(Bridge->Url(), Kind, DevOut.ToSharedRef());
 		Frp->SetMode(FrpModeName(), Handed == TEXT("LH") ? TEXT("lh") : TEXT("rh"), Club);
@@ -243,6 +246,8 @@ void UOTGLaunchMonitorSubsystem::StartDevice()
 		break;
 	}
 	case EOTGConnection::Frp:
+		OTGBridgeLogOpen();
+		OTGBridgeLog(FString::Printf(TEXT("FRP device at %s, club %s, %s"), *FrpUrl, *Club, *Handed));
 		Frp = MakeShared<FOTGFrpController>(FrpUrl, TEXT("frp"), DevOut.ToSharedRef());
 		Frp->SetMode(FrpModeName(), Handed == TEXT("LH") ? TEXT("lh") : TEXT("rh"), Club);
 		Frp->Start();

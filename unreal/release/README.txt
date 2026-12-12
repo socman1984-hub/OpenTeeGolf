@@ -53,6 +53,10 @@ Mevo+ directly         Close FS Golf, join this PC to the Mevo+'s own Wi-Fi (FS 
 Garmin R10             Pair the R10 in Windows Bluetooth settings first. The game runs its bridge
                        program (bridges\tenover-frp...) itself.
 Square Golf            Turn it on; the game runs its bridge program (bridges\allsquare-frp...).
+                       Close any other program using it first: it talks to one at a time.
+                       If the R10 or Square connects but no shots come, send us
+                       %LOCALAPPDATA%\OpenTeeGolf\Saved\Logs\bridge-log.txt (everything the
+                       bridge and the device said, started afresh each time it connects).
 rela                   rela (docs.rela.golf) connects many launch monitors (SkyTrak, GC2, FlightScope,
                        Nova, Mevo+, R10, Square ...). In rela's Settings > Simulator Connection,
                        send to this PC (127.0.0.1) and port 921.
