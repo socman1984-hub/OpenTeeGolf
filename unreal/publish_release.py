@@ -43,10 +43,34 @@ GH = find_gh()
 
 
 def gh(*args, capture=True):
-    r = subprocess.run([GH, *args], cwd=ROOT, capture_output=capture, text=True)
-    if r.returncode != 0:
-        raise RuntimeError("gh %s failed: %s" % (" ".join(args), (r.stderr or r.stdout or "").strip()))
-    return r.stdout
+    """gh, its output read (capture=False: echoed as well). Past GitHub's API limit (5000 calls an
+    hour: a release of a few thousand files uses it up - each upload is two) it waits for the limit
+    to reset and goes on; any other failure is tried twice more, a minute apart (an upload batch
+    once failed with no reason given)"""
+    import time
+    tries = 0
+    while True:
+        r = subprocess.run([GH, *args], cwd=ROOT, capture_output=True, text=True)
+        if not capture and r.stdout:
+            print(r.stdout, end="", flush=True)
+        if r.returncode == 0:
+            return r.stdout
+        err = (r.stderr or r.stdout or "").strip()
+        if "rate limit" in err.lower():
+            wait = 120
+            try:
+                q = subprocess.run([GH, "api", "rate_limit", "-q", ".resources.core.reset"], cwd=ROOT, capture_output=True, text=True)
+                wait = max(60, int(q.stdout.strip()) - int(time.time()) + 30)
+            except Exception:
+                pass
+            print("(GitHub's API limit reached: waiting %d min for it to reset)" % (wait // 60 + 1), flush=True)
+            time.sleep(wait)
+            continue
+        tries += 1
+        if tries >= 3:
+            raise RuntimeError("gh %s failed: %s" % (" ".join(args[:3]), err[:2000]))
+        print("(gh %s failed, trying again in a minute: %s)" % (" ".join(args[:3]), err[:300]), flush=True)
+        time.sleep(60)
 
 
 MAX_ON_RELEASE = 950   # (new files on the release itself; GitHub's limit is 1000 assets)
@@ -88,7 +112,7 @@ def main():
     else:
         gh("auth", "status")
         releases = json.loads(gh("release", "list", "--limit", "100", "--json", "tagName,isDraft,isPrerelease"))
-    if any(r["tagName"] == tag for r in releases):
+    if any(r["tagName"] == tag and not r["isDraft"] for r in releases):
         sys.exit("%s is already on GitHub: raise the version in package.json for a new release" % tag)
 
     # what the earlier releases already hold (the newest Unreal one's file list)
@@ -178,23 +202,46 @@ def main():
         notes = "What's new:\n" + changes + "\n\n" + notes
     else:
         print("(release/WHATS_NEW.md has no part for %s: the release says only how to install it)" % version)
+    # (picking up a publish that stopped part way: a release already there, a draft too, isn't made
+    # again, and the files already on it aren't sent again)
+    all_releases = json.loads(gh("api", "repos/%s/releases?per_page=100" % repo, "--paginate", "--slurp"))
+    all_releases = [x for page in all_releases for x in page] if all_releases and isinstance(all_releases[0], list) else all_releases
+    by_tag = {x["tag_name"]: x for x in all_releases}
+    def create(t, *args):
+        if t in by_tag:
+            print("(%s is already there: carrying on with it)" % t, flush=True)
+        else:
+            gh("release", "create", t, *args, capture=False)
+            by_tag[t] = None
+    def already(t):
+        x = by_tag.get(t)
+        if x is None:
+            x = next((y for y in json.loads(gh("api", "repos/%s/releases?per_page=100" % repo)) if y["tag_name"] == t), None)
+        if not x:
+            return set()
+        pages = json.loads(gh("api", "repos/%s/releases/%d/assets?per_page=100" % (repo, x["id"]), "--paginate", "--slurp"))
+        return {a["name"] for page in pages for a in page}
     def upload(t, folder, names):
+        have = already(t)
+        if have:
+            print("%s: %d of its %d files already there" % (t, len([n for n in names if n in have]), len(names)), flush=True)
+        names = [n for n in names if n not in have]
         # (in batches: Windows' command line holds about 32,000 characters)
         for i in range(0, len(names), 100):
             gh("release", "upload", t, *[os.path.join(folder, f) for f in names[i:i + 100]], capture=False)
             print("%s: uploaded %d of %d" % (t, min(i + 100, len(names)), len(names)), flush=True)
     # the companion first (published as a pre-release, so its addresses work), then the release
     for extra_tag, extra_up, extra in extras:
-        gh("release", "create", extra_tag, "--title", "OpenTeeGolf for Unreal %s (more files)" % version, "--notes",
+        create(extra_tag, "--title", "OpenTeeGolf for Unreal %s (more files)" % version, "--notes",
            "Files of OpenTeeGolf for Unreal %s that didn't fit on its release (GitHub holds 1000 a release). Download the game from %s." % (version, tag),
-           "--prerelease", "--latest=false", "--draft", capture=False)
+           "--prerelease", "--latest=false", "--draft")
         upload(extra_tag, extra_up, extra)
         gh("release", "edit", extra_tag, "--draft=false", "--prerelease", "--latest=false", capture=False)
     # (a draft while its files go up: the game's updater skips drafts, so it never finds a release half there)
-    gh("release", "create", tag, "--title", "OpenTeeGolf for Unreal %s" % version, "--notes", notes, "--latest=false", "--draft", capture=False)
+    create(tag, "--title", "OpenTeeGolf for Unreal %s" % version, "--notes", notes, "--latest=false", "--draft")
     # (manifest.json last, so the game's updater never reads one whose files aren't up yet)
     upload(tag, up, [f for f in files if f != "manifest.json"])
-    gh("release", "upload", tag, os.path.join(up, "manifest.json"), capture=False)
+    gh("release", "upload", tag, os.path.join(up, "manifest.json"), "--clobber", capture=False)
     gh("release", "edit", tag, "--draft=false", "--latest=false", capture=False)
     shutil.rmtree(tmp, ignore_errors=True)
     print("Published %s" % tag)
