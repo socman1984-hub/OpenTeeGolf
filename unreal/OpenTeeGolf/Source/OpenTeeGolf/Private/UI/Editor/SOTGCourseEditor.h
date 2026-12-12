@@ -132,7 +132,10 @@ public:
 	// and the builder missed, found from a click inside it - the colours and texture there learned, the
 	// area round grown over what looks the same until it would spill into what doesn't, and outlined
 	// as the player's shape
-	void FindInPhoto(const FVector2D& At);
+	// (or from a scribble the player dragged inside it: all under the stroke taken as the kind, learned
+	// from, and grown out from)
+	void FindInPhoto(const FVector2D& At, const TArray<FVector2D>& Stroke = TArray<FVector2D>());
+	double FindStrokeR() const;   // (how wide a scribble's stroke counts, m: half its width)
 	// (the last one found: Smaller and Bigger redraw it at the next of the sizes it could be, while it's
 	// as found - FFindCtx in SOTGCourseEditorPhoto.cpp)
 	struct FFindCtx;

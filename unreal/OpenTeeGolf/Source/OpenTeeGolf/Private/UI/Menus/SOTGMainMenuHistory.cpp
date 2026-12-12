@@ -488,6 +488,20 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 				: FString(TEXT("Every round you play is kept here as you play it, a hole at a time: scores, stats and every shot.")), 13, Dim)]
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Open the folder"), []() { IFileManager::Get().MakeDirectory(*otg::history::Folder(), true); FPlatformProcess::ExploreFolder(*otg::history::Folder()); }, 13)];
+	// (exporting: the rounds as the filters show them, in the format picked)
+	TSharedRef<SWidget> Export = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Caps(TEXT("Export"), 10)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+		[
+			SNew(SBox).MinDesiredWidth(250)[otg::ui::Dropdown(HistoryExportKinds(), HistoryExportKind, [](const FString& K) { return HistoryExportLabel(K); },
+				[this](const FString& K) { HistoryExportKind = K; HistoryExportNote.Empty(); Rebuild(); }, 13)]
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SBox).IsEnabled(Shown.Num() > 0).ToolTipText(FText::FromString(TEXT("The rounds in the list, as filtered by player and course, saved in Documents\\OpenTeeGolf\\Exports")))
+			[Button(FString::Printf(TEXT("Export %d round%s"), Shown.Num(), Shown.Num() == 1 ? TEXT("") : TEXT("s")), [this, Shown]() { ExportHistory(Shown, HistoryExportKind, HistoryExportNote); Rebuild(); }, 13)]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(12, 0, 0, 0)[Para(HistoryExportNote, 12, Dim)];
 	if (!All.Num())
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)[Head]
@@ -601,6 +615,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Head]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Export]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Filters]
 		+ SVerticalBox::Slot().FillHeight(1)
 		[
@@ -1385,7 +1400,11 @@ void SOTGMainMenu::HistoryTest()
 		}
 		case 5: Shot(TEXT("history_round_shots")); break;
 		case 6: HistoryView = 1; Rebuild(); Scroll(0); break;
-		case 7: Shot(TEXT("history_trends")); break;
+		case 7:
+			Shot(TEXT("history_trends"));
+			// (and each export of the rounds, logged)
+			for (const FString& K : HistoryExportKinds()) { FString Note; ExportHistory(otg::history::List(), K, Note); UE_LOG(LogTemp, Display, TEXT("historytest export %s: %s"), *K, *Note); }
+			break;
 		case 8: Scroll(700); break;
 		case 9: Shot(TEXT("history_trends2")); break;
 		case 10: Scroll(1400); break;

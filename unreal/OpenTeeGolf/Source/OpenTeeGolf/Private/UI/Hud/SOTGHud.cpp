@@ -1153,6 +1153,7 @@ bool SOTGHud::IsWeatherPanelShown() const
 void SOTGHud::ShowDesigner(bool bShow)
 {
 	DesignPanel->SetVisibility(bShow ? EVisibility::Visible : EVisibility::Collapsed);
+	if (!bShow) DesignPanel->Closed();
 }
 
 bool SOTGHud::IsDesignerShown() const

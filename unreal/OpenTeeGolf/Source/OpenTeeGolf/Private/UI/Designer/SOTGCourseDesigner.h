@@ -22,6 +22,7 @@ public:
 	SLATE_END_ARGS()
 	void Construct(const FArguments& Args);
 	void Open(AOTGRuntimeCourse* InCourse);
+	void Closed();   // (the ground's bare view, if on, off: the plants back)
 	// (the trees', rocks' or bushes' tab showing - the trees' if none is - and all three)
 	TSharedPtr<SOTGTreeDesigner> Trees() const { return Current == 2 ? RockPanel : Current == 3 ? BushPanel : TreePanel; }
 	TArray<TSharedPtr<SOTGTreeDesigner>> TreeTabs() const { return { TreePanel, RockPanel, BushPanel }; }

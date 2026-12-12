@@ -200,6 +200,11 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// (-menuhistory: opens on History; -historytest: made-up rounds there, each view photographed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menuhistory"))) Page = EPage::History;
 	if (FParse::Param(FCommandLine::Get(), TEXT("historytest"))) HistoryTest();
+	// (-coursefilestest=<id>: the course's Share, Delete and Load shared photographed - SOTGMainMenuCourseFiles.cpp)
+	{
+		FString FilesTest;
+		if (FParse::Value(FCommandLine::Get(), TEXT("coursefilestest="), FilesTest)) CourseFilesTest(FilesTest);
+	}
 	// (-watchshot: the newest saved shot watched on its course at once - for testing)
 	if (FParse::Param(FCommandLine::Get(), TEXT("watchshot")))
 		if (UGameInstance* GI = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr)
