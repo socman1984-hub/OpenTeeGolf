@@ -220,11 +220,16 @@ def main():
         if x is None:
             x = next((y for y in json.loads(gh("api", "repos/%s/releases?per_page=100" % repo)) if y["tag_name"] == t), None)
         if not x:
-            return set()
+            return {}
         pages = json.loads(gh("api", "repos/%s/releases/%d/assets?per_page=100" % (repo, x["id"]), "--paginate", "--slurp"))
-        return {a["name"] for page in pages for a in page}
+        return {a["name"]: a for page in pages for a in page}
+    def whole(a, path):
+        # (an upload cut short leaves an asset that's listed but not "uploaded", and GitHub later
+        # drops it: counted as there, 0.41.0 went out with six files missing and the update failed)
+        return a is not None and a.get("state") == "uploaded" and a.get("size") == os.path.getsize(path)
     def upload(t, folder, names):
-        have = already(t)
+        assets = already(t)
+        have = {n for n in names if whole(assets.get(n), os.path.join(folder, n))}
         if have:
             print("%s: %d of its %d files already there" % (t, len([n for n in names if n in have]), len(names)), flush=True)
         names = [n for n in names if n not in have]
@@ -232,6 +237,16 @@ def main():
         for i in range(0, len(names), 100):
             gh("release", "upload", t, *[os.path.join(folder, f) for f in names[i:i + 100]], "--clobber", capture=False)
             print("%s: uploaded %d of %d" % (t, min(i + 100, len(names)), len(names)), flush=True)
+        # every file whole on GitHub before going on (the manifest must never name a missing one)
+        for attempt in range(3):
+            assets = already(t)
+            bad = [n for n in names if not whole(assets.get(n), os.path.join(folder, n))]
+            if not bad:
+                return
+            print("%s: %d files not whole on GitHub, sending them again" % (t, len(bad)), flush=True)
+            for i in range(0, len(bad), 100):
+                gh("release", "upload", t, *[os.path.join(folder, f) for f in bad[i:i + 100]], "--clobber", capture=False)
+        sys.exit("%s: files still not whole on GitHub after three tries - the manifest isn't published" % t)
     # the companion first (published as a pre-release, so its addresses work), then the release
     for extra_tag, extra_up, extra in extras:
         create(extra_tag, "--title", "OpenTeeGolf for Unreal %s (more files)" % version, "--notes",
