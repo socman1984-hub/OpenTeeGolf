@@ -56,13 +56,15 @@ def gh(*args, capture=True):
         if r.returncode == 0:
             return r.stdout
         err = (r.stderr or r.stdout or "").strip()
-        if "rate limit" in err.lower():
-            wait = 120
-            try:
-                q = subprocess.run([GH, "api", "rate_limit", "-q", ".resources.core.reset"], cwd=ROOT, capture_output=True, text=True)
-                wait = max(60, int(q.stdout.strip()) - int(time.time()) + 30)
-            except Exception:
-                pass
+        # (past the limit gh can say only "release not found": the limit itself is asked - free)
+        left, reset = 1, 0
+        try:
+            q = subprocess.run([GH, "api", "rate_limit", "-q", ".resources.core | \"\\(.remaining) \\(.reset)\""], cwd=ROOT, capture_output=True, text=True)
+            left, reset = (int(v) for v in q.stdout.split())
+        except Exception:
+            pass
+        if "rate limit" in err.lower() or left == 0:
+            wait = max(60, reset - int(time.time()) + 30) if reset else 120
             print("(GitHub's API limit reached: waiting %d min for it to reset)" % (wait // 60 + 1), flush=True)
             time.sleep(wait)
             continue
