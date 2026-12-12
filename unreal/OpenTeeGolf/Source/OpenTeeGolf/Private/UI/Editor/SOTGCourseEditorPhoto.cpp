@@ -695,6 +695,7 @@ struct SOTGCourseEditor::FFindCtx
 {
 	FString Kind;
 	int32 N = 0, C0 = 0, R0 = 0, SR = 1;
+	bool bForce = false;                // (the seeds all in, however unlike: an outline the player drew)
 	double Cell = 1, Tol = 1, Smooth = 1, MinA = 0;
 	FVector2D Min = FVector2D::ZeroVector;
 	TArray<float> Dist;                 // (how unlike the click each cell is)
@@ -717,7 +718,7 @@ namespace
 		M.Init(0, N * N);
 		bEdge = false;
 		TArray<int32> Q;
-		for (int32 k : C.Seeds) if (C.Dist[k] <= Tau && !M[k]) { M[k] = 1; Q.Add(k); }
+		for (int32 k : C.Seeds) if ((C.bForce || C.Dist[k] <= Tau) && !M[k]) { M[k] = 1; Q.Add(k); }
 		for (int32 n = 0; n < Q.Num(); n++)
 		{
 			const int32 i = Q[n] % N, j = Q[n] / N;
@@ -845,7 +846,27 @@ namespace
 	}
 }
 
-void SOTGCourseEditor::FindInPhoto(const FVector2D& Click)
+double SOTGCourseEditor::FindStrokeR() const
+{
+	return ModeKind == TEXT("fairway") || ModeKind == TEXT("water") ? 2.5 : ModeKind == TEXT("green") ? 1.25 : 0.75;
+}
+
+// How far Q is from the stroke's line (m)
+static double StrokeDist(const TArray<FVector2D>& S, const FVector2D& Q)
+{
+	if (S.Num() == 1) return FVector2D::Distance(S[0], Q);
+	double Best = TNumericLimits<double>::Max();
+	for (int32 k = 0; k + 1 < S.Num(); k++)
+	{
+		const FVector2D A = S[k], D = S[k + 1] - A;
+		const double L2 = D.SizeSquared();
+		const double T = L2 > 1e-9 ? FMath::Clamp(FVector2D::DotProduct(Q - A, D) / L2, 0.0, 1.0) : 0.0;
+		Best = FMath::Min(Best, FVector2D::Distance(A + D * T, Q));
+	}
+	return Best;
+}
+
+void SOTGCourseEditor::FindInPhoto(const FVector2D& ClickIn, const TArray<FVector2D>& Stroke)
 {
 	if (bPhotoBusy) return;
 	const FString Kind = ModeKind;
@@ -854,28 +875,45 @@ void SOTGCourseEditor::FindInPhoto(const FVector2D& Click)
 	// (how far to look, how fine, the disc learned from, the sizes it can be, how closely it's outlined,
 	// how much it's smoothed, the widest across it's drawn at first - m)
 	struct FSize { double R, Cell, SeedR, MinA, MaxA, Tol, Smooth, MaxW; };
-	const FSize Z = Kind == TEXT("fairway") ? FSize{ 280, 1.0, 5, 250, 45000, 1.5, 4, 70 }
+	FSize Z = Kind == TEXT("fairway") ? FSize{ 280, 1.0, 5, 250, 45000, 1.5, 4, 70 }
 		: Kind == TEXT("water") ? FSize{ 260, 1.0, 3, 40, 90000, 1.2, 3, 1e9 }
 		: Kind == TEXT("green") ? FSize{ 50, 0.5, 2.5, 60, 3000, 0.45, 2, 55 }
 		: Kind == TEXT("tee") ? FSize{ 35, 0.5, 1.5, 20, 1200, 0.35, 1, 35 }
 		: FSize{ 35, 0.5, 1.0, 6, 1200, 0.35, 1, 45 };   // bunker
+	FVector2D Click = ClickIn;
+	const bool bStroke = Stroke.Num() >= 2;   // (a scribble)
+	const double StrokeR = FMath::Max(FindStrokeR(), Z.Cell * 0.75);
+	if (bStroke)
+	{
+		// (a scribble: looked for round its middle, far enough out to grow well past it - the window
+		// kept to 1100 cells across; the sizes it can be at least as wide as it)
+		FBox2D Ob(ForceInit);
+		for (const FVector2D& Q : Stroke) Ob += Q;
+		Click = Ob.GetCenter();
+		const FVector2D Ext = Ob.GetExtent();
+		Z.R = FMath::Min(FMath::Max(Z.R, FMath::Max(Ext.X, Ext.Y) + Z.R * 0.6), 550 * Z.Cell);
+		Z.MinA *= 0.5;
+		Z.MaxW = FMath::Max(Z.MaxW, 1.2 * 2 * (FMath::Min(Ext.X, Ext.Y) + StrokeR));
+	}
 	TArray<TArray<FVector2D>> Walls;
 	for (const FOTGSourceShape& S : Src.Shapes)
 	{
 		if (S.bInner || S.Pts.Num() < 3) continue;
 		const bool bWall = S.Kind == TEXT("green") || S.Kind == TEXT("tee") || S.Kind == TEXT("bunker") || S.Kind == TEXT("water") || (S.Kind == TEXT("fairway") && Kind == TEXT("fairway"));
 		if (!bWall) continue;
-		if (InP(S.Pts, Click)) { Status = FString::Printf(TEXT("There's a %s there already: click where there's no shape"), *KindLabel(S.Kind).ToLower()); Changed(); return; }
+		if (!bStroke && InP(S.Pts, Click)) { Status = FString::Printf(TEXT("There's a %s there already: click where there's no shape"), *KindLabel(S.Kind).ToLower()); Changed(); return; }
 		FBox2D B(ForceInit); for (const FVector2D& Q : S.Pts) B += Q;
 		if (B.Intersect(FBox2D(Click - FVector2D(Z.R), Click + FVector2D(Z.R)))) Walls.Add(S.Pts);
 	}
 	bPhotoBusy = true;
-	Status = FString::Printf(TEXT("Looking for the %s in the photo…"), *KindLabel(Kind).ToLower());
+	Status = bStroke ? FString::Printf(TEXT("Looking for the rest of the %s in the photo…"), *KindLabel(Kind).ToLower()) : FString::Printf(TEXT("Looking for the %s in the photo…"), *KindLabel(Kind).ToLower());
 	Changed();
 	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
-	Async(EAsyncExecution::Thread, [Weak, P, Click, Kind, Z, Walls]() {
+	Async(EAsyncExecution::Thread, [Weak, P, Click, Kind, Z0 = Z, Walls, Stroke, bStroke, StrokeR]() {
+		FSize Z = Z0;
 		TSharedRef<FFind> C = MakeShared<FFind>();
-		C->Kind = Kind; C->Cell = Z.Cell; C->Tol = Z.Tol; C->Smooth = Z.Smooth; C->MinA = Z.MinA;
+		C->bForce = bStroke;
+		C->Kind = Kind; C->Cell = Z.Cell; C->Tol = Z.Tol; C->Smooth = Z.Smooth; C->MinA = Z0.MinA;
 		const int32 N = C->N = FMath::Max(8, FMath::CeilToInt32(2 * Z.R / Z.Cell));
 		C->Min = Click - FVector2D(Z.R);
 		auto ToM = [&](int32 i, int32 j) { return FVector2D(C->Min.X + (i + 0.5) * Z.Cell, C->Min.Y + (j + 0.5) * Z.Cell); };   // (row 0 south)
@@ -914,6 +952,30 @@ void SOTGCourseEditor::FindInPhoto(const FVector2D& Click)
 		// ---- what it looks like where clicked
 		C->SR = FMath::Max(1, FMath::RoundToInt32(Z.SeedR / Z.Cell));
 		FVector4d Mu(0, 0, 0, 0), Var(0, 0, 0, 0);
+		if (bStroke)
+		{
+			// (a scribble: every cell under its stroke, and the one nearest its middle where the found
+			// piece is looked for after)
+			FBox2D Ob(ForceInit);
+			for (const FVector2D& Q : Stroke) Ob += Q;
+			Ob = Ob.ExpandBy(StrokeR);
+			const int32 I0 = FMath::Max(0, int32((Ob.Min.X - C->Min.X) / Z.Cell) - 1), I1 = FMath::Min(N - 1, int32((Ob.Max.X - C->Min.X) / Z.Cell) + 1);
+			const int32 J0 = FMath::Max(0, int32((Ob.Min.Y - C->Min.Y) / Z.Cell) - 1), J1 = FMath::Min(N - 1, int32((Ob.Max.Y - C->Min.Y) / Z.Cell) + 1);
+			double BestD = TNumericLimits<double>::Max();
+			for (int32 j = J0; j <= J1; j++) for (int32 i = I0; i <= I1; i++)
+			{
+				const int32 k = j * N + i;
+				if (C->Wall[k] || StrokeDist(Stroke, ToM(i, j)) > StrokeR) continue;
+				C->Seeds.Add(k); Mu += Fe[k];
+				const double D = FVector2D::DistSquared(ToM(i, j), Click);
+				if (D < BestD) { BestD = D; C->C0 = i; C->R0 = j; }
+			}
+			C->SR = FMath::Max(C->SR, FMath::RoundToInt32(0.25 * FMath::Min(Ob.GetSize().X, Ob.GetSize().Y) / Z.Cell));
+			// (bigger than the scribble itself, at the least)
+			Z.MinA = FMath::Max(Z.MinA, C->Seeds.Num() * Z.Cell * Z.Cell * 1.2);
+			Z.MaxA = FMath::Max(Z.MaxA, C->Seeds.Num() * Z.Cell * Z.Cell * 4);
+		}
+		else
 		for (int32 dj = -C->SR; dj <= C->SR; dj++) for (int32 di = -C->SR; di <= C->SR; di++)
 		{
 			const int32 X = C->C0 + di, Y = C->R0 + dj;
@@ -988,7 +1050,7 @@ void SOTGCourseEditor::FindInPhoto(const FVector2D& Click)
 				Found = OutlineFind(*C, M, Why);
 			}
 		}
-		else Why = TEXT("Click on the photo where the shape is (not on another shape)");
+		else Why = bStroke ? FString(TEXT("Scribble over the photo where the shape is (not over another shape)")) : FString(TEXT("Click on the photo where the shape is (not on another shape)"));
 		AsyncTask(ENamedThreads::GameThread, [Weak, Found, Why, Kind, C]() {
 			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
 			if (!Self.IsValid()) return;

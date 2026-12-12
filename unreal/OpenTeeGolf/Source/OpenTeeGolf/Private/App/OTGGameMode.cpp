@@ -19,6 +19,7 @@
 #include "Course/OTGCourseSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "UI/Menus/SOTGMainMenu.h"
+#include "UI/Hud/SOTGSecondScreen.h"
 #include "UnrealClient.h"
 #include "App/OTGKeys.h"
 #include "Round/OTGShotRecord.h"
@@ -87,6 +88,7 @@ void AOTGGameMode::StartPlay()
 {
 	Super::StartPlay();
 	otg::audio::ApplySpeakers();   // (the speakers chosen in Settings > Sound)
+	SOTGSecondScreen::Sync();      // (the second screen, if it's on: Settings > Screen layout)
 	UOTGCourseSubsystem* Courses = GetGameInstance() ? GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
 	UOTGCourseData* Course = Courses ? Courses->Current.Get() : nullptr;
 	// (a round only in the course's own level; anywhere else, the menu)

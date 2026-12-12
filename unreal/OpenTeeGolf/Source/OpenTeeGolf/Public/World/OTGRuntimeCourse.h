@@ -175,6 +175,11 @@ public:
 	// (the brush's ring on the ground round (X, Z), course metres, called each frame while it's wanted;
 	// bAlt: shown in another colour - Shift held, the brush doing the opposite)
 	void MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt);
+	// The bare ground (the ground designer's tick box): the grass, turf blades, trees, bushes, rocks,
+	// cars and houses hidden, so the land's shape shows - the grass's cells grown meanwhile hidden too
+	// (Tick); off, all of it back as it was
+	void SetBareGround(bool bOn);
+	bool IsBareGround() const { return bBare; }
 	FVector CourseToWorldAt(double X, double Y, double Z) const;   // (course metres to the level's cm)
 
 	// The studio's preview plot (AOTGPreviewStage, OTGCoursePreview.cpp): built with no export folder -
@@ -218,6 +223,11 @@ private:
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> RingMark;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> RingMat;
 	double RingMarkAt = 0;
+	bool bBare = false;
+	double BareAt = 0;
+	TArray<TWeakObjectPtr<class UPrimitiveComponent>> BareHidden;
+	TArray<TWeakObjectPtr<AActor>> BareActors;
+	void ApplyBare();
 	FString WallMarkKey;   // (the wall the beads are along now)
 	double WallMarkAt = 0;
 	void SetPictures(UMaterialInstanceDynamic* M) const;

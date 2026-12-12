@@ -411,6 +411,11 @@ void SOTGGroundDesigner::Rebuild()
 		[this](const FString& K) { Brush.OnlyOn = K; Rebuild(); })]);
 	V->AddSlot().AutoHeight().Padding(118, 4, 0, 0)[Check(TEXT("Leave the greens as they are"), Brush.bProtectGreens, [this](bool b) { Brush.bProtectGreens = b; Rebuild(); })];
 
+	// the land's shape alone
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("See"), 15, Gold, "Bold")];
+	V->AddSlot().AutoHeight().Padding(18, 0, 0, 0)[Check(TEXT("Bare ground: hide the grass, trees, bushes, rocks, cars and houses"), Course.IsValid() && Course->IsBareGround(),
+		[this](bool b) { if (Course.IsValid()) Course->SetBareGround(b); Rebuild(); })];
+
 	// undo, save
 	V->AddSlot().AutoHeight().Padding(0, 12, 0, 0)
 	[

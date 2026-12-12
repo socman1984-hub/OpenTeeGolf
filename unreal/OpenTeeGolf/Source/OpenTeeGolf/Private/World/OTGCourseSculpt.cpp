@@ -4,6 +4,8 @@
 // when the brush is let go.
 
 #include "World/OTGCourseShared.h"
+#include "EngineUtils.h"
+#include "Components/InstancedStaticMeshComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGSculpt, Log, All);
 
@@ -140,6 +142,9 @@ void AOTGRuntimeCourse::MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt)
 		RingMark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		RingMark->SetCastShadow(false);
 		RingMark->SetMobility(EComponentMobility::Movable);
+		// (its beads' last places kept, so it's drawn moving: moved as if teleported, the temporal
+		// upscaler took them for still and smeared old frames of the ring across the ground)
+		RingMark->SetHasPerInstancePrevTransforms(true);
 		RingMark->SetupAttachment(RootComponent);
 		RingMark->RegisterComponent();
 	}
@@ -160,7 +165,42 @@ void AOTGRuntimeCourse::MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt)
 		At(XZ.X + FMath::Cos(A) * R, XZ.Y + FMath::Sin(A) * R, Bead);
 	}
 	At(XZ.X, XZ.Y, Bead * 1.4);
-	if (RingMark->GetInstanceCount() == Xf.Num()) RingMark->BatchUpdateInstancesTransforms(0, Xf, true, true, true);
+	if (RingMark->GetInstanceCount() == Xf.Num()) RingMark->BatchUpdateInstancesTransforms(0, Xf, true, true, false);
 	else { RingMark->ClearInstances(); RingMark->AddInstances(Xf, false, true); }
 	RingMark->SetVisibility(true);
+}
+
+// ------------------------------------------------------------------ the bare ground
+
+void AOTGRuntimeCourse::SetBareGround(bool bOn)
+{
+	if (bOn == bBare) return;
+	bBare = bOn;
+	if (bOn)
+	{
+		// (the houses: actors of their own)
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+			if (It->GetClass()->GetName().StartsWith(TEXT("Hearthline")) && !It->IsHidden()) { It->SetActorHiddenInGame(true); BareActors.Add(*It); }
+		ApplyBare();
+		return;
+	}
+	for (const TWeakObjectPtr<UPrimitiveComponent>& C : BareHidden) if (C.IsValid()) C->SetVisibility(true);
+	for (const TWeakObjectPtr<AActor>& A : BareActors) if (A.IsValid()) A->SetActorHiddenInGame(false);
+	BareHidden.Reset();
+	BareActors.Reset();
+}
+
+// Every instanced part of the course hidden but the designers' marks and the bridges' walls: the
+// grass, turf blades, trees, bushes, rocks and cars are all instances; the ground's tiles, the water
+// and the land beyond aren't
+void AOTGRuntimeCourse::ApplyBare()
+{
+	BareAt = FPlatformTime::Seconds();
+	TInlineComponentArray<UInstancedStaticMeshComponent*> All(this);
+	for (UInstancedStaticMeshComponent* C : All)
+	{
+		if (!C || !C->IsVisible() || C == RingMark || C == WallMark || C == Trees.PickRing || C == Trees.ForestBeads || WallParts.Contains(C)) continue;
+		C->SetVisibility(false);
+		BareHidden.Add(C);
+	}
 }

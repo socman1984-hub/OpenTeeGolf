@@ -422,6 +422,9 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 	}
 	L += 6;
 	// what's being drawn, and the brush under the mouse
+	// (a find's scribble, as wide as it counts)
+	if (Ed->Mode == SOTGCourseEditor::EMode::Find && Drag == EDrag::Scribble && Ed->DrawPts.Num() >= 2)
+		PolyLine(Out, L, G, Ed->DrawPts, FLinearColor(0.4f, 1.f, 1.f, 0.6f), float(FMath::Max(3.0, 2 * Ed->FindStrokeR() * Scale)), false);
 	if (Ed->Mode == SOTGCourseEditor::EMode::Draw && Ed->DrawPts.Num())
 	{
 		TArray<FVector2D> P = Ed->DrawPts;
@@ -485,13 +488,16 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 		}
 		Drag = EDrag::Pan; PanFrom = FVector2D(Cx, Cz); return Reply;
 	}
+	if (E.GetEffectingButton() == EKeys::MiddleMouseButton) { Drag = EDrag::Pan; PanFrom = FVector2D(Cx, Cz); return Reply; }
 	if (E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
 	using EM = SOTGCourseEditor::EMode;
 	switch (Ed->Mode)
 	{
 	case EM::Draw: Ed->DrawPts.Add(W); Drag = EDrag::None; return Reply;
 	case EM::Place: Ed->PlacePoint(W); Drag = EDrag::None; return Reply;
-	case EM::Find: Ed->FindInPhoto(W); Drag = EDrag::None; return Reply;
+	// (finding: a click finds from there; a drag scribbles inside it, found from that when let go -
+	// OnMouseButtonUp. The map moves with the right or middle button)
+	case EM::Find: if (Ed->bPhotoBusy) { Drag = EDrag::None; return Reply; } Ed->DrawPts = { W }; Drag = EDrag::Scribble; return Reply;
 	// (marking a forest: shift-click or shift-drag picks trees for it instead - Enter makes it)
 	case EM::Forest:
 		if (E.IsShiftDown()) { Drag = EDrag::Box; return Reply; }
@@ -622,6 +628,9 @@ FReply SOTGEditCanvas::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 		if (bMoved && S.UserTrees.IsValidIndex(DragIndex)) S.UserTrees[DragIndex].P = W;
 		break;
 	case EDrag::Cut: Ed->CutTrees(W); break;
+	case EDrag::Scribble:
+		if (bMoved && Ed->DrawPts.Num() && FVector2D::Distance(ToScreen(Ed->DrawPts.Last()), L) >= 3) Ed->DrawPts.Add(W);
+		break;
 	case EDrag::Brush:
 		if (S.TallGrass.Num())
 		{
@@ -644,6 +653,23 @@ FReply SOTGEditCanvas::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& 
 	FOTGCourseSource& S = Ed->Src;
 	const EDrag Was = Drag;
 	Drag = EDrag::None;
+	if (Was == EDrag::Scribble)
+	{
+		const TArray<FVector2D> Stroke = Ed->DrawPts;
+		Ed->DrawPts.Reset();
+		if (Ed->Mode == SOTGCourseEditor::EMode::Find)
+		{
+			if (!bMoved || Stroke.Num() < 2) Ed->FindInPhoto(W);
+			else
+			{
+				FVector2D Mid = FVector2D::ZeroVector;
+				for (const FVector2D& Q : Stroke) Mid += Q;
+				Ed->FindInPhoto(Mid / Stroke.Num(), Stroke);
+			}
+		}
+		Ed->Changed();
+		return FReply::Handled().ReleaseMouseCapture();
+	}
 	if (Was == EDrag::Box)
 	{
 		// the found trees in the box: picked

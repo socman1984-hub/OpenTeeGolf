@@ -56,6 +56,12 @@ private:
 	TSharedRef<SWidget> HistoryRound(TSharedPtr<const struct FOTGHistoryRound> R, const FString& Path, int64 Bytes);
 	TSharedRef<SWidget> HistoryTrends(const TArray<otg::history::FSaved>& Shown);
 	void HistoryTest();          // (-historytest: made-up rounds, each view photographed)
+	// (the rounds shown exported: SOTGMainMenuHistoryExport.cpp - shots or scorecards as CSV, or everything as JSON)
+	static const TArray<FString>& HistoryExportKinds();
+	static FString HistoryExportLabel(const FString& K);
+	bool ExportHistory(const TArray<otg::history::FSaved>& Rounds, const FString& Kind, FString& Note);
+	FString HistoryExportKind = TEXT("shots");
+	FString HistoryExportNote;
 	FString HistoryPath, HistoryPlayerKey, HistoryCourse;   // (the round picked; the filters: "" all)
 	int32 HistoryView = 0;       // (0 a round, 1 trends and stats)
 	int32 HistoryRoundPlayer = 0, HistoryHole = 0, HistoryShot = -1;
@@ -161,6 +167,22 @@ private:
 	void OpenStudio(bool bForests);
 	void OpenEditor(const FString& Id, bool bReviewFirst = false);
 	TSharedRef<SWidget> EditLink(const struct FOTGCourseInfo* Info);
+	// a course's files (SOTGMainMenuCourseFiles.cpp): deleted after an are-you-sure, shared as one small
+	// file, a shared one loaded (built again from the map by the course helper)
+	class UOTGHelperSubsystem* Helper() const;
+	FString WhyNoShare(const struct FOTGCourseInfo& Info) const;
+	bool ShareCourse(const struct FOTGCourseInfo& Info, FString& Where, FString& Why);
+	bool DeleteCourse(const struct FOTGCourseInfo& Info, FString& Why);
+	int64 CourseBytes(const struct FOTGCourseInfo& Info) const;
+	TSharedRef<SWidget> CourseFileRow(const struct FOTGCourseInfo* Info);
+	TArray<FString> SharedFilesFound() const;
+	bool LoadShared(const FString& File, FString& Note);
+	TSharedRef<SWidget> LoadSharedPanel();
+	FString ConfirmDelete;      // (the course whose Delete was pressed: the are-you-sure shown)
+	FString CourseFileNote;     // (what Share or Delete did)
+	bool bShowLoadShared = false;
+	FString LoadSharedNote;
+	void CourseFilesTest(const FString& Id);
 public:
 	void EditCourse(const FString& Id) { OpenEditor(Id); }
 	void OpenGuide(int32 Lesson, int32 Step);   // (How to, on that lesson's step)

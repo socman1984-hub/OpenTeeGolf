@@ -596,6 +596,12 @@ async function runUpdate(id, log) {
   const cd = f && readCourseData(f);
   const b = cd?.GolfSimBuilder;
   if (!b?.osmType || !b?.osmId) throw new Error('This course was not made with the builder, so it has no OpenStreetMap source');
+  // (a course someone shared, the game put next to it as <id>.shared.json: { course, real } - its design and its
+  // shapes, trees and edits, without the heights and photos. Built again where they had it, then theirs laid over)
+  const sharedFile = path.join(path.dirname(f), `${id}.shared.json`);
+  let shared = null;
+  try { shared = JSON.parse(fs.readFileSync(sharedFile, 'utf8')); } catch { shared = null; }
+  if (shared) return runShared(id, b, cd, shared, sharedFile, log);
   // (trees added in the editor are the player's own: they carry over)
   let keep = {};
   // (and the shapes traced from the photo or generated that the player accepted or reshaped: kept
@@ -643,6 +649,41 @@ async function runUpdate(id, log) {
     }
     return r;
   })).then((r) => ({ courseId: path.basename(path.dirname(r.dataFile)), needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview }));
+}
+
+// A shared course: built from the map where its sharer had it (their frame), its heights and photos downloaded
+// afresh, then their course (holes, hazards, looks) and their shapes, trees and edits put over what was built
+async function runShared(id, b, cd, shared, sharedFile, log) {
+  log('A shared course: downloading its map data, heights and photos…');
+  return withForeground(() => withFreshOsm(async () => {
+    const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, area: b.area || null, farKm: b.farKm || null, frame: b.frame || null }, log);
+    const rf = realFile(r.dataFile), built = JSON.parse(fs.readFileSync(rf, 'utf8'));
+    const theirs = shared.real && typeof shared.real === 'object' ? shared.real : {};
+    // (the heights, as downloaded here; everything else theirs)
+    const { grid: _g, geo: _geo, generated: _gen, version: _v, ...keep } = theirs;
+    fs.writeFileSync(rf, JSON.stringify({ ...built, ...keep, grid: built.grid, geo: built.geo }));
+    if (shared.course && typeof shared.course === 'object') {
+      const now = readCourseData(r.dataFile);
+      fs.writeFileSync(r.dataFile, JSON.stringify({ ...shared.course, GolfSimBuilder: { ...(shared.course.GolfSimBuilder || {}), ...(now.GolfSimBuilder || {}), frame: b.frame || now.GolfSimBuilder?.frame } }, null, 1));
+    }
+    fs.rmSync(sharedFile, { force: true });
+    summaries.delete(r.dataFile);
+    log('Laid the shared course over it: its holes, shapes, trees and edits.');
+    const real = JSON.parse(fs.readFileSync(rf, 'utf8'));
+    const nd = readCourseData(r.dataFile), geo = geoFor(nd, real), sat = satDir(r.dataFile);
+    ensurePhoto(path.dirname(r.dataFile), photoInfo(r.dataFile), { log: (m) => console.log(`[photo] ${m}`) });
+    if (geo) {
+      try { log('', { step: 'imagery' }); await ensureSatellite(sat, geo, real.grid, log); } catch (err) { log(`Aerial photos skipped for now (${err.message})`); }
+      const oob = (nd.pOOB?.coords || []).map((c) => [c.x, c.z]);
+      try {
+        log('', { step: 'paths' }); await ensurePaths(sat, geo, real.grid, oob, log);
+        log('', { step: 'buildings' }); await ensureBuildings(sat, geo, real.grid, log);
+        log('', { step: 'parking' }); await ensureParking(sat, geo, real.grid, log);
+        log('', { step: 'roads' }); await ensureRoads(sat, geo, real.grid, oob, log);
+      } catch (err) { log(`Some of the map's extras skipped (${err.message})`); }
+    }
+    return r;
+  })).then((r) => ({ courseId: path.basename(path.dirname(r.dataFile)), needsReview: false }));
 }
 
 // A course's place on the map: { geo, grid, sat } (null without real-world data or a position)

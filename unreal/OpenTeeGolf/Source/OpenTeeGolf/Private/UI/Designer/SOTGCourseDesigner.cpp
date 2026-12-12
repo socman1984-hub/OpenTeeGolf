@@ -43,6 +43,7 @@ void SOTGCourseDesigner::ShowTab(int32 Tab)
 {
 	Current = FMath::Clamp(Tab, 0, 5);
 	Switch->SetActiveWidgetIndex(Current);
+	if (Current != 5) Closed();   // (bare ground only while shaping it)
 	// (the trees', rocks' and bushes' tabs each keep their own copy of the course's tree design: the one
 	// shown takes it afresh, with what the others changed)
 	if (Current >= 1 && Current <= 3 && Course.IsValid() && Trees().IsValid()) Trees()->Open(Course.Get());
@@ -63,4 +64,9 @@ void SOTGCourseDesigner::Open(AOTGRuntimeCourse* InCourse)
 	BridgePanel->Open(InCourse);
 	GroundPanel->Open(InCourse);
 	ShowTab(Current);
+}
+
+void SOTGCourseDesigner::Closed()
+{
+	if (Course.IsValid() && Course->IsBareGround()) { Course->SetBareGround(false); if (GroundPanel.IsValid()) GroundPanel->Open(Course.Get()); }
 }

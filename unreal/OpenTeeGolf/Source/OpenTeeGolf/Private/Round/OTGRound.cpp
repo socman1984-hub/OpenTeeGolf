@@ -45,6 +45,8 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "UI/Hud/SOTGHud.h"
 #include "UI/Hud/SOTGRange.h"
+#include "UI/Hud/SOTGSecondScreen.h"
+#include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -277,11 +279,16 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		if (!Photo) Photo = LoadObject<UTexture2D>(nullptr, *PhotoPath);
 		if (!Photo) UE_LOG(LogOTGRound, Warning, TEXT("No course photo for the minimap (%s)"), *PhotoPath);
 		TWeakObjectPtr<AOTGRound> Self(this);
-		Hud->Minimap()->SetCourse(Photo, Data->HeightX0, Data->HeightZ1, (Data->HeightSamples - 1) * Data->MetresPerSample, [Self](double X, double Z) {
-			return Self.IsValid() ? SurfaceDisplay(Self->Course.SurfaceAt(X, Z)) : FString();
-		});
-		Hud->Minimap()->OnAim = [Self](double X, double Z) { if (Self.IsValid()) Self->AimAt(X, Z); };
-		if (bMini) Hud->Minimap()->SetVisibility(EVisibility::Collapsed);   // (no photo of the putt-putt)
+		// (the course screen's, and the second screen's: aimed from either)
+		for (const TSharedPtr<SOTGMinimap>& M : Hud->Minimaps())
+		{
+			M->SetCourse(Photo, Data->HeightX0, Data->HeightZ1, (Data->HeightSamples - 1) * Data->MetresPerSample, [Self](double X, double Z) {
+				return Self.IsValid() ? SurfaceDisplay(Self->Course.SurfaceAt(X, Z)) : FString();
+			});
+			M->OnAim = [Self](double X, double Z) { if (Self.IsValid()) Self->AimAt(X, Z); };
+			if (bMini) M->SetVisibility(EVisibility::Collapsed);   // (no photo of the putt-putt)
+		}
+		if (bMini) Hud->LayoutHud();
 		// the test shot panel (T): hit as if the launch monitor had sent it
 		Hud->ShotPanel()->PuttMph = [Self]() {
 			return Self.IsValid() ? Self->PuttMps(0.4) / 0.44704 : 5.0;
@@ -312,6 +319,75 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		}
 		// (the course's name over the hole's)
 		else Hud->SetCourseName(bMini ? FString(TEXT("Putt-putt")) : !Data->CourseName.IsEmpty() ? Data->CourseName : Data->CourseId.Replace(TEXT("_"), TEXT(" ")));
+	}
+	// (testing, -secondscreentest: the second screen on - the hole on the course screen only, the wind,
+	// the shot data and the launch monitor on the second only, the minimap and who's winning on both - a
+	// test shot, then both screens photographed: the course's by OTG.Shot, the second drawn for itself
+	// (SOTGSecondScreen::Shot, never the real screen). Then three parts dragged on the second screen by
+	// the mouse, photographed again, the layout read back from the settings, photographed a third time,
+	// and the game closed. Saved/Screenshots: second_main, second_screen, _dragged, _reloaded)
+	if (Hud && FParse::Param(FCommandLine::Get(), TEXT("secondscreentest")))
+	{
+		otg::prefs::SetHudScreen(TEXT("hole"), TEXT("both"));
+		otg::prefs::SetHudScreen(TEXT("wind"), TEXT("second"));
+		otg::prefs::SetHudScreen(TEXT("shots"), TEXT("second"));
+		otg::prefs::SetHudScreen(TEXT("lm"), TEXT("second"));
+		otg::prefs::SetHudScreen(TEXT("map"), TEXT("both"));
+		otg::prefs::SetHudScreen(TEXT("standings"), TEXT("both"));
+		if (!FParse::Param(FCommandLine::Get(), TEXT("secondscreenkeep"))) otg::prefs::ResetSecondPlaces();   // (keep: the last run's layout, read back)
+		Hud->ReloadLayout();
+		TWeakObjectPtr<AOTGRound> Weak(this);
+		TSharedRef<int32> Step = MakeShared<int32>(0);
+		TSharedRef<double> At = MakeShared<double>(FPlatformTime::Seconds() + 10);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Step, At](float) {
+			AOTGRound* R = Weak.Get();
+			if (!R || !R->Hud) return false;
+			if (FPlatformTime::Seconds() < *At) return true;
+			auto Wait = [At](double S) { *At = FPlatformTime::Seconds() + S; };
+			auto Shot = [R](const TCHAR* Name) {
+				if (GEngine) GEngine->Exec(R->GetWorld(), *FString::Printf(TEXT("OTG.Shot %s"), Name));
+			};
+			auto Places = []() {
+				FString L;
+				for (const SOTGHud::FScreenPart& P : SOTGHud::ScreenParts()) { FVector2D V; if (otg::prefs::SecondPlace(P.Id, V)) L += FString::Printf(TEXT(" %s=%.3f,%.3f"), P.Id, V.X, V.Y); }
+				return L.IsEmpty() ? FString(TEXT(" (none saved)")) : L;
+			};
+			switch (*Step)
+			{
+			case 0:
+				// (the shot: from the tee, once the round is ready for it)
+				if (R->Phase == AOTGRound::EPhase::Ready) { R->TestShot(); *Step = 1; Wait(2); }
+				else if (R->Phase != AOTGRound::EPhase::Flying) { R->Continue(); Wait(1); }
+				return true;
+			case 1:
+				if (R->Phase == AOTGRound::EPhase::Flying) { Wait(1); return true; }
+				UE_LOG(LogTemp, Display, TEXT("secondscreentest: saved places before:%s"), *Places());
+				*Step = 2; Wait(4); return true;
+			case 2:
+				Shot(TEXT("second_main"));
+				SOTGSecondScreen::Shot(TEXT("second_screen"));
+				*Step = 3; Wait(2); return true;
+			case 3:
+				SOTGSecondScreen::TestDrag(TEXT("shots"), FVector2D(520, -180));
+				SOTGSecondScreen::TestDrag(TEXT("lm"), FVector2D(900, -40));
+				SOTGSecondScreen::TestDrag(TEXT("map"), FVector2D(-420, 220));
+				*Step = 4; Wait(1.5); return true;
+			case 4:
+				SOTGSecondScreen::Shot(TEXT("second_screen_dragged"));
+				UE_LOG(LogTemp, Display, TEXT("secondscreentest: saved places after dragging:%s"), *Places());
+				// (read back: the parts given again, their places from the settings)
+				R->Hud->ReloadLayout();
+				*Step = 5; Wait(1.5); return true;
+			case 5:
+				SOTGSecondScreen::Shot(TEXT("second_screen_reloaded"));
+				Shot(TEXT("second_main_after"));
+				*Step = 6; Wait(2); return true;
+			default:
+				UE_LOG(LogTemp, Display, TEXT("secondscreentest: done"));
+				FPlatformMisc::RequestExit(false, TEXT("secondscreentest"));
+				return false;
+			}
+		}));
 	}
 	// the driving range's mats, flags and distance boards, and a mark where each of the club's last
 	// shots stopped
@@ -1103,6 +1179,7 @@ void AOTGRound::Tick(float Dt)
 			T += TEXT(": ") + S.Text;
 			if (S.Battery >= 0) T += FString::Printf(TEXT("  ·  %d%%"), S.Battery);
 			Hud->SetStatus(T, S.bReady);
+			Hud->SetLaunchMonitor(S.Device.IsEmpty() ? FString(TEXT("Launch monitor")) : S.Device, S.Text, S.bConnected, S.bReady, S.Battery);
 		}
 }
 

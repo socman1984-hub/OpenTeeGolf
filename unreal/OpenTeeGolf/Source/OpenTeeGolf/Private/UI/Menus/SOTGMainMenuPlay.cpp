@@ -129,7 +129,7 @@ void SOTGMainMenu::FillCourseList()
 		CourseRows->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
 		[
 			SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(8))
-			.OnClicked_Lambda([this, Id]() { Setup.CourseId = Id; Remember(); Rebuild(); return FReply::Handled(); })
+			.OnClicked_Lambda([this, Id]() { if (Setup.CourseId != Id) { ConfirmDelete.Empty(); CourseFileNote.Empty(); } Setup.CourseId = Id; Remember(); Rebuild(); return FReply::Handled(); })
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 14, 0)
@@ -176,8 +176,10 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 				[SAssignNew(CourseCount, STextBlock).Font(Font(11, "Bold")).ColorAndOpacity(Soft)]
 			]
 			+ SHorizontalBox::Slot().FillWidth(1)[SNullWidget::NullWidget]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Load a course a friend shared with you (an .otgcourse file)")))[Ghost(TEXT("Load shared"), [this]() { bShowLoadShared = !bShowLoadShared; LoadSharedNote.Empty(); Rebuild(); }, 13)]]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Ghost(TEXT("+ New course"), ToBuild, 13)]
 		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[bShowLoadShared ? LoadSharedPanel() : SNullWidget::NullWidget]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 10)
 		[
 			SNew(SOverlay)
@@ -474,6 +476,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Text(FText::FromString(Info ? Info->Name : Setup.CourseId)).Font(Font(30, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Para(Info ? Info->Location : FString(), 15)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0).HAlign(HAlign_Left)[EditLink(Info)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0).HAlign(HAlign_Left)[CourseFileRow(Info)]
 			+ SVerticalBox::Slot().FillHeight(1)[SNullWidget::NullWidget]
 			+ SVerticalBox::Slot().AutoHeight()[Stats]
 		], FMargin(12));

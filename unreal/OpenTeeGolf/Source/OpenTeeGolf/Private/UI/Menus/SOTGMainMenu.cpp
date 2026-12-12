@@ -200,6 +200,11 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// (-menuhistory: opens on History; -historytest: made-up rounds there, each view photographed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menuhistory"))) Page = EPage::History;
 	if (FParse::Param(FCommandLine::Get(), TEXT("historytest"))) HistoryTest();
+	// (-coursefilestest=<id>: the course's Share, Delete and Load shared photographed - SOTGMainMenuCourseFiles.cpp)
+	{
+		FString FilesTest;
+		if (FParse::Value(FCommandLine::Get(), TEXT("coursefilestest="), FilesTest)) CourseFilesTest(FilesTest);
+	}
 	// (-watchshot: the newest saved shot watched on its course at once - for testing)
 	if (FParse::Param(FCommandLine::Get(), TEXT("watchshot")))
 		if (UGameInstance* GI = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr)
@@ -680,6 +685,8 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 {
 	if (Name == TEXT("biomes") || Name == TEXT("forests")) { OpenStudio(Name == TEXT("forests")); return; }
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
+	// (settings<N>: Settings at its Nth part - settings3 the screen layout)
+	if (Name.StartsWith(TEXT("settings")) && Name.Len() > 8 && FChar::IsDigit(Name[8])) { SettingsCat = FCString::Atoi(*Name.Mid(8)); ShowPage(TEXT("settings")); return; }
 	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();

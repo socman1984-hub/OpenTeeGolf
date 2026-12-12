@@ -929,6 +929,7 @@ void AOTGRuntimeCourse::Tick(float Dt)
 	// (the picked one's marks: gone once the designer stops calling; the cone bobbing)
 	Trees.UpdateMarks();
 	UpdateMarkPoints();
+	if (bBare && FPlatformTime::Seconds() - BareAt > 0.2) ApplyBare();
 	// (BuildInSteps: one step a frame)
 	if (Steps.Num())
 	{

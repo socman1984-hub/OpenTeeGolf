@@ -226,4 +226,93 @@ namespace otg::prefs
 		GConfig->EmptySection(TEXT("OpenTeeGolf.Hud"), GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+
+	// The second screen (SOTGSecondScreen): a window of its own on another monitor showing the parts
+	// the player picks - the shot data, the minimap, the hole, the wind, who's winning, the launch
+	// monitor ([OpenTeeGolf.SecondScreen]). On or off; which monitor ("auto": the first that isn't the
+	// main one, else the monitor's ID as Windows gives it); how big its parts are (percent); how the
+	// shot data's tiles are laid out there ("row", "column", "2", "3", "4" columns)
+	inline FString SecondGet(const TCHAR* Key, const TCHAR* Default)
+	{
+		FString S;
+		if (GConfig && GConfig->GetString(TEXT("OpenTeeGolf.SecondScreen"), Key, S, GGameUserSettingsIni) && !S.IsEmpty()) return S;
+		return Default;
+	}
+	inline void SecondSet(const TCHAR* Key, const FString& V)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.SecondScreen"), Key, *V, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline bool SecondScreen()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("secondscreentest"))) return true;   // (testing)
+		return SecondGet(TEXT("On"), TEXT("off")) == TEXT("on");
+	}
+	inline void SetSecondScreen(bool b) { SecondSet(TEXT("On"), b ? TEXT("on") : TEXT("off")); }
+	inline FString SecondMonitor() { return SecondGet(TEXT("Monitor"), TEXT("auto")); }
+	inline void SetSecondMonitor(const FString& Id) { SecondSet(TEXT("Monitor"), Id); }
+	inline int32 SecondSize() { return FMath::Clamp(FCString::Atoi(*SecondGet(TEXT("Size"), TEXT("125"))), 75, 250); }
+	inline void SetSecondSize(int32 Pct) { SecondSet(TEXT("Size"), FString::FromInt(Pct)); }
+	inline FString SecondTiles()
+	{
+		const FString S = SecondGet(TEXT("Tiles"), TEXT("3"));
+		return S == TEXT("row") || S == TEXT("column") || S == TEXT("2") || S == TEXT("4") ? S : FString(TEXT("3"));
+	}
+	inline void SetSecondTiles(const FString& S) { SecondSet(TEXT("Tiles"), S); }
+
+	// Which screen a part shows on (SOTGHud::ScreenParts): "main" (the course's), "second", "both" or
+	// "off" - never set: both. With the second screen off, "second" and "both" show on the main screen
+	inline FString HudScreen(const FString& Part)
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf.HudScreen"), *Part, S, GGameUserSettingsIni);
+		return S == TEXT("main") || S == TEXT("second") || S == TEXT("off") ? S : FString(TEXT("both"));
+	}
+	inline void SetHudScreen(const FString& Part, const FString& Screen)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.HudScreen"), *Part, *Screen, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void ResetHudScreens()
+	{
+		if (!GConfig) return;
+		GConfig->EmptySection(TEXT("OpenTeeGolf.HudScreen"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline bool OnMainScreen(const FString& Part)
+	{
+		const FString S = HudScreen(Part);
+		return S == TEXT("main") || S == TEXT("both") || (S == TEXT("second") && !SecondScreen());
+	}
+	inline bool OnSecondScreen(const FString& Part)
+	{
+		const FString S = HudScreen(Part);
+		return SecondScreen() && (S == TEXT("second") || S == TEXT("both"));
+	}
+
+	// Where each part sits on the second screen, dragged there: its top left corner as a share of the
+	// window's width and height (unset: laid out in a column each side)
+	inline bool SecondPlace(const FString& Part, FVector2D& Out)
+	{
+		FString S;
+		if (!GConfig || !GConfig->GetString(TEXT("OpenTeeGolf.SecondPlaces"), *Part, S, GGameUserSettingsIni)) return false;
+		FString X, Y;
+		if (!S.Split(TEXT(","), &X, &Y)) return false;
+		Out = FVector2D(FMath::Clamp(FCString::Atod(*X), 0.0, 1.0), FMath::Clamp(FCString::Atod(*Y), 0.0, 1.0));
+		return true;
+	}
+	inline void SetSecondPlace(const FString& Part, const FVector2D& P)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.SecondPlaces"), *Part, *FString::Printf(TEXT("%.4f,%.4f"), P.X, P.Y), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void ResetSecondPlaces()
+	{
+		if (!GConfig) return;
+		GConfig->EmptySection(TEXT("OpenTeeGolf.SecondPlaces"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 }
