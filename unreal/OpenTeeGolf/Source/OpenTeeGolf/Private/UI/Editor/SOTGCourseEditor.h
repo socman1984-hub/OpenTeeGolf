@@ -135,6 +135,20 @@ public:
 	// (or from a scribble the player dragged inside it: all under the stroke taken as the kind, learned
 	// from, and grown out from)
 	void FindInPhoto(const FVector2D& At, const TArray<FVector2D>& Stroke = TArray<FVector2D>());
+	// (or traced round: a loop the player dragged round where it is, loosely - the kind learned from
+	// inside it, what isn't from a band round it outside, and the shape fitted to where the photo
+	// changes from one to the other; the loop itself if the photo doesn't show its edge)
+	void FindInLasso(const TArray<FVector2D>& Loop);
+	static bool IsLasso(const TArray<FVector2D>& Stroke);   // (a drag that goes round something, not a scribble)
+	// Tracing view: the photo recoloured to trace by - mown turf, sand and water bright and their edges
+	// sharpened, rough and trees darkened - shown only while finding or drawing a shape; T or the tick
+	// box on the Shapes panel goes between it and the photo
+	bool bTraceView = false;
+	void SetTraceView(bool b);
+	bool ShowingTraceView() const { return bTraceView && (Mode == EMode::Find || Mode == EMode::Draw) && TraceBrush.IsValid(); }
+	TStrongObjectPtr<UTexture2D> TracePhoto;
+	TSharedPtr<FSlateBrush> TraceBrush;
+	bool bTraceBusy = false;
 	double FindStrokeR() const;   // (how wide a scribble's stroke counts, m: half its width)
 	// (the last one found: Smaller and Bigger redraw it at the next of the sizes it could be, while it's
 	// as found - FFindCtx in SOTGCourseEditorPhoto.cpp)
@@ -144,6 +158,7 @@ public:
 	bool CanFindStep(int32 Dir) const;
 	void FindStep(int32 Dir);
 	void FindTestStep();
+	void LassoTestStep();
 	int32 FindTest = 0;
 	double FindTestAt = 0;
 	int32 OriginalsCount() const;
