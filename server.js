@@ -40,10 +40,24 @@ import { UnrealRound } from './lib/unrealplay.js';
 import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progress as helperProgress, cancelExport, watchParent, cleanStale, findBrowser, exportCourse, exportBusy } from './lib/helper.js';
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
 import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
+import { findRunning, portOwner, openBrowser } from './lib/startup.js';
 const BUILDING_TYPE_IDS = new Set(BUILDING_TYPES.map((t) => t.id));
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const HTTP_PORT = +(process.env.PORT || 8080);
+let HTTP_PORT = +(process.env.PORT || 8080);
+// (Start OpenTeeGolf.bat passes --no-browser after an update: the game page is already open)
+const OPEN_BROWSER = !HELPER && !process.argv.includes('--no-browser');
+// Started a second time? Open the one already running instead (before this copy grabs the
+// launch monitor ports or the Mevo+)
+if (!HELPER) {
+  const running = await findRunning(HTTP_PORT);
+  if (running) {
+    console.log(`OpenTeeGolf ${running.version} is already running at http://localhost:${running.port}${OPEN_BROWSER ? ' - opening it in your browser.' : '.'}`);
+    console.log('You can close this window.');
+    if (OPEN_BROWSER) openBrowser(`http://localhost:${running.port}`);
+    process.exit(0);
+  }
+}
 const OC_PORT = +(process.env.OPENCONNECT_PORT || 921);
 const PHOTO_TREES_VERSION = 2;
 
@@ -1334,12 +1348,25 @@ const httpServer = http.createServer(async (req, res) => {
     json(res, { error: err.message }, 500);
   }
 });
+// Port taken by some other program: say which, and try the next ones (the browser opens on
+// whichever it gets)
+const FIRST_PORT = HTTP_PORT;
 httpServer.on('error', (err) => {
-  console.error(err.code === 'EADDRINUSE' ? `Port ${HTTP_PORT} is in use; set PORT to another value.` : err);
+  if (err.code === 'EADDRINUSE' && !HELPER && HTTP_PORT < FIRST_PORT + 20) {
+    if (HTTP_PORT === FIRST_PORT) {
+      const who = portOwner(HTTP_PORT);
+      console.log(`Port ${HTTP_PORT} is in use by ${who ? `another program (${who.name}, process ${who.pid})` : 'another program'}; using the next free port instead.`);
+    }
+    HTTP_PORT++;
+    return httpServer.listen(HTTP_PORT);
+  }
+  console.error(err.code === 'EADDRINUSE' ? `Port ${HTTP_PORT} is in use; close the program using it, or set PORT to another value.` : err);
   process.exit(1);
 });
-httpServer.listen(HTTP_PORT, HELPER ? '127.0.0.1' : undefined, () => {
+httpServer.listen(HTTP_PORT, HELPER ? '127.0.0.1' : undefined);
+httpServer.on('listening', () => {
   console.log(`OpenTeeGolf ${VERSION} running at http://localhost:${HTTP_PORT}${HELPER ? ' (helper for the Unreal game)' : ''}`);
+  if (OPEN_BROWSER) openBrowser(`http://localhost:${HTTP_PORT}`);
   // (the world's golf courses for the builder's map: the snapshot at once, then checked for new ones)
   if (HELPER) {
     watchParent(); cleanStale(); worldCourses(0);
