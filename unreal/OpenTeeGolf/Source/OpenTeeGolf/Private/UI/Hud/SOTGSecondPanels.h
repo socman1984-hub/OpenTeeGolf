@@ -2,8 +2,8 @@
 // screen. Made from the round as it's kept (OTGHistory.h) and the rounds before it on the same course:
 //  - tracer: the last shot (or any picked) traced from the side and from above, its flight played again
 //    at its own speed, with its numbers
-//  - swing: the swing replay - the launch monitor's own camera, caught round each shot (the Mevo+
-//    connected directly; the other launch monitors keep their video in their own apps), played again
+//  - swing: the swing replay - a webcam (any launch monitor) or the Mevo+'s own camera (connected
+//    directly; the other launch monitors keep their video in their own apps), caught round each shot, played again
 //    at full speed or slowed, a picture at a time, the last few swings to flip back through
 //  - roundshots: this round's shots, newest first; one clicked is traced
 //  - card: the scorecard so far, every player

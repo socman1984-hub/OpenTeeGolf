@@ -811,7 +811,24 @@ void SOTGHud::SyncSecond()
 			SOTGSecondScreen::FMenuItem I;
 			I.Id = Id; I.Label = P.Label; I.Group = TEXT("History and replay");
 			I.bOn = otg::prefs::SecondExtra(Id, P.bDefault);
-			if (Id == TEXT("swing")) { I.bAvailable = bSwing; I.Note = bSwing ? FString(TEXT("Keeps the Mevo+ camera on through the round (it takes 10-30 s to start).")) : Why; }
+			if (Id == TEXT("swing"))
+			{
+				I.bAvailable = bSwing;
+				I.Note = bSwing ? FString(TEXT("Keeps the camera on through the round (the Mevo+'s takes 10-30 s to start).")) : Why;
+				// (which camera: a dropdown of the Mevo+'s and each webcam plugged in)
+				UGameInstance* GI = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr;
+				if (UOTGLaunchMonitorSubsystem* L = GI ? GI->GetSubsystem<UOTGLaunchMonitorSubsystem>() : nullptr)
+				{
+					L->RefreshSwingCameras();
+					TArray<FString> Labels;
+					const TArray<FString> Ids = L->SwingCameras(Labels);
+					TWeakObjectPtr<UOTGLaunchMonitorSubsystem> WL(L);
+					I.Extra = SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[otg::ui::Text(TEXT("Camera"), 12, otg::ui::Soft)]
+						+ SHorizontalBox::Slot().AutoWidth()[otg::ui::Dropdown(Ids, L->GetSwingSource(), [Ids, Labels](const FString& V) { const int32 k = Ids.Find(V); return Labels.IsValidIndex(k) ? Labels[k] : V; },
+							[WL](const FString& V) { if (UOTGLaunchMonitorSubsystem* X = WL.Get()) X->SetSwingSource(V); }, 12)];
+				}
+			}
 			else if (H->bPractice) { I.bAvailable = false; I.Note = TEXT("Comes with a round on a course."); }
 			I.Set = [Self, Id](bool b) {
 				otg::prefs::SetSecondExtra(Id, b);

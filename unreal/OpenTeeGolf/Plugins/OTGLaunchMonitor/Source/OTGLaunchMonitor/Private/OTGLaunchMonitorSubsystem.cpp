@@ -12,6 +12,7 @@
 #include "LaunchMonitor/OTGLMOutbox.h"
 #include "LaunchMonitor/OTGMevoClient.h"
 #include "LaunchMonitor/OTGMevoVideo.h"
+#include "LaunchMonitor/OTGWebcam.h"
 #include "LaunchMonitor/OTGOpenConnect.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
@@ -101,8 +102,17 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs OffCmd(TEXT("OTG.LM.Disconnect"), TEXT("Disconnect the launch monitor (OTG.LM.Connect to connect again)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
 		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->DisconnectDevice();
 	}));
-	FAutoConsoleCommandWithWorldAndArgs SwingCamCmd(TEXT("OTG.LM.SwingCam"), TEXT("OTG.LM.SwingCam 1|0: swing replay from the Mevo+ camera on or off (Mevo+ directly; saved)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs SwingCamCmd(TEXT("OTG.LM.SwingCam"), TEXT("OTG.LM.SwingCam 1|0: swing replay on or off - the Mevo+ camera (directly) or a webcam (saved)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->SetSwingCamera(!A.Num() || A[0] != TEXT("0"));
+	}));
+	FAutoConsoleCommandWithWorldAndArgs SwingSourceCmd(TEXT("OTG.LM.SwingSource"), TEXT("OTG.LM.SwingSource auto|mevo|<webcam id>: the swing replay's camera (saved); no argument lists the cameras"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		UOTGLaunchMonitorSubsystem* S = Of(W);
+		if (!S) return;
+		if (A.Num()) { S->SetSwingSource(FString::Join(A, TEXT(" "))); return; }
+		S->RefreshSwingCameras();
+		TArray<FString> L;
+		const TArray<FString> Ids = S->SwingCameras(L);
+		for (int32 i = 0; i < Ids.Num(); i++) UE_LOG(LogOTGLM, Display, TEXT("Swing camera %s: %s%s"), *Ids[i], *L[i], Ids[i] == S->GetSwingSource() ? TEXT(" (chosen)") : TEXT(""));
 	}));
 	FAutoConsoleCommandWithWorldAndArgs TestClipCmd(TEXT("OTG.LM.TestSwingClip"), TEXT("OTG.LM.TestSwingClip: a made-up swing clip, as if the camera had caught one"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->MakeTestSwingClip();
@@ -128,6 +138,8 @@ void UOTGLaunchMonitorSubsystem::LoadSettings()
 	GConfig->GetString(Section, TEXT("FrpUrl"), FrpUrl, GGameUserSettingsIni);
 	GConfig->GetBool(Section, TEXT("ArmOnTurn"), bArmOnTurn, GGameUserSettingsIni);
 	GConfig->GetBool(Section, TEXT("SwingCamera"), bSwingCam, GGameUserSettingsIni);
+	GConfig->GetString(Section, TEXT("SwingSource"), SwingSource, GGameUserSettingsIni);
+	if (SwingSource.IsEmpty()) SwingSource = TEXT("auto");
 	if (GConfig->GetBool(Section, TEXT("HasSetup"), bHasSetup, GGameUserSettingsIni) && bHasSetup)
 	{
 		GConfig->GetDouble(Section, TEXT("DistanceM"), MevoSetup.DistanceM, GGameUserSettingsIni);
@@ -164,6 +176,7 @@ void UOTGLaunchMonitorSubsystem::SaveSettings()
 	GConfig->SetString(Section, TEXT("FrpUrl"), *FrpUrl, GGameUserSettingsIni);
 	GConfig->SetBool(Section, TEXT("ArmOnTurn"), bArmOnTurn, GGameUserSettingsIni);
 	GConfig->SetBool(Section, TEXT("SwingCamera"), bSwingCam, GGameUserSettingsIni);
+	GConfig->SetString(Section, TEXT("SwingSource"), *SwingSource, GGameUserSettingsIni);
 	GConfig->SetBool(Section, TEXT("HasSetup"), bHasSetup, GGameUserSettingsIni);
 	if (bHasSetup)
 	{
@@ -186,11 +199,13 @@ void UOTGLaunchMonitorSubsystem::Initialize(FSubsystemCollectionBase& Collection
 {
 	Super::Initialize(Collection);
 	LoadSettings();
+	RefreshSwingCameras();
 	StartedAt = FPlatformTime::Seconds();
 	OcOut = MakeShared<FOTGLMOutbox>();
 	OpenConnect = MakeShared<FOTGOpenConnectServer>(OpenConnectPort, OcOut.ToSharedRef());
 	OpenConnect->SetPlayer(Handed, Club, DistanceYd);
 	StartDevice();
+	ApplyCamera();
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UOTGLaunchMonitorSubsystem::Tick));
 
 	// (-execat="2:OTG.LM.Turn 1|5:OTG.LM.Player PT 4", -quitafter=20: for checking without anyone at the game)
@@ -214,6 +229,7 @@ void UOTGLaunchMonitorSubsystem::Deinitialize()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	StopDevice(); // (disarms a Mevo+)
+	if (Webcam) { Webcam->Shutdown(); Webcam.Reset(); }
 	OpenConnect.Reset();
 	Super::Deinitialize();
 }
@@ -289,6 +305,7 @@ void UOTGLaunchMonitorSubsystem::SetConnection(EOTGConnection Kind, const FStrin
 	SaveSettings();
 	UE_LOG(LogOTGLM, Display, TEXT("Launch monitor: %s"), KindName(Connection));
 	StartDevice();
+	ApplyCamera();
 }
 
 FString UOTGLaunchMonitorSubsystem::MevoMode() const
@@ -387,12 +404,14 @@ void UOTGLaunchMonitorSubsystem::DisconnectDevice()
 {
 	bDeviceOff = true;
 	StartDevice();
+	ApplyCamera();
 }
 
 void UOTGLaunchMonitorSubsystem::ConnectDevice()
 {
 	bDeviceOff = false;
 	StartDevice();
+	ApplyCamera();
 }
 
 // ------------------------------------------------------------------ Mevo+ live view
@@ -410,9 +429,47 @@ void UOTGLaunchMonitorSubsystem::SetSwingCamera(bool bOn)
 	ApplyCamera();
 }
 
+bool UOTGLaunchMonitorSubsystem::UseMevoCam() const
+{
+	return Connection == EOTGConnection::Direct && (SwingSource == TEXT("auto") || SwingSource == TEXT("mevo"));
+}
+
+FString UOTGLaunchMonitorSubsystem::WebcamId() const
+{
+	if (UseMevoCam() || SwingSource == TEXT("mevo")) return FString();
+	if (SwingSource == TEXT("auto")) return Cams.Num() ? Cams[0].Id : FString();
+	for (const FCam& C : Cams) if (C.Id == SwingSource) return C.Id;
+	return FString();
+}
+
+void UOTGLaunchMonitorSubsystem::RefreshSwingCameras()
+{
+	Cams.Reset();
+	for (const FOTGWebcam::FCamera& C : FOTGWebcam::List()) Cams.Add({ C.Id, C.Name });
+	UE_LOG(LogOTGLM, Display, TEXT("Swing replay: %d webcam%s found"), Cams.Num(), Cams.Num() == 1 ? TEXT("") : TEXT("s"));
+}
+
+TArray<FString> UOTGLaunchMonitorSubsystem::SwingCameras(TArray<FString>& Labels) const
+{
+	TArray<FString> Ids = { TEXT("auto") };
+	Labels = { Connection == EOTGConnection::Direct ? TEXT("Automatic (the Mevo+ camera)") : Cams.Num() ? TEXT("Automatic (the first webcam)") : TEXT("Automatic (none found)") };
+	if (Connection == EOTGConnection::Direct) { Ids.Add(TEXT("mevo")); Labels.Add(TEXT("The Mevo+ camera")); }
+	for (const FCam& C : Cams) { Ids.Add(C.Id); Labels.Add(C.Name.IsEmpty() ? FString(TEXT("A webcam")) : C.Name); }
+	// (a webcam chosen before and not plugged in now: still listed, so the choice reads as it is)
+	if (!Ids.Contains(SwingSource)) { Ids.Add(SwingSource); Labels.Add(SwingSource == TEXT("mevo") ? TEXT("The Mevo+ camera (not connected directly)") : TEXT("A webcam not plugged in")); }
+	return Ids;
+}
+
+void UOTGLaunchMonitorSubsystem::SetSwingSource(const FString& Source)
+{
+	SwingSource = Source.IsEmpty() ? FString(TEXT("auto")) : Source;
+	SaveSettings();
+	ApplyCamera();
+}
+
 void UOTGLaunchMonitorSubsystem::ApplyCamera()
 {
-	const bool bWant = Mevo.IsValid() && (bLiveView || bSwingCam);
+	const bool bWant = Mevo.IsValid() && (bLiveView || (bSwingCam && UseMevoCam()));
 	if (Mevo && (bWant || MevoVideo)) Mevo->SetCamera(bWant);   // (never told off when it was never on)
 	if (bWant && !MevoVideo)
 	{
@@ -425,12 +482,29 @@ void UOTGLaunchMonitorSubsystem::ApplyCamera()
 		MevoVideo->Shutdown();
 		MevoVideo.Reset();
 	}
+	// the webcam: whatever the launch monitor
+	const FString Cam = bSwingCam ? WebcamId() : FString();
+	if (Webcam && Cam != WebcamRunning) { Webcam->Shutdown(); Webcam.Reset(); WebcamRunning.Reset(); }
+	if (!Cam.IsEmpty() && !Webcam)
+	{
+		Webcam = MakeShared<FOTGWebcam>(Cam);
+		Webcam->Start();
+		WebcamRunning = Cam;
+		UE_LOG(LogOTGLM, Display, TEXT("Swing replay: webcam started"));
+	}
 }
 
 FString UOTGLaunchMonitorSubsystem::GetSwingCameraText() const
 {
-	if (!HasSwingCamera()) return TEXT("Swing replay needs the Mevo+ connected directly: the other launch monitors keep their video in their own apps.");
+	if (!HasSwingCamera()) return TEXT("No camera for the swing replay: plug in a webcam, or connect the Mevo+ directly. The R10, Square, MLM2PRO and VX keep their video in their own apps.");
 	if (!bSwingCam) return TEXT("Swing replay is off (the parts menu, top right, turns it on).");
+	if (!UseMevoCam())
+	{
+		if (WebcamId().IsEmpty()) return SwingSource == TEXT("mevo") ? TEXT("The Mevo+ camera needs the Mevo+ connected directly: pick a webcam instead.") : TEXT("The webcam chosen isn't plugged in: plug it in, or pick another.");
+		if (Webcam && Webcam->HasPictures()) return FString();
+		const FString E = Webcam ? Webcam->GetError() : FString();
+		return E.IsEmpty() ? FString(TEXT("Starting the webcam...")) : FString::Printf(TEXT("Webcam: %s"), *E);
+	}
 	if (MevoVideo && MevoVideo->HasPictures()) return FString();
 	const FOTGLMDeviceState D = DevOut ? DevOut->Read() : FOTGLMDeviceState();
 	if (!D.bConnected) return TEXT("Waiting for the Mevo+ to connect...");
@@ -523,7 +597,8 @@ void UOTGLaunchMonitorSubsystem::Deliver(const FOTGShot& Shot)
 		*Shot.Source, *Shot.Device.Replace(TEXT("\""), TEXT("'")), Shot.ShotNumber, *Num(Shot.SpeedMph), *Num(Shot.VLA), *Num(Shot.HLA), *Num(Shot.BackSpin), *Num(Shot.SideSpin),
 		*Num(Shot.TotalSpin), *Num(Shot.SpinAxis), *Num(Shot.LmCarryYd >= 0 ? Shot.LmCarryYd : NAN), *Num(Shot.Club.bValid ? Shot.Club.SpeedMph : NAN));
 	// (the swing replay: the camera's last seconds cut once the shot's follow-through is in)
-	if (bSwingCam && MevoVideo && MevoVideo->HasPictures() && !ClipDue)
+	const bool bPictures = UseMevoCam() ? MevoVideo && MevoVideo->HasPictures() : Webcam && Webcam->HasPictures();
+	if (bSwingCam && bPictures && !ClipDue)
 	{
 		ClipShotAt = FPlatformTime::Seconds();
 		ClipDue = ClipShotAt + 1.2;
@@ -619,7 +694,8 @@ bool UOTGLaunchMonitorSubsystem::Tick(float)
 		ClipDue = 0;
 		TSharedRef<FOTGSwingClip> C = MakeShared<FOTGSwingClip>();
 		TArray<double> At;
-		if (MevoVideo) MevoVideo->Recent(ClipShotAt - 3.5, Now, C->Jpegs, At);
+		if (UseMevoCam()) { if (MevoVideo) MevoVideo->Recent(ClipShotAt - 3.5, Now, C->Jpegs, At); }
+		else if (Webcam) Webcam->Recent(ClipShotAt - 3.5, Now, C->Jpegs, At);
 		if (At.Num() >= 2)
 		{
 			for (double A : At) C->Times.Add(A - At[0]);

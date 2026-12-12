@@ -378,7 +378,7 @@ const TArray<FOTGSecondPanels::FPart>& FOTGSecondPanels::Parts()
 {
 	static const TArray<FPart> L = {
 		{ TEXT("tracer"), TEXT("The shot traced (side and above, played again)"), TEXT("Shot traced"), true, nullptr },
-		{ TEXT("swing"), TEXT("Swing replay (the launch monitor's camera)"), TEXT("Swing replay"), false, nullptr },
+		{ TEXT("swing"), TEXT("Swing replay (the Mevo+ camera or a webcam)"), TEXT("Swing replay"), false, nullptr },
 		{ TEXT("roundshots"), TEXT("This round's shots"), TEXT("This round's shots"), false, nullptr },
 		{ TEXT("card"), TEXT("The scorecard"), TEXT("Scorecard"), false, nullptr },
 		{ TEXT("stats"), TEXT("This round's numbers (fairways, greens, putts)"), TEXT("Round stats"), false, nullptr },
@@ -411,7 +411,7 @@ bool FOTGSecondPanels::SwingAvailable(FString& Why)
 {
 	const UOTGLaunchMonitorSubsystem* L = LM();
 	if (L && L->HasSwingCamera()) { Why.Reset(); return true; }
-	Why = TEXT("Needs the Mevo+ connected directly: its camera is the only one a launch monitor lets other programs see. The R10, Square, MLM2PRO and VX keep their video in their own apps.");
+	Why = TEXT("Needs a webcam plugged in, or the Mevo+ connected directly (its camera is the only one a launch monitor lets other programs see: the R10, Square, MLM2PRO and VX keep their video in their own apps).");
 	return false;
 }
 

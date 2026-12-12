@@ -629,6 +629,7 @@ void SOTGSecondScreen::BuildMenu()
 		];
 		if (!I.Note.IsEmpty())
 			V->AddSlot().AutoHeight().Padding(26, 0, 0, 3)[SNew(STextBlock).Font(Font(10)).ColorAndOpacity(FLinearColor(0.7f, 0.74f, 0.68f, 0.85f)).WrapTextAt(340).Text(FText::FromString(I.Note))];
+		if (I.Extra.IsValid()) V->AddSlot().AutoHeight().Padding(26, 2, 0, 4)[I.Extra.ToSharedRef()];
 	}
 	// the layout
 	V->AddSlot().AutoHeight().Padding(0, 12, 0, 3)[Text(TEXT("LAYOUT"), 11, Gold, "Bold")];

@@ -77,6 +77,7 @@ public:
 		FString Id, Label, Group, Note;      // (Note: a line under it - what it needs, if it can't show)
 		bool bOn = false, bAvailable = true;
 		TFunction<void(bool)> Set;
+		TSharedPtr<SWidget> Extra;           // (shown under it: a choice of its own, as the swing replay's camera)
 	};
 	TFunction<TArray<FMenuItem>()> MenuItems;
 	void ShowMenu(bool bShow);

@@ -339,6 +339,17 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			S.Add(TEXT("Size of its parts"), TEXT("How big everything is drawn on the second screen."),
 				SetDrop(Dropdown(Sizes, Sizes.Contains(SizeNow) ? SizeNow : FString(TEXT("125")), [](const FString& V) { return V + TEXT("%"); },
 					[this](const FString& V) { otg::prefs::SetSecondSize(FCString::Atoi(*V)); Rebuild(); }, 14)));
+			if (UOTGLaunchMonitorSubsystem* L = GEngine && GEngine->GameViewport && GEngine->GameViewport->GetGameInstance() ? GEngine->GameViewport->GetGameInstance()->GetSubsystem<UOTGLaunchMonitorSubsystem>() : nullptr)
+			{
+				// (the swing replay's camera: the Mevo+'s own, or a webcam - any launch monitor)
+				L->RefreshSwingCameras();
+				TArray<FString> CamLabels;
+				const TArray<FString> CamIds = L->SwingCameras(CamLabels);
+				TWeakObjectPtr<UOTGLaunchMonitorSubsystem> WL(L);
+				S.Add(TEXT("Swing replay camera"), TEXT("The camera the second screen's swing replay plays back from: a webcam (with any launch monitor), or the Mevo+'s own when it's connected directly."),
+					SetDrop(Dropdown(CamIds, L->GetSwingSource(), [CamIds, CamLabels](const FString& V) { const int32 k = CamIds.Find(V); return CamLabels.IsValidIndex(k) ? CamLabels[k] : V; },
+						[this, WL](const FString& V) { if (UOTGLaunchMonitorSubsystem* X = WL.Get()) X->SetSwingSource(V); Rebuild(); }, 14)));
+			}
 			S.Add(TEXT("Its shot data tiles"), TEXT("How the shot data's numbers are laid out on the second screen."),
 				SetDrop(Dropdown({ TEXT("row"), TEXT("column"), TEXT("2"), TEXT("3"), TEXT("4") }, otg::prefs::SecondTiles(),
 					[](const FString& V) { return V == TEXT("row") ? FString(TEXT("In one row")) : V == TEXT("column") ? FString(TEXT("In one column")) : V + TEXT(" columns"); },

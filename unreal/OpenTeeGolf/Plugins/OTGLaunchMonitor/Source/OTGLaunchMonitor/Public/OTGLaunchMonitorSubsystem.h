@@ -16,7 +16,7 @@
 // -mevo=host[:port], -frp=ws://..., -ocport=<n>, -bridgecmd="<program> <args>", -lmturn (start on
 // the player's turn), -quitafter=<s>, -execat="<s>:<console command>|<s>:<command>...".
 // Console: OTG.LM.Status, OTG.LM.Connect <kind> [address], OTG.LM.Turn 0|1, OTG.LM.Player <club>
-// [yards] [RH|LH], OTG.LM.Disconnect, OTG.LM.TestShot [mph vla hla spin axis], OTG.LM.LiveView 1|0, OTG.LM.SwingCam 1|0, OTG.LM.TestSwingClip.
+// [yards] [RH|LH], OTG.LM.Disconnect, OTG.LM.TestShot [mph vla hla spin axis], OTG.LM.LiveView 1|0, OTG.LM.SwingCam 1|0, OTG.LM.SwingSource auto|mevo|<webcam id>, OTG.LM.TestSwingClip.
 
 #pragma once
 
@@ -30,6 +30,7 @@ struct FOTGLMOutbox;
 class FOTGOpenConnectServer;
 class FOTGMevoClient;
 class FOTGMevoVideo;
+class FOTGWebcam;
 class FOTGFrpController;
 class FOTGBridgeProcess;
 
@@ -81,13 +82,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") FString GetMevoLiveViewText() const;
 	// The newest picture if it's newer than InOutSerial (BGRA, 8 bits a channel)
 	bool TakeMevoLiveViewFrame(int32& InOutSerial, TArray64<uint8>& OutBgra, int32& OutW, int32& OutH);
-	// Swing replay (Mevo+ directly only: its camera is the only one a launch monitor here lets the game
-	// see): the camera kept running through the round and each shot's swing cut from it, ~3.5 s before
-	// the shot came in to ~1.2 s after. Saved. Its camera takes 10-30 s to start
+	// Swing replay: a camera kept running through the round and each shot's swing cut from it, ~3.5 s
+	// before the shot came in to ~1.2 s after. The camera: the Mevo+'s own (connected directly - the only
+	// launch monitor here that lets the game see its camera; it takes 10-30 s to start) or a webcam,
+	// with any launch monitor (SetSwingSource). Saved
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") void SetSwingCamera(bool bOn);
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") bool GetSwingCamera() const { return bSwingCam; }
-	// (whether this connection has a camera the game can use: the Mevo+ directly)
-	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") bool HasSwingCamera() const { return Connection == EOTGConnection::Direct; }
+	// (whether there's a camera the game can use: the Mevo+ directly, or a webcam plugged in)
+	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") bool HasSwingCamera() const { return Connection == EOTGConnection::Direct || Cams.Num() > 0; }
+	// The swing camera: "auto" (the Mevo+'s own when it's connected directly, else the first webcam),
+	// "mevo", or a webcam's ID. Saved. SwingCameras: the choices, and how each reads (Labels)
+	void SetSwingSource(const FString& Source);
+	FString GetSwingSource() const { return SwingSource; }
+	TArray<FString> SwingCameras(TArray<FString>& Labels) const;
+	void RefreshSwingCameras();   // (the webcams plugged in, looked for again)
 	// What the swing camera is doing while it has no picture ("Starting the camera..."); empty once it has
 	FString GetSwingCameraText() const;
 	// The newest swing caught (null: none yet)
@@ -125,7 +133,14 @@ private:
 	FString MevoHost = TEXT("192.168.2.1"), FrpUrl = TEXT("ws://127.0.0.1:5880/frp"), BridgeCommand;
 	int32 MevoPort = 5100, MevoVideoPort = 8080, OpenConnectPort = 921, BridgePort = 5881;
 	bool bArmOnTurn = true, bHasSetup = false, bTurn = false, bDeviceOff = false, bLiveView = false, bSwingCam = false;
-	void ApplyCamera();   // (the camera on while the live view or the swing camera wants it)
+	void ApplyCamera();   // (the Mevo+ camera on while the live view or the swing replay wants it; the webcam while the swing replay does)
+	bool UseMevoCam() const;
+	FString WebcamId() const;
+	FString SwingSource = TEXT("auto");
+	struct FCam { FString Id, Name; };
+	TArray<FCam> Cams;
+	TSharedPtr<FOTGWebcam> Webcam;
+	FString WebcamRunning;
 	TSharedPtr<const FOTGSwingClip> SwingClip;
 	double ClipShotAt = 0, ClipDue = 0;
 	int32 ClipSerial = 0;
