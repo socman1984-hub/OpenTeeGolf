@@ -46,6 +46,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
+#include "UI/Designer/SOTGRoughDesigner.h"
 
 namespace
 {
@@ -192,7 +193,7 @@ namespace
 			R->DesignClickAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : -1);
+		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : A[0] == TEXT("rough") ? 6 : -1);
 	}));
 	// (testing the ground tab - the designer open on it first, OTG.Round.GrassDesigner ground: course metres x z)
 	FAutoConsoleCommandWithWorldAndArgs GroundToolCmd(TEXT("OTG.Ground.Tool"), TEXT("OTG.Ground.Tool raise|lower|smooth|flatten|set|ramp|mound|hollow|roll|putback: (testing) the ground tab's tool"),
@@ -223,6 +224,24 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
 			FString Where;
 			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner()) UE_LOG(LogTemp, Display, TEXT("Ground save: %s (%s)"), R->GroundDesigner()->Save(&Where) ? TEXT("saved") : TEXT("FAILED"), *Where);
+		}));
+	// (testing the deep rough tab - the designer open on it first, OTG.Round.GrassDesigner rough: course metres x z)
+	FAutoConsoleCommandWithWorldAndArgs RoughPaintCmd(TEXT("OTG.Rough.Paint"), TEXT("OTG.Rough.Paint <x> <z> <size m across> [erase]: (testing) the deep rough brush at a point, as a stroke"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->RoughDesigner() && A.Num() >= 3) R->RoughDesigner()->PaintAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), A.Num() > 3 && A[3] != TEXT("0"));
+		}));
+	FAutoConsoleCommandWithWorldAndArgs RoughUndoCmd(TEXT("OTG.Rough.Undo"), TEXT("OTG.Rough.Undo [redo]: (testing) the last deep rough stroke undone, or done again"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->RoughDesigner()) { if (A.Num() && A[0] == TEXT("redo")) R->RoughDesigner()->Redo(); else R->RoughDesigner()->Undo(); }
+		}));
+	FAutoConsoleCommandWithWorldAndArgs RoughSaveCmd(TEXT("OTG.Rough.Save"), TEXT("OTG.Rough.Save: (testing) the painted deep rough saved for the course (rough_edits.json)"),
+		FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
+			FString Where;
+			if (AOTGRound* R = RoundIn(W); R && R->RoughDesigner()) UE_LOG(LogTemp, Display, TEXT("Rough save: %s (%s)"), R->RoughDesigner()->Save(&Where) ? TEXT("saved") : TEXT("FAILED"), *Where);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs RoughAtCmd(TEXT("OTG.Rough.At"), TEXT("OTG.Rough.At <x> <z>: (testing) the ball's surface there (its lie) and the course data's"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 2) R->LogSurfaceAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
 		}));
 	FAutoConsoleCommandWithWorldAndArgs GroundAtCmd(TEXT("OTG.Ground.At"), TEXT("OTG.Ground.At <x> <z>: (testing) the ground's height there - the ball's, the drawn ground's - and the samples shaped"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {

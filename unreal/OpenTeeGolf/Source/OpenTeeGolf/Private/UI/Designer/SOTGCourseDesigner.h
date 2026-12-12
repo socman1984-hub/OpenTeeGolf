@@ -1,6 +1,7 @@
 // The course's designers, opened in a round over the course itself, every change seen at once: the
 // grass (SOTGGrassDesigner.h), the trees, the rocks and the bushes (SOTGTreeDesigner.h, a tab each), the
-// bridges (SOTGBridgeDesigner.h) and the ground's shape (SOTGGroundDesigner.h), on tabs (R).
+// bridges (SOTGBridgeDesigner.h), the ground's shape (SOTGGroundDesigner.h) and the deep rough
+// (SOTGRoughDesigner.h), on tabs (R).
 
 #pragma once
 
@@ -10,6 +11,7 @@
 #include "UI/Designer/SOTGTreeDesigner.h"
 #include "UI/Designer/SOTGBridgeDesigner.h"
 #include "UI/Designer/SOTGGroundDesigner.h"
+#include "UI/Designer/SOTGRoughDesigner.h"
 
 class AOTGRuntimeCourse;
 class SBox;
@@ -29,15 +31,32 @@ public:
 	TSharedPtr<SOTGGrassDesigner> GrassTab() const { return GrassPanel; }
 	TSharedPtr<SOTGBridgeDesigner> BridgeTab() const { return BridgePanel; }
 	TSharedPtr<SOTGGroundDesigner> GroundTab() const { return GroundPanel; }
+	TSharedPtr<SOTGRoughDesigner> RoughTab() const { return RoughPanel; }
 	bool IsGroundShown() const { return Current == 5 && GroundPanel.IsValid(); }
+	bool IsRoughShown() const { return Current == 6 && RoughPanel.IsValid(); }
+	// (a brush tab showing - the ground's or the deep rough's: the round sends it the mouse each frame,
+	// the wheel and undo; false: none showing)
+	bool IsBrushShown() const { return IsGroundShown() || IsRoughShown(); }
+	void BrushHover(const FVector& Origin, const FVector& Dir, bool bDown, bool bShift, float Dt)
+	{
+		if (IsGroundShown()) GroundPanel->Hover(Origin, Dir, bDown, bShift, Dt);
+		else if (IsRoughShown()) RoughPanel->Hover(Origin, Dir, bDown, bShift, Dt);
+	}
+	void BrushWheel(int32 Dir, bool bCtrl) { if (IsGroundShown()) GroundPanel->Wheel(Dir, bCtrl); else if (IsRoughShown()) RoughPanel->Wheel(Dir, bCtrl); }
+	void BrushUndo(bool bRedo)
+	{
+		if (IsGroundShown()) { if (bRedo) GroundPanel->Redo(); else GroundPanel->Undo(); }
+		else if (IsRoughShown()) { if (bRedo) RoughPanel->Redo(); else RoughPanel->Undo(); }
+	}
 	// (a click on the course: the trees', the bridges' or the ground's tab's to use, when it's showing)
 	bool WorldClick(const FVector& Origin, const FVector& Dir, bool bGround, const FVector& Ground)
 	{
 		if (Current == 5) return GroundPanel.IsValid() && GroundPanel->WorldClick(Origin, Dir);
+		if (Current == 6) return RoughPanel.IsValid() && RoughPanel->WorldClick(Origin, Dir);
 		if (Current == 4) return BridgePanel.IsValid() && BridgePanel->WorldClick(Origin, Dir, bGround, Ground);
 		return Current >= 1 && Current <= 3 && Trees().IsValid() && Trees()->WorldClick(Origin, Dir, bGround, Ground);
 	}
-	void ShowTab(int32 Tab);   // 0 the grass, 1 the trees, 2 the rocks, 3 the bushes, 4 the bridges, 5 the ground
+	void ShowTab(int32 Tab);   // 0 the grass, 1 the trees, 2 the rocks, 3 the bushes, 4 the bridges, 5 the ground, 6 the deep rough
 
 private:
 	TSharedPtr<SOTGGrassDesigner> GrassPanel;
@@ -45,6 +64,7 @@ private:
 	TWeakObjectPtr<AOTGRuntimeCourse> Course;
 	TSharedPtr<SOTGBridgeDesigner> BridgePanel;
 	TSharedPtr<SOTGGroundDesigner> GroundPanel;
+	TSharedPtr<SOTGRoughDesigner> RoughPanel;
 	TSharedPtr<class SWidgetSwitcher> Switch;
 	TSharedPtr<SBox> TabRow;
 	int32 Current = 0;

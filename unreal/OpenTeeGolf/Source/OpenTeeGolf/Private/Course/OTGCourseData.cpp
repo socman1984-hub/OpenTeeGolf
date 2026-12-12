@@ -185,7 +185,12 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 		P.Value = Now - Was;   // (what it really changed by, at the top or bottom of the height range)
 	}
 	GroundEditsSaved = GroundEdits;
-	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %s, %d holes, %d trees, heights %d^2, surfaces %dx%d, %d ground samples shaped"), *CourseName, Holes.Num(), Trees.Num(), HeightSamples, SurfaceW, SurfaceH, GroundEdits.Units.Num());
+	// the deep rough as the designer's Deep rough tab painted it (rough_edits.json), on the export's own surfaces
+	SurfacesBase = Surfaces;
+	RoughEdits = FOTGRoughEdits::Load(Dir, *this);
+	for (const auto& P : RoughEdits.Cells) if (Surfaces.IsValidIndex(P.Key)) Surfaces[P.Key] = P.Value;
+	RoughEditsSaved = RoughEdits;
+	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %s, %d holes, %d trees, heights %d^2, surfaces %dx%d, %d ground samples shaped, %d surface cells painted"), *CourseName, Holes.Num(), Trees.Num(), HeightSamples, SurfaceW, SurfaceH, GroundEdits.Units.Num(), RoughEdits.Cells.Num());
 	return true;
 }
 
@@ -214,6 +219,39 @@ void UOTGCourseData::RevertUnsavedGround()
 	if (!Back.Num()) return;
 	ChangeGround(Back);
 	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %d ground samples shaped but not saved put back"), Back.Num());
+}
+
+int32 UOTGCourseData::PaintSurfaces(const TMap<int32, uint8>& Want, TMap<int32, uint8>* Before)
+{
+	if (SurfacesBase.Num() != Surfaces.Num()) SurfacesBase = Surfaces;
+	int32 Changed = 0;
+	for (const auto& P : Want)
+	{
+		if (!Surfaces.IsValidIndex(P.Key) || Surfaces[P.Key] == P.Value) continue;
+		if (Before && !Before->Contains(P.Key)) Before->Add(P.Key, Surfaces[P.Key]);
+		Surfaces[P.Key] = P.Value;
+		if (SurfacesBase[P.Key] == P.Value) RoughEdits.Cells.Remove(P.Key); else RoughEdits.Cells.Add(P.Key, P.Value);
+		Changed++;
+	}
+	return Changed;
+}
+
+TMap<int32, uint8> UOTGCourseData::RoughTo(const FOTGRoughEdits& Edits) const
+{
+	TMap<int32, uint8> Out;
+	for (const auto& P : RoughEdits.Cells)
+		if (!Edits.Cells.Contains(P.Key) && SurfacesBase.IsValidIndex(P.Key)) Out.Add(P.Key, SurfacesBase[P.Key]);
+	for (const auto& P : Edits.Cells)
+		if (Surfaces.IsValidIndex(P.Key) && Surfaces[P.Key] != P.Value) Out.Add(P.Key, P.Value);
+	return Out;
+}
+
+void UOTGCourseData::RevertUnsavedRough()
+{
+	const TMap<int32, uint8> Back = RoughTo(RoughEditsSaved);
+	if (!Back.Num()) return;
+	PaintSurfaces(Back);
+	UE_LOG(LogOTGCourseData, Display, TEXT("Course data: %d surface cells painted but not saved put back"), Back.Num());
 }
 
 void UOTGCourseData::FillPlayCourse(otg::PlayCourse& Out) const

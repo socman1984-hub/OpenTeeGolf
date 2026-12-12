@@ -120,6 +120,12 @@ public:
 	bool DesignWheel(int32 Dir, bool bCtrl);
 	bool DesignUndo(bool bRedo);
 	class SOTGGroundDesigner* GroundDesigner() const;
+	// The designer's Deep rough tab: surface cells painted in the course data - the ball's surfaces those
+	// again, and the lie under a ball waiting to be hit read again (the hover, wheel and undo above go to
+	// whichever brush tab shows)
+	void SurfacesPainted(bool bFinal);
+	class SOTGRoughDesigner* RoughDesigner() const;
+	void LogSurfaceAt(double X, double Z) const;   // (testing: OTG.Rough.At - the ball's surface there, the course data's, the lie now)
 	double BallGroundAt(double X, double Z) const;      // (testing: the ball's ground there, course metres)   // (testing: OTG.Ground.*, the designer open on the Ground tab)
 	void EditPicked(const FString& Field, const FString& Value);   // (testing: OTG.Trees.Edit)   // (testing: the trees tab's click tool, 0 pick .. 3 take out)
 	// Where a line from the camera meets the course's ground (its own heights: no collision needed)

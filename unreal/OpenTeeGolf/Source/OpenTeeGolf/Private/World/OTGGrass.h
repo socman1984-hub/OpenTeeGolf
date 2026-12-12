@@ -147,6 +147,9 @@ namespace otg
 		// The course's bridges (as the bridge designer has them): nothing grows under them, ends and all
 		// (grown again round them at once when they change)
 		void SetBridges(const FOTGBridgeDesign& Design);
+		// A mask drawn again (the deep rough painted in the designer: the native mask round it): grown
+		// again on it at once
+		void SetMask(const FString& Name, const FPicture& P) { Clear(); Pics.Add(Name, P); }
 
 	private:
 		// (a copy, for the workers placing cells: the designer changes the course's own as they run)

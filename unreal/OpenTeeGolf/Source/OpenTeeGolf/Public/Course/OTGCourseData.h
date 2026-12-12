@@ -13,6 +13,7 @@
 #include "World/OTGTreeDesign.h"
 #include "World/OTGBridges.h"
 #include "World/OTGGroundEdits.h"
+#include "World/OTGRoughEdits.h"
 #include "OTGCourseData.generated.h"
 
 namespace otg
@@ -174,6 +175,17 @@ public:
 	FOTGGroundEdits GroundEdits, GroundEditsSaved;
 	int32 ChangeGround(const TMap<int32, int32>& Want, TMap<int32, int32>* Applied = nullptr);
 	void RevertUnsavedGround();
+	// The deep rough as the course designer's Deep rough tab painted it (rough_edits.json, OTGRoughEdits.h):
+	// the surfaces as the export has them (SurfacesBase), the changes as they are now (already in
+	// Surfaces) and as last saved. PaintSurfaces sets cells (j * SurfaceW + i) to codes - Surfaces and
+	// RoughEdits both (a cell back to the export's own: no change kept) - returning how many changed
+	// (Before: each's code before, for undo); RevertUnsavedRough puts Surfaces back as saved
+	TArray<uint8> SurfacesBase;
+	FOTGRoughEdits RoughEdits, RoughEditsSaved;
+	int32 PaintSurfaces(const TMap<int32, uint8>& Want, TMap<int32, uint8>* Before = nullptr);
+	void RevertUnsavedRough();
+	// (what to paint to have the surfaces as Edits has them)
+	TMap<int32, uint8> RoughTo(const FOTGRoughEdits& Edits) const;
 
 	double GroundAt(double X, double Z) const;          // (course metres; the heightmap's)
 	uint8 SurfaceCodeAt(double X, double Z) const;      // (otg::Surface; 0 off the course)

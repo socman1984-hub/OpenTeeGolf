@@ -250,6 +250,7 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 		if (LastExport && LastExport->CourseId == Id && LastExport->ExportDir == C.ExportDir)
 		{
 			LastExport->RevertUnsavedGround();   // (shaped in the last round but not saved: as saved)
+			LastExport->RevertUnsavedRough();    // (deep rough painted in the last round but not saved: as saved)
 			return LastExport;
 		}
 		UOTGCourseData* D = NewObject<UOTGCourseData>(const_cast<UOTGCourseSubsystem*>(this));

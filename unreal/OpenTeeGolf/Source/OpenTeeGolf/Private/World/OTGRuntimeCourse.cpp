@@ -877,6 +877,7 @@ void AOTGRuntimeCourse::LoadPictures()
 	if (RecolourPhoto(PhotoPix, MaskPixels))
 		if (UTexture2D* T = otg::MakeTexture(PhotoPix, otg::ETexKind::Photo, this)) Textures.Add(TEXT("Photo"), T);
 	PhotoTurfColours(PhotoPix, MaskPixels, Data);
+	ApplyRoughEdits();
 }
 
 // (the fairways' stripes: how strong, against build_course.py's MOW_CONTRAST - full strength read as dark bands)

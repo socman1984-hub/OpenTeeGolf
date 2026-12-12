@@ -168,6 +168,13 @@ public:
 	void RedrawShapedGround();
 	void GroundShapeDone(const FBox2D& Box);
 	bool SaveGroundEdits(FString* Where = nullptr) const;
+	// The deep rough painted in the course designer's Deep rough tab (SOTGRoughDesigner, OTGCourseRough.cpp):
+	// the surface cells already changed in the course data (UOTGCourseData::PaintSurfaces); here the
+	// native mask (the ground's deep rough and the tall grass) drawn again in Box (course metres x z) -
+	// its texture a few times a second while the brush is held - and, bFinal, the grass grown again on
+	// it. Saved for the course (rough_edits.json)
+	void RoughPainted(const FBox2D& Box, bool bFinal);
+	bool SaveRoughEdits(FString* Where = nullptr) const;
 	UOTGCourseData* CourseData() const { return Data; }
 	double DrawnGroundCmAt(double X, double Z) const;   // (the drawn ground's height, cm over the course's base, at course metres)
 	// (where a line from the camera, the level's cm, first meets the ground: course metres x z and the level's cm)
@@ -244,4 +251,10 @@ private:
 	TFunction<void(float, const FString&)> StepProgress;
 	TFunction<void()> StepsDone;
 	TMap<FString, struct otg::FPicture> MaskPixels;   // (the masks the grass reads, on the CPU)
+	// (the native mask as the export drew it, before any deep rough painted: RoughPainted draws from it)
+	TSharedPtr<struct otg::FPicture> NativeBase;
+	FBox2D NativeDirty = FBox2D(ForceInit);
+	double NativeTexAt = 0;
+	void RedrawNative(const FBox2D& Box);
+	void ApplyRoughEdits();   // (at load: the saved deep rough drawn into the native mask)
 };
