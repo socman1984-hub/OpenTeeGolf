@@ -1,4 +1,4 @@
-"""The YouTube thumbnail (1280x720): Pebble Beach's 7th, a big gold 0.41 and what's in it."""
+"""The YouTube thumbnail (1280x720): Majestic Springs' 6th, a big gold 0.41 and what's in it."""
 import os
 from PIL import Image, ImageDraw, ImageFilter, ImageEnhance, ImageFont
 

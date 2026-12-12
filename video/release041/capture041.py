@@ -125,13 +125,17 @@ def orbit(s, t0, t1, d0, d1, h0, h1, y0, y1):
     s.per_frame(t0, t1, lambda u: f"OTG.Round.LookAt pin {lerp(d0, d1, ease(u)):.0f} {lerp(h0, h1, ease(u)):.0f} {lerp(y0, y1, ease(u)):.2f}")
 
 
-def c_hero():
+HERO_COURSE = "Majestic_Springs_Golf_Club"   # (never Pebble Beach in the videos: it doesn't look good)
+
+
+def c_hero(hole=None, name="c_hero"):
+    hole = hole or int(os.environ.get("HERO_HOLE", "6"))
     s = Script()
-    s.at(0.1, "OTG.Round.Hole 7")
+    s.at(0.1, f"OTG.Round.Hole {hole}")
     s.at(0.2, "OTG.Round.Time 17.6")
     s.at(S - 2, "OTG.Round.LookAt pin 7000 2600 160")
     orbit(s, S, S + 12, 7000, 5000, 2600, 1400, 160, 222)
-    clean("c_hero", s, "Pebble_Beach_Golf_Course", 12)
+    clean(name, s, HERO_COURSE, 12)
 
 
 def c_end():
@@ -173,6 +177,10 @@ def in_rough():
 
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if which == "herotry":   # (python capture041.py herotry 1 4 9: a flyover of each hole, as vid/hero_try<n>)
+        for h in sys.argv[2:]:
+            c_hero(int(h), f"hero_try{h}")
+        sys.exit()
     for name, fn in (("pebble", pebble), ("cassel", cassel), ("storm", storm),
                      ("hero", c_hero), ("end", c_end), ("rough", c_rough), ("stripes", c_stripes), ("inrough", in_rough)):
         if which == name or (which == "all" and name in ("pebble", "cassel", "storm")) or (which == "clean" and name in ("hero", "end", "rough", "stripes")):

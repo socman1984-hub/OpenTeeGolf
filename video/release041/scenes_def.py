@@ -91,7 +91,7 @@ def build(g):
     def s_open(t, dur):
         img = hero.frame(t).copy()
         a = ease((t - 1.0) / 0.6) * (1 - ease((t - (dur - 0.8)) / 0.5))
-        shadow_text(img, (W - 90, 110), "Pebble Beach  ·  the 7th", F_SEMI(40), anchor="ra", alpha=a)
+        shadow_text(img, (W - 90, 110), "Majestic Springs  ·  the 6th", F_SEMI(40), anchor="ra", alpha=a)
         return img
 
     def s_title(t, dur):
