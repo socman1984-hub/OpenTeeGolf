@@ -173,7 +173,7 @@ void FOTGRoundHud::UpdateMap()
 		for (int32 i = 0; i < Round->Turns.Game->Sides.Num(); i++)
 			if (i != Round->Turns.SideIdx && !Round->Turns.Game->Sides[i].bHoled) S.Others.Emplace(FVector2D(Round->Turns.Game->Sides[i].Ball.x, Round->Turns.Game->Sides[i].Ball.z), Round->Turns.Game->Sides[i].Colour);
 	}
-	Round->Hud->Minimap()->SetState(S);
+	for (const TSharedPtr<SOTGMinimap>& M : Round->Hud->Minimaps()) M->SetState(S);   // (the second screen's too)
 }
 
 // The wind box: an arrow against the aim (up: helping), its speed and gusts, how it plays, the weather
@@ -185,7 +185,7 @@ void FOTGRoundHud::UpdateWindBox()
 	const FString Line2 = FString::Printf(TEXT("%s%s  ·  %s%s"), Round->Weather.bLive ? TEXT("Live: ") : TEXT(""), *Round->Weather.Label, *otg::units::Temperature(Round->Weather.TempC), Round->Weather.Wetness() > 0 ? TEXT("  ·  wet ground") : TEXT(""));
 	if (Mps <= 0)
 	{
-		Round->Hud->Wind()->Set(0, true, TEXT("Calm"), Line2);
+		for (const TSharedPtr<SOTGWind>& W : Round->Hud->Winds()) W->Set(0, true, TEXT("Calm"), Line2);
 		return;
 	}
 	// (how it plays: against the aim; the arrow: against the way you're looking, so it stays true in the
@@ -200,7 +200,8 @@ void FOTGRoundHud::UpdateWindBox()
 	const FString Feel = FMath::Abs(Along) < 0.38 ? Across : FMath::Abs(Side) < 0.38 ? FString(Along > 0 ? TEXT("tailwind") : TEXT("headwind"))
 		: FString(Along > 0 ? TEXT("tailwind, ") : TEXT("headwind, ")) + Across;
 	const FString Gust = Round->Weather.GustMph > Round->Weather.WindMph + 3 ? FString::Printf(TEXT(", gusts %d"), FMath::RoundToInt(otg::units::SpeedValue(Round->Weather.GustMph))) : FString();
-	Round->Hud->Wind()->Set(ArrowRel, false, FString::Printf(TEXT("%s%s  ·  %s"), *otg::units::Speed(Round->Weather.WindMph), *Gust, *Feel), Line2);
+	const FString Line1 = FString::Printf(TEXT("%s%s  ·  %s"), *otg::units::Speed(Round->Weather.WindMph), *Gust, *Feel);
+	for (const TSharedPtr<SOTGWind>& W : Round->Hud->Winds()) W->Set(ArrowRel, false, Line1, Line2);   // (the second screen's too)
 }
 
 double FOTGRoundHud::ViewHeading() const

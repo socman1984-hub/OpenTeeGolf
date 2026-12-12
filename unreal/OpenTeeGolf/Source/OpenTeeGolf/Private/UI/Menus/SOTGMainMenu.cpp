@@ -685,6 +685,8 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 {
 	if (Name == TEXT("biomes") || Name == TEXT("forests")) { OpenStudio(Name == TEXT("forests")); return; }
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
+	// (settings<N>: Settings at its Nth part - settings3 the screen layout)
+	if (Name.StartsWith(TEXT("settings")) && Name.Len() > 8 && FChar::IsDigit(Name[8])) { SettingsCat = FCString::Atoi(*Name.Mid(8)); ShowPage(TEXT("settings")); return; }
 	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();

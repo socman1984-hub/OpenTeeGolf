@@ -21,7 +21,7 @@ public class OpenTeeGolf : ModuleRules
 		// (the course helper's sockets, JSON, the course pictures and meshes)
 		PrivateDependencyModuleNames.AddRange(new string[] { "Sockets", "Networking", "Json", "WebSockets", "ImageWrapper", "MeshDescription", "StaticMeshDescription" });
 		// (the round: the tracer, the HUD)
-		PrivateDependencyModuleNames.AddRange(new string[] { "ProceduralMeshComponent", "Slate", "SlateCore", "JsonUtilities", "HTTP", "EngineSettings", "RenderCore", "RHI" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ProceduralMeshComponent", "Slate", "SlateCore", "ApplicationCore", "JsonUtilities", "HTTP", "EngineSettings", "RenderCore", "RHI" });
 		// (the loading screen kept moving while a course's build step holds the game thread: SOTGLoading)
 		PrivateDependencyModuleNames.AddRange(new string[] { "MoviePlayer" });
 		// (the weather's sound, made as it plays: OTGWeatherSound)

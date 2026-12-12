@@ -46,6 +46,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args);
+	virtual ~SOTGHud();
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 	void SetInfo(const FString& Line1, const FString& Line2, const FString& ClubLine);
@@ -84,6 +85,13 @@ public:
 	static const TArray<FString>& HudPlaces();      // tl tc tr bl bc br off
 	static FString HudPlaceLabel(const FString& Place);
 	void LayoutHud();                               // (the parts put again where the settings have them)
+
+	// Which screen each part shows on (otg::prefs::HudScreen): the course's, the second screen
+	// (SOTGSecondScreen), both or neither. The second screen has its own copies of the parts
+	struct FScreenPart { const TCHAR* Id; const TCHAR* Label; const TCHAR* Short; };   // (Short: its name on the second screen)
+	static const TArray<FScreenPart>& ScreenParts();   // shots map hole wind standings lm
+	static const TArray<FString>& Screens();            // main second both off
+	static FString ScreenLabel(const FString& Screen);
 	void ReloadLayout();                            // (the settings read again - changed elsewhere - and laid out)
 
 	// A replay playing: a REPLAY tag at the top (Info under it); and once it's over, its bar - buttons
@@ -121,6 +129,11 @@ public:
 	void HidePause();
 	TSharedPtr<SOTGMinimap> Minimap() const { return Map; }
 	TSharedPtr<SOTGWind> Wind() const { return WindBox; }
+	// (the course screen's and the second screen's: set both alike)
+	TArray<TSharedPtr<SOTGMinimap>> Minimaps() const { return { Map, Map2 }; }
+	TArray<TSharedPtr<SOTGWind>> Winds() const { return { WindBox, Wind2 }; }
+	// The launch monitor, for the second screen's part: its name, how it is, its battery (-1: not known)
+	void SetLaunchMonitor(const FString& Device, const FString& Text, bool bConnected, bool bReady, int32 Battery);
 	TSharedPtr<SOTGShotPanel> ShotPanel() const { return Shots; }
 	void ShowShotPanel(bool bShow);
 	bool IsShotPanelShown() const;
@@ -182,4 +195,18 @@ private:
 	void SaveShotSettings() const;
 	void BuildTiles();
 	void BuildShotSettings();
+
+	// the second screen's copies of the parts, and what it shows
+	TSharedPtr<SOTGMinimap> Map2;
+	TSharedPtr<SOTGWind> Wind2;
+	TSharedPtr<SBorder> StandBox2;
+	TSharedPtr<SVerticalBox> StandList2, PlayerList2;
+	TSharedPtr<SBox> Tiles2, StatusBox;
+	TSharedPtr<SWidget> Hole2, Lm2;
+	FString LmDevice, LmText;
+	bool bLmConnected = false, bLmReady = false, bPractice = false, bGaveSecond = false;
+	int32 LmBattery = -1;
+	TSharedRef<SWidget> SecondPart(const FString& Id) const;
+	void BuildSecondTiles();
+	void SyncSecond();                              // (the second screen's parts as the settings have them)
 };

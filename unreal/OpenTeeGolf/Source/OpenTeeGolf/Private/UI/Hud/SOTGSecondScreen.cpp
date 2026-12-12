@@ -1,0 +1,335 @@
+// See SOTGSecondScreen.h.
+
+#include "UI/Hud/SOTGSecondScreen.h"
+
+#include "UI/OTGUi.h"
+#include "App/OTGPrefs.h"
+#include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "Widgets/SWindow.h"
+#include "Widgets/SCanvas.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SDPIScaler.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ImageUtils.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogOTGSecond, Log, All);
+
+using namespace otg::ui;
+
+// ------------------------------------------------------------------ one part
+
+void SOTGScreenPiece::Construct(const FArguments& Args)
+{
+	// (its top: its name and "drag to move", seen while the mouse is over it - and a gold outline)
+	auto Lit = [this]() { return IsHovered() || bDrag; };
+	// (hidden while what it shows is - who's winning, playing alone - so it can't be taken hold of unseen)
+	const TSharedRef<SWidget> Content = Args._Content.Widget;
+	SetVisibility(TAttribute<EVisibility>::CreateLambda([Content]() { return Content->GetVisibility() == EVisibility::Collapsed ? EVisibility::Collapsed : EVisibility::Visible; }));
+	ChildSlot
+	[
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).Padding(FMargin(8, 2))
+				.BorderBackgroundColor_Lambda([Lit]() { return Lit() ? FLinearColor(0.85f, 0.68f, 0.25f, 0.9f) : FLinearColor::Transparent; })
+				[
+					SNew(STextBlock).Font(Font(11, "Bold")).Text(FText::FromString(Args._Label.ToUpper() + TEXT("   ·   drag to move")))
+					.ColorAndOpacity_Lambda([Lit]() { return Lit() ? FSlateColor(FLinearColor(0.05f, 0.07f, 0.05f)) : FSlateColor(FLinearColor::Transparent); })
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight()[Args._Content.Widget]
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SImage).Visibility(EVisibility::HitTestInvisible)
+			.Image_Lambda([Lit]() {
+				static const FSlateRoundedBoxBrush On(FLinearColor::Transparent, 4.f, FLinearColor(0.85f, 0.68f, 0.25f, 0.9f), 2.f);
+				static const FSlateNoResource None;
+				return Lit() ? static_cast<const FSlateBrush*>(&On) : static_cast<const FSlateBrush*>(&None);
+			})
+		]
+	];
+}
+
+FReply SOTGScreenPiece::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	if (Event.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+	bDrag = true;
+	Grab = Event.GetScreenSpacePosition() - FVector2D(Geometry.GetAbsolutePosition());
+	return FReply::Handled().CaptureMouse(SharedThis(this));
+}
+
+FReply SOTGScreenPiece::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	if (!bDrag || !HasMouseCapture()) return FReply::Unhandled();
+	if (OnDrag) OnDrag(Event.GetScreenSpacePosition() - Grab, false);
+	return FReply::Handled();
+}
+
+FReply SOTGScreenPiece::OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	if (!bDrag) return FReply::Unhandled();
+	bDrag = false;
+	if (OnDrag) OnDrag(Event.GetScreenSpacePosition() - Grab, true);
+	return FReply::Handled().ReleaseMouseCapture();
+}
+
+FCursorReply SOTGScreenPiece::OnCursorQuery(const FGeometry& Geometry, const FPointerEvent& Event) const
+{
+	return FCursorReply::Cursor(bDrag ? EMouseCursor::GrabHandClosed : EMouseCursor::GrabHand);
+}
+
+// ------------------------------------------------------------------ the screen
+
+namespace
+{
+	TSharedPtr<SWindow> TheWindow;
+	TSharedPtr<SOTGSecondScreen> TheRoot;
+	FPlatformRect TheRect;
+	FDelegateHandle ExitHandle;
+
+	// Each part's own place, until it's dragged: down the left the hole, the shot data and the launch
+	// monitor; across the top the wind and who's winning; the minimap on the right
+	FVector2D DefaultPlace(const FString& Id)
+	{
+		if (Id == TEXT("hole")) return FVector2D(0.02, 0.03);
+		if (Id == TEXT("wind")) return FVector2D(0.36, 0.03);
+		if (Id == TEXT("standings")) return FVector2D(0.56, 0.03);
+		if (Id == TEXT("map")) return FVector2D(0.78, 0.03);
+		if (Id == TEXT("shots")) return FVector2D(0.02, 0.42);
+		if (Id == TEXT("lm")) return FVector2D(0.02, 0.88);
+		return FVector2D(0.4, 0.4);
+	}
+
+	void CloseWindow()
+	{
+		if (TheWindow.IsValid())
+		{
+			TheWindow->SetContent(SNullWidget::NullWidget);   // (the root kept for the next time)
+			if (FSlateApplication::IsInitialized()) FSlateApplication::Get().RequestDestroyWindow(TheWindow.ToSharedRef());
+		}
+		TheWindow.Reset();
+	}
+
+	// The monitor chosen (the first that isn't the main one for "auto"; the main one when there's no other)
+	bool PickMonitor(FPlatformRect& Out)
+	{
+		FDisplayMetrics M;
+		FDisplayMetrics::RebuildDisplayMetrics(M);
+		if (!M.MonitorInfo.Num()) return false;
+		const FString Want = otg::prefs::SecondMonitor();
+		const FMonitorInfo* Pick = nullptr;
+		if (Want != TEXT("auto")) Pick = M.MonitorInfo.FindByPredicate([&](const FMonitorInfo& I) { return I.ID == Want; });
+		if (!Pick) Pick = M.MonitorInfo.FindByPredicate([](const FMonitorInfo& I) { return !I.bIsPrimary; });
+		if (!Pick) Pick = &M.MonitorInfo[0];
+		Out = Pick->DisplayRect;
+		return Out.Right > Out.Left && Out.Bottom > Out.Top;
+	}
+}
+
+void SOTGSecondScreen::Construct(const FArguments&)
+{
+	ChildSlot
+	[
+		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.012f, 0.022f, 0.016f, 1.f)).Padding(0)
+		[
+			SAssignNew(Scaler, SDPIScaler).DPIScale_Lambda([]() { return otg::prefs::SecondSize() / 100.f; })
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()[SAssignNew(Canvas, SCanvas)]
+				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[
+					SAssignNew(Waiting, SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(TEXT("OpenTeeGolf"), 30, Ink, "Bold")]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 6, 0, 0)[Text(TEXT("The shot data, the minimap and the launch monitor show here during a round."), 15, Soft)]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 4, 0, 0)[Text(TEXT("Pick what goes here in Settings > Screen layout; drag each part where you like."), 13, Soft)]
+				]
+			]
+		]
+	];
+}
+
+void SOTGSecondScreen::SetPieces(const TArray<FPiece>& Pieces)
+{
+	Canvas->ClearChildren();
+	Shown.Reset();
+	Places.Reset();
+	for (const FPiece& P : Pieces)
+	{
+		if (!P.Widget.IsValid()) continue;
+		const FString Id = P.Id;
+		FVector2D At;
+		Places.Add(Id, otg::prefs::SecondPlace(Id, At) ? At : DefaultPlace(Id));
+		TSharedRef<SOTGScreenPiece> Piece = SNew(SOTGScreenPiece).Label(P.Label)[P.Widget.ToSharedRef()];
+		TWeakPtr<SOTGSecondScreen> Self = SharedThis(this);
+		Piece->OnDrag = [Self, Id](const FVector2D& Abs, bool bDone) { if (TSharedPtr<SOTGSecondScreen> S = Self.Pin()) S->Dragged(Id, Abs, bDone); };
+		Shown.Add(Id, Piece);
+		// (its top left where the player put it, as a share of the window - so it keeps its place on
+		// another monitor or at another size - kept on the window)
+		TWeakPtr<SOTGScreenPiece> W = Piece;
+		Canvas->AddSlot()
+			.Position(TAttribute<FVector2D>::CreateLambda([this, Id, W]() {
+				const FVector2D Size = FVector2D(Canvas->GetTickSpaceGeometry().GetLocalSize());
+				const TSharedPtr<SOTGScreenPiece> P = W.Pin();
+				const FVector2D Want = P ? P->GetDesiredSize() : FVector2D::ZeroVector;
+				const FVector2D F = Places.FindRef(Id) * Size;
+				return FVector2D(FMath::Clamp(F.X, 0.0, FMath::Max(0.0, Size.X - Want.X)), FMath::Clamp(F.Y, 0.0, FMath::Max(0.0, Size.Y - Want.Y)));
+			}))
+			.Size(TAttribute<FVector2D>::CreateLambda([W]() { const TSharedPtr<SOTGScreenPiece> P = W.Pin(); return P ? P->GetDesiredSize() : FVector2D::ZeroVector; }))
+			[
+				Piece
+			];
+	}
+	Waiting->SetVisibility(Shown.Num() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+}
+
+FVector2D SOTGSecondScreen::PlaceOf(const FString& Id) const
+{
+	return Places.Contains(Id) ? Places[Id] : DefaultPlace(Id);
+}
+
+void SOTGSecondScreen::Dragged(const FString& Id, const FVector2D& AbsTopLeft, bool bDone)
+{
+	const FGeometry G = Canvas->GetTickSpaceGeometry();
+	const FVector2D Size = FVector2D(G.GetLocalSize());
+	if (Size.X < 1 || Size.Y < 1) return;
+	const TSharedPtr<SOTGScreenPiece> P = Shown.FindRef(Id);
+	const FVector2D Want = P ? P->GetDesiredSize() : FVector2D::ZeroVector;
+	FVector2D L = FVector2D(G.AbsoluteToLocal(FVector2f(AbsTopLeft)));
+	// (kept wholly on the window)
+	L.X = FMath::Clamp(L.X, 0.0, FMath::Max(0.0, Size.X - Want.X));
+	L.Y = FMath::Clamp(L.Y, 0.0, FMath::Max(0.0, Size.Y - Want.Y));
+	const FVector2D F = L / Size;
+	Places.Add(Id, F);
+	if (bDone)
+	{
+		otg::prefs::SetSecondPlace(Id, F);
+		UE_LOG(LogOTGSecond, Display, TEXT("Second screen: %s put at %.3f, %.3f"), *Id, F.X, F.Y);
+	}
+}
+
+void SOTGSecondScreen::Tick(const FGeometry& Geometry, const double Time, const float Dt)
+{
+	SCompoundWidget::Tick(Geometry, Time, Dt);
+}
+
+// ------------------------------------------------------------------ the window
+
+TSharedPtr<SOTGSecondScreen> SOTGSecondScreen::Get()
+{
+	return TheRoot;
+}
+
+TSharedPtr<SWindow> SOTGSecondScreen::Window()
+{
+	return TheWindow;
+}
+
+void SOTGSecondScreen::Sync()
+{
+	if (!FSlateApplication::IsInitialized()) return;
+	if (!ExitHandle.IsValid())
+		ExitHandle = FCoreDelegates::OnEnginePreExit.AddLambda([]() { CloseWindow(); TheRoot.Reset(); });
+	if (!TheRoot.IsValid()) TheRoot = SNew(SOTGSecondScreen);
+	FPlatformRect R;
+	if (!otg::prefs::SecondScreen() || !PickMonitor(R)) { CloseWindow(); return; }
+	if (TheWindow.IsValid() && R.Left == TheRect.Left && R.Top == TheRect.Top && R.Right == TheRect.Right && R.Bottom == TheRect.Bottom) return;
+	CloseWindow();
+	TheRect = R;
+	// (the whole monitor, no border or title: a screen of its own. Never made the active window, so the
+	// keys keep going to the course's; the mouse still drags its parts)
+	TheWindow = SNew(SWindow)
+		.Type(EWindowType::Normal)
+		.Title(FText::FromString(TEXT("OpenTeeGolf - second screen")))
+		.ScreenPosition(FVector2D(R.Left, R.Top))
+		.ClientSize(FVector2D(R.Right - R.Left, R.Bottom - R.Top))
+		.AdjustInitialSizeAndPositionForDPIScale(false)
+		.AutoCenter(EAutoCenter::None)
+		.SaneWindowPlacement(false)
+		.UseOSWindowBorder(false)
+		.CreateTitleBar(false)
+		.HasCloseButton(false)
+		.SupportsMaximize(false)
+		.SupportsMinimize(false)
+		.SizingRule(ESizingRule::FixedSize)
+		.LayoutBorder(FMargin(0))
+		.UserResizeBorder(FMargin(0))
+		.FocusWhenFirstShown(false)
+		.ActivationPolicy(EWindowActivationPolicy::Never)
+		[
+			TheRoot.ToSharedRef()
+		];
+	FSlateApplication::Get().AddWindow(TheWindow.ToSharedRef(), true);
+	UE_LOG(LogOTGSecond, Display, TEXT("Second screen opened at %d,%d (%d x %d)"), R.Left, R.Top, R.Right - R.Left, R.Bottom - R.Top);
+}
+
+TArray<FString> SOTGSecondScreen::Monitors(TArray<FString>& Labels)
+{
+	TArray<FString> Ids = { TEXT("auto") };
+	Labels = { TEXT("Any other than the main one") };
+	FDisplayMetrics M;
+	FDisplayMetrics::RebuildDisplayMetrics(M);
+	for (int32 i = 0; i < M.MonitorInfo.Num(); i++)
+	{
+		const FMonitorInfo& I = M.MonitorInfo[i];
+		const FString Name = !I.FriendlyName.IsEmpty() ? I.FriendlyName : I.Name;
+		Ids.Add(I.ID);
+		Labels.Add(FString::Printf(TEXT("Monitor %d: %s (%d x %d)%s"), i + 1, *Name, I.DisplayRect.Right - I.DisplayRect.Left, I.DisplayRect.Bottom - I.DisplayRect.Top,
+			I.bIsPrimary ? TEXT(", the main one") : TEXT("")));
+	}
+	return Ids;
+}
+
+bool SOTGSecondScreen::Shot(const FString& Name)
+{
+	if (!TheWindow.IsValid() || !FSlateApplication::IsInitialized()) return false;
+	TArray<FColor> Px;
+	FIntVector Size;
+	if (!FSlateApplication::Get().TakeScreenshot(TheWindow.ToSharedRef(), Px, Size)) return false;
+	for (FColor& C : Px) C.A = 255;
+	TArray64<uint8> Png;
+	FImageUtils::PNGCompressImageArray(Size.X, Size.Y, TArrayView64<const FColor>(Px.GetData(), Px.Num()), Png);
+	const FString Path = FPaths::ProjectSavedDir() / TEXT("Screenshots") / (Name + TEXT(".png"));
+	const bool bOk = FFileHelper::SaveArrayToFile(Png, *Path);
+	UE_LOG(LogOTGSecond, Display, TEXT("Second screen picture %s (%d x %d): %s"), *Path, Size.X, Size.Y, bOk ? TEXT("saved") : TEXT("failed"));
+	return bOk;
+}
+
+bool SOTGSecondScreen::TestDrag(const FString& Id, const FVector2D& ByPx)
+{
+	if (!TheRoot.IsValid() || !TheWindow.IsValid() || !FSlateApplication::IsInitialized()) return false;
+	const TSharedPtr<SOTGScreenPiece> P = TheRoot->Shown.FindRef(Id);
+	if (!P) return false;
+	// (taken by its top, where its name shows: pressed, moved in steps, let go - all at once, so the
+	// real mouse moving meanwhile can't come between)
+	const FGeometry G = P->GetTickSpaceGeometry();
+	const FVector2D From = FVector2D(G.LocalToAbsolute(FVector2f(30, 8)));
+	FSlateApplication& App = FSlateApplication::Get();
+	const uint32 U = uint32(App.GetUserIndexForMouse());
+	const TSet<FKey> Down = { EKeys::LeftMouseButton };
+	App.ProcessMouseMoveEvent(FPointerEvent(U, FSlateApplication::CursorPointerIndex, From, From, TSet<FKey>(), EKeys::Invalid, 0, FModifierKeysState()));
+	App.ProcessMouseButtonDownEvent(TheWindow->GetNativeWindow(), FPointerEvent(U, FSlateApplication::CursorPointerIndex, From, From, Down, EKeys::LeftMouseButton, 0, FModifierKeysState()));
+	const bool bTaken = P->IsDragging();
+	FVector2D Last = From;
+	for (int32 s = 1; s <= 8; s++)
+	{
+		const FVector2D At = From + ByPx * (s / 8.0);
+		App.ProcessMouseMoveEvent(FPointerEvent(U, FSlateApplication::CursorPointerIndex, At, Last, Down, EKeys::Invalid, 0, FModifierKeysState()));
+		Last = At;
+	}
+	App.ProcessMouseButtonUpEvent(FPointerEvent(U, FSlateApplication::CursorPointerIndex, Last, Last, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState()));
+	UE_LOG(LogOTGSecond, Display, TEXT("Second screen test: %s %s by %.0f, %.0f"), *Id, bTaken ? TEXT("dragged") : TEXT("NOT taken hold of"), ByPx.X, ByPx.Y);
+	return bTaken;
+}

@@ -9,6 +9,7 @@
 #include "App/OTGKeys.h"
 #include "App/OTGNetSubsystem.h"
 #include "UI/Hud/SOTGHud.h"
+#include "UI/Hud/SOTGSecondScreen.h"
 #include "Widgets/Input/SSlider.h"
 
 #include "Engine/Engine.h"
@@ -321,6 +322,36 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			[this](const FString& Pl) { SOTGHud::SetShotPlace(Pl); Rebuild(); }, 14)));
 		Cards.Add(C.Make(TEXT("The round's screen"), FString(),
 			Button(TEXT("Put them all back"), [this]() { otg::prefs::ResetHudPlaces(); SOTGHud::SetShotPlace(TEXT("bottom")); Rebuild(); }, 13)));
+		// the second screen: a window on another monitor with the parts sent there, each dragged where
+		// the player likes (SOTGSecondScreen) - every choice a dropdown
+		{
+			FSetCard S;
+			S.Add(TEXT("Second screen"), TEXT("A second window, on another monitor, showing the shot data, the minimap, the launch monitor and the rest - whichever you send there below. In a round, drag each part where you like on it: it stays there next time."),
+				SetDrop(Dropdown(otg::prefs::SecondScreen(), TEXT("Off"), TEXT("On"), [this](bool b) { otg::prefs::SetSecondScreen(b); SOTGSecondScreen::Sync(); Rebuild(); }, 14)));
+			TArray<FString> MonLabels;
+			const TArray<FString> Mons = SOTGSecondScreen::Monitors(MonLabels);
+			const FString MonNow = Mons.Contains(otg::prefs::SecondMonitor()) ? otg::prefs::SecondMonitor() : FString(TEXT("auto"));
+			S.Add(TEXT("Monitor"), TEXT("Which monitor it fills. With only one monitor it opens over the game."),
+				SetDrop(Dropdown(Mons, MonNow, [Mons, MonLabels](const FString& V) { const int32 i = Mons.Find(V); return MonLabels.IsValidIndex(i) ? MonLabels[i] : V; },
+					[this](const FString& V) { otg::prefs::SetSecondMonitor(V); SOTGSecondScreen::Sync(); Rebuild(); }, 14)));
+			const TArray<FString> Sizes = { TEXT("75"), TEXT("100"), TEXT("125"), TEXT("150"), TEXT("175"), TEXT("200"), TEXT("250") };
+			const FString SizeNow = FString::FromInt(otg::prefs::SecondSize());
+			S.Add(TEXT("Size of its parts"), TEXT("How big everything is drawn on the second screen."),
+				SetDrop(Dropdown(Sizes, Sizes.Contains(SizeNow) ? SizeNow : FString(TEXT("125")), [](const FString& V) { return V + TEXT("%"); },
+					[this](const FString& V) { otg::prefs::SetSecondSize(FCString::Atoi(*V)); Rebuild(); }, 14)));
+			S.Add(TEXT("Its shot data tiles"), TEXT("How the shot data's numbers are laid out on the second screen."),
+				SetDrop(Dropdown({ TEXT("row"), TEXT("column"), TEXT("2"), TEXT("3"), TEXT("4") }, otg::prefs::SecondTiles(),
+					[](const FString& V) { return V == TEXT("row") ? FString(TEXT("In one row")) : V == TEXT("column") ? FString(TEXT("In one column")) : V + TEXT(" columns"); },
+					[this](const FString& V) { otg::prefs::SetSecondTiles(V); Rebuild(); }, 14)));
+			for (const SOTGHud::FScreenPart& P : SOTGHud::ScreenParts())
+			{
+				const FString Id = P.Id;
+				S.Add(P.Label, FString(), SetDrop(Dropdown(SOTGHud::Screens(), otg::prefs::HudScreen(Id), [](const FString& Sc) { return SOTGHud::ScreenLabel(Sc); },
+					[this, Id](const FString& Sc) { otg::prefs::SetHudScreen(Id, Sc); Rebuild(); }, 14)));
+			}
+			Cards.Add(S.Make(TEXT("The second screen"), TEXT("Where each part shows: the course screen, the second screen, both or neither. With the second screen off, everything set to either screen shows on the course screen."),
+				Button(TEXT("Put its parts back in place"), [this]() { otg::prefs::ResetSecondPlaces(); otg::prefs::ResetHudScreens(); Rebuild(); }, 13)));
+		}
 	}
 	else
 	{
