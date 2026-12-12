@@ -91,6 +91,10 @@ private:
 	// the Play page's course list: what's typed in the search, the order, and the rows shown
 	enum class ESort : uint8 { Name, Recent, Added };
 	ESort Sort = ESort::Name;
+	// How the course list is drawn, like a file browser's views: "large" (photo, name, place), "compact"
+	// (a small photo, one line each), "list" (names only) - saved
+	FString CourseView() const;
+	void SetCourseView(const FString& V);
 	FString Search;
 	TArray<int32> ShownCourses() const;   // (indexes into CourseList: matching the search, in order)
 	void FillCourseList();

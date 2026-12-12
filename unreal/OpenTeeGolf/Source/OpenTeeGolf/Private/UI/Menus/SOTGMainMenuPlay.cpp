@@ -99,6 +99,20 @@ TArray<int32> SOTGMainMenu::ShownCourses() const
 	return Out;
 }
 
+FString SOTGMainMenu::CourseView() const
+{
+	FString V;
+	if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CourseView"), V, GGameUserSettingsIni);
+	return V == TEXT("compact") || V == TEXT("list") ? V : FString(TEXT("large"));
+}
+
+void SOTGMainMenu::SetCourseView(const FString& V)
+{
+	if (!GConfig) return;
+	GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("CourseView"), *V, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
 void SOTGMainMenu::FillCourseList()
 {
 	if (!CourseRows) return;
@@ -126,10 +140,55 @@ void SOTGMainMenu::FillCourseList()
 		FString Note;
 		if (Sort == ESort::Added && AddedOf(I).GetTicks() > 0) Note = TEXT("Added ") + Ago(AddedOf(I));
 		else if (Played.GetTicks() > 0) Note = TEXT("Played ") + Ago(Played);
+		auto Pick = [this, Id]() { if (Setup.CourseId != Id) { ConfirmDelete.Empty(); CourseFileNote.Empty(); } Setup.CourseId = Id; Remember(); Rebuild(); return FReply::Handled(); };
+		const FString View = CourseView();
+		if (View == TEXT("list"))
+		{
+			// (names only: one short line each - the place faint after it, the holes on the right)
+			CourseRows->AddSlot().AutoHeight().Padding(0, 0, 0, 2)
+			[
+				SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(10, 4)).OnClicked_Lambda(Pick)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(I.Name, 14, Ink, "Bold")]
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(10, 0, 0, 0)
+					[SNew(STextBlock).Text(FText::FromString(I.Location)).Font(Font(11)).ColorAndOpacity(Dim).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 4, 0)[Text(FString::Printf(TEXT("%d holes"), I.Holes), 11, bOn ? Ink : Soft)]
+				]
+			];
+			continue;
+		}
+		if (View == TEXT("compact"))
+		{
+			// (a small photo, the name and the place on one line, played under)
+			CourseRows->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
+			[
+				SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(6, 4)).OnClicked_Lambda(Pick)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
+					[
+						SNew(SBox).WidthOverride(54).HeightOverride(36)[SNew(SImage).Image_Lambda([this, Id]() { return ThumbOf(Id); })]
+					]
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(I.Name)).Font(Font(13, "Bold")).ColorAndOpacity(Ink).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Soft).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+							.Text(FText::FromString(Note.IsEmpty() ? I.Location : I.Location + TEXT("  ·  ") + Note.ToLower()))
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 4, 0)[Text(FString::FromInt(I.Holes), 15, bOn ? Ink : Soft, "Bold")]
+				]
+			];
+			continue;
+		}
 		CourseRows->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
 		[
 			SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(8))
-			.OnClicked_Lambda([this, Id]() { if (Setup.CourseId != Id) { ConfirmDelete.Empty(); CourseFileNote.Empty(); } Setup.CourseId = Id; Remember(); Rebuild(); return FReply::Handled(); })
+			.OnClicked_Lambda(Pick)
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 14, 0)
@@ -216,6 +275,18 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("A–Z"), [this]() { Sort = ESort::Name; Rebuild(); }, Sort == ESort::Name, FLinearColor::Transparent, 12)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Recently played"), [this]() { Sort = ESort::Recent; Rebuild(); }, Sort == ESort::Recent, FLinearColor::Transparent, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Newest"), [this]() { Sort = ESort::Added; Rebuild(); }, Sort == ESort::Added, FLinearColor::Transparent, 12)]
+			+ SHorizontalBox::Slot().FillWidth(1)[SNullWidget::NullWidget]
+			// (the view: big rows with photos, compact ones, or names only)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 8, 0)[Caps(TEXT("View"), 10)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).MinDesiredWidth(110)
+				[
+					Dropdown({ TEXT("large"), TEXT("compact"), TEXT("list") }, CourseView(),
+						[](const FString& V) { return V == TEXT("compact") ? FString(TEXT("Compact")) : V == TEXT("list") ? FString(TEXT("List")) : FString(TEXT("Large")); },
+						[this](const FString& V) { SetCourseView(V); FillCourseList(); }, 12)
+				]
+			]
 		]
 		+ SVerticalBox::Slot().FillHeight(1)
 		[

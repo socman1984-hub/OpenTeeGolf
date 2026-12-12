@@ -71,8 +71,9 @@ const FSlateBrush* SOTGMainMenu::ThumbOf(const FString& Id)
 void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt)
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
-	// (the rows asked for their photos as they were drawn: one a frame, the latest first)
-	if (ThumbsWanted.Num()) PhotoOf(ThumbsWanted.Pop(), EPhoto::Thumb);
+	// (the rows asked for their photos as they were drawn, the latest first: as many as fit in 8 ms a
+	// frame - a small cached file each, after the first time)
+	for (const double Until = FPlatformTime::Seconds() + 0.008; ThumbsWanted.Num() && FPlatformTime::Seconds() < Until;) PhotoOf(ThumbsWanted.Pop(), EPhoto::Thumb);
 	// (the caddie's setup with a download going: its progress asked for again)
 	if (Page == EPage::Caddie && CaddieNextPoll > 0 && FPlatformTime::Seconds() >= CaddieNextPoll) { CaddieNextPoll = 0; CaddieRefresh(); }
 	// (the online game changed: its page again; and a new course here, the course list again)
@@ -93,8 +94,21 @@ const FSlateBrush* SOTGMainMenu::PhotoOf(const FString& Id, EPhoto Kind)
 	// (an exported course: its photo from the folder, smaller; a pack: the pack's)
 	if (const FOTGCourseInfo* Info = CourseList.FindByPredicate([&](const FOTGCourseInfo& I) { return I.Id == Id; }); Info && !Info->ExportDir.IsEmpty())
 	{
-		if (const TStrongObjectPtr<UTexture2D>* Have = FolderPhotos.Find(Id)) Tex = Have->Get();
-		else if ((Tex = otg::LoadTexture(FPaths::Combine(Info->ExportDir, TEXT("photo.jpg")), otg::ETexKind::Photo, 1024, GetTransientPackage())))
+		const FString Photo = FPaths::Combine(Info->ExportDir, TEXT("photo.jpg"));
+		if (Kind == EPhoto::Thumb && !FolderPhotos.Contains(Id))
+		{
+			// (a list's thumbnail: a small copy kept in Saved/CourseThumbs, named for the photo's size and
+			// date and its colour file's, so a new photo makes a new one - never the whole photo)
+			IFileManager& FM = IFileManager::Get();
+			const FString Colour = FPaths::Combine(Info->ExportDir, TEXT("photo_colour.png"));
+			const uint32 Stamp = GetTypeHash(FString::Printf(TEXT("%lld|%s|%s|1"), FM.FileSize(*Photo), *FM.GetTimeStamp(*Photo).ToString(), *FM.GetTimeStamp(*Colour).ToString()));
+			const FString Cache = FPaths::ProjectSavedDir() / TEXT("CourseThumbs") / FString::Printf(TEXT("%s-%08x.jpg"), *Id, Stamp);
+			const FString ThumbKey = Id + TEXT("#thumbtex");
+			if (const TStrongObjectPtr<UTexture2D>* Have = FolderPhotos.Find(ThumbKey)) Tex = Have->Get();
+			else if ((Tex = otg::LoadPhotoThumb(Photo, Cache, 512, GetTransientPackage()))) FolderPhotos.Add(ThumbKey, TStrongObjectPtr<UTexture2D>(Tex));
+		}
+		else if (const TStrongObjectPtr<UTexture2D>* Have = FolderPhotos.Find(Id)) Tex = Have->Get();
+		else if ((Tex = otg::LoadTexture(Photo, otg::ETexKind::Photo, 1024, GetTransientPackage())))
 			FolderPhotos.Add(Id, TStrongObjectPtr<UTexture2D>(Tex));
 	}
 	if (!Tex) Tex = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Courses/%s/Build/Textures/T_CoursePhoto.T_CoursePhoto"), *Id));
@@ -177,6 +191,25 @@ void SOTGMainMenu::Construct(const FArguments&)
 			if (I >= Views.Num()) { GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
 			if (Step % 2 == 0) Views[I]();
 			else GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s_%d"), bAll ? TEXT("menu") : TEXT("settings"), I));
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
+	// (testing, -courseviewtest: the Play page in each course list view - Saved/Screenshots/courses_large,
+	// _compact, _list - the view put back as it was, then the game closed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("courseviewtest")))
+	{
+		Page = EPage::Play;
+		const FString Was = CourseView();
+		RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Was](double, float) {
+			static int32 Step = -2;
+			static const TCHAR* Views[] = { TEXT("large"), TEXT("compact"), TEXT("list") };
+			if (!GEngine) return EActiveTimerReturnType::Continue;
+			++Step;
+			if (Step < 0) return EActiveTimerReturnType::Continue;
+			const int32 I = Step / 2;
+			if (I >= 3) { SetCourseView(Was); GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
+			if (Step % 2 == 0) { SetCourseView(Views[I]); Rebuild(); }
+			else GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot courses_%s"), Views[I]));
 			return EActiveTimerReturnType::Continue;
 		}));
 	}

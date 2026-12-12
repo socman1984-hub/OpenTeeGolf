@@ -25,6 +25,11 @@ namespace otg
 	// A picture's pixels kept on the CPU too (the grass reads the masks where it grows)
 	UTexture2D* LoadTexture(const FString& File, ETexKind Kind, int32 MaxSize, UObject* Outer, FPicture* OutPixels);
 
+	// A course's aerial photo small (Size a side at most), for a list: read from CacheFile once that's
+	// been written, else made from the photo - coloured as the full one is - and written there, so the
+	// next time it's a small file instead of the whole 4096 x 4096 photo
+	UTexture2D* LoadPhotoThumb(const FString& PhotoFile, const FString& CacheFile, int32 Size, UObject* Outer);
+
 	// Pixels as a texture (Kind's format: one channel for a mask, BGRA for the others)
 	UTexture2D* MakeTexture(const FPicture& Pic, ETexKind Kind, UObject* Outer);
 }
