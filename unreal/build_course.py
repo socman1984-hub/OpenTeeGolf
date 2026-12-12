@@ -68,10 +68,14 @@ MASK_MAX_PX = 4096
 BED_TILE_M = 1.3
 BED_BIG = 2.4
 BED_PATCH_M = 9.0
-BED_SILT = (0.30, 0.26, 0.20)
-BED_SILT_MAX = 0.4
-BED_TINT = (0.95, 0.92, 0.86)
-BED_DEEP = 0.7
+# (all wet and darker than dry ground would be: BED_SILT 0.30, BED_TINT 0.95 and BED_DEEP 0.7 until 2026-12-12 read
+# as a bright beige band through the shallow water all round a pond. Now dark olive silt, stones dulled by algae,
+# and the bed dark by BED_DEEP_M, so it fades into the deep water - with the ponds' murk, OTGWaterEws.cpp)
+BED_SILT = (0.035, 0.033, 0.022)
+BED_SILT_MAX = 0.55
+BED_TINT = (0.36, 0.36, 0.3)
+BED_DEEP = 0.1
+BED_DEEP_M = 2.4   # (metres in from the shore by which the bed is BED_DEEP dark - before the water's own murk hides it)
 # Pebbles lie only on a stream's flat bottom (layer_stream.png, from the web version's derive-layers.js): where the
 # ground's normal is steeper than BED_FLAT (its upward part, the lower value: fully mud; the higher:
 # fully stones, wavering a little from place to place), and in ponds and on the banks it's mud
@@ -79,12 +83,17 @@ BED_DEEP = 0.7
 BED_FLAT = (0.955, 0.985)
 BED_INNER = (0.54, 0.6)   # (and only this far into the water: the water's field, 0.5 on the edge, 1 three metres in)
 POND_GRAVEL = 0.45
-MUD_TINT = (0.95, 0.9, 0.85)
-# The bank round the water: bare wet mud for up to BANK_M metres out from the water's edge, the width
+MUD_TINT = (0.24, 0.245, 0.18)   # (wet, a little green with algae: 0.95, 0.9, 0.85 read as pale sand, far lighter than the grass)
+# The bank round the water: wet mud for up to BANK_M metres out from the water's edge, the width
 # wandering along the shore and in some stretches none (grass to the edge); BANK_DARK: how much darker
-# the wet mud is than the dry
+# the wet mud is than the dry; BANK_GRASS: how much of the (wet, darkened) turf stays in it - grass
+# growing through the mud rather than a bare strip; BANK_SOFT: the patches' lightness range that sets
+# its width - wide, so its outer edge fades into the grass (0.28..0.45 until 2026-12-12 cut it off in
+# ragged flecks of orange mud over the turf)
 BANK_M = 0.9
-BANK_DARK = 0.7
+BANK_DARK = 0.5
+BANK_GRASS = 0.4
+BANK_SOFT = (0.2, 0.55)
 BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAME_TEXTURES)), "unreal", "textures"))
 # The car parks' asphalt (Content/AsphaltMat's set 4: fine stones, even wear) and the cart paths'
 # (Content/Asphalt_Rough_01: newer, finer, even - set 4 read as a dusty dirt track close up), at 2048 and
@@ -1521,24 +1530,31 @@ def build_ground(land):
         mel.connect_material_expressions(silty, "", silted, "Alpha")
         bed = silted
         # deeper toward the middle: the water's distance field runs 0.5 on the shore to 1 three metres in
+        # (dark by BED_DEEP_M: the water's murk hides the bed a little further in, and where the bed was still
+        # light there, it ended in a hard line)
         deep = E(unreal.MaterialExpressionSaturate, -1300, 3900)
         mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply,
                                             op(unreal.MaterialExpressionSubtract, raw["water"], const(0.5, -1500, 4000), -1400, 3950, "R", ""),
-                                            const(2.0, -1400, 4050), -1350, 3950), "", deep, "")
+                                            const(6.0 / BED_DEEP_M, -1400, 4050), -1350, 3950), "", deep, "")
         dark = E(unreal.MaterialExpressionLinearInterpolate, -1150, 3800)
         mel.connect_material_expressions(const(1.0, -1300, 3750), "", dark, "A")
         mel.connect_material_expressions(const(BED_DEEP, -1300, 3800), "", dark, "B")
         mel.connect_material_expressions(deep, "", dark, "Alpha")
         bed = op(unreal.MaterialExpressionMultiply, bed, dark, -1050, 3600)
-        # the bank: bare wet mud out from the edge, as wide as the patches say (none in places)
-        lo = op(unreal.MaterialExpressionSubtract, const(0.5, -1000, 5600),
-                op(unreal.MaterialExpressionMultiply, patchy(patches, 0.28, 0.45, -1300, 5700), const(BANK_M / 6.0, -1100, 5750), -1000, 5700), -900, 5600)
+        # the bank: wet mud out from the edge, as wide as the patches say (in places only a narrow wet rim:
+        # with none, the blend was a step right on the waterline - a hard, ragged edge)
+        lo = op(unreal.MaterialExpressionSubtract, const(0.5 - 0.25 / 6.0, -1000, 5600),
+                op(unreal.MaterialExpressionMultiply, patchy(patches, BANK_SOFT[0], BANK_SOFT[1], -1300, 5700), const(BANK_M / 6.0, -1100, 5750), -1000, 5700), -900, 5600)
         bank = E(unreal.MaterialExpressionSmoothStep, -800, 5600)
         mel.connect_material_expressions(lo, "", bank, "Min")
         mel.connect_material_expressions(const(0.5, -900, 5700), "", bank, "Max")
         mel.connect_material_expressions(raw["water"], "R", bank, "Value")
         bank_amt["k"] = bank
-        bank_c = op(unreal.MaterialExpressionMultiply, mud_c, const(BANK_DARK, -800, 5500), -700, 5500)
+        bank_mud = op(unreal.MaterialExpressionMultiply, mud_c, const(BANK_DARK, -800, 5500), -700, 5500)
+        bank_c = E(unreal.MaterialExpressionLinearInterpolate, -600, 5450)   # (grass through the mud)
+        mel.connect_material_expressions(bank_mud, "", bank_c, "A")
+        mel.connect_material_expressions(base, "", bank_c, "B")
+        mel.connect_material_expressions(const(BANK_GRASS, -700, 5420), "", bank_c, "Alpha")
         banked = E(unreal.MaterialExpressionLinearInterpolate, -350, -100)
         mel.connect_material_expressions(base, "", banked, "A")
         mel.connect_material_expressions(bank_c, "", banked, "B")
