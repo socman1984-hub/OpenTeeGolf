@@ -117,6 +117,13 @@ struct FOTGRoundHud
 	void UpdatePinTag();               // (the pin's yardage and height over the flag, each frame)
 	void UpdateBallTag();              // (where the ball is, when it lies in grass long enough to hide it)
 	void UpdateMap();
+	// the green's front and back on the line from the ball to the pin (the minimap's "Front · Pin · Back"),
+	// worked out again when the ball or the pin moves
+	FVector2D GreenFor = FVector2D(1e30, 1e30), GreenPinFor = FVector2D(1e30, 1e30);
+	bool bGreenEdges = false;
+	FVector2D GreenFront = FVector2D::ZeroVector, GreenBack = FVector2D::ZeroVector;
+	TArray<FVector2D> GreenNearPin;    // (the green round the pin, sampled: the fallback when the line misses it)
+	void UpdateGreenEdges(const FVector2D& Ball, const FVector2D& Pin);
 	void UpdateWindBox();
 	void FollowViewForWind();          // (each frame: the wind box's arrow turned again when the view turns)
 	double ViewHeading() const;        // (the way the camera looks, as a course heading: radians, 0 north, + east)

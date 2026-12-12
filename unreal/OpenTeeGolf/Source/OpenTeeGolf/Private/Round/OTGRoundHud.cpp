@@ -168,6 +168,10 @@ void FOTGRoundHud::UpdateMap()
 	S.Tee = FVector2D(T.x, T.z);
 	S.Aim = FVector2D(A.x, A.z);
 	S.bOnGreen = Round->OnGreen();
+	UpdateGreenEdges(S.Ball, S.Pin);
+	S.bGreenEdges = bGreenEdges;
+	S.GreenFront = GreenFront;
+	S.GreenBack = GreenBack;
 	if (!Round->Turns.Game->Single())
 	{
 		S.Ring = Round->Turns.Game->Sides[Round->Turns.SideIdx].Colour;
@@ -175,6 +179,58 @@ void FOTGRoundHud::UpdateMap()
 			if (i != Round->Turns.SideIdx && !Round->Turns.Game->Sides[i].bHoled) S.Others.Emplace(FVector2D(Round->Turns.Game->Sides[i].Ball.x, Round->Turns.Game->Sides[i].Ball.z), Round->Turns.Game->Sides[i].Colour);
 	}
 	for (const TSharedPtr<SOTGMinimap>& M : Round->Hud->Minimaps()) M->SetState(S);   // (the second screen's too)
+}
+
+// The green's front and back as seen from the ball: where the line from the ball to the pin goes onto
+// the green and off it again, walked out from the pin both ways (gaps under a metre - a sprinkler
+// cut, a mask's speck - don't end it). If the pin isn't on green in the course's surfaces, or the walk
+// finds nothing, the nearest and farthest bits of green round the pin instead.
+void FOTGRoundHud::UpdateGreenEdges(const FVector2D& Ball, const FVector2D& Pin)
+{
+	if (Ball.Equals(GreenFor, 0.25) && Pin.Equals(GreenPinFor, 0.05)) return;
+	GreenFor = Ball;
+	auto IsGreen = [this](const FVector2D& P) { return Round->Course.SurfaceAt(P.X, P.Y) == otg::Surface::Green; };
+	if (!Pin.Equals(GreenPinFor, 0.05))
+	{
+		// (a new pin: the green round it, every metre out to 45 m)
+		GreenPinFor = Pin;
+		GreenNearPin.Reset();
+		for (int32 Y = -45; Y <= 45; Y++)
+			for (int32 X = -45; X <= 45; X++)
+				if (X * X + Y * Y <= 45 * 45 && IsGreen(Pin + FVector2D(X, Y))) GreenNearPin.Add(Pin + FVector2D(X, Y));
+	}
+	bGreenEdges = false;
+	const double Len = (Pin - Ball).Size();
+	if (Len < 1) return;
+	const FVector2D U = (Pin - Ball) / Len;
+	constexpr double Step = 0.25, Gap = 1.0, Far = 60;
+	// (from the pin, along U * Sign, to the last green before a gap; -1 if the pin's spot isn't green)
+	auto Walk = [&](double Sign, double Limit) {
+		double Last = -1;
+		for (double D = 0; D <= Limit; D += Step)
+		{
+			if (IsGreen(Pin + U * (Sign * D))) Last = D;
+			else if (Last < 0 ? D > 2 : D - Last > Gap) break;   // (the pin may sit just off the mask's green: look 2 m)
+		}
+		return Last;
+	};
+	const double Front = Walk(-1, FMath::Min(Len, Far)), Back = Walk(1, Far);
+	if (Front >= 0 && Back >= 0)
+	{
+		GreenFront = Pin - U * Front;
+		GreenBack = Pin + U * Back;
+		bGreenEdges = true;
+		return;
+	}
+	if (GreenNearPin.IsEmpty()) return;
+	double Lo = 1e30, Hi = -1;
+	for (const FVector2D& G : GreenNearPin)
+	{
+		const double D = (G - Ball).SizeSquared();
+		if (D < Lo) { Lo = D; GreenFront = G; }
+		if (D > Hi) { Hi = D; GreenBack = G; }
+	}
+	bGreenEdges = true;
 }
 
 // The wind box: an arrow against the aim (up: helping), its speed and gusts, how it plays, the weather
