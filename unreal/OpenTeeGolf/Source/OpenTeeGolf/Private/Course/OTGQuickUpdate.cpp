@@ -1043,7 +1043,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 					for (int32 i = 0; i < S; i++)
 					{
 						const int32 q = j * S + i;
-						if (!(Mown[q] > 0)) continue;
+						if (!(Mown[q] > 1e-3f)) continue;   // (not the blur's leftovers)
 						const double Px = (i + 0.5) * Mpp, Py = (j + 0.5) * Mpp;
 						double Best = 1e18;
 						for (int32 s = 0; s < Segs.Num(); s++)
@@ -1056,35 +1056,62 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 						}
 					}
 				});
-				// A mower runs straight across a whole tee, fairway or green: each piece of mown grass (joined
-				// pixels nearest the same hole) takes one direction - the stretch of the hole's line most of it is
-				// nearest - as the web version's export does (derive-layers.js mowLayer). Turning wherever the
-				// line bent, the stripes broke across the fairway at every aim point
+				// A mower runs straight across a whole tee, fairway or green: each one (its joined pixels; a green
+				// with its fringe) takes one direction - the stretch of a hole's line most of it is nearest - as
+				// the web version's export does (derive-layers.js mowLayer). Split by which hole each pixel was
+				// nearest, a corner of a fairway nearer another hole's line was striped its way and the stripes
+				// broke across the fairway; turning wherever the line bent, at every aim point
+				// (nor does a cart path across it - 9 - or a strip of rough between two pieces of it: a piece
+				// carries over up to 6 m of either - fairways of different holes lie further apart)
+				auto GroupOf = [&](int32 q) -> uint8 { const uint8 C = Sub[q]; return C == Fairway ? 1 : C == Green || C == Fringe ? 2 : C == Tee ? 3 : C == Path ? 9 : 0; };
+				const int32 OverGap = FMath::Max(1, FMath::CeilToInt32(6 / Mpp));
 				TArray<int32> Piece, Queue;
 				Piece.Init(-1, S * S);
 				Queue.SetNumUninitialized(S * S);
+				TArray<uint16> Steps;
+				Steps.SetNumZeroed(S * S);
 				TArray<int32> Way;
 				for (int32 q0 = 0; q0 < S * S; q0++)
 				{
-					if (Nearest[q0] < 0 || Piece[q0] >= 0) continue;
-					const int32 Id = Way.Num(), Hole = SegHole[Nearest[q0]];
+					const uint8 G = GroupOf(q0);
+					if (Nearest[q0] < 0 || Piece[q0] >= 0 || !G || G == 9) continue;
+					const int32 Id = Way.Num();
 					TMap<int32, int32> Count;
 					int32 Head = 0, Tail = 0;
 					Queue[Tail++] = q0; Piece[q0] = Id;
 					while (Head < Tail)
 					{
 						const int32 q = Queue[Head++];
-						Count.FindOrAdd(Nearest[q])++;
+						if (GroupOf(q) == G) Count.FindOrAdd(Nearest[q])++;
 						const int32 i = q % S, j = q / S;
 						for (const int32 n : { i > 0 ? q - 1 : -1, i + 1 < S ? q + 1 : -1, j > 0 ? q - S : -1, j + 1 < S ? q + S : -1 })
 						{
-							if (n < 0 || Piece[n] >= 0 || Nearest[n] < 0 || SegHole[Nearest[n]] != Hole) continue;
+							if (n < 0 || Piece[n] >= 0 || Nearest[n] < 0) continue;
+							const uint8 Gn = GroupOf(n);
+							if (Gn == G) Steps[n] = 0;
+							else if ((Gn == 9 || Gn == 0) && Steps[q] < OverGap) Steps[n] = Steps[q] + 1;
+							else continue;
 							Piece[n] = Id; Queue[Tail++] = n;
 						}
 					}
 					int32 BestS = Nearest[q0], BestN = -1;
 					for (const auto& C : Count) if (C.Value > BestN || (C.Value == BestN && C.Key < BestS)) { BestN = C.Value; BestS = C.Key; }
 					Way.Add(BestS);
+				}
+				// (the few metres round them, so their edges blend: the nearest piece's way, spread out pixel by pixel)
+				{
+					int32 Head = 0, Tail = 0;
+					for (int32 q = 0; q < S * S; q++) if (Piece[q] >= 0) Queue[Tail++] = q;
+					while (Head < Tail)
+					{
+						const int32 q = Queue[Head++];
+						const int32 i = q % S, j = q / S;
+						for (const int32 n : { i > 0 ? q - 1 : -1, i + 1 < S ? q + 1 : -1, j > 0 ? q - S : -1, j + 1 < S ? q + S : -1 })
+						{
+							if (n < 0 || Piece[n] >= 0 || Nearest[n] < 0) continue;
+							Piece[n] = Piece[q]; Queue[Tail++] = n;
+						}
+					}
 				}
 				for (int32 q = 0; q < S * S; q++)
 				{
