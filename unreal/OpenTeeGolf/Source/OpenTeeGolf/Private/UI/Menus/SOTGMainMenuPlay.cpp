@@ -168,7 +168,7 @@ void SOTGMainMenu::FillCourseList()
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
 					[
-						SNew(SBox).WidthOverride(54).HeightOverride(36)[SNew(SImage).Image_Lambda([this, Id]() { return ThumbOf(Id); })]
+						CourseThumb(Id, 54, 36)
 					]
 					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 					[
@@ -193,7 +193,7 @@ void SOTGMainMenu::FillCourseList()
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 14, 0)
 				[
-					SNew(SBox).WidthOverride(108).HeightOverride(72)[SNew(SImage).Image_Lambda([this, Id]() { return ThumbOf(Id); })]
+					CourseThumb(Id, 108, 72)
 				]
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 				[
@@ -298,7 +298,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Caps(TEXT("Courses folder"), 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Open"), OpenFolder, 12)]
-			+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Refresh"), [this]() { if (UOTGCourseSubsystem* S = Courses()) CourseList = S->ListCourses(); AddedAt.Reset(); Rebuild(); }, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Refresh"), [this]() { if (UOTGCourseSubsystem* S = Courses()) CourseList = S->ListCourses(); AddedAt.Reset(); CourseCards.Reset(); Photos.Reset(); Rebuild(); }, 12)]
 		], FMargin(18, 16));
 	FillCourseList();
 
@@ -537,9 +537,21 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		const FDateTime Played = LastPlayedOf(*Info);
 		Stats->AddSlot().AutoWidth()[Stat(Played.GetTicks() > 0 ? Ago(Played) : FString(TEXT("Not yet")), TEXT("Last played"))];
 	}
+	// (its picture: the web's photo of it, or the aerial photo with the club's logo on it; who to thank under)
+	const FCard* Pic = CardOf(Setup.CourseId);
+	TSharedRef<SOverlay> PicBox = SNew(SOverlay) + SOverlay::Slot()[SNew(SImage).Image(PhotoOf(Setup.CourseId, EPhoto::Header))];
+	if (Pic && Pic->bLogo)
+		PicBox->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(8)[CourseThumb(Setup.CourseId, 96, 52)];
+	TSharedRef<SWidget> HeaderPicture = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).WidthOverride(258).HeightOverride(172)[PicBox]]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(SBox).WidthOverride(258).Visibility(Pic && !Pic->Credit.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed)
+			[SNew(STextBlock).Text(FText::FromString(Pic ? Pic->Credit : FString())).Font(Font(9)).ColorAndOpacity(Dim).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
+		];
 	TSharedRef<SWidget> Header = Card(
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(258).HeightOverride(172)[SNew(SImage).Image(PhotoOf(Setup.CourseId, EPhoto::Header))]]
+		+ SHorizontalBox::Slot().AutoWidth()[HeaderPicture]
 		+ SHorizontalBox::Slot().FillWidth(1).Padding(26, 4, 8, 4)
 		[
 			SNew(SVerticalBox)

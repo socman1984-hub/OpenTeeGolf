@@ -580,6 +580,35 @@ const EXPORTS = process.env.OTG_EXPORTS_DIR === '-' ? '' : process.env.OTG_EXPOR
 // (and where the Unreal game looks for courses to play: each export goes there too)
 // (the Unreal game's courses folder: OTG_GAME_COURSES when the game has moved it)
 const GAME_COURSES = process.env.OTG_GAME_COURSES || path.join(process.env.USERPROFILE || os.homedir(), 'Documents', 'OpenTeeGolf', 'Courses');
+
+// The course's picture from the web (lib/coursephoto.js: a Wikimedia photo, or the club website's
+// share picture or logo) put beside the game's copy of the course as card.<png|jpg> + card.json
+// ({ file, kind: photo|logo, source, credit, page }; file null: nothing found), for the menu's course
+// list and the course picked. Looked up once (found nothing: again after a while); the game only
+// reads PNG and JPEG, so a picture in another format is left out.
+function putCard(id, srcDir, meta) {
+  const game = path.join(GAME_COURSES, id);
+  if (!fs.existsSync(path.join(game, 'course.json'))) return null;
+  const src = meta?.file && /\.(png|jpe?g)$/i.test(meta.file) ? path.join(srcDir, meta.file) : null;
+  const out = src && fs.existsSync(src)
+    ? { file: 'card' + path.extname(src).toLowerCase().replace('.jpeg', '.jpg'), kind: meta.kind === 'logo' ? 'logo' : 'photo', source: meta.source || '', credit: meta.credit || '', page: meta.page || '', saved: meta.saved || '' }
+    : { file: null, tried: meta?.tried || new Date().toISOString() };
+  const cardJson = path.join(game, 'card.json');
+  let had = null;
+  try { had = JSON.parse(fs.readFileSync(cardJson, 'utf8')); } catch { /* none yet */ }
+  if (had && had.file === out.file && had.saved === out.saved && had.tried === out.tried && (!out.file || fs.existsSync(path.join(game, out.file)))) return had;
+  for (const f of fs.readdirSync(game)) if (/^card\.(png|jpg)$/.test(f)) fs.rmSync(path.join(game, f), { force: true });
+  if (out.file) fs.copyFileSync(src, path.join(game, out.file));
+  fs.writeFileSync(cardJson, JSON.stringify(out, null, 1));
+  return out;
+}
+async function ensureCard(id, { force = false } = {}) {
+  const f = courseFile(id);
+  if (!f) return null;
+  const dir = path.dirname(f);
+  const meta = await ensurePhoto(dir, photoInfo(f), { force, log: (m) => console.log(`[photo] ${m}`) });
+  return putCard(id, dir, meta);
+}
 const THREE = path.join(ROOT, 'node_modules', 'three');
 const JOLT = path.join(ROOT, 'node_modules', 'jolt-physics', 'dist');
 const EZTREE = path.join(ROOT, 'node_modules', '@dgreenheck', 'ez-tree', 'build');
@@ -746,6 +775,19 @@ const httpServer = http.createServer(async (req, res) => {
       const r = startExport(id, HTTP_PORT, { visible: url.searchParams.get('visible') === '1' });
       return json(res, r, r.error ? 409 : 200);
     }
+    // (the courses' pictures from the web, for courses put in the game before there were any: looked
+    // up in the background, a few at a time; the game reads card.json when they're there)
+    if (p === '/api/helper/cards' && req.method === 'POST') {
+      const b = await readBody(req).catch(() => ({}));
+      const ids = (Array.isArray(b.ids) ? b.ids : []).filter((id) => courseFile(String(id))).slice(0, 500);
+      for (const id of ids) ensureCard(String(id), { force: !!b.force }).catch((err) => console.log(`[photo] ${id}: ${err.message}`));
+      return json(res, { ok: true, looking: ids.length });
+    }
+    if (p === '/api/helper/card' && req.method === 'GET') {
+      const id = url.searchParams.get('course') || '';
+      if (!courseFile(id)) return json(res, { error: 'No such course' }, 404);
+      return json(res, (await ensureCard(id)) || { file: null });
+    }
     if (p === '/api/helper/cancel' && req.method === 'POST') { cancelExport(); return json(res, jobState()); }
     // (the queue: courses built and put in the game in the background - lib/queue.js)
     if (p === '/api/helper/queue' && req.method === 'GET') return json(res, queueState());
@@ -886,6 +928,8 @@ const httpServer = http.createServer(async (req, res) => {
       fs.writeFileSync(path.join(game, m[2]), body);
       // (a full export's paths and car parks are the course's as it stands: the quick update's own copies of them go)
       if (m[2] === 'props.json') for (const n of ['paths_edit.json', 'parking_edit.json', 'heightmap_original.png']) fs.rmSync(path.join(game, n), { force: true });
+      // (the export's last file: the course's picture from the web beside it)
+      if (m[2] === 'course.json') ensureCard(m[1]).catch((err) => console.log(`[photo] ${m[1]}: ${err.message}`));
       return json(res, { ok: true, path: dir ? path.join(dir, m[2]) : null, game: path.join(game, m[2]) });
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/bunkers$/)) && req.method === 'PUT') {
