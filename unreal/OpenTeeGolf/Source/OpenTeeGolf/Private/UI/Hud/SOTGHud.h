@@ -20,6 +20,8 @@ class SOTGCourseDesigner;
 class SBox;
 class SBorder;
 class SVerticalBox;
+class FOTGSecondPanels;
+struct FOTGSecondContext;
 
 struct FOTGScoreRow
 {
@@ -132,6 +134,10 @@ public:
 	// (the course screen's and the second screen's: set both alike)
 	TArray<TSharedPtr<SOTGMinimap>> Minimaps() const { return { Map, Map2 }; }
 	TArray<TSharedPtr<SOTGWind>> Winds() const { return { WindBox, Wind2 }; }
+	// What the second screen's own parts are made from (SOTGSecondPanels): the round as kept, the hole,
+	// who's up and their club - given whenever it changes
+	void SetSecondContext(const FOTGSecondContext& C);
+	void TestSecondPose(double TracerT, double SwingT);   // (testing: the tracer and the swing replay held still)
 	// The launch monitor, for the second screen's part: its name, how it is, its battery (-1: not known)
 	void SetLaunchMonitor(const FString& Device, const FString& Text, bool bConnected, bool bReady, int32 Battery);
 	TSharedPtr<SOTGShotPanel> ShotPanel() const { return Shots; }
@@ -206,6 +212,7 @@ private:
 	FString LmDevice, LmText;
 	bool bLmConnected = false, bLmReady = false, bPractice = false, bGaveSecond = false;
 	int32 LmBattery = -1;
+	TSharedPtr<FOTGSecondPanels> Panels2;          // (the second screen's own parts)
 	TSharedRef<SWidget> SecondPart(const FString& Id) const;
 	void BuildSecondTiles();
 	void SyncSecond();                              // (the second screen's parts as the settings have them)

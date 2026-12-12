@@ -120,3 +120,16 @@ struct OTGLAUNCHMONITOR_API FOTGBallData
 // toShot (server.js): clamped into an FOTGShot
 OTGLAUNCHMONITOR_API FOTGShot OTGToShot(const FOTGBallData& B, const FString& Source, const FString& Device, int32 ShotNumber = -1);
 OTGLAUNCHMONITOR_API FString OTGShotLine(const FOTGShot& S); // "150.3 mph, VLA 12.0, HLA 1.3, spin 2737 rpm, axis 9.5"
+
+// A swing caught by the launch monitor's own camera (the Mevo+ connected directly: its live picture,
+// kept a few seconds back, cut round each shot). The pictures as the camera sent them (JPEG), each with
+// its time in seconds from the clip's start; ShotT is when the shot came in, on that clock
+struct FOTGSwingClip
+{
+	TArray<TArray<uint8>> Jpegs;
+	TArray<double> Times;
+	double ShotT = 0;
+	int32 Serial = 0;        // (each clip a new one)
+	FString Club;            // (the club the player had in hand)
+	double Length() const { return Times.Num() ? Times.Last() : 0; }
+};

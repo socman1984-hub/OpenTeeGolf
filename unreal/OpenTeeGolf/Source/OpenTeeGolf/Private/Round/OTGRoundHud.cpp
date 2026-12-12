@@ -35,6 +35,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "UI/Hud/SOTGHud.h"
+#include "UI/Hud/SOTGSecondPanels.h"
 #include "UI/Hud/SOTGRange.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -271,6 +272,7 @@ void FOTGRoundHud::UpdateHudInfo()
 	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aim %s"), C.Name, *Round->Len(Round->AimDist));
 	UpdateWindBox();
 	Round->Hud->SetInfo(L1, L2, L3);
+	PushSecond();
 	// (the caddie's club for this shot, under the club picked: while the shot's being lined up)
 	{
 		const bool bCaddie = Round->Phase == AOTGRound::EPhase::Ready && !Round->Replay.bOn;
@@ -369,6 +371,26 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 	}
 	(void)L1; (void)L2;
 	Round->Hud->SetShotValues(V);
+	PushSecond();
+}
+
+void FOTGRoundHud::PushSecond()
+{
+	if (!Round->Hud || Round->bRange || !Round->Turns.Game) return;
+	const FOTGGame& G = *Round->Turns.Game;
+	const int32 Pi = G.Sides.IsValidIndex(Round->Turns.SideIdx) ? FMath::Max(0, G.Hitter(G.Sides[Round->Turns.SideIdx])) : 0;
+	const FOTGRoundHistory& H = Round->History;
+	const FString Now = FString::Printf(TEXT("%d|%d|%d|%d|%s|%s"), H.bOn ? 1 : 0, H.Rec.Shots.Num(), H.CurHole, Pi, *Round->Club, *H.Path);
+	if (Now == SecondStamp) return;
+	SecondStamp = Now;
+	FOTGSecondContext C;
+	if (H.bOn) C.Live = MakeShared<FOTGHistoryRound>(H.Rec);
+	C.LivePath = H.Path;
+	C.HoleRec = H.CurHole;
+	C.Player = Pi;
+	C.CourseId = H.Rec.CourseId;
+	C.Club = Round->Club;
+	Round->Hud->SetSecondContext(C);
 }
 
 void FOTGRoundHud::Banner(const FString& Title, const FString& Small, float Seconds)

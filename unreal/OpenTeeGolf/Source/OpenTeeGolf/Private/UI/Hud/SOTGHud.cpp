@@ -28,6 +28,11 @@
 #include "App/OTGPrefs.h"
 #include "App/OTGKeys.h"
 #include "UI/Hud/SOTGSecondScreen.h"
+#include "UI/Hud/SOTGSecondPanels.h"
+#include "OTGLaunchMonitorSubsystem.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/GameInstance.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 
 using namespace otg::ui;
@@ -93,6 +98,7 @@ void SOTGHud::Construct(const FArguments&)
 		SAssignNew(StandList2, SVerticalBox)
 	];
 	SAssignNew(Tiles2, SBox);
+	Panels2 = MakeShared<FOTGSecondPanels>();
 	{
 		auto Same = [](const TSharedPtr<STextBlock>& T, int32 Size, const FLinearColor& C, const char* Weight = "Regular") {
 			return SNew(STextBlock).Font(Font(Size, Weight)).ColorAndOpacity(C).WrapTextAt(420)
@@ -681,7 +687,17 @@ SOTGHud::~SOTGHud()
 {
 	// (the second screen's parts read this HUD: gone with it)
 	if (bGaveSecond)
-		if (TSharedPtr<SOTGSecondScreen> S = SOTGSecondScreen::Get()) S->SetPieces({});
+		if (TSharedPtr<SOTGSecondScreen> S = SOTGSecondScreen::Get()) { S->SetPieces({}); S->MenuItems = nullptr; }
+}
+
+void SOTGHud::SetSecondContext(const FOTGSecondContext& C)
+{
+	if (Panels2) Panels2->Update(C);
+}
+
+void SOTGHud::TestSecondPose(double TracerT, double SwingT)
+{
+	if (Panels2) Panels2->TestPose(TracerT, SwingT);
 }
 
 void SOTGHud::SetLaunchMonitor(const FString& Device, const FString& TextS, bool bConnected, bool bReady, int32 Battery)
@@ -691,6 +707,7 @@ void SOTGHud::SetLaunchMonitor(const FString& Device, const FString& TextS, bool
 
 TSharedRef<SWidget> SOTGHud::SecondPart(const FString& Id) const
 {
+	for (const FOTGSecondPanels::FPart& P : FOTGSecondPanels::Parts()) if (Id == P.Id) return Panels2->Widget(Id);
 	if (Id == TEXT("shots")) return Tiles2.ToSharedRef();
 	if (Id == TEXT("map")) return SNew(SBox).WidthOverride(250).HeightOverride(360)[Map2.ToSharedRef()];
 	if (Id == TEXT("hole")) return Hole2.ToSharedRef();
@@ -743,6 +760,7 @@ void SOTGHud::SyncSecond()
 	if (!S) return;
 	TArray<SOTGSecondScreen::FPiece> Pieces;
 	if (otg::prefs::SecondScreen())
+	{
 		for (const FScreenPart& P : ScreenParts())
 		{
 			if (!otg::prefs::OnSecondScreen(P.Id)) continue;
@@ -750,8 +768,62 @@ void SOTGHud::SyncSecond()
 			if (FString(P.Id) == TEXT("map") && (bPractice || Map->GetVisibility() == EVisibility::Collapsed)) continue;
 			Pieces.Add({ P.Id, P.Short, SecondPart(P.Id) });
 		}
+		// (its own parts: from the round as it's kept - none at the range)
+		FString Why;
+		const bool bSwing = FOTGSecondPanels::SwingAvailable(Why);
+		for (const FOTGSecondPanels::FPart& P : FOTGSecondPanels::Parts())
+		{
+			if (!otg::prefs::SecondExtra(P.Id, P.bDefault)) continue;
+			if (FString(P.Id) == TEXT("swing") ? !bSwing && !FParse::Param(FCommandLine::Get(), TEXT("secondscreenall")) : bPractice) continue;
+			Pieces.Add({ P.Id, P.Short, SecondPart(P.Id) });
+		}
+	}
 	BuildSecondTiles();
 	S->SetPieces(Pieces);
+	// the menu's parts: the round's HUD parts sent here or not, then its own
+	TWeakPtr<SOTGHud> Self = SharedThis(this);
+	S->MenuItems = [Self]() {
+		TArray<SOTGSecondScreen::FMenuItem> Items;
+		const TSharedPtr<SOTGHud> H = Self.Pin();
+		if (!H) return Items;
+		for (const FScreenPart& P : ScreenParts())
+		{
+			const FString Id = P.Id;
+			SOTGSecondScreen::FMenuItem I;
+			I.Id = Id; I.Label = P.Short; I.Group = TEXT("The round");
+			I.bOn = otg::prefs::OnSecondScreen(Id);
+			if (Id == TEXT("map") && H->bPractice) { I.bAvailable = false; I.Note = TEXT("Not at the range."); }
+			if (Id == TEXT("standings")) I.Note = TEXT("Shows with players together.");
+			I.Set = [Self, Id](bool b) {
+				// (on the course's screen too as it was: "both" or "main" kept as they were)
+				const FString Was = otg::prefs::HudScreen(Id);
+				const bool bMain = Was == TEXT("main") || Was == TEXT("both");
+				otg::prefs::SetHudScreen(Id, b ? (bMain ? TEXT("both") : TEXT("second")) : (bMain ? TEXT("main") : TEXT("off")));
+				if (TSharedPtr<SOTGHud> X = Self.Pin()) { X->LayoutHud(); X->BuildTiles(); }
+			};
+			Items.Add(I);
+		}
+		FString Why;
+		const bool bSwing = FOTGSecondPanels::SwingAvailable(Why);
+		for (const FOTGSecondPanels::FPart& P : FOTGSecondPanels::Parts())
+		{
+			const FString Id = P.Id;
+			SOTGSecondScreen::FMenuItem I;
+			I.Id = Id; I.Label = P.Label; I.Group = TEXT("History and replay");
+			I.bOn = otg::prefs::SecondExtra(Id, P.bDefault);
+			if (Id == TEXT("swing")) { I.bAvailable = bSwing; I.Note = bSwing ? FString(TEXT("Keeps the Mevo+ camera on through the round (it takes 10-30 s to start).")) : Why; }
+			else if (H->bPractice) { I.bAvailable = false; I.Note = TEXT("Comes with a round on a course."); }
+			I.Set = [Self, Id](bool b) {
+				otg::prefs::SetSecondExtra(Id, b);
+				if (Id == TEXT("swing"))
+					if (UGameInstance* GI = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr)
+						if (UOTGLaunchMonitorSubsystem* L = GI->GetSubsystem<UOTGLaunchMonitorSubsystem>()) L->SetSwingCamera(b);
+				if (TSharedPtr<SOTGHud> X = Self.Pin()) X->SyncSecond();
+			};
+			Items.Add(I);
+		}
+		return Items;
+	};
 	bGaveSecond = true;
 }
 
@@ -977,6 +1049,7 @@ bool SOTGHud::IsShotSettingsShown() const
 void SOTGHud::Tick(const FGeometry& Geometry, const double Time, const float Dt)
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
+	if (Panels2) Panels2->Tick(Dt);
 	auto Fade = [Dt](float& Left, const TSharedPtr<SBorder>& B) {
 		if (Left <= 0) return;
 		Left -= Dt;

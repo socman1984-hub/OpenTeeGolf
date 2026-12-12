@@ -13,6 +13,9 @@
 #include "LaunchMonitor/OTGMevoClient.h"
 #include "LaunchMonitor/OTGMevoVideo.h"
 #include "LaunchMonitor/OTGOpenConnect.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
@@ -98,6 +101,12 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs OffCmd(TEXT("OTG.LM.Disconnect"), TEXT("Disconnect the launch monitor (OTG.LM.Connect to connect again)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
 		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->DisconnectDevice();
 	}));
+	FAutoConsoleCommandWithWorldAndArgs SwingCamCmd(TEXT("OTG.LM.SwingCam"), TEXT("OTG.LM.SwingCam 1|0: swing replay from the Mevo+ camera on or off (Mevo+ directly; saved)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->SetSwingCamera(!A.Num() || A[0] != TEXT("0"));
+	}));
+	FAutoConsoleCommandWithWorldAndArgs TestClipCmd(TEXT("OTG.LM.TestSwingClip"), TEXT("OTG.LM.TestSwingClip: a made-up swing clip, as if the camera had caught one"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->MakeTestSwingClip();
+	}));
 	FAutoConsoleCommandWithWorldAndArgs LiveViewCmd(TEXT("OTG.LM.LiveView"), TEXT("OTG.LM.LiveView 1|0: the Mevo+ camera's live view on or off (Mevo+ directly)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->SetMevoLiveView(!A.Num() || A[0] != TEXT("0"));
 	}));
@@ -118,6 +127,7 @@ void UOTGLaunchMonitorSubsystem::LoadSettings()
 	GConfig->GetInt(Section, TEXT("MevoVideoPort"), MevoVideoPort, GGameUserSettingsIni); // (the camera's video; 8080 unless set by hand)
 	GConfig->GetString(Section, TEXT("FrpUrl"), FrpUrl, GGameUserSettingsIni);
 	GConfig->GetBool(Section, TEXT("ArmOnTurn"), bArmOnTurn, GGameUserSettingsIni);
+	GConfig->GetBool(Section, TEXT("SwingCamera"), bSwingCam, GGameUserSettingsIni);
 	if (GConfig->GetBool(Section, TEXT("HasSetup"), bHasSetup, GGameUserSettingsIni) && bHasSetup)
 	{
 		GConfig->GetDouble(Section, TEXT("DistanceM"), MevoSetup.DistanceM, GGameUserSettingsIni);
@@ -153,6 +163,7 @@ void UOTGLaunchMonitorSubsystem::SaveSettings()
 	GConfig->SetInt(Section, TEXT("MevoPort"), MevoPort, GGameUserSettingsIni);
 	GConfig->SetString(Section, TEXT("FrpUrl"), *FrpUrl, GGameUserSettingsIni);
 	GConfig->SetBool(Section, TEXT("ArmOnTurn"), bArmOnTurn, GGameUserSettingsIni);
+	GConfig->SetBool(Section, TEXT("SwingCamera"), bSwingCam, GGameUserSettingsIni);
 	GConfig->SetBool(Section, TEXT("HasSetup"), bHasSetup, GGameUserSettingsIni);
 	if (bHasSetup)
 	{
@@ -231,6 +242,7 @@ void UOTGLaunchMonitorSubsystem::StartDevice()
 		Mevo->SetHoldAfterShot(bArmOnTurn);
 		Mevo->SetWantArmed(!(bArmOnTurn && !bTurn));
 		Mevo->Start();
+		if (bSwingCam) ApplyCamera();   // (swing replay: the camera from the start)
 		break;
 	case EOTGConnection::R10:
 	case EOTGConnection::Square:
@@ -387,20 +399,93 @@ void UOTGLaunchMonitorSubsystem::ConnectDevice()
 
 void UOTGLaunchMonitorSubsystem::SetMevoLiveView(bool bOn)
 {
-	bOn = bOn && Mevo.IsValid();
-	if (Mevo && (bOn || bLiveView)) Mevo->SetCamera(bOn);
-	bLiveView = bOn;
-	if (bOn && !MevoVideo)
+	bLiveView = bOn && Mevo.IsValid();
+	ApplyCamera();
+}
+
+void UOTGLaunchMonitorSubsystem::SetSwingCamera(bool bOn)
+{
+	bSwingCam = bOn;
+	SaveSettings();
+	ApplyCamera();
+}
+
+void UOTGLaunchMonitorSubsystem::ApplyCamera()
+{
+	const bool bWant = Mevo.IsValid() && (bLiveView || bSwingCam);
+	if (Mevo && (bWant || MevoVideo)) Mevo->SetCamera(bWant);   // (never told off when it was never on)
+	if (bWant && !MevoVideo)
 	{
 		// (it keeps trying until the camera serves its picture: that can take up to 30 s)
 		MevoVideo = MakeShared<FOTGMevoVideo>(MevoHost, MevoVideoPort);
 		MevoVideo->Start();
 	}
-	else if (!bOn && MevoVideo)
+	else if (!bWant && MevoVideo)
 	{
 		MevoVideo->Shutdown();
 		MevoVideo.Reset();
 	}
+}
+
+FString UOTGLaunchMonitorSubsystem::GetSwingCameraText() const
+{
+	if (!HasSwingCamera()) return TEXT("Swing replay needs the Mevo+ connected directly: the other launch monitors keep their video in their own apps.");
+	if (!bSwingCam) return TEXT("Swing replay is off (the parts menu, top right, turns it on).");
+	if (MevoVideo && MevoVideo->HasPictures()) return FString();
+	const FOTGLMDeviceState D = DevOut ? DevOut->Read() : FOTGLMDeviceState();
+	if (!D.bConnected) return TEXT("Waiting for the Mevo+ to connect...");
+	if (!D.CameraError.IsEmpty()) return FString::Printf(TEXT("Camera: %s"), *D.CameraError);
+	if (D.Camera != 1) return TEXT("Starting the Mevo+ camera (10-30 s)...");
+	const FString E = MevoVideo ? MevoVideo->GetError() : FString();
+	return E.IsEmpty() ? FString(TEXT("Connecting to the camera...")) : E;
+}
+
+bool UOTGLaunchMonitorSubsystem::DecodePicture(const TArray<uint8>& Jpeg, TArray64<uint8>& OutBgra, int32& OutW, int32& OutH)
+{
+	IImageWrapperModule& Images = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TSharedPtr<IImageWrapper> J = Images.CreateImageWrapper(EImageFormat::JPEG);
+	if (!J.IsValid() || !J->SetCompressed(Jpeg.GetData(), Jpeg.Num()) || !J->GetRaw(ERGBFormat::BGRA, 8, OutBgra)) return false;
+	OutW = int32(J->GetWidth());
+	OutH = int32(J->GetHeight());
+	return OutW > 0 && OutH > 0 && OutBgra.Num() >= int64(OutW) * OutH * 4;
+}
+
+void UOTGLaunchMonitorSubsystem::MakeTestSwingClip()
+{
+	// (a mat, a ball and a club head swinging through it and the ball leaving, 30 pictures a second)
+	IImageWrapperModule& Images = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TSharedRef<FOTGSwingClip> C = MakeShared<FOTGSwingClip>();
+	const int32 W = 320, H = 240, N = 120;
+	for (int32 f = 0; f < N; f++)
+	{
+		const double T = f / 30.0;
+		TArray<FColor> Px;
+		Px.Init(FColor(40, 52, 44), W * H);
+		for (int32 y = 170; y < H; y++) for (int32 x = 0; x < W; x++) Px[y * W + x] = FColor(30, 110, 45);
+		auto Disc = [&](double Cx, double Cy, double R, FColor Col) {
+			for (int32 y = FMath::Max(0, int32(Cy - R)); y < FMath::Min(H, int32(Cy + R) + 1); y++)
+				for (int32 x = FMath::Max(0, int32(Cx - R)); x < FMath::Min(W, int32(Cx + R) + 1); x++)
+					if (FMath::Square(x - Cx) + FMath::Square(y - Cy) <= R * R) Px[y * W + x] = Col;
+		};
+		// (impact at 3.0 s: the club round an arc, the ball away after it)
+		const double A = FMath::Clamp((T - 1.5) / 1.5, 0.0, 1.6);
+		const double Ang = -2.4 + A * 2.4 * (A < 1 ? A : 1.0);
+		const double Swing = T < 1.5 ? -0.3 : T < 2.4 ? -0.3 - 2.0 * (T - 1.5) / 0.9 : -2.3 + 3.9 * FMath::Min(1.0, (T - 2.4) / 0.6);
+		(void)Ang;
+		Disc(160 + 90 * FMath::Sin(Swing), 168 - 90 * (1 - FMath::Cos(Swing)), 9, FColor(200, 200, 210));
+		if (T < 3.0) Disc(160, 165, 6, FColor::White);
+		else Disc(160 + (T - 3.0) * 600, 165 - (T - 3.0) * 260, 6, FColor::White);
+		TSharedPtr<IImageWrapper> J = Images.CreateImageWrapper(EImageFormat::JPEG);
+		if (!J.IsValid() || !J->SetRaw(Px.GetData(), Px.Num() * 4, W, H, ERGBFormat::BGRA, 8)) continue;
+		const TArray64<uint8>& Bytes = J->GetCompressed(85);
+		C->Jpegs.Add(TArray<uint8>(Bytes.GetData(), int32(Bytes.Num())));
+		C->Times.Add(T);
+	}
+	C->ShotT = 3.0;
+	C->Club = Club;
+	C->Serial = ++ClipSerial;
+	SwingClip = C;
+	UE_LOG(LogOTGLM, Display, TEXT("Swing replay: test clip made (%d pictures)"), C->Jpegs.Num());
 }
 
 FString UOTGLaunchMonitorSubsystem::GetMevoLiveViewText() const
@@ -437,6 +522,12 @@ void UOTGLaunchMonitorSubsystem::Deliver(const FOTGShot& Shot)
 	UE_LOG(LogOTGLM, Log, TEXT("OTGSHOT {\"source\":\"%s\",\"device\":\"%s\",\"shotNumber\":%d,\"speedMph\":%s,\"vla\":%s,\"hla\":%s,\"backSpin\":%s,\"sideSpin\":%s,\"totalSpin\":%s,\"spinAxis\":%s,\"carryYd\":%s,\"clubSpeedMph\":%s}"),
 		*Shot.Source, *Shot.Device.Replace(TEXT("\""), TEXT("'")), Shot.ShotNumber, *Num(Shot.SpeedMph), *Num(Shot.VLA), *Num(Shot.HLA), *Num(Shot.BackSpin), *Num(Shot.SideSpin),
 		*Num(Shot.TotalSpin), *Num(Shot.SpinAxis), *Num(Shot.LmCarryYd >= 0 ? Shot.LmCarryYd : NAN), *Num(Shot.Club.bValid ? Shot.Club.SpeedMph : NAN));
+	// (the swing replay: the camera's last seconds cut once the shot's follow-through is in)
+	if (bSwingCam && MevoVideo && MevoVideo->HasPictures() && !ClipDue)
+	{
+		ClipShotAt = FPlatformTime::Seconds();
+		ClipDue = ClipShotAt + 1.2;
+	}
 	OnShotNative.Broadcast(Shot);
 	OnShot.Broadcast(Shot);
 }
@@ -523,6 +614,22 @@ bool UOTGLaunchMonitorSubsystem::Tick(float)
 			UE_LOG(LogOTGLM, Display, TEXT("Notice: %s"), *N);
 			OnNoticeNative.Broadcast(N);
 		}
+	if (ClipDue && Now >= ClipDue)
+	{
+		ClipDue = 0;
+		TSharedRef<FOTGSwingClip> C = MakeShared<FOTGSwingClip>();
+		TArray<double> At;
+		if (MevoVideo) MevoVideo->Recent(ClipShotAt - 3.5, Now, C->Jpegs, At);
+		if (At.Num() >= 2)
+		{
+			for (double A : At) C->Times.Add(A - At[0]);
+			C->ShotT = ClipShotAt - At[0];
+			C->Club = Club;
+			C->Serial = ++ClipSerial;
+			SwingClip = C;
+			UE_LOG(LogOTGLM, Display, TEXT("Swing replay: %d pictures, %.1f s"), C->Jpegs.Num(), C->Length());
+		}
+	}
 	Compose();
 	for (int32 i = 0; i < ExecAt.Num();)
 	{

@@ -122,6 +122,8 @@ struct FOTGRoundHud
 	double ViewHeading() const;        // (the way the camera looks, as a course heading: radians, 0 north, + east)
 	double WindDrawnFor = 1e9;         // (the view heading the arrow was last turned for)
 	void ShowShotData(bool bWithResult);
+	void PushSecond();                  // (the second screen's own parts given the round as kept, when it's changed)
+	FString SecondStamp;
 	void Banner(const FString& Title, const FString& Small, float Seconds = 3.f);
 	void Toast(const FString& Text, float Seconds = 2.5f);
 	void ShowScorecard(bool bShow);

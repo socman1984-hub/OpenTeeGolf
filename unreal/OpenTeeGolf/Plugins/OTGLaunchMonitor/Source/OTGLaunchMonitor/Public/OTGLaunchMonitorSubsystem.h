@@ -16,7 +16,7 @@
 // -mevo=host[:port], -frp=ws://..., -ocport=<n>, -bridgecmd="<program> <args>", -lmturn (start on
 // the player's turn), -quitafter=<s>, -execat="<s>:<console command>|<s>:<command>...".
 // Console: OTG.LM.Status, OTG.LM.Connect <kind> [address], OTG.LM.Turn 0|1, OTG.LM.Player <club>
-// [yards] [RH|LH], OTG.LM.Disconnect, OTG.LM.TestShot [mph vla hla spin axis], OTG.LM.LiveView 1|0.
+// [yards] [RH|LH], OTG.LM.Disconnect, OTG.LM.TestShot [mph vla hla spin axis], OTG.LM.LiveView 1|0, OTG.LM.SwingCam 1|0, OTG.LM.TestSwingClip.
 
 #pragma once
 
@@ -81,6 +81,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") FString GetMevoLiveViewText() const;
 	// The newest picture if it's newer than InOutSerial (BGRA, 8 bits a channel)
 	bool TakeMevoLiveViewFrame(int32& InOutSerial, TArray64<uint8>& OutBgra, int32& OutW, int32& OutH);
+	// Swing replay (Mevo+ directly only: its camera is the only one a launch monitor here lets the game
+	// see): the camera kept running through the round and each shot's swing cut from it, ~3.5 s before
+	// the shot came in to ~1.2 s after. Saved. Its camera takes 10-30 s to start
+	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") void SetSwingCamera(bool bOn);
+	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") bool GetSwingCamera() const { return bSwingCam; }
+	// (whether this connection has a camera the game can use: the Mevo+ directly)
+	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") bool HasSwingCamera() const { return Connection == EOTGConnection::Direct; }
+	// What the swing camera is doing while it has no picture ("Starting the camera..."); empty once it has
+	FString GetSwingCameraText() const;
+	// The newest swing caught (null: none yet)
+	TSharedPtr<const FOTGSwingClip> GetSwingClip() const { return SwingClip; }
+	// One of a clip's pictures, decoded (BGRA, 8 bits a channel)
+	static bool DecodePicture(const TArray<uint8>& Jpeg, TArray64<uint8>& OutBgra, int32& OutW, int32& OutH);
+	// (testing: a made-up clip - a club swinging past a ball - as if the camera had caught it)
+	void MakeTestSwingClip();
 	// A shot as if from the launch monitor (no device needed)
 	UFUNCTION(BlueprintCallable, Category = "OpenTeeGolf") void InjectShot(double SpeedMph, double VLA, double HLA, double TotalSpin, double SpinAxis);
 
@@ -109,7 +124,11 @@ private:
 	EOTGConnection Connection = EOTGConnection::FSGolf;
 	FString MevoHost = TEXT("192.168.2.1"), FrpUrl = TEXT("ws://127.0.0.1:5880/frp"), BridgeCommand;
 	int32 MevoPort = 5100, MevoVideoPort = 8080, OpenConnectPort = 921, BridgePort = 5881;
-	bool bArmOnTurn = true, bHasSetup = false, bTurn = false, bDeviceOff = false, bLiveView = false;
+	bool bArmOnTurn = true, bHasSetup = false, bTurn = false, bDeviceOff = false, bLiveView = false, bSwingCam = false;
+	void ApplyCamera();   // (the camera on while the live view or the swing camera wants it)
+	TSharedPtr<const FOTGSwingClip> SwingClip;
+	double ClipShotAt = 0, ClipDue = 0;
+	int32 ClipSerial = 0;
 	FOTGMevoSetup MevoSetup;
 	FString Club = TEXT("DR"), Handed = TEXT("RH");
 	double DistanceYd = 0;
