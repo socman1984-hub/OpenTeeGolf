@@ -28,6 +28,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Course/OTGCourseData.h"
+#include "EngineUtils.h"
 #include "Engine/PostProcessVolume.h"
 #include "HAL/IConsoleManager.h"
 #include "MeridianAstronomy.h"
@@ -41,6 +42,8 @@ static TAutoConsoleVariable<float> CVarUdsSky(TEXT("OTG.Uds.Sky"), 1.f, TEXT("Ul
 static TAutoConsoleVariable<float> CVarUdsCloud(TEXT("OTG.Uds.Cloud"), 10.f, TEXT("Ultra Dynamic Sky's cloud coverage at full cloud (its scale is 0-10)"));
 static TAutoConsoleVariable<float> CVarUdsFog(TEXT("OTG.Uds.Fog"), 7.f, TEXT("Ultra Dynamic Weather's fog at full fog (its scale is 0-10)"));
 static TAutoConsoleVariable<bool> CVarUdsInstant(TEXT("OTG.Uds.InstantSun"), true, TEXT("A new hour or heading (the next hole) puts Ultra Dynamic Sky's sun there at once, instead of easing it round"));
+static TAutoConsoleVariable<float> CVarUdsCloudSky(TEXT("OTG.Uds.CloudSky"), 2.5f, TEXT("Ultra Dynamic Sky's sky light under full cloud (x; it goes dim and blue there, and the turf read navy in a storm)"));
+static TAutoConsoleVariable<float> CVarUdsCloudWarm(TEXT("OTG.Uds.CloudWarm"), 1400.f, TEXT("White balance warmer under full cloud (K added to OTG.Look.Temp: the storm light's blue taken out, as a camera would)"));
 static TAutoConsoleVariable<float> CVarUdsRain(TEXT("OTG.Uds.Rain"), 10.f, TEXT("Ultra Dynamic Weather's rain in a 7 mm/h storm (its scale is 0-10)"));
 
 namespace
@@ -139,6 +142,28 @@ namespace
 
 	double Wrap180(double D) { return FMath::UnwindDegrees(D); }
 }
+
+// (testing: OTG.Uds.Var <name> [value] logs one of Ultra Dynamic Sky's (or its weather's) number
+// variables, or sets it and has UDS apply it - for trying its own exposure and overcast settings)
+static FAutoConsoleCommandWithWorldAndArgs UdsVarCmd(TEXT("OTG.Uds.Var"), TEXT("OTG.Uds.Var <name> [value]: log or set an Ultra Dynamic Sky / Weather number variable (testing)"),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		if (!World || Args.Num() < 1) return;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			const FString C = It->GetClass()->GetName();
+			if (!C.StartsWith(TEXT("Ultra_Dynamic_Sky")) && !C.StartsWith(TEXT("Ultra_Dynamic_Weather"))) continue;
+			if (!It->GetClass()->FindPropertyByName(FName(*Args[0]))) continue;
+			const double Was = GetNum(*It, *Args[0]);
+			if (Args.Num() > 1)
+			{
+				SetNum(*It, *Args[0], FCString::Atod(*Args[1]));
+				if (C.StartsWith(TEXT("Ultra_Dynamic_Sky"))) { Call(*It, TEXT("Update Static Variables")); Call(*It, TEXT("Update Active Variables")); }
+			}
+			UE_LOG(LogOTGUds, Display, TEXT("UDS: %s.%s was %.4f%s"), *C, *Args[0], Was, Args.Num() > 1 ? *(TEXT(", now ") + Args[1]) : TEXT(""));
+			return;
+		}
+		UE_LOG(LogOTGUds, Display, TEXT("UDS: no %s"), *Args[0]);
+	}));
 
 bool FOTGRoundScene::EnsureUds()
 {
@@ -245,7 +270,7 @@ void FOTGRoundScene::ApplyUds()
 	const float Over = float(FMath::SmoothStep(0.45, 0.95, Cloudy));
 	const float Dim = float(FMath::SmoothStep(0.3, 0.95, Cloudy));
 	const double RainHaze = Round->Weather.RainMist();
-	const double Foggy = FMath::Sqrt(FMath::Min(1.0, Round->Weather.Fog + RainHaze));
+	const double Foggy = FMath::Sqrt(Round->Weather.Haze());
 	double Mps = 0, FromDeg = 0;
 	Round->HoleWind(Mps, FromDeg);
 	const double F = FMath::DegreesToRadians(FromDeg);
@@ -271,7 +296,10 @@ void FOTGRoundScene::ApplyUds()
 
 	// ---- the light: the look's strengths on the level's (UDS dims its sun under cloud itself)
 	SetNum(S, TEXT("SunLightIntensity"), OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * CVarUdsSun.GetValueOnGameThread());
-	SetNum(S, TEXT("SkyLightIntensity"), OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * CVarUdsSky.GetValueOnGameThread());
+	// (more of it under cloud: UDS's overcast sky light is dim and blue, and under a storm the turf
+	// went navy - the sun's gone, and the light that's left needs to show the grass green)
+	SetNum(S, TEXT("SkyLightIntensity"), OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * CVarUdsSky.GetValueOnGameThread() * FMath::Lerp(1.f, CVarUdsCloudSky.GetValueOnGameThread(), Over));
+	if (LookVolume) LookVolume->Settings.WhiteTemp = Cv(TEXT("OTG.Look.Temp"), 6900.f) + CVarUdsCloudWarm.GetValueOnGameThread() * Over;
 	const bool bDst = GetBool(S, TEXT("DaylightSavingsTime"));
 	Call(S, TEXT("Update Static Variables"));
 	if (GetBool(S, TEXT("DaylightSavingsTime")) != bDst) SetClock();   // (its summer time worked out again: the clock with it)

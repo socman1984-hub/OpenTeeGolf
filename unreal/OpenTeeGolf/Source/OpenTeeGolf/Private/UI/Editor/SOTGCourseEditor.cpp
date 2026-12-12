@@ -318,12 +318,14 @@ void SOTGCourseEditor::ReloadPhoto()
 	if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(GameDir, TEXT("photo_shift.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) && J.IsValid())
 		PhotoApplied = FVector2D(J->GetNumberField(TEXT("x")), J->GetNumberField(TEXT("z")));
 	PhotoPx.Reset();
+	TraceBrush.Reset(); TracePhoto.Reset();   // (the tracing view made again from the new photo, when next shown)
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(GameDir, TEXT("photo.jpg")), otg::ETexKind::Photo, 4096, GetTransientPackage()))
 	{
 		Photo.Reset(T);
 		PhotoBrush = MakeShared<FSlateBrush>();
 		PhotoBrush->SetResourceObject(T);
 		PhotoBrush->ImageSize = FVector2D(1024, 1024);
+		if (bTraceView) SetTraceView(true);
 	}
 }
 
@@ -394,6 +396,12 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 	if (PanelKey != PanelBuilt) Rebuild();
 	// (the test)
 	FString T;
+	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id && FCString::Strifind(FCommandLine::Get(), TEXT("-editortestlasso=")))
+	{
+		if (FindTestAt == 0) FindTestAt = FPlatformTime::Seconds() + 4;
+		LassoTestStep();
+		return EActiveTimerReturnType::Continue;
+	}
 	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id && FCString::Strifind(FCommandLine::Get(), TEXT("-editortestfind=")))
 	{
 		if (FindTestAt == 0) FindTestAt = FPlatformTime::Seconds() + 4;

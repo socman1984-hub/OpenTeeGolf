@@ -101,23 +101,39 @@ private:
 	static bool Newer(const FString& A, const FString& B);   // A newer than B
 	static FString Sha1Of(const FString& File);
 
+	// Several files download at once: a release can change thousands of small files (the Helper's
+	// packages), and one at a time each costs a quarter of a second just to start - 0.41.0's 4300
+	// took twenty minutes at 0% before its big files came
+	static constexpr int32 Lanes = 8;
+	struct FLane
+	{
+		int32 Item = INDEX_NONE;   // in Needed (INDEX_NONE: free)
+		int64 Got = 0;             // of it so far, with what was there before
+		TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Req;
+		TSharedPtr<FArchive> Writer;
+	};
+
 	void Fail(const FString& Why);
 	void GotManifest(const FString& Json);
-	void NextFile(bool bFresh = false);
-	void FileDone(bool bOk, int32 Code, bool bResumed);
-	void Verified(bool bOk);
+	void StopLanes();
+	void NextFile(int32 Lane);
+	void StartFile(int32 Lane, bool bFresh);
+	void FileDone(int32 Lane, bool bOk, int32 Code, bool bResumed);
+	void Verified(int32 Lane, bool bOk);
+	void CountDone();
 
 	EOTGUpdateState State = EOTGUpdateState::Off;
 	FManifest Installed, Remote;
 	TArray<FEntry> Needed;
-	int32 Index = 0;
-	int64 Bytes = 0, Done = 0, FileBase = 0;
+	FLane Lane[Lanes];
+	int32 NextItem = 0, Finished = 0;
+	uint32 Run = 0;   // (a download stopped: answers still on their way from it are ignored)
+	int64 Bytes = 0, Done = 0, FinishedBytes = 0;
 	bool bInstalling = false, bAsked = false;
 	bool bAuto = false;   // (-updateauto: download and restart without asking - testing)
 	bool bRestartWhenReady = false, bWindowDone = false, bDeclined = false;
 	double StartedAt = 0;
 	FString Message;
 	FString OverrideUrl;
-	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Req;
-	TSharedPtr<FArchive> Writer;
+	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Req;   // (checking)
 };

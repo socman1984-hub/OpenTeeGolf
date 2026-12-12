@@ -63,8 +63,7 @@ void UOTGUpdateSubsystem::Deinitialize()
 {
 	if (Req.IsValid()) Req->CancelRequest();
 	Req.Reset();
-	if (Writer.IsValid()) Writer->Close();
-	Writer.Reset();
+	StopLanes();
 	Super::Deinitialize();
 }
 
@@ -133,9 +132,28 @@ void UOTGUpdateSubsystem::Fail(const FString& Why)
 	Message = Why;
 	State = EOTGUpdateState::Failed;
 	UE_LOG(LogOTGUpdate, Warning, TEXT("Update: %s"), *Why);
-	if (Writer.IsValid()) Writer->Close();
-	Writer.Reset();
+	StopLanes();
 	Req.Reset();
+}
+
+void UOTGUpdateSubsystem::StopLanes()
+{
+	Run++;   // (first: a cancelled request may answer straight away)
+	for (FLane& L : Lane)
+	{
+		if (L.Req.IsValid()) L.Req->CancelRequest();
+		L.Req.Reset();
+		if (L.Writer.IsValid()) L.Writer->Close();
+		L.Writer.Reset();
+		L.Item = INDEX_NONE;
+		L.Got = 0;
+	}
+}
+
+void UOTGUpdateSubsystem::CountDone()
+{
+	Done = FinishedBytes;
+	for (const FLane& L : Lane) if (L.Item != INDEX_NONE) Done += L.Got;
 }
 
 void UOTGUpdateSubsystem::Check(bool bUserAsked)
@@ -231,44 +249,60 @@ void UOTGUpdateSubsystem::Download(bool bThenRestart)
 	if (State != EOTGUpdateState::Available && State != EOTGUpdateState::Failed) return;
 	if (!Needed.Num()) return;
 	bRestartWhenReady = bThenRestart;
+	StopLanes();
 	State = EOTGUpdateState::Downloading;
 	Message.Empty();
-	Index = 0;
-	FileBase = Done = 0;
-	NextFile();
+	NextItem = Finished = 0;
+	FinishedBytes = Done = 0;
+	for (int32 i = 0; i < Lanes; i++) NextFile(i);
 }
 
-void UOTGUpdateSubsystem::NextFile(bool bFresh)
+void UOTGUpdateSubsystem::NextFile(int32 L)
 {
-	if (Index >= Needed.Num())
+	if (State != EOTGUpdateState::Downloading) return;
+	Lane[L].Item = INDEX_NONE;
+	Lane[L].Got = 0;
+	if (NextItem < Needed.Num())
 	{
-		FFileHelper::SaveStringToFile(Remote.Text, *(Staging() / TEXT("manifest.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-		State = EOTGUpdateState::Ready;
-		UE_LOG(LogOTGUpdate, Display, TEXT("Update %s downloaded: restart to apply"), *Remote.Version);
-		if (bAuto || bRestartWhenReady) ApplyAndRestart();
+		Lane[L].Item = NextItem++;
+		StartFile(L, false);
 		return;
 	}
-	const FEntry& E = Needed[Index];
+	if (Finished < Needed.Num()) return;   // (the other lanes' last files still coming)
+	FFileHelper::SaveStringToFile(Remote.Text, *(Staging() / TEXT("manifest.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	State = EOTGUpdateState::Ready;
+	Done = Bytes;
+	UE_LOG(LogOTGUpdate, Display, TEXT("Update %s downloaded: restart to apply"), *Remote.Version);
+	if (bAuto || bRestartWhenReady) ApplyAndRestart();
+}
+
+void UOTGUpdateSubsystem::StartFile(int32 L, bool bFresh)
+{
+	FLane& Ln = Lane[L];
+	const FEntry& E = Needed[Ln.Item];
 	const FString Dest = Staging() / E.Path;
 	int64 Have = IFileManager::Get().FileSize(*Dest);
 	if (bFresh || Have > E.Size) { IFileManager::Get().Delete(*Dest, false, true, true); Have = -1; }
 	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
+	const uint32 MyRun = Run;
 	if (Have == E.Size)
 	{
 		// (there already, from a download cut short: just checked)
-		Done = FileBase + E.Size;
+		Ln.Got = E.Size;
+		CountDone();
 		const FString Want = E.Sha1;
-		Async(EAsyncExecution::ThreadPool, [Self, Dest, Want]() {
+		Async(EAsyncExecution::ThreadPool, [Self, Dest, Want, L, MyRun]() {
 			const bool bOk = Sha1Of(Dest) == Want;
-			AsyncTask(ENamedThreads::GameThread, [Self, bOk]() { if (Self.IsValid()) Self->Verified(bOk); });
+			AsyncTask(ENamedThreads::GameThread, [Self, bOk, L, MyRun]() { if (Self.IsValid() && Self->Run == MyRun) Self->Verified(L, bOk); });
 		});
 		return;
 	}
 	if (E.Url.IsEmpty()) { Fail(FString::Printf(TEXT("no address to download %s from"), *E.Path)); return; }
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Dest), true);
 	const int64 From = FMath::Max<int64>(Have, 0);
-	Writer = MakeShareable(IFileManager::Get().CreateFileWriter(*Dest, From > 0 ? FILEWRITE_Append : 0));
-	if (!Writer.IsValid()) { Fail(FString::Printf(TEXT("can't write in %s"), *Staging())); return; }
+	Ln.Writer = MakeShareable(IFileManager::Get().CreateFileWriter(*Dest, From > 0 ? FILEWRITE_Append : 0));
+	if (!Ln.Writer.IsValid()) { Fail(FString::Printf(TEXT("can't write in %s"), *Staging())); return; }
+	Ln.Got = From;
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
 	R->SetURL(E.Url);
 	R->SetVerb(TEXT("GET"));
@@ -276,14 +310,19 @@ void UOTGUpdateSubsystem::NextFile(bool bFresh)
 	if (From > 0) R->SetHeader(TEXT("Range"), FString::Printf(TEXT("bytes=%lld-"), From));
 	R->SetTimeout(0);              // (a big file takes as long as it takes...)
 	R->SetActivityTimeout(60);     // (...as long as it keeps coming)
-	R->SetResponseBodyReceiveStream(Writer.ToSharedRef());
-	const int64 Base = FileBase + From;
-	R->OnRequestProgress64().BindLambda([Self, Base](FHttpRequestPtr, uint64, uint64 Got) { if (Self.IsValid()) Self->Done = Base + int64(Got); });
-	R->OnProcessRequestComplete().BindLambda([Self, From](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
-		if (Self.IsValid()) Self->FileDone(bOk && Res.IsValid(), Res.IsValid() ? Res->GetResponseCode() : 0, From > 0);
+	R->SetResponseBodyReceiveStream(Ln.Writer.ToSharedRef());
+	R->OnRequestProgress64().BindLambda([Self, L, MyRun, From](FHttpRequestPtr, uint64, uint64 Got) {
+		if (!Self.IsValid() || Self->Run != MyRun) return;
+		Self->Lane[L].Got = From + int64(Got);
+		Self->CountDone();
 	});
-	Req = R;
-	UE_LOG(LogOTGUpdate, Display, TEXT("Downloading %s (%s%s)"), *E.Path, *Size(E.Size), From > 0 ? *FString::Printf(TEXT(", from %s"), *Size(From)) : TEXT(""));
+	R->OnProcessRequestComplete().BindLambda([Self, L, MyRun, From](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
+		if (Self.IsValid() && Self->Run == MyRun) Self->FileDone(L, bOk && Res.IsValid(), Res.IsValid() ? Res->GetResponseCode() : 0, From > 0);
+	});
+	Ln.Req = R;
+	// (each of thousands of small files would fill the log: only the big ones)
+	if (E.Size >= (16 << 20) || From > 0)
+		UE_LOG(LogOTGUpdate, Display, TEXT("Downloading %s (%s%s)"), *E.Path, *Size(E.Size), From > 0 ? *FString::Printf(TEXT(", from %s"), *Size(From)) : TEXT(""));
 	R->ProcessRequest();
 }
 
@@ -293,10 +332,7 @@ void UOTGUpdateSubsystem::Cancel()
 	UE_LOG(LogOTGUpdate, Display, TEXT("Download stopped at %lld of %lld bytes"), Done, Bytes);
 	State = EOTGUpdateState::Available;
 	bRestartWhenReady = false;
-	if (Req.IsValid()) Req->CancelRequest();
-	Req.Reset();
-	if (Writer.IsValid()) Writer->Close();
-	Writer.Reset();
+	StopLanes();
 }
 
 bool UOTGUpdateSubsystem::StartupWindowOpen()
@@ -318,15 +354,16 @@ bool UOTGUpdateSubsystem::StartupWindowOpen()
 	return false;
 }
 
-void UOTGUpdateSubsystem::FileDone(bool bOk, int32 Code, bool bResumed)
+void UOTGUpdateSubsystem::FileDone(int32 L, bool bOk, int32 Code, bool bResumed)
 {
-	if (Writer.IsValid()) Writer->Close();
-	Writer.Reset();
-	Req.Reset();
-	if (State != EOTGUpdateState::Downloading) return;
-	const FEntry& E = Needed[Index];
+	FLane& Ln = Lane[L];
+	if (Ln.Writer.IsValid()) Ln.Writer->Close();
+	Ln.Writer.Reset();
+	Ln.Req.Reset();
+	if (State != EOTGUpdateState::Downloading || Ln.Item == INDEX_NONE) return;
+	const FEntry& E = Needed[Ln.Item];
 	const FString Dest = Staging() / E.Path;
-	if (bResumed && Code == 200) { NextFile(true); return; }   // (the server sent it all again: start it over)
+	if (bResumed && Code == 200) { StartFile(L, true); return; }   // (the server sent it all again: start it over)
 	if (!bOk || (Code != 200 && Code != 206 && Code != 416))
 	{
 		Fail(Code ? FString::Printf(TEXT("%s didn't download (%d)"), *FPaths::GetCleanFilename(E.Path), Code) : FString(TEXT("the connection dropped: try again (it carries on where it stopped)")));
@@ -334,26 +371,28 @@ void UOTGUpdateSubsystem::FileDone(bool bOk, int32 Code, bool bResumed)
 	}
 	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
 	const FString Want = E.Sha1;
-	Async(EAsyncExecution::ThreadPool, [Self, Dest, Want]() {
+	const uint32 MyRun = Run;
+	Async(EAsyncExecution::ThreadPool, [Self, Dest, Want, L, MyRun]() {
 		const bool bGood = Sha1Of(Dest) == Want;
-		AsyncTask(ENamedThreads::GameThread, [Self, bGood]() { if (Self.IsValid()) Self->Verified(bGood); });
+		AsyncTask(ENamedThreads::GameThread, [Self, bGood, L, MyRun]() { if (Self.IsValid() && Self->Run == MyRun) Self->Verified(L, bGood); });
 	});
 }
 
-void UOTGUpdateSubsystem::Verified(bool bOk)
+void UOTGUpdateSubsystem::Verified(int32 L, bool bOk)
 {
-	if (State != EOTGUpdateState::Downloading) return;
-	const FEntry& E = Needed[Index];
+	if (State != EOTGUpdateState::Downloading || Lane[L].Item == INDEX_NONE) return;
+	const FEntry& E = Needed[Lane[L].Item];
 	if (!bOk)
 	{
 		IFileManager::Get().Delete(*(Staging() / E.Path), false, true, true);
 		Fail(FString::Printf(TEXT("%s didn't download correctly: try again"), *FPaths::GetCleanFilename(E.Path)));
 		return;
 	}
-	FileBase += E.Size;
-	Done = FileBase;
-	Index++;
-	NextFile();
+	FinishedBytes += E.Size;
+	Finished++;
+	Lane[L].Item = INDEX_NONE;
+	CountDone();
+	NextFile(L);
 }
 
 void UOTGUpdateSubsystem::ApplyAndRestart()

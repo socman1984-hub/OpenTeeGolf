@@ -229,7 +229,9 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		const FVector2D A = ToScreen(FVector2D(X0, Z1)), Bm = ToScreen(FVector2D(X0 + W, Z1 - H));
 		FSlateDrawElement::MakeBox(Out, L, G.ToPaintGeometry(Bm - A, FSlateLayoutTransform(A)), B, ESlateDrawEffect::None, Tint);
 	};
-	if (Ed->bShowPhoto && Ed->PhotoBrush.IsValid()) Picture(Ed->PhotoBrush.Get(), Ed->PhotoX0 + Ed->PhotoOffset().X, Ed->PhotoZ1 + Ed->PhotoOffset().Y, Ed->PhotoSizeM, Ed->PhotoSizeM, FLinearColor(0.85f, 0.85f, 0.85f, 1));
+	// (the tracing view in its place while finding or drawing a shape, when on - T)
+	if (Ed->bShowPhoto && Ed->ShowingTraceView()) Picture(Ed->TraceBrush.Get(), Ed->PhotoX0 + Ed->PhotoOffset().X, Ed->PhotoZ1 + Ed->PhotoOffset().Y, Ed->PhotoSizeM, Ed->PhotoSizeM, FLinearColor::White);
+	else if (Ed->bShowPhoto && Ed->PhotoBrush.IsValid()) Picture(Ed->PhotoBrush.Get(), Ed->PhotoX0 + Ed->PhotoOffset().X, Ed->PhotoZ1 + Ed->PhotoOffset().Y, Ed->PhotoSizeM, Ed->PhotoSizeM, FLinearColor(0.85f, 0.85f, 0.85f, 1));
 	else if (Ed->ShadeBrush.IsValid()) Picture(Ed->ShadeBrush.Get(), Ed->ShadeX0, Ed->ShadeZ1, Ed->ShadeW, Ed->ShadeH, FLinearColor::White);
 	L++;
 	// (Photo only - H, or the tick box over the map: nothing drawn over the photo, to see what's under it)
@@ -422,9 +424,18 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 	}
 	L += 6;
 	// what's being drawn, and the brush under the mouse
-	// (a find's scribble, as wide as it counts)
+	// (a find's drag: traced round, a thin line closed back to where it began; a scribble, as wide as it counts)
 	if (Ed->Mode == SOTGCourseEditor::EMode::Find && Drag == EDrag::Scribble && Ed->DrawPts.Num() >= 2)
-		PolyLine(Out, L, G, Ed->DrawPts, FLinearColor(0.4f, 1.f, 1.f, 0.6f), float(FMath::Max(3.0, 2 * Ed->FindStrokeR() * Scale)), false);
+	{
+		if (SOTGCourseEditor::IsLasso(Ed->DrawPts))
+		{
+			PolyLine(Out, L, G, Ed->DrawPts, FLinearColor(0.4f, 1.f, 1.f, 0.95f), 2.5f, false);
+			PolyLine(Out, L, G, { Ed->DrawPts.Last(), Ed->DrawPts[0] }, FLinearColor(0.4f, 1.f, 1.f, 0.45f), 1.5f, false);
+		}
+		else PolyLine(Out, L, G, Ed->DrawPts, FLinearColor(0.4f, 1.f, 1.f, 0.6f), float(FMath::Max(3.0, 2 * Ed->FindStrokeR() * Scale)), false);
+	}
+	if (Ed->bTraceView && (Ed->Mode == SOTGCourseEditor::EMode::Find || Ed->Mode == SOTGCourseEditor::EMode::Draw) && !Ed->bPhotoOnly)
+		Label(Out, L, G, FVector2D(12, 12), Ed->bTraceBusy ? TEXT("Making the tracing view…") : TEXT("Tracing view - press T for the photo"), FLinearColor(0.4f, 1.f, 1.f, 1.f));
 	if (Ed->Mode == SOTGCourseEditor::EMode::Draw && Ed->DrawPts.Num())
 	{
 		TArray<FVector2D> P = Ed->DrawPts;
@@ -660,6 +671,7 @@ FReply SOTGEditCanvas::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& 
 		if (Ed->Mode == SOTGCourseEditor::EMode::Find)
 		{
 			if (!bMoved || Stroke.Num() < 2) Ed->FindInPhoto(W);
+			else if (SOTGCourseEditor::IsLasso(Stroke)) Ed->FindInLasso(Stroke);   // (traced round it)
 			else
 			{
 				FVector2D Mid = FVector2D::ZeroVector;
@@ -761,6 +773,7 @@ FReply SOTGEditCanvas::OnKeyDown(const FGeometry&, const FKeyEvent& E)
 	using EM = SOTGCourseEditor::EMode;
 	if (K == EKeys::Z && E.IsControlDown()) { Ed->Undo(); return FReply::Handled(); }
 	if (K == EKeys::H && !E.IsControlDown()) { Ed->SetPhotoOnly(!Ed->bPhotoOnly); return FReply::Handled(); }
+	if (K == EKeys::T && !E.IsControlDown() && (Ed->Mode == EM::Find || Ed->Mode == EM::Draw)) { Ed->SetTraceView(!Ed->bTraceView); return FReply::Handled(); }
 	if (K == EKeys::Escape) { Ed->SetMode(EM::None); return FReply::Handled(); }
 	if (K == EKeys::Enter && Ed->Mode == EM::Draw) { Ed->FinishDraw(); return FReply::Handled(); }
 	if (K == EKeys::Enter && Ed->Mode == EM::Forest) { const TArray<int32> Many = Ed->SelMany; Ed->ForestOf(Many); return FReply::Handled(); }

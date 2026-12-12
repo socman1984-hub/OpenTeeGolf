@@ -336,7 +336,7 @@ void FOTGRoundScene::ApplyWeatherToScene()
 		UExponentialHeightFogComponent* F = It->GetComponent();
 		if (!F) continue;
 		if (BaseFogDensity < 0) BaseFogDensity = F->FogDensity;
-		F->SetFogDensity(FMath::Lerp(BaseFogDensity, 0.25f, float(FMath::Min(1.0, Round->Weather.Fog + Round->Weather.RainMist()))));
+		F->SetFogDensity(FMath::Lerp(BaseFogDensity, 0.25f, float(Round->Weather.Haze())));
 		break;
 	}
 	// an overcast sky: grey rather than blue - more haze (white), the blue taken out of what the sky

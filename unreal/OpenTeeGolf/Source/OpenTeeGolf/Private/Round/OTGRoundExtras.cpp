@@ -248,6 +248,8 @@ void FOTGRoundCamera::FreeFly(float Dt, const FVector& Move, const FVector2D& Lo
 
 // ------------------------------------------------------------------ wet ground
 
+static TAutoConsoleVariable<float> CVarWxWetLook(TEXT("OTG.Weather.WetLook"), 0.4f, TEXT("How far the ground's material goes wet in rain (x MPC_Weather's Wet: darker and glossier; at 1 the turf's sheen mirrored a storm's blue-grey sky and read navy)"));
+
 // How wet the course is (MPC_Weather's Wet: the ground's material darker and glossier): in rain it
 // soaks in over a minute or so - more in heavier rain - and once it stops dries over several. A
 // round that starts in rain starts wet.
@@ -260,10 +262,11 @@ void FOTGRoundRain::UpdateWet(float Dt)
 	if (!Round->WeatherMPC) Round->WeatherMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/OpenTeeGolf/Game/MPC_Weather.MPC_Weather"));
 	if (Round->WeatherMPC)
 	{
-		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Wet"), Wet);
+		const float WetLook = Wet * FMath::Max(0.f, CVarWxWetLook.GetValueOnGameThread());
+		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Wet"), WetLook);
 		// (Greensward's grass, the rough: as wet - season, dryness and snow as it grows)
 		if (!Round->GsMPC) Round->GsMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Greensward/Materials/MPC_Greensward.MPC_Greensward"));
-		if (Round->GsMPC) UKismetMaterialLibrary::SetVectorParameterValue(Round, Round->GsMPC, TEXT("Environment"), FLinearColor(0.f, 0.f, 0.f, Wet));
+		if (Round->GsMPC) UKismetMaterialLibrary::SetVectorParameterValue(Round, Round->GsMPC, TEXT("Environment"), FLinearColor(0.f, 0.f, 0.f, WetLook));
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Rain"), Round->Weather.RainMm > 0.05 ? float(FMath::Clamp(0.25 + Round->Weather.RainMm / 6.0, 0.0, 1.0)) : 0.f);
 	}
 }
