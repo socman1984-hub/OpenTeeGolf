@@ -21,7 +21,7 @@ change and share it, and any version you share must stay open source under the s
 
 1. Download the latest `OpenTeeGolf-<version>-win-x64.zip` from the [Releases page](https://github.com/socman1984-hub/OpenTeeGolf/releases).
 2. Unzip it anywhere, for example to your Desktop.
-3. Double-click **Start OpenTeeGolf.bat**. Your browser opens at http://localhost:8080.
+3. Double-click **Start OpenTeeGolf.bat**. Your browser opens at http://localhost:8080 (or the next free port, as the window says, if another program has 8080).
 
 Nothing else needs to be installed: the zip includes Node.js. The first time, Windows may show
 **"Windows protected your PC"**: click *More info → Run anyway*. When the Windows Firewall asks
