@@ -50,6 +50,7 @@ def gh(*args, capture=True):
 
 
 MAX_ON_RELEASE = 950   # (new files on the release itself; GitHub's limit is 1000 assets)
+MAX_ON_EXTRA = 990     # (on each companion pre-release: -files2, -files3, ...)
 
 
 def scenery(path):
@@ -102,13 +103,15 @@ def main():
         os.remove(os.path.join(tmp, "manifest.json"))
 
     up = os.path.join(tmp, "up")
-    extra_up = os.path.join(tmp, "extra")
     os.makedirs(up)
-    os.makedirs(extra_up)
     # (GitHub holds at most 1000 files a release: past MAX_ON_RELEASE new ones - with the installer,
     # the starter zip and manifest.json - the rest go on a companion pre-release, EXTRA; the manifest
     # gives each file's own address, and the game's updater skips pre-releases)
-    extra_tag = tag + "-files2"
+    # (each companion holds MAX_ON_EXTRA: a release that changes a lot of files - 0.41.0's 3900 - needs
+    # several, -files2, -files3 and on; one alone filled at 1000 and the upload stopped)
+    def extra_of(n):   # (the companion of the n-th new file past the release's own)
+        k = (n - MAX_ON_RELEASE) // MAX_ON_EXTRA
+        return tag + "-files%d" % (k + 2), os.path.join(tmp, "extra%d" % (k + 2))
     new_shas = []
     new_bytes = reused = 0
     for f in manifest["files"]:
@@ -118,9 +121,11 @@ def main():
             continue
         if f["sha1"] not in new_shas:
             new_shas.append(f["sha1"])
-        on_extra = new_shas.index(f["sha1"]) >= MAX_ON_RELEASE
-        f["url"] = "https://github.com/%s/releases/download/%s/%s" % (repo, extra_tag if on_extra else tag, f["sha1"])
-        dest = os.path.join(extra_up if on_extra else up, f["sha1"])
+        n = new_shas.index(f["sha1"])
+        on_tag, folder = extra_of(n) if n >= MAX_ON_RELEASE else (tag, up)
+        os.makedirs(folder, exist_ok=True)
+        f["url"] = "https://github.com/%s/releases/download/%s/%s" % (repo, on_tag, f["sha1"])
+        dest = os.path.join(folder, f["sha1"])
         if not os.path.exists(dest):
             src = os.path.join(stage, f["path"])
             try:
@@ -150,9 +155,14 @@ def main():
         sys.exit("The installer is over 2 GB")
 
     files = sorted(os.listdir(up))
-    extra = sorted(os.listdir(extra_up))
+    extras = []   # (each companion: its tag, its folder, its files)
+    k = 2
+    while os.path.isdir(os.path.join(tmp, "extra%d" % k)):
+        extras.append((tag + "-files%d" % k, os.path.join(tmp, "extra%d" % k), sorted(os.listdir(os.path.join(tmp, "extra%d" % k)))))
+        k += 1
+    extra = [f for e in extras for f in e[2]]
     print("%s: %d files to upload (%.2f GB; %d of them on %s), %d already on earlier releases; installer %.0f MB, starter zip %.0f MB"
-          % (tag, len(files) - 3 + len(extra), new_bytes / 1024 ** 3, len(extra), extra_tag, reused, os.path.getsize(setup) / 1024 ** 2, os.path.getsize(starter) / 1024 ** 2))
+          % (tag, len(files) - 3 + len(extra), new_bytes / 1024 ** 3, len(extra), ", ".join(e[0] for e in extras) or "no companion", reused, os.path.getsize(setup) / 1024 ** 2, os.path.getsize(starter) / 1024 ** 2))
     if dry:
         # (the release folder as it was: a dry run changes nothing)
         with open(os.path.join(stage, "manifest.json"), "w", encoding="utf-8") as fh:
@@ -174,7 +184,7 @@ def main():
             gh("release", "upload", t, *[os.path.join(folder, f) for f in names[i:i + 100]], capture=False)
             print("%s: uploaded %d of %d" % (t, min(i + 100, len(names)), len(names)), flush=True)
     # the companion first (published as a pre-release, so its addresses work), then the release
-    if extra:
+    for extra_tag, extra_up, extra in extras:
         gh("release", "create", extra_tag, "--title", "OpenTeeGolf for Unreal %s (more files)" % version, "--notes",
            "Files of OpenTeeGolf for Unreal %s that didn't fit on its release (GitHub holds 1000 a release). Download the game from %s." % (version, tag),
            "--prerelease", "--latest=false", "--draft", capture=False)
