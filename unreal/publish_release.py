@@ -50,7 +50,7 @@ def gh(*args, capture=True):
     import time
     tries = 0
     while True:
-        r = subprocess.run([GH, *args], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run([GH, *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if not capture and r.stdout:
             print(r.stdout, end="", flush=True)
         if r.returncode == 0:
@@ -59,7 +59,7 @@ def gh(*args, capture=True):
         # (past the limit gh can say only "release not found": the limit itself is asked - free)
         left, reset = 1, 0
         try:
-            q = subprocess.run([GH, "api", "rate_limit", "-q", ".resources.core | \"\\(.remaining) \\(.reset)\""], cwd=ROOT, capture_output=True, text=True)
+            q = subprocess.run([GH, "api", "rate_limit", "-q", ".resources.core | \"\\(.remaining) \\(.reset)\""], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
             left, reset = (int(v) for v in q.stdout.split())
         except Exception:
             pass
@@ -230,7 +230,7 @@ def main():
         names = [n for n in names if n not in have]
         # (in batches: Windows' command line holds about 32,000 characters)
         for i in range(0, len(names), 100):
-            gh("release", "upload", t, *[os.path.join(folder, f) for f in names[i:i + 100]], capture=False)
+            gh("release", "upload", t, *[os.path.join(folder, f) for f in names[i:i + 100]], "--clobber", capture=False)
             print("%s: uploaded %d of %d" % (t, min(i + 100, len(names)), len(names)), flush=True)
     # the companion first (published as a pre-release, so its addresses work), then the release
     for extra_tag, extra_up, extra in extras:
