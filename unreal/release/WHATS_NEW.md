@@ -4,6 +4,24 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.42.0 - 13 December 2026
+- Hole flyovers: each hole starts with a flyover from tee to green, low over the ground (Enter skips it). Settings picks the flyover, a view from above or straight to the ball, and the course designer's new Flyover tab lets you set up a hole's own flyover from camera views you place.
+- A Menu button in the round (or Esc): watch the flyover again, finish the hole (what it would likely take, plus a penalty stroke), skip a hole, go to any hole, see the scorecard, or quit. Online, skipping or changing hole asks everyone first. Click a player's name to make it their turn.
+- Practice on a course: any hole, nothing scored, the ball dropped anywhere you click on the course or minimap, then every shot from that spot or played on from where it finishes.
+- Houses round the course: where OpenStreetMap has no buildings, the homes come from Overture Maps' outlines, many with their real heights. Big and L-shaped homes are built along their own outline instead of standing as plain blocks, and every house gets its own roof (shingles in eight colours, metal, terracotta, cedar shakes, flat roofs), wall colour, trim, shutters, front door and one of six garage doors, all varied along the street.
+- Swimming pools: found in the map and the aerial photo, and dug into the ground with tiled walls and floor, water, a stone coping and a paved deck. A ball in a pool on the course is in the water; in a garden's pool it's out of bounds. Rebuild a course in the Course builder to get its pools.
+- The second screen: lock a part in place, parts snap to edges and each other and never pile up, and a menu ticks each part on or off and tidies them up. New parts: the last shot traced from the side and above, this round's shots, the scorecard, round stats and strokes gained, the hole and the course in your past rounds, and your averages with the club in hand.
+- Swing replay with any launch monitor: pick a webcam (or the Mevo+'s own camera) and each swing is cut out and kept to watch again, slowed or a frame at a time.
+- Course designer: a Water tab to grow lily pads, cattails and reeds and choose each pond's edge (wet mud, grassy bank, sandy beach, stones) and bottom, and a Deep rough tab to paint deep rough onto the rough or rub it back out.
+- The minimap gives the distance to the front and back of the green as well as the pin.
+- The course list shows a photo of each course or its club's logo, fills in at once, and has Large, Compact and List views.
+- Collars round the greens are an even, smooth band, and pond banks are a dark wet edge with the bottom fading out as the water deepens.
+- New courses' rough comes in the right green instead of dark.
+- Course builder: map data comes from the game's own map tiles round the world's golf courses, so building no longer waits on busy public map servers; a failed aerial photo no longer stops a build, and a course whose boundary is in several parts keeps all its holes.
+- If the scenery download is missing, the menu says so and one button fetches it, instead of courses loading bare.
+- Updates download several files at once, so big updates start much sooner.
+- Simple graphics no longer draws the sea over the land.
+
 ## 0.41.0 - 11 December 2026
 - Virtual caddie: a club suggested for every shot, from your own recorded distances and how you're hitting it today, shown under the club in a round. Ask the caddie questions out loud (hold a key, or say "Hey Caddie") and it answers by voice, using Claude, a free local model through Ollama, or the game's own plain advice. Settings > Caddie sets it up step by step, or turns it off.
 - A second screen: send the shot data, minimap, hole, wind, standings and a launch monitor card to a window on another monitor, and drag each where you like on it. Each part can show on the course screen, the second screen, both or neither (Settings > Screen layout).
