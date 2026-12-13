@@ -94,6 +94,11 @@ AOTGRound::AOTGRound()
 	AimStick = MakeMesh(TEXT("AimStick"), Cylinder.Object, true);
 	AimStickTop = MakeMesh(TEXT("AimStickTop"), Cylinder.Object, false);
 	CupMesh = MakeMesh(TEXT("Cup"), Cylinder.Object, false);
+	PuttingCup = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("PuttingCup"));
+	PuttingCup->SetupAttachment(RootComponent);
+	PuttingCup->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PuttingCup->SetCanEverAffectNavigation(false);
+	PuttingCup->SetVisibility(false);
 	PuttCircle = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PuttCircle"));
 	PuttCircle->SetupAttachment(RootComponent);
 	PuttCircle->SetStaticMesh(Cube.Object);
@@ -323,9 +328,12 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	// (testing, -secondscreentest: the second screen on - the hole on the course screen only, the wind,
 	// the shot data and the launch monitor on the second only, the minimap and who's winning on both - a
 	// test shot, then both screens photographed: the course's by OTG.Shot, the second drawn for itself
-	// (SOTGSecondScreen::Shot, never the real screen). Then three parts dragged on the second screen by
-	// the mouse, photographed again, the layout read back from the settings, photographed a third time,
-	// and the game closed. Saved/Screenshots: second_main, second_screen, _dragged, _reloaded)
+	// (SOTGSecondScreen::Shot, never the real screen). Three shots first, and a made-up swing clip, so the
+	// second screen's own parts have something (-secondscreenall: every part, at 100%; the round kept in
+	// Saved/HistoryTest). Then three parts dragged on the second screen by the mouse, photographed again,
+	// one locked and dragged (it mustn't move), the layout read back from the settings, photographed a
+	// third time, tidied up with the menu open, photographed, and the game closed. Overlaps are logged
+	// each time. Saved/Screenshots: second_main, second_screen, _dragged, _reloaded, _tidy_menu)
 	if (Hud && FParse::Param(FCommandLine::Get(), TEXT("secondscreentest")))
 	{
 		otg::prefs::SetHudScreen(TEXT("hole"), TEXT("both"));
@@ -335,6 +343,9 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		otg::prefs::SetHudScreen(TEXT("map"), TEXT("both"));
 		otg::prefs::SetHudScreen(TEXT("standings"), TEXT("both"));
 		if (!FParse::Param(FCommandLine::Get(), TEXT("secondscreenkeep"))) otg::prefs::ResetSecondPlaces();   // (keep: the last run's layout, read back)
+		// (-secondscreenall: every part, at 100% so they fit on 1920 x 1080 - the size put back after)
+		static int32 SizeWas = otg::prefs::SecondSize();
+		if (FParse::Param(FCommandLine::Get(), TEXT("secondscreenall"))) otg::prefs::SetSecondSize(100);
 		Hud->ReloadLayout();
 		TWeakObjectPtr<AOTGRound> Weak(this);
 		TSharedRef<int32> Step = MakeShared<int32>(0);
@@ -352,20 +363,25 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 				for (const SOTGHud::FScreenPart& P : SOTGHud::ScreenParts()) { FVector2D V; if (otg::prefs::SecondPlace(P.Id, V)) L += FString::Printf(TEXT(" %s=%.3f,%.3f"), P.Id, V.X, V.Y); }
 				return L.IsEmpty() ? FString(TEXT(" (none saved)")) : L;
 			};
+			static int32 Shots = 0;
 			switch (*Step)
 			{
 			case 0:
-				// (the shot: from the tee, once the round is ready for it)
-				if (R->Phase == AOTGRound::EPhase::Ready) { R->TestShot(); *Step = 1; Wait(2); }
+				// (three shots, once the round is ready for each - so the round's own parts have something)
+				if (R->Phase == AOTGRound::EPhase::Ready) { R->TestShot(); Shots++; *Step = 1; Wait(2); }
 				else if (R->Phase != AOTGRound::EPhase::Flying) { R->Continue(); Wait(1); }
 				return true;
 			case 1:
 				if (R->Phase == AOTGRound::EPhase::Flying) { Wait(1); return true; }
+				if (Shots < 3) { *Step = 0; Wait(2); return true; }
 				UE_LOG(LogTemp, Display, TEXT("secondscreentest: saved places before:%s"), *Places());
+				if (GEngine) GEngine->Exec(R->GetWorld(), TEXT("OTG.LM.TestSwingClip"));
 				*Step = 2; Wait(4); return true;
 			case 2:
+				R->Hud->TestSecondPose(1e6, 3.05);
 				Shot(TEXT("second_main"));
 				SOTGSecondScreen::Shot(TEXT("second_screen"));
+				SOTGSecondScreen::TestOverlaps();
 				*Step = 3; Wait(2); return true;
 			case 3:
 				SOTGSecondScreen::TestDrag(TEXT("shots"), FVector2D(520, -180));
@@ -373,16 +389,50 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 				SOTGSecondScreen::TestDrag(TEXT("map"), FVector2D(-420, 220));
 				*Step = 4; Wait(1.5); return true;
 			case 4:
+				R->Hud->TestSecondPose(1.2, 2.6);
 				SOTGSecondScreen::Shot(TEXT("second_screen_dragged"));
+				SOTGSecondScreen::TestOverlaps();
 				UE_LOG(LogTemp, Display, TEXT("secondscreentest: saved places after dragging:%s"), *Places());
+				// (a part locked: the mouse can't take hold of it)
+				otg::prefs::SetSecondLocked(TEXT("shots"), true);
+				UE_LOG(LogTemp, Display, TEXT("secondscreentest: locked shots, dragged: %s"), SOTGSecondScreen::TestDrag(TEXT("shots"), FVector2D(-300, 100)) ? TEXT("MOVED (wrong)") : TEXT("stayed (right)"));
 				// (read back: the parts given again, their places from the settings)
 				R->Hud->ReloadLayout();
 				*Step = 5; Wait(1.5); return true;
 			case 5:
 				SOTGSecondScreen::Shot(TEXT("second_screen_reloaded"));
 				Shot(TEXT("second_main_after"));
-				*Step = 6; Wait(2); return true;
+				// (tidied up, the menu open)
+				if (const TSharedPtr<SOTGSecondScreen> S = SOTGSecondScreen::Get()) { S->TidyUp(); S->ShowMenu(true); }
+				*Step = 6; Wait(1.5); return true;
+			case 6:
+				R->Hud->TestSecondPose(1e6, 3.05);
+				SOTGSecondScreen::Shot(TEXT("second_screen_tidy_menu"));
+				SOTGSecondScreen::TestOverlaps();
+				if (const TSharedPtr<SOTGSecondScreen> S = SOTGSecondScreen::Get()) S->ShowMenu(false);
+				otg::prefs::SetSecondLocked(TEXT("shots"), false);
+				// (parts let overlap, snapping on: the shots let go well on top of the map stay on it)
+				{
+					static bool bApartWas = true, bSnapWas = true;
+					bApartWas = otg::prefs::SecondApart(); bSnapWas = otg::prefs::SecondSnap();
+					otg::prefs::SetSecondApart(false); otg::prefs::SetSecondSnap(true);
+					SOTGSecondScreen::TestDragOnto(TEXT("shots"), TEXT("map"), FVector2D(60, 50));
+					R->Hud->TestSecondPose(1e6, 3.05);
+					*Step = 7; Wait(3.5);
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) {
+						UE_LOG(LogTemp, Display, TEXT("secondscreentest: overlap allowed, shots dropped on the map: %s"), SOTGSecondScreen::TestOn(TEXT("shots"), TEXT("map")) ? TEXT("on top of it (right)") : TEXT("moved off it (wrong)"));
+						SOTGSecondScreen::Shot(TEXT("second_screen_overlap"));
+						return false;
+					}), 0.8f);
+					// (the settings put back once the picture's taken)
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) {
+						otg::prefs::SetSecondApart(bApartWas); otg::prefs::SetSecondSnap(bSnapWas);
+						return false;
+					}), 2.5f);
+				}
+				return true;
 			default:
+				otg::prefs::SetSecondSize(SizeWas);
 				UE_LOG(LogTemp, Display, TEXT("secondscreentest: done"));
 				FPlatformMisc::RequestExit(false, TEXT("secondscreentest"));
 				return false;
@@ -469,6 +519,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 
 void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (PuttingCup->IsVisible())
+		if (AOTGRuntimeCourse* RC = CourseOf(GetWorld())) RC->SetCupOpening(FVector::ZeroVector, 0);
 	History.Save();   // (a round left part way: the holes finished kept)
 	CaddieTalk.Stop();
 	Scene.ReleaseWeatherSound();
@@ -696,12 +748,8 @@ void AOTGRound::PlaceHoleMarks()
 	const FOTGHole& H = Hole();
 	// the flag, and a marker on the tee
 	const otg::V3 P = Pin();
-	PinMesh->SetWorldLocation(World(P) + FVector(0, 0, bMini ? FlagTopCm / 2 : 115));
-	PinMesh->SetWorldScale3D(FVector(0.02, 0.02, bMini ? FlagTopCm / 100 : 2.3));
+	PlaceCup(World(P));
 	FlagMesh->SetVisibility(false);   // (the cloth flag instead: UpdateFlag)
-	// (the cup: a dark disc 10.8 cm across, just above the green)
-	CupMesh->SetWorldLocation(World(P) + FVector(0, 0, 0.3));
-	CupMesh->SetWorldScale3D(FVector(0.108, 0.108, 0.002));
 	PlaceCourseMarks();   // (and every other hole's, and the tee markers)
 	// (the engine's cylinder and cone are a metre across and tall, centred: a peg 6 mm thick showing
 	// 3 cm, a cup 1.5 cm across turned wide side up, the ball resting in it TeeLiftCm up)
@@ -1278,6 +1326,25 @@ void AOTGRound::BuildCollider()
 			O.h = R.Top - R.Bottom + 0.5;
 			O.kind = "rail";
 			for (const FVector2D& Q : R.Pts) O.pts.emplace_back(Q.X, Q.Y);
+			Solids.push_back(O);
+		}
+	}
+	// the fences put up in the bridge designer (OTGCourseBridges.cpp BuildFences): a thin wall 1.2 m high
+	// along each, a piece a section long (so each piece sits on the ground under it, up or down a slope)
+	for (const FOTGFence& F : Data->Bridges.Fences)
+	{
+		const FVector2D A(F.AX, F.AZ), B(F.BX, F.BZ);
+		const double L = F.Length();
+		if (L < 0.1) continue;
+		const FVector2D Side = FVector2D(-(B - A).Y, (B - A).X) / L * 0.08;   // (16 cm thick: its posts)
+		const int32 N = FMath::Max(1, FMath::CeilToInt(L / 1.65));
+		for (int32 i = 0; i < N; i++)
+		{
+			const FVector2D P0 = FMath::Lerp(A, B, double(i) / N), P1 = FMath::Lerp(A, B, double(i + 1) / N);
+			otg::Solid O;
+			O.h = 1.2 + 0.5;   // (the collider stands it from half a metre under the ground beneath it)
+			O.kind = "rail";
+			for (const FVector2D& Q : { P0 - Side, P1 - Side, P1 + Side, P0 + Side }) O.pts.emplace_back(Q.X, Q.Y);
 			Solids.push_back(O);
 		}
 	}

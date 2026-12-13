@@ -11,6 +11,7 @@
 #include "ProceduralMeshComponent.h"
 #include "UI/Hud/SOTGHud.h"
 #include "UI/Designer/SOTGCourseDesigner.h"
+#include "UI/Designer/SOTGRoughDesigner.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "World/OTGRuntimeCourse.h"
@@ -489,6 +490,7 @@ void AOTGRound::ToggleGrassDesigner(int32 Tab)
 		Hud->Designer()->GrassTab()->OnShow = [Self](const FString& Kind) { if (Self.IsValid()) Self->ShowGrass(Kind); };
 		Hud->Designer()->BridgeTab()->OnChanged = [Self]() { if (Self.IsValid()) Self->RefreshBridges(); };
 		Hud->Designer()->GroundTab()->OnChanged = [Self](const TMap<int32, int32>& Changed, bool bFinal) { if (Self.IsValid()) Self->GroundShaped(Changed, bFinal); };
+		Hud->Designer()->RoughTab()->OnChanged = [Self](bool bFinal) { if (Self.IsValid()) Self->SurfacesPainted(bFinal); };
 		Hud->Designer()->Open(C);
 		if (Tab >= 0) Hud->Designer()->ShowTab(Tab);
 	}
@@ -591,22 +593,56 @@ SOTGGroundDesigner* AOTGRound::GroundDesigner() const
 
 void AOTGRound::DesignHover(const FVector& Origin, const FVector& Dir, bool bDown, bool bShift, float Dt)
 {
-	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsGroundShown()) return;
-	Hud->Designer()->GroundTab()->Hover(Origin, Dir, bDown, bShift, Dt);
+	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsBrushShown()) return;
+	Hud->Designer()->BrushHover(Origin, Dir, bDown, bShift, Dt);
 }
 
 bool AOTGRound::DesignWheel(int32 Dir, bool bCtrl)
 {
-	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsGroundShown()) return false;
-	Hud->Designer()->GroundTab()->Wheel(Dir, bCtrl);
+	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsBrushShown()) return false;
+	Hud->Designer()->BrushWheel(Dir, bCtrl);
 	return true;
 }
 
 bool AOTGRound::DesignUndo(bool bRedo)
 {
-	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsGroundShown()) return false;
-	if (bRedo) Hud->Designer()->GroundTab()->Redo(); else Hud->Designer()->GroundTab()->Undo();
+	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsBrushShown()) return false;
+	Hud->Designer()->BrushUndo(bRedo);
 	return true;
+}
+
+SOTGRoughDesigner* AOTGRound::RoughDesigner() const
+{
+	return Hud && Hud->Designer() ? Hud->Designer()->RoughTab().Get() : nullptr;
+}
+
+SOTGWaterDesigner* AOTGRound::WaterDesigner() const
+{
+	return Hud && Hud->Designer() ? Hud->Designer()->WaterTab().Get() : nullptr;
+}
+
+// ------------------------------------------------------------------ the deep rough painted (the designer's Deep rough tab)
+
+void AOTGRound::LogSurfaceAt(double X, double Z) const
+{
+	if (!Data) return;
+	UE_LOG(LogTemp, Display, TEXT("Surface at %.1f %.1f: the ball's %s, the course data's %s; the ball's lie now %s"), X, Z,
+		UTF8_TO_TCHAR(otg::SurfaceName(Course.SurfaceAt(X, Z))), UTF8_TO_TCHAR(otg::SurfaceName(otg::Surface(Data->SurfaceCodeAt(X, Z)))), UTF8_TO_TCHAR(otg::SurfaceName(Lie)));
+}
+
+void AOTGRound::SurfacesPainted(bool bFinal)
+{
+	if (!Data) return;
+	// the ball's surfaces as the course data has them now
+	if (Course.surfaces.size() == size_t(Data->Surfaces.Num())) FMemory::Memcpy(Course.surfaces.data(), Data->Surfaces.GetData(), Data->Surfaces.Num());
+	else Data->FillPlayCourse(Course);
+	if (!bFinal) return;
+	// (a ball waiting to be hit: its lie read again - painted under it, it's in the deep rough now)
+	if (Phase == EPhase::Ready && !bRange && !bMini && Lie != otg::Surface::Tee && Lie != otg::Surface::Green)
+	{
+		const otg::Surface Now = Course.SurfaceAt(Ball.x, Ball.z);
+		if (Now != otg::Surface::None && Now != otg::Surface::Water && Now != otg::Surface::Oob && Now != Lie) { Lie = Now; HudView.UpdateHudInfo(); }
+	}
 }
 
 bool AOTGRound::DesignClick(const FVector& Origin, const FVector& Dir)
@@ -658,6 +694,11 @@ void AOTGRound::AddBridgeAt(double AX, double AZ, double BX, double BZ)
 void AOTGRound::AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look)
 {
 	if (Hud && Hud->Designer()) Hud->Designer()->BridgeTab()->AddWallAt(AX, AZ, BX, BZ, Look);
+}
+
+void AOTGRound::AddFenceAt(double AX, double AZ, double BX, double BZ)
+{
+	if (Hud && Hud->Designer()) Hud->Designer()->BridgeTab()->AddFenceAt(AX, AZ, BX, BZ);
 }
 
 void AOTGRound::WeatherChanged()

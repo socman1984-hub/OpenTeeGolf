@@ -119,25 +119,86 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 	// hardly hit leans on)
 	Bag.Strength = FMath::Clamp((RatioSum + CadLean) / (RatioN + CadLean), 0.5, 1.3);
 
+	// the clubs in the bag's order, with the typical strike's ball speed, and what the player's own
+	// swings with each say: its speed against the typical strike's, and its shape - each pulled toward
+	// "as usual" (the bag's strength, a straight ball) while there are few
+	struct FSlot { FString Code; double GMph = 0, GVla = 0, GSpin = 0; const FMid* M = nullptr; double Ratio = 1, Hla = 0, Side = 0; };
+	TArray<FSlot> Slots;
 	for (const FString& Code : otg::history::ClubCodes())
 	{
-		double GMph, GVla, GSpin;
-		if (!otg::history::ClubStrike(Code, GMph, GVla, GSpin)) continue;
-		FClub C;
-		C.Code = Code;
-		C.Mph = GMph * Bag.Strength; C.Vla = GVla; C.BackSpin = GSpin;
-		if (const FMid* M = Mid.Find(Code))
+		FSlot S;
+		S.Code = Code;
+		if (!otg::history::ClubStrike(Code, S.GMph, S.GVla, S.GSpin)) continue;
+		S.M = Mid.Find(Code);
+		if (S.M)
 		{
-			const double W = M->N / (M->N + CadLean);
-			C.Shots = M->N;
-			C.Mph = FMath::Lerp(C.Mph, M->Mph, W);
-			C.Vla = FMath::Lerp(C.Vla, M->Vla, W);
-			C.BackSpin = FMath::Lerp(C.BackSpin, M->Back, W);
-			C.Hla = M->Hla * W;
-			C.SideSpin = M->Side * W;
+			const double W = S.M->N / (S.M->N + CadLean);
+			S.Ratio = FMath::Lerp(Bag.Strength, S.M->Mph / S.GMph, W);
+			S.Hla = S.M->Hla * W;
+			S.Side = S.M->Side * W;
+		}
+		Slots.Add(S);
+	}
+	for (int32 i = 0; i < Slots.Num(); i++)
+	{
+		// what the club leans on while its own swings are few: the clubs either side of it the player
+		// has hit - how hard, and the shape - between the nearest longer and shorter ones, not the whole
+		// bag's average and a dead straight ball (a 3 wood never hit flew straight and as far as the
+		// irons said, while the driver carried the player's real miss: the driver lost every tee shot)
+		int32 Up = INDEX_NONE, Down = INDEX_NONE;
+		for (int32 j = i - 1; j >= 0 && Up == INDEX_NONE; j--) if (Slots[j].M) Up = j;
+		for (int32 j = i + 1; j < Slots.Num() && Down == INDEX_NONE; j++) if (Slots[j].M) Down = j;
+		double Ratio = Bag.Strength, Hla = 0, Side = 0;
+		if (Up != INDEX_NONE && Down != INDEX_NONE)
+		{
+			const double T = double(i - Up) / (Down - Up);
+			Ratio = FMath::Lerp(Slots[Up].Ratio, Slots[Down].Ratio, T);
+			Hla = FMath::Lerp(Slots[Up].Hla, Slots[Down].Hla, T);
+			Side = FMath::Lerp(Slots[Up].Side, Slots[Down].Side, T);
+		}
+		else if (const int32 Near = Up != INDEX_NONE ? Up : Down; Near != INDEX_NONE)
+		{
+			Ratio = Slots[Near].Ratio; Hla = Slots[Near].Hla; Side = Slots[Near].Side;
+		}
+		const FSlot& S = Slots[i];
+		FClub C;
+		C.Code = S.Code;
+		C.Mph = S.GMph * Ratio; C.Vla = S.GVla; C.BackSpin = S.GSpin; C.Hla = Hla; C.SideSpin = Side;
+		if (S.M)
+		{
+			const double W = S.M->N / (S.M->N + CadLean);
+			C.Shots = S.M->N;
+			C.Mph = FMath::Lerp(C.Mph, S.M->Mph, W);
+			C.Vla = FMath::Lerp(C.Vla, S.M->Vla, W);
+			C.BackSpin = FMath::Lerp(C.BackSpin, S.M->Back, W);
+			C.Hla = FMath::Lerp(C.Hla, S.M->Hla, W);
+			C.SideSpin = FMath::Lerp(C.SideSpin, S.M->Side, W);
 		}
 		Stock(Strike(C, FForm()), C.CarryM, C.TotalM);
 		Bag.Clubs.Add(C);
+	}
+
+	// (a longer club carries farther: where one the player has hardly hit doesn't, against the club next
+	// to it they've hit more, it's given that club's ball speed scaled by the typical strikes' - the
+	// usual gap. Clubs both hit plenty of times are left as the player hits them)
+	constexpr int32 CadFew = 10;
+	for (int32 Pass = 0; Pass < 3; Pass++)
+	{
+		bool bMoved = false;
+		for (int32 i = 1; i < Bag.Clubs.Num(); i++)
+		{
+			FClub& Long = Bag.Clubs[i - 1];
+			FClub& Short = Bag.Clubs[i];
+			if (Short.CarryM < Long.CarryM - 1) continue;
+			const bool bShort = Short.Shots <= Long.Shots;
+			FClub& Fix = bShort ? Short : Long;
+			const FClub& Ref = bShort ? Long : Short;
+			if (Fix.Shots >= CadFew) continue;
+			Fix.Mph = Ref.Mph * Slots[bShort ? i : i - 1].GMph / Slots[bShort ? i - 1 : i].GMph;
+			Stock(Strike(Fix, FForm()), Fix.CarryM, Fix.TotalM);
+			bMoved = true;
+		}
+		if (!bMoved) break;
 	}
 	return Bag;
 }

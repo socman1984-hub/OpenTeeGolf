@@ -18,7 +18,8 @@
 // place and the game started again) or Not now (the game as it is) - before the game starts.
 //
 // Testing: -updateurl=<a manifest's address> reads that manifest instead of asking GitHub;
-// -updateauto downloads and restarts without asking; -noupdate turns it off. Nothing happens in the editor, or in a build without manifest.json.
+// -updateauto downloads and restarts without asking; -noupdate turns it off; -scenerytest acts as
+// if pakchunk1 were missing (the warnings photographed, Saved/Screenshots/noscenery_*.png). Nothing happens in the editor, or in a build without manifest.json.
 
 #pragma once
 
@@ -74,6 +75,14 @@ public:
 	int32 FilesToGet() const { return Needed.Num(); }
 	// (the scenery isn't there yet: the first start after installing)
 	bool IsInstalling() const { return bInstalling; }
+	// The scenery (pakchunk1 on: trees, turf, water, grass) missing or cut short in the installed
+	// game - looked at on start, whatever GitHub answers. Without it every course loads bare: the
+	// menu says so, and starting a round asks first (SOTGMainMenu::NoSceneryWindow).
+	bool SceneryMissing() const { return MissingScenery > 0; }
+	int32 SceneryFilesMissing() const { return MissingScenery; }
+	int64 SceneryBytesMissing() const { return MissingSceneryBytes; }
+	// Fetch the scenery now (and restart when it's in): asks GitHub first if it hasn't answered yet
+	void GetScenery();
 	bool WasAsked() const { return bAsked; }
 	FString GetMessage() const { return Message; }
 	// One line for the menu
@@ -132,6 +141,10 @@ private:
 	bool bInstalling = false, bAsked = false;
 	bool bAuto = false;   // (-updateauto: download and restart without asking - testing)
 	bool bRestartWhenReady = false, bWindowDone = false, bDeclined = false;
+	bool bGetWhenFound = false;   // (GetScenery before GitHub answered: downloaded when it does)
+	int32 MissingScenery = 0;
+	int64 MissingSceneryBytes = 0;
+	void LookForScenery();
 	double StartedAt = 0;
 	FString Message;
 	FString OverrideUrl;

@@ -55,8 +55,37 @@ void UOTGUpdateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bAuto = FParse::Param(FCommandLine::Get(), TEXT("updateauto"));
 	State = EOTGUpdateState::Idle;
 	StartedAt = FPlatformTime::Seconds();
+	LookForScenery();
 	UE_LOG(LogOTGUpdate, Display, TEXT("OpenTeeGolf %s, %d files (%s)"), *Installed.Version, Installed.Files.Num(), OverrideUrl.IsEmpty() ? *Installed.Repo : *OverrideUrl);
 	Check(false);
+}
+
+void UOTGUpdateSubsystem::LookForScenery()
+{
+	MissingScenery = 0;
+	MissingSceneryBytes = 0;
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("scenerytest"));
+	for (const FEntry& E : Installed.Files)
+	{
+		const FString Name = FPaths::GetCleanFilename(E.Path);
+		if (!Name.StartsWith(TEXT("pakchunk")) || Name.StartsWith(TEXT("pakchunk0-"))) continue;
+		const bool bTestOne = bTest && Name.StartsWith(TEXT("pakchunk1-"));
+		if (!bTestOne && IFileManager::Get().FileSize(*(Root() / E.Path)) == E.Size) continue;
+		MissingScenery++;
+		MissingSceneryBytes += E.Size;
+	}
+	if (MissingScenery) UE_LOG(LogOTGUpdate, Warning, TEXT("The scenery is missing: %d files (%s) not in %s"), MissingScenery, *Size(MissingSceneryBytes), *Root());
+}
+
+void UOTGUpdateSubsystem::GetScenery()
+{
+	bDeclined = false;
+	if ((State == EOTGUpdateState::Available || State == EOTGUpdateState::Failed) && Needed.Num()) { Download(true); return; }
+	if (State == EOTGUpdateState::Ready) { ApplyAndRestart(); return; }
+	if (State == EOTGUpdateState::Downloading) { bRestartWhenReady = true; return; }
+	bGetWhenFound = true;
+	if (State == EOTGUpdateState::Checking) return;   // (downloaded when GitHub answers)
+	Check(true);
 }
 
 void UOTGUpdateSubsystem::Deinitialize()
@@ -241,6 +270,7 @@ void UOTGUpdateSubsystem::GotManifest(const FString& Json)
 	State = EOTGUpdateState::Available;
 	UE_LOG(LogOTGUpdate, Display, TEXT("Update: %s, %d files, %s%s"), *Remote.Version, Needed.Num(), *Size(Bytes), bInstalling ? TEXT(" (installing)") : TEXT(""));
 	// (installing: the game isn't whole yet - fetch it straight away)
+	if (bGetWhenFound) { bGetWhenFound = false; Download(true); return; }
 	if (bInstalling || bAuto) Download(bInstalling && !bWindowDone);
 }
 

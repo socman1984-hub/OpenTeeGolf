@@ -35,6 +35,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "UI/Hud/SOTGHud.h"
+#include "UI/Hud/SOTGSecondPanels.h"
 #include "UI/Hud/SOTGRange.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -167,6 +168,10 @@ void FOTGRoundHud::UpdateMap()
 	S.Tee = FVector2D(T.x, T.z);
 	S.Aim = FVector2D(A.x, A.z);
 	S.bOnGreen = Round->OnGreen();
+	UpdateGreenEdges(S.Ball, S.Pin);
+	S.bGreenEdges = bGreenEdges;
+	S.GreenFront = GreenFront;
+	S.GreenBack = GreenBack;
 	if (!Round->Turns.Game->Single())
 	{
 		S.Ring = Round->Turns.Game->Sides[Round->Turns.SideIdx].Colour;
@@ -174,6 +179,58 @@ void FOTGRoundHud::UpdateMap()
 			if (i != Round->Turns.SideIdx && !Round->Turns.Game->Sides[i].bHoled) S.Others.Emplace(FVector2D(Round->Turns.Game->Sides[i].Ball.x, Round->Turns.Game->Sides[i].Ball.z), Round->Turns.Game->Sides[i].Colour);
 	}
 	for (const TSharedPtr<SOTGMinimap>& M : Round->Hud->Minimaps()) M->SetState(S);   // (the second screen's too)
+}
+
+// The green's front and back as seen from the ball: where the line from the ball to the pin goes onto
+// the green and off it again, walked out from the pin both ways (gaps under a metre - a sprinkler
+// cut, a mask's speck - don't end it). If the pin isn't on green in the course's surfaces, or the walk
+// finds nothing, the nearest and farthest bits of green round the pin instead.
+void FOTGRoundHud::UpdateGreenEdges(const FVector2D& Ball, const FVector2D& Pin)
+{
+	if (Ball.Equals(GreenFor, 0.25) && Pin.Equals(GreenPinFor, 0.05)) return;
+	GreenFor = Ball;
+	auto IsGreen = [this](const FVector2D& P) { return Round->Course.SurfaceAt(P.X, P.Y) == otg::Surface::Green; };
+	if (!Pin.Equals(GreenPinFor, 0.05))
+	{
+		// (a new pin: the green round it, every metre out to 45 m)
+		GreenPinFor = Pin;
+		GreenNearPin.Reset();
+		for (int32 Y = -45; Y <= 45; Y++)
+			for (int32 X = -45; X <= 45; X++)
+				if (X * X + Y * Y <= 45 * 45 && IsGreen(Pin + FVector2D(X, Y))) GreenNearPin.Add(Pin + FVector2D(X, Y));
+	}
+	bGreenEdges = false;
+	const double Len = (Pin - Ball).Size();
+	if (Len < 1) return;
+	const FVector2D U = (Pin - Ball) / Len;
+	constexpr double Step = 0.25, Gap = 1.0, Far = 60;
+	// (from the pin, along U * Sign, to the last green before a gap; -1 if the pin's spot isn't green)
+	auto Walk = [&](double Sign, double Limit) {
+		double Last = -1;
+		for (double D = 0; D <= Limit; D += Step)
+		{
+			if (IsGreen(Pin + U * (Sign * D))) Last = D;
+			else if (Last < 0 ? D > 2 : D - Last > Gap) break;   // (the pin may sit just off the mask's green: look 2 m)
+		}
+		return Last;
+	};
+	const double Front = Walk(-1, FMath::Min(Len, Far)), Back = Walk(1, Far);
+	if (Front >= 0 && Back >= 0)
+	{
+		GreenFront = Pin - U * Front;
+		GreenBack = Pin + U * Back;
+		bGreenEdges = true;
+		return;
+	}
+	if (GreenNearPin.IsEmpty()) return;
+	double Lo = 1e30, Hi = -1;
+	for (const FVector2D& G : GreenNearPin)
+	{
+		const double D = (G - Ball).SizeSquared();
+		if (D < Lo) { Lo = D; GreenFront = G; }
+		if (D > Hi) { Hi = D; GreenBack = G; }
+	}
+	bGreenEdges = true;
 }
 
 // The wind box: an arrow against the aim (up: helping), its speed and gusts, how it plays, the weather
@@ -271,6 +328,7 @@ void FOTGRoundHud::UpdateHudInfo()
 	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aim %s"), C.Name, *Round->Len(Round->AimDist));
 	UpdateWindBox();
 	Round->Hud->SetInfo(L1, L2, L3);
+	PushSecond();
 	// (the caddie's club for this shot, under the club picked: while the shot's being lined up)
 	{
 		const bool bCaddie = Round->Phase == AOTGRound::EPhase::Ready && !Round->Replay.bOn;
@@ -369,6 +427,26 @@ void FOTGRoundHud::ShowShotData(bool bWithResult)
 	}
 	(void)L1; (void)L2;
 	Round->Hud->SetShotValues(V);
+	PushSecond();
+}
+
+void FOTGRoundHud::PushSecond()
+{
+	if (!Round->Hud || Round->bRange || !Round->Turns.Game) return;
+	const FOTGGame& G = *Round->Turns.Game;
+	const int32 Pi = G.Sides.IsValidIndex(Round->Turns.SideIdx) ? FMath::Max(0, G.Hitter(G.Sides[Round->Turns.SideIdx])) : 0;
+	const FOTGRoundHistory& H = Round->History;
+	const FString Now = FString::Printf(TEXT("%d|%d|%d|%d|%s|%s"), H.bOn ? 1 : 0, H.Rec.Shots.Num(), H.CurHole, Pi, *Round->Club, *H.Path);
+	if (Now == SecondStamp) return;
+	SecondStamp = Now;
+	FOTGSecondContext C;
+	if (H.bOn) C.Live = MakeShared<FOTGHistoryRound>(H.Rec);
+	C.LivePath = H.Path;
+	C.HoleRec = H.CurHole;
+	C.Player = Pi;
+	C.CourseId = H.Rec.CourseId;
+	C.Club = Round->Club;
+	Round->Hud->SetSecondContext(C);
 }
 
 void FOTGRoundHud::Banner(const FString& Title, const FString& Small, float Seconds)

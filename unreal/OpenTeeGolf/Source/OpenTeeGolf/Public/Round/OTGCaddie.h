@@ -6,8 +6,10 @@
 // spin and start line of their latest full swings with it, as the launch monitor measured them (so
 // the wind, the lie and club boost of the day they were hit don't come into it). Part swings are
 // left out: a club's full swings are those near its fastest. A club with few shots leans on the
-// typical strike for it, scaled to how far the player hits their other clubs; with none, it is
-// that. Each club's stock carry and total are that swing flown over flat fairway in still air.
+// typical strike for it, scaled to how hard the player hits the clubs either side of it and with
+// their shape (start line, curve); with none, it is that. A club hardly hit that would carry past
+// the longer club beside it (or short of the shorter) is given the usual gap to it. Each club's
+// stock carry and total are that swing flown over flat fairway in still air.
 // Test shots count only for a player with no real ones.
 //
 // Today's form (FormOf): the round's latest full swings against the bag - a little faster or slower,

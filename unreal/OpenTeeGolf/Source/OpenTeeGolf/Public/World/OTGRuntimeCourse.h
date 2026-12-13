@@ -20,6 +20,7 @@
 #include "World/OTGTreeDesign.h"
 #include "World/OTGBridges.h"
 #include "World/OTGCourseParts.h"
+#include "World/OTGWaterDesign.h"
 #include "OTGRuntimeCourse.generated.h"
 
 class UOTGCourseData;
@@ -80,7 +81,7 @@ public:
 	// has (their folders), and a kind's height at scale 1 (cm; 0: no mesh)
 	const TArray<otg::FGrassKind>& GrassKinds() const { return Turf.GrassKinds(); }
 	void SetGrassKinds(const TArray<otg::FGrassKind>& Kinds) { Turf.SetGrassKinds(Kinds); }
-	bool SaveGrassKinds(FString* Where = nullptr) const { return Turf.SaveGrassKinds(Where); }
+	bool SaveGrassKinds(FString* Where = nullptr, const FString& Dir = FString()) const { return Turf.SaveGrassKinds(Where, Dir); }
 	bool CourseBiomes(struct FOTGCourseBiomes& Out) const { return Turf.CourseBiomes(Out); }
 	void SetCourseBiomes(const struct FOTGCourseBiomes& B) { Turf.SetCourseBiomes(B); }
 	bool SaveCourseBiomes() const { return Turf.SaveCourseBiomes(); }
@@ -93,7 +94,7 @@ public:
 	// saved, as saved
 	FOTGTurfLook TurfLook(const FString& Surface) const { return Turf.TurfLook(Surface); }
 	void SetTurfLook(const FString& Surface, const FOTGTurfLook& Look) { Turf.SetTurfLook(Surface, Look); }
-	bool SaveTurfLooks(FString* Where = nullptr) const { return Turf.SaveTurfLooks(Where); }
+	bool SaveTurfLooks(FString* Where = nullptr, const FString& Dir = FString()) const { return Turf.SaveTurfLooks(Where, Dir); }
 	TMap<FString, FOTGTurfLook> SavedTurfLooks() const { return Turf.SavedTurfLooks(); }
 	FLinearColor TurfLookTint(const FString& Kind) const { return Turf.TurfLookTint(Kind); }   // (what a mown kind's blades multiply by: white, or its surface's look)
 	// The kinds' colours changed at once (their materials tinted: nothing grown again), and where a
@@ -145,6 +146,18 @@ public:
 	bool SaveBridges(FString* Where = nullptr) const;
 	FOTGBridgeDesign SavedBridges() const;
 	int32 PickBridge(const FVector& Origin, const FVector& Dir, double MaxT) const;
+	// The bridges the course came with (the map's, props_bridge.glb - each its pieces that touch or
+	// overlap): where each runs, end to end along its length (course metres x z), how wide, and the
+	// point the design keys it by (FOTGBridgeDesign::MapGone)
+	struct FMapBridge { TArray<int32> Tris; FVector2D A, B, Mid; double Width = 0; FBox Box = FBox(ForceInit); };
+	int32 MapBridgeCount() const { return MapBridges.Num(); }
+	const FMapBridge* MapBridge(int32 I) const { return MapBridges.IsValidIndex(I) ? &MapBridges[I] : nullptr; }
+	bool MapBridgeGone(int32 I, const FOTGBridgeDesign& D) const;
+	// (the map's bridge a click's line meets first, before MaxT cm - none taken out: -1 for none)
+	int32 PickMapBridge(const FVector& Origin, const FVector& Dir, double MaxT) const;
+	// (one of yours where a map's bridge stands: wood, rails, its ends and width)
+	FOTGBridge MapBridgeAsOwn(int32 I) const;
+	void SetMapBridges(const otg::FGlbMesh& G);   // (BuildProps: the export's bridges, split)
 	// The walls at the water's edge (OTGCourseGround.cpp PlanWaterWalls, ApplyWalls): the one nearest a
 	// point on the ground (the level's cm; -1 none within 3 m), about one, the one standing now that's an
 	// added one (Added) or the found one near Mid (course metres), and whether two points (course metres)
@@ -168,13 +181,39 @@ public:
 	void RedrawShapedGround();
 	void GroundShapeDone(const FBox2D& Box);
 	bool SaveGroundEdits(FString* Where = nullptr) const;
+	// The deep rough painted in the course designer's Deep rough tab (SOTGRoughDesigner, OTGCourseRough.cpp):
+	// the surface cells already changed in the course data (UOTGCourseData::PaintSurfaces); here the
+	// native mask (the ground's deep rough and the tall grass) drawn again in Box (course metres x z) -
+	// its texture a few times a second while the brush is held - and, bFinal, the grass grown again on
+	// it. Saved for the course (rough_edits.json)
+	void RoughPainted(const FBox2D& Box, bool bFinal);
+	bool SaveRoughEdits(FString* Where = nullptr) const;
+	// The water as the course designer's Water tab has it (SOTGWaterDesigner, OTGCourseWaterPlants.cpp,
+	// OTGWaterDesign.h): the edge's and the pond bottom's look (the ground material's Bank_* and Bed_*)
+	// and the plants in and round the water - lily pads, cattails, reeds - drawn at once; as saved for
+	// the course (water_design.json); and whether a plant of a kind can grow at a point (course metres:
+	// lily pads on open water at least 30 cm deep, cattails and reeds in the shallows or within a few
+	// metres of the water, never on the greens, fairways, tees, bunkers or paths)
+	const FOTGWaterDesign& WaterDesign() const { return WaterLook; }
+	const FOTGWaterDesign& WaterDesignSaved() const { return WaterLookSaved; }
+	void SetWaterDesign(const FOTGWaterDesign& D);
+	bool SaveWaterDesign(FString* Where = nullptr);
+	bool CanGrowWaterPlant(EOTGWaterPlant Kind, double X, double Z) const;
+	// The pond at (X, Z), course metres - its number, in water_bodies.json's order - or -1: none
+	int32 PondAt(double X, double Z) const;
+	// (the ponds picked in the Water tab outlined - bright beads round their edges - called each frame
+	// they're wanted; none: the outlines gone)
+	void MarkPonds(const TArray<int32>& Ponds);
 	UOTGCourseData* CourseData() const { return Data; }
 	double DrawnGroundCmAt(double X, double Z) const;   // (the drawn ground's height, cm over the course's base, at course metres)
+	bool SetCupOpening(const FVector& Centre, double RadiusCm);
+	double CupSurfaceZ(const FVector& World) const;
 	// (where a line from the camera, the level's cm, first meets the ground: course metres x z and the level's cm)
 	bool GroundAlong(const FVector& Origin, const FVector& Dir, FVector2D& OutXZ, FVector& OutWorld) const;
 	// (the brush's ring on the ground round (X, Z), course metres, called each frame while it's wanted;
-	// bAlt: shown in another colour - Shift held, the brush doing the opposite)
-	void MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt);
+	// bAlt: shown in another colour - Shift held, the brush doing the opposite. CanPlace, when given:
+	// the beads where it's false drawn red - the brush can put nothing there, a lily pad off the water)
+	void MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt, TFunction<bool(double X, double Z)> CanPlace = nullptr);
 	// The bare ground (the ground designer's tick box): the grass, turf blades, trees, bushes, rocks,
 	// cars and houses hidden, so the land's shape shows - the grass's cells grown meanwhile hidden too
 	// (Tick); off, all of it back as it was
@@ -203,25 +242,36 @@ private:
 	friend struct FOTGCourseFarLand;
 	friend struct FOTGCourseProps;
 	friend struct FOTGCourseTurf;
+	friend struct FOTGCoursePools;
 	FOTGCourseGround Ground;
 	FOTGCourseWater Water;
 	FOTGCourseTrees Trees;
 	FOTGCourseFarLand FarLand;
 	FOTGCourseProps Props;
 	FOTGCourseTurf Turf;
+	FOTGCoursePools Pools;
 
 	void LoadPictures();
 	void BuildBridges();
+	void BuildFences();       // (the fences put up in the bridge designer: the Fab wooden fence's sections)
 	void BuildWaterWalls();   // (the walls at the water's edge, as Water.Walls found them and the bridge design has them: stone, wood or none)
 	void UpdateMarkPoints();
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> BridgeMeshes;
+	TArray<FMapBridge> MapBridges;
+	TSharedPtr<otg::FGlbMesh> MapBridgeGlb;
+	UPROPERTY() TObjectPtr<class UStaticMeshComponent> MapBridgeMesh;
+	TArray<FVector2D> MapGoneDrawn;
+	bool bMapBridgesDrawn = false;
+	void DrawMapBridges();   // (the map's bridges, but those the design took out)
 	UPROPERTY() TArray<TObjectPtr<UActorComponent>> WallParts;
+	UPROPERTY() TArray<TObjectPtr<UActorComponent>> FenceParts;
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> PointMarks;
 	UPROPERTY() TObjectPtr<class UStaticMesh> PointMarkMesh;
 	double PointMarksAt = 0;   // (when last asked for)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> WallMark;
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> RingMark;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> RingMat;
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> RingMarkNo;   // (the ring's red beads: nothing can be put there)
 	double RingMarkAt = 0;
 	bool bBare = false;
 	double BareAt = 0;
@@ -236,6 +286,7 @@ private:
 	UPROPERTY() TObjectPtr<UOTGCourseData> Data;
 	UPROPERTY() TMap<FName, TObjectPtr<UTexture2D>> Textures;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMat;
+	FLinearColor CupXYRadius = FLinearColor::Black;
 	UPROPERTY() TArray<TObjectPtr<UActorComponent>> Parts;
 	double LandCm = 0;
 	// (the steps still to do, BuildInSteps, and what to say)
@@ -244,4 +295,21 @@ private:
 	TFunction<void(float, const FString&)> StepProgress;
 	TFunction<void()> StepsDone;
 	TMap<FString, struct otg::FPicture> MaskPixels;   // (the masks the grass reads, on the CPU)
+	// (the native mask as the export drew it, before any deep rough painted: RoughPainted draws from it)
+	TSharedPtr<struct otg::FPicture> NativeBase;
+	FBox2D NativeDirty = FBox2D(ForceInit);
+	double NativeTexAt = 0;
+	void RedrawNative(const FBox2D& Box);
+	void ApplyRoughEdits();   // (at load: the saved deep rough drawn into the native mask)
+	FOTGWaterDesign WaterLook, WaterLookSaved;
+	bool bWaterPlantsBuilt = false;
+	UPROPERTY() TArray<TObjectPtr<class UHierarchicalInstancedStaticMeshComponent>> WaterPlantParts;   // (a mesh each: WaterPlantMesh)
+	void ApplyWaterLook(UMaterialInstanceDynamic* M) const;
+	// (the WaterLook texture drawn again: each pond with a look of its own, its bank and bed, the rest the course's)
+	void DrawWaterLook();
+	UPROPERTY() TObjectPtr<class UTexture2D> WaterLookTex;
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PondMarks;
+	TArray<int32> PondMarksShown;
+	double PondMarksAt = 0;
+	void BuildWaterPlants();
 };

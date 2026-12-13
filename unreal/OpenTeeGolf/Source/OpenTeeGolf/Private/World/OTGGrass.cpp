@@ -87,6 +87,39 @@ bool otg::FGrass::UnderBridge(double X, double Y) const
 	return false;
 }
 
+void otg::FGrass::SetMask(const FString& Name, const FPicture& P, const FBox2D& Box)
+{
+	if (!Box.bIsValid || !Data) { Clear(); Pics.Add(Name, P); return; }
+	Wait();   // (no worker reading the old mask)
+	Pics.Add(Name, P);
+	// (the box in the level's cm, with room for the kinds' ramps and blurred edges round it)
+	constexpr double MarginM = 4;
+	const FBox2D B = Box.ExpandBy(MarginM);
+	FBox2D L(ForceInit);
+	for (const FVector2D& Cn : { B.Min, B.Max, FVector2D(B.Min.X, B.Max.Y), FVector2D(B.Max.X, B.Min.Y) })
+		L += FVector2D(Data->CourseToWorld(FVector(Cn.X, 0, Cn.Y)) - Data->LevelOrigin);
+	// each cell over it placed again on the new mask; its grass stays drawn till then (Update swaps it)
+	int32 Again = 0;
+	for (auto& C : Cells)
+	{
+		const double Cell = CellFor(KindList[C.Key.Kind]) * 100;
+		const FBox2D CB(FVector2D(C.Key.X * Cell, C.Key.Y * Cell), FVector2D((C.Key.X + 1) * Cell, (C.Key.Y + 1) * Cell));
+		if (!CB.Intersect(L)) continue;
+		C.Value.bPending = true;
+		InFlight->Increment();
+		Again++;
+		const FCellKey Key = C.Key;
+		auto DoneQ = Done;
+		auto Flight = InFlight;
+		const FGrass* Self = this;
+		Async(EAsyncExecution::ThreadPool, [Self, Key, DoneQ, Flight]() {
+			DoneQ->Enqueue(TPair<FCellKey, FPlaced>(Key, Self->Place(Key.Kind, Key.X, Key.Y)));
+			Flight->Decrement();
+		});
+	}
+	UE_LOG(LogTemp, Verbose, TEXT("Grass: %d cells grown again on mask %s"), Again, *Name);
+}
+
 void otg::FGrass::Clear()
 {
 	Wait();
@@ -231,6 +264,12 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// cm inside the outline; the blades of tufts just outside still lean over it and are cut there)
 	if (Mask(TEXT("bunker"), X, Y) > 0.5f + 0.04f / 6.f) return 0.f;
 	if (UnderBridge(X, Y)) return 0.f;
+	// (on a swimming pool's deck: SetPaved)
+	if (PavedN > 0)
+	{
+		const int32 i = FMath::FloorToInt(X / PavedCellCm), j = FMath::FloorToInt(Y / PavedCellCm);
+		if (i >= 0 && j >= 0 && i < PavedN && j < PavedN && Paved[j * PavedN + i]) return 0.f;
+	}
 	// (the rough's grasses not in the deep rough: the rough's mask runs on under the tall grass, and its
 	// blades grew there among it. Up to 60 cm inside its outline: stopped at it, a bare strip ran along
 	// the edge before the tall grass's own began)
@@ -447,6 +486,9 @@ void otg::FGrass::Update(const FVector& Camera)
 		FCell* Cell = Cells.Find(Job.Key);
 		if (!Cell) continue;   // (dropped meanwhile)
 		Cell->bPending = false;
+		// (a cell grown again - SetMask over a painted box: its old grass goes as the new comes)
+		for (UInstancedStaticMeshComponent* ISM : Cell->Comps) if (ISM) { Count -= ISM->GetInstanceCount(); ISM->DestroyComponent(); }
+		Cell->Comps.Reset();
 		const FGrassKind& K = KindList[Job.Key.Kind];
 		for (int32 v = 0; v < Job.Value.Num(); v++)
 		{

@@ -313,6 +313,45 @@ namespace otg::prefs
 	{
 		if (!GConfig) return;
 		GConfig->EmptySection(TEXT("OpenTeeGolf.SecondPlaces"), GGameUserSettingsIni);
+		GConfig->EmptySection(TEXT("OpenTeeGolf.SecondLocks"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// A part locked in place on the second screen (its lock, shown as the mouse is over it): it can't be
+	// dragged, and the others move round it
+	inline bool SecondLocked(const FString& Part)
+	{
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf.SecondLocks"), *Part, b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetSecondLocked(const FString& Part, bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf.SecondLocks"), *Part, b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// Parts dragged snap to the window's edges and each other's (on unless turned off), and never sit
+	// on top of one another (on unless turned off)
+	inline bool SecondSnap() { return SecondGet(TEXT("Snap"), TEXT("on")) == TEXT("on"); }
+	inline void SetSecondSnap(bool b) { SecondSet(TEXT("Snap"), b ? TEXT("on") : TEXT("off")); }
+	inline bool SecondApart() { return SecondGet(TEXT("Apart"), TEXT("on")) == TEXT("on"); }
+	inline void SetSecondApart(bool b) { SecondSet(TEXT("Apart"), b ? TEXT("on") : TEXT("off")); }
+	// The parts' stacking, where they overlap: their ids, the one drawn on top last (each part dragged goes on top)
+	inline FString SecondFront() { return SecondGet(TEXT("Front"), TEXT("")); }
+	inline void SetSecondFront(const FString& Ids) { SecondSet(TEXT("Front"), Ids); }
+	// The second screen's own parts (SOTGSecondPanels: the round's shots, the scorecard, this hole and
+	// this course before, the club's averages, the shot traced, the swing replay...) shown or not
+	inline bool SecondExtra(const FString& Part, bool bDefault)
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("secondscreenall"))) return true;   // (testing: every part)
+		FString S;
+		if (GConfig && GConfig->GetString(TEXT("OpenTeeGolf.SecondExtras"), *Part, S, GGameUserSettingsIni) && !S.IsEmpty()) return S == TEXT("on");
+		return bDefault;
+	}
+	inline void SetSecondExtra(const FString& Part, bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.SecondExtras"), *Part, b ? TEXT("on") : TEXT("off"), GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 }

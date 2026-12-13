@@ -18,6 +18,8 @@ struct OTGMINIMAP_API FOTGMapState
 	bool bValid = false;
 	FVector2D Ball, Aim, Pin, Tee;      // course x, z (metres)
 	bool bOnGreen = false;
+	bool bGreenEdges = false;           // (the green's front and back, on the line from the ball to the pin)
+	FVector2D GreenFront, GreenBack;    // course x, z (metres)
 	FLinearColor Ring = FLinearColor::Transparent;   // (players together: the ball being played)
 	TArray<TPair<FVector2D, FLinearColor>> Others;
 };

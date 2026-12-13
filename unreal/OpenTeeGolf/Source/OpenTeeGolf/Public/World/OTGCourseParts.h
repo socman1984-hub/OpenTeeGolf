@@ -302,6 +302,33 @@ struct FOTGCourseProps
 	TArray<FHouseFoot> HouseFeet;
 };
 
+// The swimming pools (play.json's pools: lib/pools.js found them in the map and the aerial photo),
+// dug into the ground: a tiled basin with water in it, a stone coping round its edge and a paved deck
+// round that, level, its skirt down to the ground where it slopes away (OTGPools.cpp). Pools whose
+// decks meet share one. The ground's quads under a deck are left out at its two finest levels of
+// detail (CutAt); further off, the ground covers the basin and the deck lies on it.
+struct FOTGCoursePools
+{
+	AOTGRuntimeCourse* Course = nullptr;
+
+	// (before the ground's tiles: where the decks go, and the ground left out under them)
+	void Plan();
+	// (the pools' mesh: after the ground)
+	void Build();
+	// The ground's quad at this level of detail, from sample I, J, left out (a deck over it)
+	bool CutAt(int32 Lod, int32 I, int32 J) const;
+	// Under a deck or a pool: the level's cm from its origin (no grass there)
+	bool PavedAt(double XCm, double YCm) const;
+
+	struct FPool { TArray<FVector2D> Edge; };   // (the level's cm, X east and Y south)
+	struct FDeck { TArray<FPool> Pools; TArray<FIntPoint> Quads; double RimCm = 0; };
+	TArray<FDeck> Decks;
+	TArray<uint8> Quads2;   // (each 2 m quad - samples 2i..2i+2, 2j..2j+2 - 1 under a deck: QuadsN a side)
+	int32 QuadsN = 0;
+	TObjectPtr<UStaticMeshComponent> Mesh;
+	void AddReferencedObjects(FReferenceCollector& Collector);
+};
+
 // The grass and the turf's colours: the grass streamed round the camera (otg::FGrass), its kinds and
 // colours as the grass designer has them, the fairways' and greens' looks, and the turf's palette on
 // the ground and the blades (OTGPalette.h)
@@ -313,7 +340,7 @@ struct FOTGCourseTurf
 	TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> GrassMeshes(const TArray<otg::FGrassKind>& Kinds);
 	const TArray<otg::FGrassKind>& GrassKinds() const;
 	void SetGrassKinds(const TArray<otg::FGrassKind>& Kinds);
-	bool SaveGrassKinds(FString* Where = nullptr) const;
+	bool SaveGrassKinds(FString* Where = nullptr, const FString& Dir = FString()) const;   // (Dir: elsewhere than the course's folder - the course defaults)
 	TArray<FString> GrassPlants() const;
 	float GrassHeightCm(const FString& Kind) const;
 	int32 GrassInstances() const;
@@ -327,9 +354,17 @@ struct FOTGCourseTurf
 	static class UTexture* TurfPreview(const FString& Folder);   // (a grass surface's colour map, as the game uses it: the course editor's pictures)
 	// (a surface's own grass, as the game draws it when none is picked - and which of TurfTextures' folders it is, if one)
 	static class UTexture* TurfOwnPreview(const FString& Slot, FString* Folder = nullptr);
-	// (a surface's look when the course has none saved: the golf turf pack's own grass for it where the pack is in
-	// the game - "Golf turf: fairway", "...: rough" and so on, the tall grass's ground its rough - else none picked)
+	// The default grass for a surface with no saved choice.
 	static FOTGTurfLook DefaultTurfLook(const FString& Slot);
+	// The bunkers' sand: the game's raked sand, or one picked in the Grass tab (turf.json "bunker"): the
+	// sands to pick from (key, name - "" is the raked sand, not listed), a sand's colour map, the one saved
+	static TArray<TPair<FString, FString>> SandTextures();
+	static class UTexture* SandPreview(const FString& Key);
+	// (and its size: turf.json "bunker" "size", times the metres one copy of it covers - SandTileM)
+	FString SavedSand(float* Size = nullptr) const;
+	static float SandTileM(const FString& Key);
+	static constexpr float SandSizeLo = 0.25f, SandSizeHi = 3.f;
+	void ApplyBunkerTexture();
 	static class UMaterialInterface* TurfMixPreviewMaterial();   // (build_course.py M_TurfMixPreview: the course editor's look at a mix)
 	void ApplyTurfTexture(const FString& Slot);
 	// (the grasses mixed in: each one's share of the ground, 0-1 - those saved, or equal shares with the main
@@ -337,8 +372,9 @@ struct FOTGCourseTurf
 	// give them, build_course.py's patch noise measured)
 	static void MixShares(int32 Num, const TArray<float>& Saved, float Out[2]);
 	static void MixThresholds(int32 Num, const float Shares[2], float Out[2]);
-	bool SaveTurfLooks(FString* Where = nullptr) const;
+	bool SaveTurfLooks(FString* Where = nullptr, const FString& Dir = FString()) const;
 	TMap<FString, FOTGTurfLook> SavedTurfLooks() const;
+	static TMap<FString, FOTGTurfLook> ReadTurfLooks(const FString& Dir);   // (a turf.json's: the course's, or the course defaults')
 	FLinearColor TurfLookTint(const FString& Kind) const;
 	void SetGrassColours(const TArray<otg::FGrassKind>& Kinds);
 	bool FindGrass(const FString& Kind, const FVector& From, FVector& Out) const;

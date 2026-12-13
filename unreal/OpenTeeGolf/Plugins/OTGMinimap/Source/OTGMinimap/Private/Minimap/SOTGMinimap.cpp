@@ -180,6 +180,19 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 	// the aim line and point
 	Line(B, A, FLinearColor(1, 1, 1, 0.9f), 1.5f, 6);
 	if (!State.bOnGreen) RingAt(A, 6, Yellow);
+	// the green's front and back on the ball's line to the pin: short bars across it
+	const bool bEdges = State.bGreenEdges && !State.bOnGreen;
+	if (bEdges)
+	{
+		for (const FVector2D& E : { State.GreenFront, State.GreenBack })
+		{
+			const FVector2D Q = ToLocal(F, E);
+			const FVector2D Dir = (P - B).GetSafeNormal();
+			const FVector2D N(-Dir.Y, Dir.X);
+			Line(Q - N * 6, Q + N * 6, FLinearColor::Black, 3.5f);
+			Line(Q - N * 5, Q + N * 5, FLinearColor::White, 2.f);
+		}
+	}
 	DotAt(P, 4, FLinearColor(0.91f, 0.16f, 0.17f));
 	for (const auto& O : State.Others) DotAt(ToLocal(F, O.Key), 3.5, O.Value);
 	DotAt(B, 3.5, FLinearColor::White);
@@ -209,6 +222,12 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 	// the bar along the bottom
 	FSlateDrawElement::MakeBox(Out, L + 5, G.ToPaintGeometry(FVector2D(Size.X, 34), FSlateLayoutTransform(FVector2D(0, Size.Y - 34))), White, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.6f));
 	FString Bar = FString::Printf(TEXT("To pin %s  ·  click to aim"), *Fmt(Dist(State.Ball, State.Pin)));
+	if (bEdges)
+	{
+		// (front, pin, back: the numbers alone, the unit once at the end)
+		auto N = [&](const FVector2D& X) { return FString::FromInt(FMath::RoundToInt(otg::units::DistanceValue(Dist(State.Ball, X)))); };
+		Bar = FString::Printf(TEXT("Front %s  ·  Pin %s  ·  Back %s %s"), *N(State.GreenFront), *N(State.Pin), *N(State.GreenBack), otg::units::DistanceUnit());
+	}
 	FLinearColor BarInk = FLinearColor::White;
 	if (Hover)
 	{

@@ -979,36 +979,34 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_native.png")), B.GetData(), B.Num(), S, S, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its native grass"));
 		}
 		Reached(0.55f, TEXT("The fringes"));
-		// fringes, crisp edged
+		// the collars round the greens: the green grown FringeM, less the green, sand, water and tees - smooth
+		// outlines both sides, as the fairway's (export-unreal.js). From the masks just written: the green's
+		// field FringeM further out is its own plus FringeM / (2 SdfM) while it's over 0, and never more than
+		// the fairway's (which has the collar in it): so past the collar it adds nothing to the first cut's band.
+		// (Cut from the play surfaces' metre grid, it stepped and wobbled along the fairway, 1 m wide here, 2 there)
 		{
-			TArray<float> Fr;
-			Fr.SetNumZeroed(S * S);
-			for (int32 q = 0; q < S * S; q++) Fr[q] = Sub[q] == Fringe ? 1.f : 0.f;
-			for (int32 k = 0; k < 3; k++) BoxBlur(Fr, S, 1);
-			// (its inner edge exactly the green's: cut from the surfaces' metre grid, the band met the green's
-			// smooth field a little apart, in steps - a thin strip that was neither, drawn as a line round
-			// every green. Within 1.5 m outside a green the collar at least 1 - the green's field, not over
-			// sand or water: derive-layers.js collarToGreen)
+			TMap<FString, TArray64<uint8>> Lm;
+			int32 Mm = 0;
+			bool bRead = true;
+			for (const TCHAR* K : { TEXT("green"), TEXT("fairway"), TEXT("tee"), TEXT("bunker"), TEXT("water") })
 			{
-				int32 GW = 0, GH = 0;
-				TArray64<uint8> Gp;
-				if (otg::ReadGreyPng(FPaths::Combine(Dir, TEXT("layer_green.png")), 8, GW, GH, Gp) && GW == GH && GW > 0)
-				{
-					const double Sc = double(GW) / S;
-					for (int32 j = 0; j < S; j++)
-					{
-						const int64 Gj = int64(FMath::Min(GW - 1, FMath::FloorToInt32((j + 0.5) * Sc))) * GW;
-						for (int32 i = 0; i < S; i++)
-						{
-							const float G = Gp[Gj + FMath::Min(GW - 1, FMath::FloorToInt32((i + 0.5) * Sc))] / 255.f;
-							const int32 q = j * S + i;
-							if (G > 0.25f && G < 1.f && Sub[q] != Sand && Sub[q] != Water && 1.f - G > Fr[q]) Fr[q] = 1.f - G;
-						}
-					}
-				}
+				int32 W = 0, H = 0;
+				TArray64<uint8>& Px = Lm.Add(K);
+				if (!otg::ReadGreyPng(FPaths::Combine(Dir, FString::Printf(TEXT("layer_%s.png"), K)), 8, W, H, Px) || W != H || (Mm && W != Mm)) { bRead = false; break; }
+				Mm = W;
 			}
-			const TArray<uint8> B = Bytes(Fr);
-			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_fringe.png")), B.GetData(), B.Num(), S, S, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its fringes"));
+			if (!bRead || Mm <= 0) return Fail(TEXT("its surface masks don't read for the fringes"));
+			const TArray64<uint8>&Gp = Lm[TEXT("green")], &Fp = Lm[TEXT("fairway")], &Tp = Lm[TEXT("tee")], &Bp = Lm[TEXT("bunker")], &Wp = Lm[TEXT("water")];
+			const int32 Grow = FMath::RoundToInt32(255 * FringeM / (2 * SdfM));
+			TArray<uint8> B;
+			B.SetNumUninitialized(int64(Mm) * Mm);
+			for (int64 q = 0; q < B.Num(); q++)
+			{
+				const int32 G = Gp[q];
+				const int32 Out = G > 0 ? FMath::Min(G + Grow, 255) : 0;
+				B[q] = uint8(FMath::Min(FMath::Min(FMath::Min(Out, 255 - G), FMath::Min(255 - int32(Bp[q]), 255 - int32(Wp[q]))), FMath::Min(255 - int32(Tp[q]), int32(Fp[q]))));
+			}
+			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_fringe.png")), B.GetData(), B.Num(), Mm, Mm, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its fringes"));
 		}
 		Reached(0.84f, TEXT("The mowing"));
 		// mowing: on and near the mown surfaces, along the nearest hole's line (from its farthest tee)

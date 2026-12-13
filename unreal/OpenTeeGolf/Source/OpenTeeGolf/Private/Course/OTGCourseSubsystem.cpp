@@ -6,6 +6,7 @@
 #include "Round/OTGRange.h"
 #include "Round/OTGMiniGolf.h"
 #include "App/OTGCourseSync.h"
+#include "World/OTGCourseDefaults.h"
 
 #include "Engine/AssetManager.h"
 #include "Engine/GameInstance.h"
@@ -213,7 +214,12 @@ TArray<FOTGCourseInfo> UOTGCourseSubsystem::ListCourses() const
 	for (const FString& D : Dirs)
 	{
 		FOTGCourseInfo Info;
-		if (PeekExport(FPaths::Combine(Root, D), Info)) Out.Add(Info);
+		if (PeekExport(FPaths::Combine(Root, D), Info))
+		{
+			// (a new course: the course defaults' grass given it, once - not another player's copy, kept as theirs)
+			if (Info.SharedFrom.IsEmpty()) otg::defaults::Stamp(Info.ExportDir);
+			Out.Add(Info);
+		}
 	}
 	const bool bPacks = FParse::Param(FCommandLine::Get(), TEXT("packs"));
 	UAssetManager& AM = UAssetManager::Get();
@@ -250,6 +256,7 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 		if (LastExport && LastExport->CourseId == Id && LastExport->ExportDir == C.ExportDir)
 		{
 			LastExport->RevertUnsavedGround();   // (shaped in the last round but not saved: as saved)
+			LastExport->RevertUnsavedRough();    // (deep rough painted in the last round but not saved: as saved)
 			return LastExport;
 		}
 		UOTGCourseData* D = NewObject<UOTGCourseData>(const_cast<UOTGCourseSubsystem*>(this));

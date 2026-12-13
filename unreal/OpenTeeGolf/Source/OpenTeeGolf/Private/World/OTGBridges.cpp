@@ -96,7 +96,7 @@ namespace
 
 const TArray<FString>& FOTGBridge::Looks()
 {
-	static const TArray<FString> L = { TEXT("wood"), TEXT("stone"), TEXT("white") };
+	static const TArray<FString> L = { TEXT("wood"), TEXT("stone"), TEXT("white"), TEXT("japanese") };
 	return L;
 }
 
@@ -104,6 +104,7 @@ FString FOTGBridge::LookLabel(const FString& Look)
 {
 	if (Look == TEXT("stone")) return TEXT("Stone");
 	if (Look == TEXT("white")) return TEXT("White boards");
+	if (Look == TEXT("japanese")) return TEXT("Stone arch");
 	return TEXT("Wood");
 }
 
@@ -332,6 +333,8 @@ bool FOTGBridge::FromJson(const TSharedPtr<FJsonObject>& O, FOTGBridge& Out)
 	if (O->TryGetStringField(TEXT("shape"), S)) Br.bArch = S == TEXT("arch");
 	O->TryGetBoolField(TEXT("rails"), Br.bRails);
 	if (O->TryGetStringField(TEXT("look"), S) && Looks().Contains(S)) Br.Look = S;
+	// (the stone arch has its own shape: arched, with parapets the ball meets)
+	if (Br.Look == TEXT("japanese")) { Br.bArch = true; Br.bRails = true; }
 	double V;
 	if (O->TryGetNumberField(TEXT("width"), V) && FMath::IsFinite(V)) Br.Width = FMath::Clamp(float(V), WidthLo, WidthHi);
 	if (O->TryGetNumberField(TEXT("rise"), V) && FMath::IsFinite(V)) Br.Rise = FMath::Clamp(float(V), RiseLo, RiseHi);
@@ -368,6 +371,22 @@ FOTGBridgeDesign FOTGBridgeDesign::Load(const FString& Dir)
 				if (O->TryGetStringField(TEXT("look"), A.Look) && A.Look != TEXT("stone") && A.Look != TEXT("wood")) A.Look = TEXT("stone");
 				D.AddedWalls.Add(A);
 			}
+	if (J->TryGetArrayField(TEXT("fences"), WL))
+		for (const TSharedPtr<FJsonValue>& V : *WL)
+			if (const TSharedPtr<FJsonObject> O = V->AsObject())
+			{
+				FOTGFence F;
+				F.AX = O->GetNumberField(TEXT("ax")); F.AZ = O->GetNumberField(TEXT("az"));
+				F.BX = O->GetNumberField(TEXT("bx")); F.BZ = O->GetNumberField(TEXT("bz"));
+				if (FMath::IsFinite(F.AX + F.AZ + F.BX + F.BZ) && F.Length() >= 0.5) D.Fences.Add(F);
+			}
+	if (J->TryGetArrayField(TEXT("mapGone"), WL))
+		for (const TSharedPtr<FJsonValue>& V : *WL)
+			if (const TSharedPtr<FJsonObject> O = V->AsObject())
+			{
+				const FVector2D P(O->GetNumberField(TEXT("x")), O->GetNumberField(TEXT("z")));
+				if (FMath::IsFinite(P.X + P.Y)) D.MapGone.Add(P);
+			}
 	const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
 	if (J->TryGetArrayField(TEXT("bridges"), L))
 		for (const TSharedPtr<FJsonValue>& V : *L)
@@ -382,7 +401,7 @@ bool FOTGBridgeDesign::Save(const FString& Dir) const
 {
 	if (Dir.IsEmpty()) return false;
 	const FString Path = FPaths::Combine(Dir, File);
-	if (!Bridges.Num() && Walls == TEXT("stone") && !WallEdits.Num() && !AddedWalls.Num()) return !IFileManager::Get().FileExists(*Path) || IFileManager::Get().Delete(*Path);
+	if (!Bridges.Num() && !Fences.Num() && Walls == TEXT("stone") && !WallEdits.Num() && !AddedWalls.Num() && !MapGone.Num()) return !IFileManager::Get().FileExists(*Path) || IFileManager::Get().Delete(*Path);
 	const TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
 	J->SetNumberField(TEXT("version"), 1);
 	J->SetStringField(TEXT("walls"), Walls);
@@ -407,6 +426,23 @@ bool FOTGBridgeDesign::Save(const FString& Dir) const
 			WL.Add(MakeShared<FJsonValueObject>(O));
 		}
 		if (WL.Num()) J->SetArrayField(TEXT("wallsAdded"), WL);
+		WL.Reset();
+		for (const FOTGFence& F : Fences)
+		{
+			const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+			O->SetNumberField(TEXT("ax"), F.AX); O->SetNumberField(TEXT("az"), F.AZ);
+			O->SetNumberField(TEXT("bx"), F.BX); O->SetNumberField(TEXT("bz"), F.BZ);
+			WL.Add(MakeShared<FJsonValueObject>(O));
+		}
+		if (WL.Num()) J->SetArrayField(TEXT("fences"), WL);
+		WL.Reset();
+		for (const FVector2D& P : MapGone)
+		{
+			const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+			O->SetNumberField(TEXT("x"), P.X); O->SetNumberField(TEXT("z"), P.Y);
+			WL.Add(MakeShared<FJsonValueObject>(O));
+		}
+		if (WL.Num()) J->SetArrayField(TEXT("mapGone"), WL);
 	}
 	TArray<TSharedPtr<FJsonValue>> L;
 	for (const FOTGBridge& B : Bridges) L.Add(MakeShared<FJsonValueObject>(B.ToJson()));

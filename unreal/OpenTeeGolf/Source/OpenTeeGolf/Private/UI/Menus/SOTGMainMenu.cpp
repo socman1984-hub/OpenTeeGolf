@@ -24,6 +24,10 @@
 #include "UObject/StrongObjectPtr.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/FileManager.h"
+#include "Dom/JsonValue.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Serialization/JsonWriter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Dom/JsonObject.h"
@@ -71,8 +75,29 @@ const FSlateBrush* SOTGMainMenu::ThumbOf(const FString& Id)
 void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const float Dt)
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
-	// (the rows asked for their photos as they were drawn: one a frame, the latest first)
-	if (ThumbsWanted.Num()) PhotoOf(ThumbsWanted.Pop(), EPhoto::Thumb);
+	// (the rows asked for their photos as they were drawn, the latest first: as many as fit in 8 ms a
+	// frame - a small cached file each, after the first time)
+	for (const double Until = FPlatformTime::Seconds() + 0.008; ThumbsWanted.Num() && FPlatformTime::Seconds() < Until;) PhotoOf(ThumbsWanted.Pop(), EPhoto::Thumb);
+	// (pictures asked of the helper: each course's folder looked at every few seconds for 3 minutes;
+	// one that comes shown at once)
+	if (CardsAsked.Num() && FPlatformTime::Seconds() >= CardsNextLook)
+	{
+		CardsNextLook = FPlatformTime::Seconds() + 4;
+		bool bNew = false;
+		for (auto It = CardsAsked.CreateIterator(); It; ++It)
+		{
+			const FString Id = *It;
+			const FOTGCourseInfo* Info = CourseList.FindByPredicate([&](const FOTGCourseInfo& I) { return I.Id == Id; });
+			if (!Info || FPaths::FileExists(FPaths::Combine(Info->ExportDir, TEXT("card.json"))))
+			{
+				It.RemoveCurrent();
+				CourseCards.Remove(Id);
+				if (CardOf(Id)) { Photos.Remove(Id + TEXT("#thumb")); Photos.Remove(Id + TEXT("#header")); bNew = true; }
+			}
+		}
+		if (FPlatformTime::Seconds() - CardsAskedAt > 180) CardsAsked.Reset();
+		if (bNew) { if (Page == EPage::Play) Rebuild(); }
+	}
 	// (the caddie's setup with a download going: its progress asked for again)
 	if (Page == EPage::Caddie && CaddieNextPoll > 0 && FPlatformTime::Seconds() >= CaddieNextPoll) { CaddieNextPoll = 0; CaddieRefresh(); }
 	// (the online game changed: its page again; and a new course here, the course list again)
@@ -90,11 +115,76 @@ const FSlateBrush* SOTGMainMenu::PhotoOf(const FString& Id, EPhoto Kind)
 	const FString Key = Id + (Kind == EPhoto::Thumb ? TEXT("#thumb") : Kind == EPhoto::Header ? TEXT("#header") : TEXT(""));
 	if (const TSharedPtr<FSlateBrush>* B = Photos.Find(Key)) return B->Get();
 	UTexture2D* Tex = nullptr;
+	// (its picture from the web: the list's thumbnail, and the course picked's if it's a photo - a
+	// logo there goes over the aerial photo instead)
+	if (const FCard* C = Kind != EPhoto::Backdrop ? CardOf(Id) : nullptr; C && (Kind == EPhoto::Thumb || !C->bLogo))
+	{
+		const FString TexKey = Id + TEXT("#cardtex");
+		if (const TStrongObjectPtr<UTexture2D>* Have = FolderPhotos.Find(TexKey)) Tex = Have->Get();
+		else
+		{
+			otg::FPicture Px;
+			if ((Tex = otg::LoadTexture(C->File, otg::ETexKind::Photo, 512, GetTransientPackage(), &Px)))
+			{
+				FolderPhotos.Add(TexKey, TStrongObjectPtr<UTexture2D>(Tex));
+				// (a logo's background: if it's see-through round the edges, light behind a dark logo and
+				// dark behind a light one; if not, its own edge colour, so it runs on into the box)
+				if (C->bLogo && Px.Channels == 4 && Px.W > 0 && Px.H > 0)
+				{
+					double Clear = 0, Lum = 0, Wt = 0, Edge[3] = { 0, 0, 0 }, EdgeN = 0;
+					const int32 N = Px.W * Px.H;
+					for (int32 i = 0; i < N; i++)
+					{
+						const uint8* P = &Px.Pixels[i * 4];   // (BGRA)
+						const double A = P[3] / 255.0;
+						if (A < 0.1) Clear++;
+						Lum += A * (0.2126 * P[2] + 0.7152 * P[1] + 0.0722 * P[0]) / 255.0;
+						Wt += A;
+						const int32 x = i % Px.W, y = i / Px.W;
+						if (x == 0 || y == 0 || x == Px.W - 1 || y == Px.H - 1) { Edge[0] += P[2]; Edge[1] += P[1]; Edge[2] += P[0]; EdgeN++; }
+					}
+					FCard& Mine = CourseCards.FindChecked(Id).GetValue();
+					if (Clear / N > 0.05) Mine.Bg = (Wt > 0 && Lum / Wt > 0.55) ? FLinearColor(0.05f, 0.09f, 0.06f, 1.f) : FLinearColor(0.92f, 0.93f, 0.9f, 1.f);
+					else if (EdgeN > 0) Mine.Bg = FLinearColor(FColor(uint8(Edge[0] / EdgeN), uint8(Edge[1] / EdgeN), uint8(Edge[2] / EdgeN)));
+				}
+			}
+		}
+		if (Tex)
+		{
+			TSharedPtr<FSlateBrush> Brush = MakeShared<FSlateBrush>();
+			Brush->SetResourceObject(Tex);
+			const float TW = float(Tex->GetSizeX()), TH = float(FMath::Max(1, Tex->GetSizeY()));
+			if (C->bLogo) Brush->ImageSize = FVector2D(TW, TH);   // (whole: the row scales it to fit)
+			else
+			{
+				// (a photo: the middle of it, cut to the box's 3:2)
+				Brush->ImageSize = Kind == EPhoto::Thumb ? FVector2D(108, 72) : FVector2D(300, 200);
+				const float Want = 1.5f, Have = TW / TH;
+				const float U = Have > Want ? Want / Have : 1.f, V = Have > Want ? 1.f : Have / Want;
+				Brush->SetUVRegion(FBox2f(FVector2f(0.5f - U / 2, 0.5f - V / 2), FVector2f(0.5f + U / 2, 0.5f + V / 2)));
+			}
+			Photos.Add(Key, Brush);
+			return Brush.Get();
+		}
+	}
 	// (an exported course: its photo from the folder, smaller; a pack: the pack's)
 	if (const FOTGCourseInfo* Info = CourseList.FindByPredicate([&](const FOTGCourseInfo& I) { return I.Id == Id; }); Info && !Info->ExportDir.IsEmpty())
 	{
-		if (const TStrongObjectPtr<UTexture2D>* Have = FolderPhotos.Find(Id)) Tex = Have->Get();
-		else if ((Tex = otg::LoadTexture(FPaths::Combine(Info->ExportDir, TEXT("photo.jpg")), otg::ETexKind::Photo, 1024, GetTransientPackage())))
+		const FString Photo = FPaths::Combine(Info->ExportDir, TEXT("photo.jpg"));
+		if (Kind == EPhoto::Thumb && !FolderPhotos.Contains(Id))
+		{
+			// (a list's thumbnail: a small copy kept in Saved/CourseThumbs, named for the photo's size and
+			// date and its colour file's, so a new photo makes a new one - never the whole photo)
+			IFileManager& FM = IFileManager::Get();
+			const FString Colour = FPaths::Combine(Info->ExportDir, TEXT("photo_colour.png"));
+			const uint32 Stamp = GetTypeHash(FString::Printf(TEXT("%lld|%s|%s|1"), FM.FileSize(*Photo), *FM.GetTimeStamp(*Photo).ToString(), *FM.GetTimeStamp(*Colour).ToString()));
+			const FString Cache = FPaths::ProjectSavedDir() / TEXT("CourseThumbs") / FString::Printf(TEXT("%s-%08x.jpg"), *Id, Stamp);
+			const FString ThumbKey = Id + TEXT("#thumbtex");
+			if (const TStrongObjectPtr<UTexture2D>* Have = FolderPhotos.Find(ThumbKey)) Tex = Have->Get();
+			else if ((Tex = otg::LoadPhotoThumb(Photo, Cache, 512, GetTransientPackage()))) FolderPhotos.Add(ThumbKey, TStrongObjectPtr<UTexture2D>(Tex));
+		}
+		else if (const TStrongObjectPtr<UTexture2D>* Have = FolderPhotos.Find(Id)) Tex = Have->Get();
+		else if ((Tex = otg::LoadTexture(Photo, otg::ETexKind::Photo, 1024, GetTransientPackage())))
 			FolderPhotos.Add(Id, TStrongObjectPtr<UTexture2D>(Tex));
 	}
 	if (!Tex) Tex = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Courses/%s/Build/Textures/T_CoursePhoto.T_CoursePhoto"), *Id));
@@ -112,6 +202,76 @@ const FSlateBrush* SOTGMainMenu::PhotoOf(const FString& Id, EPhoto Kind)
 	else Brush->TintColor = FLinearColor(0.05f, 0.1f, 0.06f, 1.f);
 	Photos.Add(Key, Brush);
 	return Brush.Get();
+}
+
+const SOTGMainMenu::FCard* SOTGMainMenu::CardOf(const FString& Id)
+{
+	if (const TOptional<FCard>* Have = CourseCards.Find(Id)) return Have->IsSet() ? &Have->GetValue() : nullptr;
+	TOptional<FCard>& Out = CourseCards.Add(Id);
+	if (FParse::Param(FCommandLine::Get(), TEXT("nocards"))) return nullptr;
+	const FOTGCourseInfo* Info = CourseList.FindByPredicate([&](const FOTGCourseInfo& I) { return I.Id == Id; });
+	if (!Info || Info->ExportDir.IsEmpty()) return nullptr;
+	FString Text;
+	TSharedPtr<FJsonObject> J;
+	if (!FFileHelper::LoadFileToString(Text, *FPaths::Combine(Info->ExportDir, TEXT("card.json")))) return nullptr;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) || !J.IsValid()) return nullptr;
+	FString File;
+	if (!J->TryGetStringField(TEXT("file"), File) || File.IsEmpty()) return nullptr;
+	File = FPaths::Combine(Info->ExportDir, FPaths::GetCleanFilename(File));
+	if (!FPaths::FileExists(File)) return nullptr;
+	FCard C;
+	C.File = File;
+	C.bLogo = J->GetStringField(TEXT("kind")) == TEXT("logo");
+	// (who to thank: Wikimedia's photos are free to use with their author and licence named)
+	const FString Credit = J->GetStringField(TEXT("credit")), Source = J->GetStringField(TEXT("source"));
+	C.Credit = Source == TEXT("wikimedia") ? TEXT("Photo: ") + (Credit.IsEmpty() ? FString(TEXT("Wikimedia Commons")) : Credit + TEXT(", Wikimedia Commons"))
+		: Source == TEXT("wikipedia") ? FString(TEXT("Photo: Wikipedia")) : Credit;
+	Out = C;
+	return &Out.GetValue();
+}
+
+TSharedRef<SWidget> SOTGMainMenu::CourseThumb(const FString& Id, float W, float H)
+{
+	const FCard* C = CardOf(Id);
+	if (!C || !C->bLogo) return SNew(SBox).WidthOverride(W).HeightOverride(H)[SNew(SImage).Image_Lambda([this, Id]() { return ThumbOf(Id); })];
+	return SNew(SBox).WidthOverride(W).HeightOverride(H)
+	[
+		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).Padding(FMargin(H * 0.08f))
+		.BorderBackgroundColor_Lambda([this, Id]() { const FCard* Card = CardOf(Id); return Card ? Card->Bg : FLinearColor(0.06f, 0.1f, 0.07f, 1.f); })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit)[SNew(SImage).Image_Lambda([this, Id]() { return ThumbOf(Id); })]
+		]
+	];
+}
+
+void SOTGMainMenu::AskForCards()
+{
+	// (once a start: courses in the game with no card.json yet, or whose last look found nothing a
+	// fortnight ago - the helper keeps what it found and only looks again after that)
+	static bool bAsked = false;
+	UOTGHelperSubsystem* H = Helper();
+	if (bAsked || !H || FParse::Param(FCommandLine::Get(), TEXT("nocards")) || !H->Available()) return;
+	bAsked = true;
+	TArray<TSharedPtr<FJsonValue>> Ids;
+	for (const FOTGCourseInfo& I : CourseList)
+	{
+		if (I.ExportDir.IsEmpty() || !H->HasSource(I.Id)) continue;
+		const FString File = FPaths::Combine(I.ExportDir, TEXT("card.json"));
+		const FDateTime At = IFileManager::Get().GetTimeStamp(*File);
+		if (FPaths::FileExists(File) && (CardOf(I.Id) || (FDateTime::UtcNow() - At).GetTotalDays() < 14)) continue;
+		Ids.Add(MakeShared<FJsonValueString>(I.Id));
+		CardsAsked.Add(I.Id);
+	}
+	if (!Ids.Num()) return;
+	UE_LOG(LogTemp, Display, TEXT("Course pictures: asking the helper for %d course(s)"), Ids.Num());
+	CardsAskedAt = FPlatformTime::Seconds();
+	CardsNextLook = CardsAskedAt + 4;
+	TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
+	B->SetArrayField(TEXT("ids"), Ids);
+	FString Ask;
+	FJsonSerializer::Serialize(B, TJsonWriterFactory<>::Create(&Ask));
+	H->Request(TEXT("POST"), TEXT("/api/helper/cards"), Ask, nullptr);
 }
 
 void SOTGMainMenu::Construct(const FArguments&)
@@ -138,6 +298,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	Setup.Picked.RemoveAll([&](const FString& Id) { return !Profiles.ContainsByPredicate([&](const FOTGPlayerProfile& P) { return P.Id == Id; }); });
 	if (UOTGCourseSubsystem* C = Courses()) CourseList = C->ListCourses();
 	if (CourseList.Num() && !CourseList.ContainsByPredicate([&](const FOTGCourseInfo& I) { return I.Id == Setup.CourseId; })) Setup.CourseId = CourseList[0].Id;
+	AskForCards();
 	// (testing, even in a Shipping build, which has no console: -buildertest opens the Course builder)
 	FString BuilderTest;
 	if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), BuilderTest)) Page = EPage::Build;
@@ -177,6 +338,40 @@ void SOTGMainMenu::Construct(const FArguments&)
 			if (I >= Views.Num()) { GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
 			if (Step % 2 == 0) Views[I]();
 			else GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s_%d"), bAll ? TEXT("menu") : TEXT("settings"), I));
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
+	// (testing, -courseviewtest: the Play page in each course list view - Saved/Screenshots/courses_large,
+	// _compact, _list - the view put back as it was, then the game closed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("courseviewtest")))
+	{
+		Page = EPage::Play;
+		const FString Was = CourseView();
+		// (-courseviewpick=<id>,<id>...: those courses picked in turn too, shots courses_pick_<n> - their pictures)
+		FString PickArg;
+		FParse::Value(FCommandLine::Get(), TEXT("courseviewpick="), PickArg, false);
+		TArray<FString> Picks;
+		PickArg.ParseIntoArray(Picks, TEXT(","));
+		const FString WasCourse = Setup.CourseId;
+		RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Was, Picks, WasCourse](double, float) {
+			static int32 Step = -2;
+			static const TCHAR* Views[] = { TEXT("large"), TEXT("compact"), TEXT("list") };
+			if (Step >= 5 && Step - 6 < Picks.Num() * 2)
+			{
+				++Step;
+				const int32 P = (Step - 6) / 2;
+				if (P >= Picks.Num()) { SetCourseView(Was); Setup.CourseId = WasCourse; GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
+				if (Step % 2 == 0) { Setup.CourseId = Picks[P]; Rebuild(); }
+				else GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot courses_pick_%d"), P));
+				return EActiveTimerReturnType::Continue;
+			}
+			if (!GEngine) return EActiveTimerReturnType::Continue;
+			++Step;
+			if (Step < 0) return EActiveTimerReturnType::Continue;
+			const int32 I = Step / 2;
+			if (I >= 3) { SetCourseView(Was); GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
+			if (Step % 2 == 0) { SetCourseView(Views[I]); Rebuild(); }
+			else GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot courses_%s"), Views[I]));
 			return EActiveTimerReturnType::Continue;
 		}));
 	}
@@ -292,6 +487,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 			+ SVerticalBox::Slot().FillHeight(1)[SAssignNew(Body, SBox)]
 			// an update: there is one (Update now / Later), how the download's going, ready to restart
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[UpdateBar()]
+			// the scenery missing: courses load bare until it's downloaded
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SceneryBar()]
 			// the version, and where the course data comes from
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
 			[
@@ -305,6 +502,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		+ SOverlay::Slot()[BoostChoiceWindow()]
 		// starting a round on a course whose traced or generated shapes haven't been looked over
 		+ SOverlay::Slot()[ReviewFirstWindow()]
+		// starting a round with the scenery missing: download it, or play the course bare
+		+ SOverlay::Slot()[NoSceneryWindow()]
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and
 		// its download - before the game starts
 		+ SOverlay::Slot()[StartupWindow()]
@@ -465,6 +664,7 @@ TSharedRef<SWidget> SOTGMainMenu::UpdateBar()
 		const S X = St();
 		if (U && U->StartupWindowOpen()) return EVisibility::Collapsed;   // (the start-up window says it all)
 		if (X == S::Downloading || X == S::Ready) return EVisibility::Visible;
+		if (U && U->SceneryMissing()) return EVisibility::Collapsed;   // (SceneryBar says it)
 		if (X == S::Available) return bUpdateLater || (U && U->WasDeclined()) ? EVisibility::Collapsed : EVisibility::Visible;
 		if (X == S::Failed) return U && (U->WasAsked() || U->BytesDone() > 0) ? EVisibility::Visible : EVisibility::Collapsed;
 		return EVisibility::Collapsed;
@@ -505,6 +705,98 @@ TSharedRef<SWidget> SOTGMainMenu::UpdateBar()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
 			[
 				SNew(SBox).Visibility(When({ S::Ready }))[Button(TEXT("Restart now"), [this]() { if (UOTGUpdateSubsystem* U = Updater()) U->ApplyAndRestart(); }, 14, true)]
+			]
+		];
+}
+
+TSharedRef<SWidget> SOTGMainMenu::SceneryBar()
+{
+	using S = EOTGUpdateState;
+	auto Shown = [this]() {
+		UOTGUpdateSubsystem* U = Updater();
+		if (!U || !U->SceneryMissing() || U->StartupWindowOpen()) return EVisibility::Collapsed;
+		// (downloading or ready to restart: the update bar shows how it's going)
+		const S X = U->GetState();
+		return X == S::Downloading || X == S::Ready ? EVisibility::Collapsed : EVisibility::Visible;
+	};
+	auto Line = [this]() {
+		UOTGUpdateSubsystem* U = Updater();
+		if (!U) return FString();
+		const double Gb = U->SceneryBytesMissing() / (1024.0 * 1024.0 * 1024.0);
+		FString L = FString::Printf(TEXT("%d of the game's scenery files (%.1f GB) aren't downloaded, so courses load without their trees, turf and water. Download them now: the game starts again by itself when they're in."),
+			U->SceneryFilesMissing(), Gb);
+		if (U->GetState() == S::Checking) L += TEXT("  Asking GitHub for them...");
+		else if (U->GetState() == S::Failed && !U->GetMessage().IsEmpty()) L += FString::Printf(TEXT("  Last try: %s."), *U->GetMessage());
+		return L;
+	};
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.16f, 0.06f, 0.02f, 0.9f)).Padding(FMargin(16, 10))
+		.Visibility_Lambda(Shown)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[SNew(STextBlock).Font(Font(15, "Bold")).ColorAndOpacity(Gold).AutoWrapText(true).Text(FText::FromString(TEXT("The scenery isn't installed")))]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+				[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Ink).AutoWrapText(true).Text_Lambda([Line]() { return FText::FromString(Line()); })]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+			[Button(TEXT("Download the scenery"), [this]() { if (UOTGUpdateSubsystem* U = Updater()) U->GetScenery(); }, 14, true)]
+		];
+}
+
+TSharedRef<SWidget> SOTGMainMenu::NoSceneryWindow()
+{
+	auto Close = [this]() { bNoSceneryAsking = false; Rebuild(); };
+	// (testing, -scenerytest: the scenery taken as missing - the menu photographed,
+	// Saved/Screenshots/noscenery_menu.png, then Start on the Play page's course and the window,
+	// noscenery_start.png - and the game closed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("scenerytest")))
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
+			static int32 Step = 0, Wait = 0;
+			if (!GEngine || ++Wait < 4) return EActiveTimerReturnType::Continue;
+			UOTGUpdateSubsystem* U = Updater();
+			if (U && U->StartupWindowOpen()) { U->CloseStartupWindow(); return EActiveTimerReturnType::Continue; }
+			auto Shot = [](const TCHAR* N) { GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s"), N)); };
+			if (Step == 0) { Shot(TEXT("noscenery_menu")); Step = 1; Wait = 0; }
+			else if (Step == 1) { Start(); UE_LOG(LogTemp, Display, TEXT("scenerytest: asking %d"), bNoSceneryAsking ? 1 : 0); Step = 2; Wait = 0; }
+			else if (Step == 2) { Shot(TEXT("noscenery_start")); Step = 3; Wait = 0; }
+			else if (Step == 3) { FPlatformMisc::RequestExit(false, TEXT("scenerytest")); return EActiveTimerReturnType::Stop; }
+			return EActiveTimerReturnType::Continue;
+		}));
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.005f, 0.012f, 0.008f, 0.82f))
+		.Visibility_Lambda([this]() { return bNoSceneryAsking ? EVisibility::Visible : EVisibility::Collapsed; })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(680)
+			[
+				Card(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Scenery"), 11, Gold)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+					[SNew(STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true).Text(FText::FromString(TEXT("The scenery isn't installed")))]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this]() {
+							UOTGUpdateSubsystem* U = Updater();
+							const double Gb = U ? U->SceneryBytesMissing() / (1024.0 * 1024.0 * 1024.0) : 0;
+							return FText::FromString(FString::Printf(TEXT("The game's scenery (%.1f GB) hasn't downloaded, so this course will have no trees, turf or water: just its shape and holes. Download it now and the game starts again by itself when it's in, or play the course bare."), Gb));
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Play it bare"), [this]() {
+							bNoSceneryAsking = false;
+							bNoSceneryOk = true;
+							Start();
+						}, 14)]
+						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Download the scenery"), [this, Close]() {
+							if (UOTGUpdateSubsystem* U = Updater()) U->GetScenery();
+							Close();
+						}, 14, true)]
+					]
+					, FMargin(28, 24))
 			]
 		];
 }
@@ -704,6 +996,13 @@ void SOTGMainMenu::Start()
 	{
 		ReviewFirstId = Setup.CourseId;
 		ReviewFirstCount = N;
+		Rebuild();
+		return;
+	}
+	// (the scenery missing: the course would load with no trees, turf or water - asked first)
+	if (UOTGUpdateSubsystem* U = Updater(); U && U->SceneryMissing() && !bNoSceneryOk)
+	{
+		bNoSceneryAsking = true;
 		Rebuild();
 		return;
 	}

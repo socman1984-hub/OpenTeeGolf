@@ -19,6 +19,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
 #include "ProceduralMeshComponent.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -227,6 +228,7 @@ void FOTGCourseTurf::BuildGrassFrom(const TArray<otg::FGrassKind>& Kinds)
 	Grass = MakeShared<otg::FGrass>();
 	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Own(), GrassMeshes(Own()));
 	Grass->SetDrawnHeights(Course->Ground.GroundHeights);
+	Grass->SetPaved(Course->Pools.Quads2, Course->Pools.QuadsN, 2 * Course->Data->MetresPerSample * 100.0);   // (none on the pools' decks)
 	Grass->SetSwaps(GrassSwaps);
 	TintGrass();
 }
@@ -244,6 +246,7 @@ void FOTGCourseTurf::BuildGrass()
 	Grass = MakeShared<otg::FGrass>();
 	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Kinds, Have);
 	Grass->SetDrawnHeights(Course->Ground.GroundHeights);   // (on the ground as it's drawn: OTGGrass.h)
+	Grass->SetPaved(Course->Pools.Quads2, Course->Pools.QuadsN, 2 * Course->Data->MetresPerSample * 100.0);   // (none on the pools' decks)
 	Grass->SetSwaps(GrassSwaps);
 	if (Biomes->Areas.Num())
 	{
@@ -575,11 +578,13 @@ bool FOTGCourseTurf::FindGrass(const FString& Kind, const FVector& From, FVector
 	return Grass.IsValid() && Grass->FindNear(Kind, From, Out);
 }
 
-bool FOTGCourseTurf::SaveGrassKinds(FString* Where) const
+bool FOTGCourseTurf::SaveGrassKinds(FString* Where, const FString& Dir) const
 {
 	if (!Grass.IsValid() || !Course->Data) return false;
-	if (Where) *Where = FPaths::Combine(Course->Data->ExportDir, TEXT("grass.json"));
-	return otg::FGrass::SaveKinds(Course->Data->ExportDir, GrassKinds());
+	const FString To = Dir.IsEmpty() ? Course->Data->ExportDir : Dir;
+	if (Where) *Where = FPaths::Combine(To, TEXT("grass.json"));
+	IFileManager::Get().MakeDirectory(*To, true);
+	return otg::FGrass::SaveKinds(To, GrassKinds());
 }
 
 TArray<FString> FOTGCourseTurf::GrassPlants() const
@@ -623,9 +628,9 @@ TArray<FString> FOTGCourseTurf::TurfSlots()
 
 // (a Fab grass surface's colour, normal and ORM maps - T_<id>_4K_B, _N, _ORM when it has all three, else
 // its 2K ones (make_game_assets.py fab_turf_maps packs the same) - or none. OTG.Turf.4K 0: the 2K ones)
-static TAutoConsoleVariable<int32> CVarTurf4K(TEXT("OTG.Turf.4K"), 1, TEXT("The grass surfaces' 4K maps where they have them (0: their 2K ones; read as the course is built)"));
+static TAutoConsoleVariable<int32> CVarTurf4K(TEXT("OTG.Turf.4K"), 1, TEXT("Prefer 4K grass and bunker maps when available (0 uses 2K). Read when the course loads."));
 // The golf turf pack (Content/GolfTurf: a surface for each part of a hole - tee, fairway, green, fringe, the
-// approach, the first cut, the rough - and the bunkers' sand): its colour, normal and packed occlusion /
+// approach, the first cut, the rough - and the banks' sand): its colour, normal and packed occlusion /
 // roughness / height maps, T_GT_<name>_BC, _N, _ORH (the ground reads only the colour and normal: its
 // roughness comes from the colour - build_course.py read_r). Picked by the key "GolfTurf_<name>"
 static const TCHAR* GolfTurfPrefix = TEXT("GolfTurf_");
@@ -640,8 +645,51 @@ static bool GolfTurfMaps(const FString& Name, UTexture* Out[3])
 	return Out[0] && Out[1] && Out[2];
 }
 
+// OpenTeeGolf's cuts (make_grass_textures.py). These are also the material's
+// defaults, so the cooker includes them even when a course picks another grass.
+static const TCHAR* OwnCuts[][2] = {
+	{ TEXT("tee"), TEXT("OpenTeeGolf tee box") }, { TEXT("fairway"), TEXT("OpenTeeGolf fairway") },
+	{ TEXT("fringe"), TEXT("OpenTeeGolf fringe") }, { TEXT("green"), TEXT("OpenTeeGolf putting green") },
+	{ TEXT("rough"), TEXT("OpenTeeGolf rough") }, { TEXT("native"), TEXT("OpenTeeGolf deep rough") } };
+
+// Keep colour and relief at the same resolution. Resolve both names before
+// loading either texture, so missing 4K content falls back as a pair.
+static bool GroundPair(const FString& Stem, UTexture** Out)
+{
+	IAssetRegistry& AR = FAssetRegistryModule::GetRegistry();
+	static const TCHAR* Suffix[] = { TEXT("color"), TEXT("normal") };
+	FAssetData Pair[2];
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const FString Name = FString::Printf(TEXT("T_%s_%s"), *Stem, Suffix[i]);
+		Pair[i] = AR.GetAssetByObjectPath(FSoftObjectPath(FString::Printf(TEXT("%s/Textures/%s.%s"), Runtime, *Name, *Name)));
+		if (!Pair[i].IsValid()) return false;
+	}
+	if (Out)
+	{
+		Out[0] = Cast<UTexture>(Pair[0].GetAsset());
+		Out[1] = Cast<UTexture>(Pair[1].GetAsset());
+		if (!Out[0] || !Out[1]) return false;
+		UE_LOG(LogOTGRuntimeCourse, Verbose, TEXT("Ground texture pair: %s"), *Stem);
+	}
+	return true;
+}
+
+static bool OwnCutMaps(const FString& Slot, UTexture** Out = nullptr)
+{
+	const FString Stem = TEXT("OTG_") + Slot;
+	if (Out) Out[2] = nullptr;   // the ground computes roughness from the blade colour
+	return (CVarTurf4K.GetValueOnGameThread() && GroundPair(Stem + TEXT("_4K"), Out)) || GroundPair(Stem, Out);
+}
+
 static bool TurfTextureMaps(const FString& Folder, UTexture* Out[3])
 {
+	if (Folder.StartsWith(TEXT("OTG_")))
+	{
+		for (const auto& Cut : OwnCuts)
+			if (Folder == FString(TEXT("OTG_")) + Cut[0]) return OwnCutMaps(Cut[0], Out);
+		return false;
+	}
 	if (Folder.StartsWith(GolfTurfPrefix)) return GolfTurfMaps(Folder.RightChop(FCString::Strlen(GolfTurfPrefix)), Out);
 	UTexture* K4[3] = { nullptr, nullptr, nullptr };
 	UTexture* K2[3] = { nullptr, nullptr, nullptr };
@@ -658,12 +706,94 @@ static bool TurfTextureMaps(const FString& Folder, UTexture* Out[3])
 	return Out[0] && Out[1] && Out[2];
 }
 
-// Each surface's grass where the course has none saved: the golf turf pack's for it, picked outright so the grass
-// designer and course editor name it ("Golf turf: fairway"), where the pack is in the game - the tall grass's ground
-// its rough (build_course.py GOLF_TURF_SLOTS). The rough's and the tall grass's: a close photograph of grass under
-// their sparser blades, as golf sims that read as real draw their rough. OTG.Turf.RoughPack 0: those two their own
-// baked ground, as before
-static TAutoConsoleVariable<int32> CVarRoughPack(TEXT("OTG.Turf.RoughPack"), 1, TEXT("The rough's and the tall grass's ground, where a course has none picked: the golf turf pack's rough grass (0: their own, baked from the rough's blades; read as the course is built)"));
+// The sands a bunker can have (the course editor's Grass tab, turf.json "bunker": {"texture": key}): the game's
+// raked sand (key "", make_bunker_texture.py), the golf turf pack's, and the Fab sand surfaces - each with the
+// metres one copy of it covers on the ground (Bunker_TileM, build_course.py). The colour is divided by the
+// raked sand's mean whichever is picked, so each keeps its own colour against it (OTG.Palette.Sand still tints)
+struct FOTGSand { const TCHAR* Key; const TCHAR* Name; float TileM; };
+static const FOTGSand Sands[] = {
+	{ TEXT("GolfTurf_Sand"), TEXT("Golf turf: sand"), 2.5f },
+	{ TEXT("Bright_Desert_Sand_sjzkfega"), TEXT("Bright desert sand"), 2.f },
+	{ TEXT("Rippled_Sand_vd3lecfs"), TEXT("Rippled sand"), 2.f },
+	{ TEXT("Thai_Beach_Sand_tgrhebdk"), TEXT("Beach sand"), 2.f } };
+
+TArray<TPair<FString, FString>> FOTGCourseTurf::SandTextures()
+{
+	TArray<TPair<FString, FString>> Out;
+	for (const FOTGSand& S : Sands)
+		if (SandPreview(S.Key)) Out.Emplace(S.Key, S.Name);
+	return Out;
+}
+
+UTexture* FOTGCourseTurf::SandPreview(const FString& Key)
+{
+	if (Key.IsEmpty())
+	{
+		UTexture* Maps[2];
+		return (CVarTurf4K.GetValueOnGameThread() && GroundPair(TEXT("bunker_4K"), Maps)) || GroundPair(TEXT("bunker"), Maps) ? Maps[0] : nullptr;
+	}
+	UTexture* M[3];
+	return TurfTextureMaps(Key, M) ? M[0] : nullptr;
+}
+
+FString FOTGCourseTurf::SavedSand(float* Size) const
+{
+	FString Key;
+	if (Size) *Size = 1.f;
+	if (!Course->Data) return Key;
+	const TSharedPtr<FJsonValue> V = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("turf.json")));
+	const TSharedPtr<FJsonObject> O = V.IsValid() ? V->AsObject() : nullptr;
+	const TSharedPtr<FJsonObject>* B = nullptr;
+	if (O.IsValid() && O->TryGetObjectField(TEXT("bunker"), B) && B && B->IsValid())
+	{
+		(*B)->TryGetStringField(TEXT("texture"), Key);
+		double D;
+		if (Size && (*B)->TryGetNumberField(TEXT("size"), D)) *Size = FMath::Clamp(float(D), SandSizeLo, SandSizeHi);
+	}
+	return Key;
+}
+
+float FOTGCourseTurf::SandTileM(const FString& Key)
+{
+	for (const FOTGSand& S : Sands) if (Key == S.Key) return S.TileM;
+	// (the raked sand's: the ground material's own, from bunker.json - build_course.py)
+	float M = 5.4f;
+	if (UMaterialInterface* G = Load<UMaterialInterface>(TEXT("M_CourseGround_Runtime")))
+		G->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Bunker_TileM")), M);
+	return M;
+}
+
+void FOTGCourseTurf::ApplyBunkerTexture()
+{
+	UMaterialInstanceDynamic* M = Course->GroundMat;
+	if (!M) return;
+	float Size = 1.f;
+	FString Key = SavedSand(&Size);
+	UTexture* Maps[3] = { nullptr, nullptr, nullptr };
+	const FOTGSand* Picked = nullptr;
+	for (const FOTGSand& S : Sands) if (Key == S.Key) Picked = &S;
+	if (Picked && TurfTextureMaps(Key, Maps))
+	{
+		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Bunkers: %s, %.0f%% size"), Picked->Name, Size * 100.f);
+	}
+	else
+	{
+		if (!Key.IsEmpty()) UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("Bunkers: no sand %s in the game - its own raked sand"), *Key);
+		Key.Empty();
+		// (the ground material already carries the raked sand's 2K pair)
+		if (!CVarTurf4K.GetValueOnGameThread() || !GroundPair(TEXT("bunker_4K"), Maps)) Maps[0] = Maps[1] = nullptr;
+	}
+	if (Maps[0] && Maps[1])
+	{
+		M->SetTextureParameterValue(TEXT("Bunker_Colour"), Maps[0]);
+		M->SetTextureParameterValue(TEXT("Bunker_Normal"), Maps[1]);
+	}
+	M->SetScalarParameterValue(TEXT("Bunker_TileM"), SandTileM(Key) * Size);
+}
+
+// Only used for slots with no saved choice. Keep the turf pack as a fallback
+// for older content and for the first cut.
+static TAutoConsoleVariable<int32> CVarRoughPack(TEXT("OTG.Turf.RoughPack"), 1, TEXT("Use grass textures under rough and deep rough where a course has none picked (0 uses the baked rough instead)"));
 
 FOTGTurfLook FOTGCourseTurf::DefaultTurfLook(const FString& Slot)
 {
@@ -673,6 +803,11 @@ FOTGTurfLook FOTGCourseTurf::DefaultTurfLook(const FString& Slot)
 	FOTGTurfLook L;
 	const FString* N = Pack.Find(Slot);
 	if (!N || ((Slot == TEXT("rough") || Slot == TEXT("native")) && CVarRoughPack.GetValueOnGameThread() == 0)) return L;
+	if (OwnCutMaps(Slot))
+	{
+		L.Texture = TEXT("OTG_") + Slot;
+		return L;
+	}
 	const FString Key = GolfTurfPrefix + *N;
 	if (TurfPreview(Key)) L.Texture = Key;
 	return L;
@@ -685,9 +820,6 @@ UTexture* FOTGCourseTurf::TurfPreview(const FString& Folder)
 	return TurfTextureMaps(Folder, M) ? M[0] : nullptr;
 }
 
-// The grass a surface has when none is picked: the mown ones (tees, fairways, greens) the ground material's
-// own Turf_<slot>_Colour (the Fab cut grass build_course.py starts them as), the rough and the tall grass
-// their own ground - the game's rough, baked from above (build_course.py TURF_OPT_IN)
 UMaterialInterface* FOTGCourseTurf::TurfMixPreviewMaterial()
 {
 	return Load<UMaterialInterface>(TEXT("M_TurfMixPreview"));
@@ -696,7 +828,13 @@ UMaterialInterface* FOTGCourseTurf::TurfMixPreviewMaterial()
 UTexture* FOTGCourseTurf::TurfOwnPreview(const FString& Slot, FString* Folder)
 {
 	if (Folder) Folder->Empty();
-	if (Slot == TEXT("rough") || Slot == TEXT("native")) return Load<UTexture>(TEXT("Textures/T_rough_baked_color"));
+	if (Slot == TEXT("rough") || Slot == TEXT("native"))
+	{
+		const FString Key = DefaultTurfLook(Slot).Texture;
+		if (Key.IsEmpty()) return Find<UTexture2D>(TEXT("T_rough_baked_color"));
+		if (Folder) *Folder = Key;
+		return TurfPreview(Key);
+	}
 	UMaterialInterface* M = Load<UMaterialInterface>(TEXT("M_CourseGround_Runtime"));
 	UTexture* T = nullptr;
 	if (!M || !M->GetTextureParameterValue(FHashedMaterialParameterInfo(FName(*FString::Printf(TEXT("Turf_%s_Colour"), *Slot))), T) || !T) return nullptr;
@@ -705,6 +843,12 @@ UTexture* FOTGCourseTurf::TurfOwnPreview(const FString& Slot, FString* Folder)
 	T->GetPathName().ParseIntoArray(Bits, TEXT("/"));
 	if (Folder && Bits.Num() >= 5 && Bits[1] == TEXT("Fab") && Bits[3] == TEXT("Surfaces")) *Folder = Bits[4];
 	const FString N = T->GetName();
+	if (N == FString::Printf(TEXT("T_OTG_%s_color"), *Slot))
+	{
+		if (Folder) *Folder = TEXT("OTG_") + Slot;
+		UTexture* Maps[3];
+		if (OwnCutMaps(Slot, Maps)) return Maps[0];
+	}
 	if (Folder && Bits.Num() >= 3 && Bits[1] == TEXT("GolfTurf") && N.StartsWith(TEXT("T_GT_")) && N.EndsWith(TEXT("_BC")))
 		*Folder = GolfTurfPrefix + N.Mid(5, N.Len() - 8);
 	return T;
@@ -775,7 +919,7 @@ TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 		if (!N.Contains(TEXT("_2K_")) && !N.Contains(TEXT("_4K_"))) continue;
 		TArray<FString> Bits;
 		A.PackagePath.ToString().ParseIntoArray(Bits, TEXT("/"));
-		if (Bits.Num() >= 5) Maps.FindOrAdd(Bits[4])++;
+		if (Bits.Num() >= 5 && (Bits[4].Contains(TEXT("Grass")) || Bits[4].Contains(TEXT("Turf")))) Maps.FindOrAdd(Bits[4])++;
 	}
 	TArray<FString> Folders;
 	for (const auto& P : Maps) if (P.Value >= 3) Folders.Add(P.Key);   // (a full set at either size: TurfTextureMaps)
@@ -795,7 +939,7 @@ TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 	}
 	// (in the order of their names: the mown ones together, the long ones, the wild ones)
 	Out.StableSort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B) { return A.Value < B.Value; });
-	// The golf turf pack's, first, in the order of a hole (those the game has)
+	// The game's own cuts, then the golf turf pack, in the order of a hole.
 	static const TCHAR* Golf[][2] = {
 		{ TEXT("Tee"), TEXT("Golf turf: tee box") }, { TEXT("Fairway"), TEXT("Golf turf: fairway") },
 		{ TEXT("ForeGreen"), TEXT("Golf turf: approach") }, { TEXT("Fringe"), TEXT("Golf turf: fringe") },
@@ -803,6 +947,8 @@ TArray<TPair<FString, FString>> FOTGCourseTurf::TurfTextures()
 		{ TEXT("Rough"), TEXT("Golf turf: rough") } };
 	IAssetRegistry& AR = FAssetRegistryModule::GetRegistry();
 	TArray<TPair<FString, FString>> G;
+	for (const auto& Cut : OwnCuts)
+		if (OwnCutMaps(Cut[0])) G.Emplace(FString(TEXT("OTG_")) + Cut[0], Cut[1]);
 	for (const auto& X : Golf)
 	{
 		const FString A = FString::Printf(TEXT("T_GT_%s_BC"), X[0]);
@@ -821,26 +967,29 @@ void FOTGCourseTurf::ApplyTurfTexture(const FString& Slot)
 	if (!M || !TurfSlots().Contains(Slot)) return;
 	const FOTGTurfLook* L = TurfLooks.Find(Slot);
 	UTexture* Maps[3];
-	const bool bFab = L && !L->Texture.IsEmpty() && TurfTextureMaps(L->Texture, Maps);
-	if (L && !L->Texture.IsEmpty() && !bFab)
+	const bool bPicked = L && !L->Texture.IsEmpty() && TurfTextureMaps(L->Texture, Maps);
+	if (L && !L->Texture.IsEmpty() && !bPicked)
 		UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("Turf %s: no grass surface %s in the game - its own texture"), *Slot, *L->Texture);
+	// A saved colour adjustment can have an empty texture key. The mown
+	// surfaces still use their own cut at the selected resolution.
+	const bool bMapped = bPicked || (Slot != TEXT("rough") && Slot != TEXT("native") && OwnCutMaps(Slot, Maps));
 	static const TCHAR* Suffix[3] = { TEXT("Colour"), TEXT("Normal"), TEXT("ORM") };
 	for (int32 i = 0; i < 3; i++)
 	{
 		const FName P(*FString::Printf(TEXT("Turf_%s_%s"), *Slot, Suffix[i]));
-		UTexture* T = bFab ? Maps[i] : nullptr;
+		UTexture* T = bMapped ? Maps[i] : nullptr;
 		if (!T && M->GetBaseMaterial()) M->GetBaseMaterial()->GetTextureParameterValue(FHashedMaterialParameterInfo(P), T);
 		if (T) M->SetTextureParameterValue(P, T);
 	}
 	// (the rough's and the tall grass's slots are only read when a texture is picked for them: their own
 	// ground otherwise - build_course.py TURF_OPT_IN)
-	M->SetScalarParameterValue(FName(*FString::Printf(TEXT("Turf_%s_On"), *Slot)), bFab ? 1.f : 0.f);
+	M->SetScalarParameterValue(FName(*FString::Printf(TEXT("Turf_%s_On"), *Slot)), bPicked ? 1.f : 0.f);
 	// The grasses mixed in, in patches (build_course.py: Turf_<slot>_Colour2, _Colour3, each where its noise is over its
 	// Mix threshold - 2: none), each its share of the ground (MixShares: equal ones unless set in the
 	// course editor). (The rough's and the tall grass's: only over a grass picked for them)
 	TArray<FString> Mixed;
 	TArray<float> Saved;
-	if (L && (bFab || (Slot != TEXT("rough") && Slot != TEXT("native"))))
+	if (L && (bPicked || (Slot != TEXT("rough") && Slot != TEXT("native"))))
 		for (int32 i = 0; i < L->Mix.Num(); i++)
 		{
 			const FString& X = L->Mix[i];
@@ -909,9 +1058,13 @@ FLinearColor FOTGCourseTurf::TurfLookTint(const FString& Kind) const
 
 TMap<FString, FOTGTurfLook> FOTGCourseTurf::SavedTurfLooks() const
 {
+	return Course->Data ? ReadTurfLooks(Course->Data->ExportDir) : TMap<FString, FOTGTurfLook>();
+}
+
+TMap<FString, FOTGTurfLook> FOTGCourseTurf::ReadTurfLooks(const FString& Dir)
+{
 	TMap<FString, FOTGTurfLook> Out;
-	if (!Course->Data) return Out;
-	const TSharedPtr<FJsonValue> V = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("turf.json")));
+	const TSharedPtr<FJsonValue> V = ReadJson(FPaths::Combine(Dir, TEXT("turf.json")));
 	const TSharedPtr<FJsonObject> O = V.IsValid() ? V->AsObject() : nullptr;
 	if (!O.IsValid()) return Out;
 	for (const FString& S : TurfSlots())
@@ -937,12 +1090,21 @@ TMap<FString, FOTGTurfLook> FOTGCourseTurf::SavedTurfLooks() const
 	return Out;
 }
 
-bool FOTGCourseTurf::SaveTurfLooks(FString* Where) const
+bool FOTGCourseTurf::SaveTurfLooks(FString* Where, const FString& Dir) const
 {
 	if (!Course->Data) return false;
-	const FString File = FPaths::Combine(Course->Data->ExportDir, TEXT("turf.json"));
+	const FString To = Dir.IsEmpty() ? Course->Data->ExportDir : Dir;
+	const FString File = FPaths::Combine(To, TEXT("turf.json"));
 	if (Where) *Where = File;
+	IFileManager::Get().MakeDirectory(*To, true);
 	const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
+	{
+		// (the bunkers' sand as the course has it: the course editor picks it)
+		const TSharedPtr<FJsonValue> Old = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("turf.json")));
+		const TSharedPtr<FJsonObject> OldO = Old.IsValid() ? Old->AsObject() : nullptr;
+		const TSharedPtr<FJsonObject>* B = nullptr;
+		if (OldO.IsValid() && OldO->TryGetObjectField(TEXT("bunker"), B) && B && B->IsValid()) O->SetObjectField(TEXT("bunker"), *B);
+	}
 	for (const auto& P : TurfLooks)
 	{
 		if (P.Value.IsOwn()) continue;

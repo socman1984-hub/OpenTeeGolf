@@ -61,7 +61,29 @@ FVector AOTGRound::BallWorld(const otg::V3& P) const
 	// (on the tee spot, before it's hit: sat on the tee)
 	const FVector Tee = TeeMesh ? TeeMesh->GetComponentLocation() - FVector(0, 0, 1.5) : FVector::ZeroVector;
 	const bool bTeed = TeeMesh && TeeMesh->IsVisible() && FVector::Dist2D(World(P), Tee) < 3.0;
-	return World(P) + FVector(0, 0, 2.135 * K + (bTeed ? TeeLiftCm : 0.0));
+	const FVector At = World(P);
+	if (PuttingCup->IsVisible() && FVector::DistSquared2D(At, PuttingCup->GetComponentLocation()) < 5.4 * 5.4)
+	{
+		// The simulator sinks the ball 3 cm towards the pin centre. Map that
+		// drop onto the visible cup and stop the ball alongside the stick.
+		// Auto-putts already end 6 cm below the surface.
+		const FVector Cup = PuttingCup->GetComponentLocation();
+		const double Drop = World(Pin()).Z - At.Z;
+		if (Drop > 0 && (Res.result == "holed" || Drop >= 5.9))
+		{
+			const double T = FMath::Min(Drop / 3.0, 1.0);
+			FVector Entry = Camera.ShotFrom - Cup;
+			if (Res.result == "holed" && Res.points.size() >= 9)
+			{
+				const auto& A = Res.points[Res.points.size() - 9]; // before dropIntoCup's eight samples
+				Entry = World(otg::V3{A.x, A.y, A.z}) - Cup;
+			}
+			const FVector Side = Entry.SizeSquared2D() < 0.001 ? FVector::RightVector : Entry.GetSafeNormal2D();
+			const double Radius = FMath::Lerp(FMath::Max(FVector::Dist2D(At, Cup), 2.88), 2.88, T);
+			return Cup + Side * Radius + FVector(0, 0, FMath::Lerp(2.135 * K, -9.05, T));
+		}
+	}
+	return At + FVector(0, 0, 2.135 * K + (bTeed ? TeeLiftCm : 0.0));
 }
 
 void AOTGRound::PlaceBall(const otg::V3& P)

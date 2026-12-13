@@ -227,6 +227,7 @@ void FOTGCourseProps::BuildProps()
 			if (!G.Indices.Num()) continue;
 		}
 		if (Kind == TEXT("car") && PlaceCars(G)) continue;
+		if (Kind == TEXT("bridge")) { Course->SetMapBridges(G); continue; }   // (each its own, to take out in the designer: OTGCourseBridges.cpp)
 		if (Kind == TEXT("building") && HouseFeet.Num())
 		{
 			// (a Hearthline house stands there: OTGHouses.cpp)

@@ -248,6 +248,8 @@ def cut_material(kind, land_size_cm):
     cfg = TURF_GRASS[kind]
     rule = keep_rule(kind, cfg)
     mat = new_material("M_Turf_" + kind)
+    if kind == "green":
+        cup_opening(mat)
     mat.set_editor_property("two_sided", True)
     first_ok(mat, ("shading_model",), unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
     hmax = cfg["height_cm"][1] * cfg.get("scale", (1, 1.2))[1]

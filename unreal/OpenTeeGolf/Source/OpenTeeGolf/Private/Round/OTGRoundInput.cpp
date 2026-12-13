@@ -197,7 +197,7 @@ void AOTGRound::SurfaceTest()
 	}
 }
 
-void AOTGRound::CastTest()
+void AOTGRound::CastTest(const TArray<double>& Line)
 {
 	auto Report = [&](const TCHAR* What, const otg::V3& From, const otg::V3& To) {
 		otg::Hit H;
@@ -205,6 +205,13 @@ void AOTGRound::CastTest()
 		UE_LOG(LogOTGRound, Display, TEXT("CastTest %s: %s at (%.2f, %.2f, %.2f), normal (%.2f, %.2f, %.2f)"), What, bHit ? UTF8_TO_TCHAR(H.kind.c_str()) : TEXT("nothing"),
 			H.point.x, H.point.y, H.point.z, H.normal.x, H.normal.y, H.normal.z);
 	};
+	// (OTG.Round.CastTest x z x z [height m]: along that line, course metres, that high over the ground)
+	if (Line.Num() >= 4)
+	{
+		const double X0 = Line[0], Z0 = Line[1], X1 = Line[2], Z1 = Line[3], Up = Line.Num() > 4 ? Line[4] : 0.5;
+		Report(TEXT("line"), otg::V3{ X0, Course.HeightAt(X0, Z0) + Up, Z0 }, otg::V3{ X1, Course.HeightAt(X1, Z1) + Up, Z1 });
+		return;
+	}
 	const otg::V3 P = Pin();
 	Collider.SetPin(&P);
 	// at the flagstick, a metre up, from 5 m short of it
