@@ -68,6 +68,17 @@ enum class EHearthlineDoorStyle : uint8
 };
 
 UENUM(BlueprintType)
+enum class EHearthlineGarageStyle : uint8
+{
+	LongPanel,
+	ShortPanel,
+	Shaker,
+	Carriage,
+	HorizontalSlats,
+	Flush
+};
+
+UENUM(BlueprintType)
 enum class EHearthlineAccent : uint8
 {
 	/** One cladding everywhere. */

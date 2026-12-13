@@ -371,7 +371,7 @@ namespace
 		}
 	};
 
-	const FHouseAccents& ApplyAccents(AHearthlineHouse& H, FNeighbourPalette& Palette, const FVector2D& Centre,
+	FColor MainWallColour(const AHearthlineHouse& H,
 		const FHouseColour* Paint, const FHouseColour* Brick, const FHouseColour* Stain)
 	{
 		// Use the main cladding for contrast, so a chimney cannot turn a
@@ -389,6 +389,12 @@ namespace
 		else if (Paint && (H.Cladding == EHearthlineCladding::LapSiding || H.Cladding == EHearthlineCladding::BoardAndBatten))
 			Wall = Paint->Tint;
 
+		return Wall;
+	}
+
+	const FHouseAccents& ApplyAccents(AHearthlineHouse& H, FNeighbourPalette& Palette, const FVector2D& Centre,
+		FColor Wall, const FHouseColour* Paint, const FHouseColour* Brick)
+	{
 		const uint8 Hues = WallHue(Wall) | (Paint ? WallHue(Paint->Tint) : 0) | (Brick ? WallHue(Brick->Tint) : 0);
 		const float Lightness = 0.213f * Wall.R + 0.715f * Wall.G + 0.072f * Wall.B;
 		const FHouseAccents& A = Palette.Pick(Accents, Centre, H.Seed ^ 0x5dc217, [=](const FHouseAccents& Scheme)
@@ -404,6 +410,61 @@ namespace
 		H.ShutterColor = FLinearColor::FromSRGBColor(FColor(A.Shutters));
 		H.DoorColor = FLinearColor::FromSRGBColor(FColor(A.Door));
 		return A;
+	}
+
+	// The last three columns weight traditional, ranch/split-level and
+	// modern houses respectively. A zero excludes that combination.
+	struct FGarageDesign
+	{
+		EHearthlineGarageStyle Style;
+		float GlassChance, Traditional, Ranch, Modern;
+	};
+	const FGarageDesign GarageDesigns[] = {
+		{ EHearthlineGarageStyle::LongPanel,       .60f, 3, 4, 0 },
+		{ EHearthlineGarageStyle::ShortPanel,      .55f, 3, 3, 0 },
+		{ EHearthlineGarageStyle::Shaker,          .70f, 4, 2, 0 },
+		{ EHearthlineGarageStyle::Carriage,        .85f, 5, 1, 0 },
+		{ EHearthlineGarageStyle::HorizontalSlats, .45f, 0, 2, 4 },
+		{ EHearthlineGarageStyle::Flush,           .85f, 0, 2, 5 },
+	};
+
+	const TCHAR* ApplyGarage(AHearthlineHouse& H, FNeighbourPalette& Designs, FNeighbourPalette& Colours,
+		const FVector2D& Centre, FColor Wall, const FHouseColour* Paint)
+	{
+		if (!H.bGarage || !H.Volumes.IsValidIndex(H.GarageVolume)) return nullptr;
+		const FHearthlineVolume& V = H.Volumes[H.GarageVolume];
+		// Preset garages face front. Hearthline needs 20 cm on each side.
+		if (V.Width < H.GarageDoorWidth + 40) return nullptr;
+		const bool bModern = H.Style == EHearthlineStyle::Modern;
+		const bool bRanch = H.Style == EHearthlineStyle::Ranch || H.Style == EHearthlineStyle::SplitLevel;
+		const FGarageDesign& D = Designs.Pick(GarageDesigns, Centre, H.Seed ^ 0x3161b9, [=](const FGarageDesign& Design)
+		{
+			return bModern ? Design.Modern : bRanch ? Design.Ranch : Design.Traditional;
+		});
+		H.GarageStyle = D.Style;
+		H.bGarageWindows = FRandomStream(H.Seed ^ 0x249c13).FRand() < D.GlassChance;
+
+		// A modern garage wing can have its own siding. Keep broad areas
+		// quieter than the front door, even when the entry paint is vivid.
+		if (V.bOverrideCladding && V.Cladding == EHearthlineCladding::LapSiding && Paint) Wall = Paint->Tint;
+		else if (V.bOverrideCladding && V.Cladding == EHearthlineCladding::FieldStone) Wall = FColor(162, 153, 139);
+		const FLinearColor Body = FLinearColor::FromSRGBColor(Wall);
+		const FLinearColor Trim = H.TrimColor;
+		const FLinearColor Accent = H.bShutters ? H.ShutterColor : H.DoorColor;
+		const bool bSlats = H.GarageStyle == EHearthlineGarageStyle::HorizontalSlats;
+		const bool bWood = bSlats || H.GarageStyle == EHearthlineGarageStyle::Carriage;
+		const FHouseColour FinishesForHouse[] = {
+			{ TEXT("Trim"), Trim.ToFColorSRGB(), bModern ? 1.f : 4.f },
+			{ TEXT("Soft Taupe"), FMath::Lerp(FLinearColor::FromSRGBColor(FColor(171,158,139)), Trim, .28f).ToFColorSRGB(), 2.f },
+			{ TEXT("Wall Blend"), FMath::Lerp(Body, Trim, .40f).ToFColorSRGB(), WallHue(Wall) == RedWall ? 0.f : 3.f },
+			{ TEXT("Graphite"), FMath::Lerp(FLinearColor::FromSRGBColor(FColor(53,57,59)), Accent, .12f).ToFColorSRGB(), bModern ? 4.f : 1.f },
+			{ TEXT("Shutter"), H.ShutterColor.ToFColorSRGB(), H.bShutters ? 2.f : 0.f },
+			{ TEXT("Walnut"), FMath::Lerp(FLinearColor::FromSRGBColor(FColor(95,63,44)), H.DoorColor, .10f).ToFColorSRGB(), bWood ? 4.f : 1.f },
+			{ TEXT("White Oak"), FMath::Lerp(FLinearColor::FromSRGBColor(FColor(179,137,94)), Trim, .10f).ToFColorSRGB(), bWood ? 3.f : 0.f },
+		};
+		const FHouseColour& Finish = Colours.Pick(FinishesForHouse, Centre, H.Seed ^ 0x74cab3);
+		H.GarageDoorColor = FLinearColor::FromSRGBColor(Finish.Tint);
+		return Finish.Name;
 	}
 
 	// (FHearthlineMaterialSet's Get and SlotName, which the plugin doesn't export: its surfaces in HearthlineSlot's order)
@@ -545,6 +606,7 @@ void FOTGCourseProps::BuildHouses()
 	struct FCell { TArray<FVector3f> P, N; TArray<FVector2f> UV; TArray<FVector4f> C; TArray<int32> Mat; FVector Origin = FVector::ZeroVector; int32 Houses = 0; };
 	TMap<FIntPoint, FCell> Cells;
 	FNeighbourPalette RoofPalette, PaintPalette, BrickPalette, CedarPalette, AccentPalette;
+	FNeighbourPalette GarageDesignPalette, GarageColourPalette;
 	int32 Made = 0, Skipped = 0;
 	TMap<EHearthlineStyle, int32> Styles;
 	for (const FFoot& F : Feet)
@@ -598,6 +660,7 @@ void FOTGCourseProps::BuildHouses()
 
 		House->Style = Style;
 		House->Seed = Seed;
+		House->GarageStyle = EHearthlineGarageStyle::LongPanel;
 		House->ApplyStyle();
 		// One choice across the main roof, dormers, garage and porches.
 		// Separate stream so adding a finish can't change a house's shape.
@@ -680,7 +743,9 @@ void FOTGCourseProps::BuildHouses()
 			? &BrickPalette.Pick(BrickColours, R.C, Seed ^ 0x7d0423) : nullptr;
 		const FHouseColour* Stain = (bLap && bShake)
 			? &CedarPalette.Pick(CedarColours, R.C, Seed ^ 0x2c8a41) : nullptr;
-		const FHouseAccents& Scheme = ApplyAccents(*House, AccentPalette, R.C, Paint, Brick, Stain);
+		const FColor Wall = MainWallColour(*House, Paint, Brick, Stain);
+		const FHouseAccents& Scheme = ApplyAccents(*House, AccentPalette, R.C, Wall, Paint, Brick);
+		const TCHAR* GarageFinish = ApplyGarage(*House, GarageDesignPalette, GarageColourPalette, R.C, Wall, Paint);
 		House->Rebuild();
 		const UE::Geometry::FDynamicMesh3* Src = House->ShellComponent->GetMesh();
 		if (!Src || !Src->TriangleCount()) { Skipped++; continue; }
@@ -730,6 +795,10 @@ void FOTGCourseProps::BuildHouses()
 		UE_LOG(LogOTGHouses, Verbose, TEXT("House %d accents: %s, trim=%06X, shutters=%06X, door=%06X, facing=%.1f"),
 			Made + 1, Scheme.Name, Scheme.Trim & 0xffffff, House->bShutters ? Scheme.Shutters & 0xffffff : 0u,
 			Scheme.Door & 0xffffff, Xf.Rotator().Yaw);
+		if (GarageFinish && House->BuiltGarageDoors > 0)
+			UE_LOG(LogOTGHouses, Verbose, TEXT("House %d garage: %s, finish=%s, colour=%06X, glass=%d, width=%.0f"),
+				Made + 1, *StaticEnum<EHearthlineGarageStyle>()->GetNameStringByValue(int64(House->GarageStyle)),
+				GarageFinish, House->GarageDoorColor.ToFColorSRGB().DWColor() & 0xffffff, int32(House->bGarageWindows), House->GarageDoorWidth);
 		for (int32 t : Src->TriangleIndicesItr())
 		{
 			const UE::Geometry::FIndex3i Tri = Src->GetTriangle(t);

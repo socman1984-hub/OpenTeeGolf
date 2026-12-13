@@ -226,7 +226,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hearthline|Garage", meta = (EditCondition = "bGarage"))
 	FLinearColor GarageDoorColor = FLinearColor(0.88f, 0.88f, 0.86f);
 
-	/** Row of small windows in the top section of the garage door. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hearthline|Garage", meta = (EditCondition = "bGarage"))
+	EHearthlineGarageStyle GarageStyle = EHearthlineGarageStyle::LongPanel;
+
+	/** Optional glazing. Flush doors have stacked side lights instead of a top row. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hearthline|Garage", meta = (EditCondition = "bGarage"))
 	bool bGarageWindows = true;
 
@@ -332,6 +335,10 @@ public:
 	/** Number of triangles in the last generated shell. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hearthline|Output")
 	int32 TriangleCount = 0;
+
+	/** Garage doors that fit in the last generated shell, including explicit openings. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hearthline|Output")
+	int32 BuiltGarageDoors = 0;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hearthline")
 	TObjectPtr<UDynamicMeshComponent> ShellComponent;

@@ -138,6 +138,7 @@ void AHearthlineHouse::Rebuild()
 	}
 	for (int32 Tid : Mesh.TriangleIndicesItr()) { MatID->SetValue(Tid, Remap[FMath::Clamp(MatID->GetValue(Tid), 0, FHearthlineMaterialSet::NumSlots - 1)]); }
 	TriangleCount = Mesh.TriangleCount();
+	BuiltGarageDoors = Gen.BuiltGarageDoors;
 
 	ShellComponent->SetMesh(MoveTemp(Mesh));
 	ShellComponent->ConfigureMaterialSet(Mats);

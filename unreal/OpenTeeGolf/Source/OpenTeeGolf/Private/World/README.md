@@ -70,6 +70,16 @@ are available before the final `Rebuild`. Set the three paints between these
 calls to preserve their separate vertex colours in the shared trim section.
 Sashes and gutters that matched the original trim follow the new trim.
 
+Garage doors use the Hearthline `GarageStyle` and `bGarageWindows` settings.
+`GarageDesigns` weights six designs by house style. `ApplyGarage` picks one
+of seven finishes using the final trim, shutters, entry paint and wall colour.
+Modern garage wings can have their own wall finish. Wood tones use the
+existing painted material. Designs and colour choices each prefer variety
+within 40 m and have separate seeds from the other house features.
+The verbose `garage` lines report only doors that fit the final model.
+See `unreal/textures/houses/garage-doors.png` for examples of the six designs
+using colours assigned on Valley Country Club.
+
 `house_brick_material` in `build_course.py` builds `M_HouseBrick` from the
 Hearthline maps. It separates clay from mortar using the red and blue channels
 of that specific texture. Check the colour separation if replacing those maps.

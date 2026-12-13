@@ -45,6 +45,7 @@ struct FHearthlineHouseGen
 
 	const AHearthlineHouse& H;
 	FHearthlineMeshBuilder B;
+	int32 BuiltGarageDoors = 0;
 	TArray<FVol> Vols;
 	FRandomStream Rng;
 
