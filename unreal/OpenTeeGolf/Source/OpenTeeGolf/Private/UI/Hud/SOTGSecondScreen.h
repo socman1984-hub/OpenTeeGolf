@@ -7,8 +7,9 @@
 // Each part can be dragged anywhere on it (by its top, which shows when the mouse is over it), and
 // stays where it's put from one game to the next (otg::prefs::SecondPlace). Its top has a lock: a part
 // locked can't be dragged, and the others make room round it. Dragged parts snap to the window's edges
-// and to each other's (otg::prefs::SecondSnap), and parts never sit on one another
-// (otg::prefs::SecondApart): one let go on another goes to the nearest free place, and a part that
+// and to each other's (otg::prefs::SecondSnap), and - unless the menu's "Let parts overlap" is ticked -
+// parts never sit on one another (otg::prefs::SecondApart): one let go on another goes to the nearest
+// free place (let overlap, it stays on top, snapping only lining it up with that part's edges), and a part that
 // grows (more shots, a longer list) moves the others out of its way - where each was put is kept, so
 // they go back as it shrinks.
 //
@@ -99,6 +100,8 @@ public:
 	// (testing: a part dragged by the mouse, as the player would - pressed, moved, let go)
 	static bool TestDrag(const FString& Id, const FVector2D& ByPx);
 	// (testing: whether any two parts shown overlap; and how many)
+	static bool TestDragOnto(const FString& Id, const FString& Onto, const FVector2D& Inset);   // (dragged to that part's top left plus Inset)
+	static bool TestOn(const FString& A, const FString& B);   // (A and B overlap)
 	static int32 TestOverlaps();
 
 private:
@@ -115,6 +118,8 @@ private:
 	FVector2D CanvasSize = FVector2D::ZeroVector;
 	bool bMenu = false;
 	void Dragged(const FString& Id, const FVector2D& AbsTopLeft, bool bDone);
+	void ToFront(const FString& Id);
+	void AddPieceSlot(const FString& Id, const TSharedRef<class SOTGScreenPiece>& Piece);
 	void ToggleLock(const FString& Id);
 	void BuildMenu();
 

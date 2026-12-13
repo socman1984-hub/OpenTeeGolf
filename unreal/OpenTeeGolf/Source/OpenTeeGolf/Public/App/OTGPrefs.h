@@ -336,6 +336,9 @@ namespace otg::prefs
 	inline void SetSecondSnap(bool b) { SecondSet(TEXT("Snap"), b ? TEXT("on") : TEXT("off")); }
 	inline bool SecondApart() { return SecondGet(TEXT("Apart"), TEXT("on")) == TEXT("on"); }
 	inline void SetSecondApart(bool b) { SecondSet(TEXT("Apart"), b ? TEXT("on") : TEXT("off")); }
+	// The parts' stacking, where they overlap: their ids, the one drawn on top last (each part dragged goes on top)
+	inline FString SecondFront() { return SecondGet(TEXT("Front"), TEXT("")); }
+	inline void SetSecondFront(const FString& Ids) { SecondSet(TEXT("Front"), Ids); }
 	// The second screen's own parts (SOTGSecondPanels: the round's shots, the scorecard, this hole and
 	// this course before, the club's averages, the shot traced, the swing replay...) shown or not
 	inline bool SecondExtra(const FString& Part, bool bDefault)

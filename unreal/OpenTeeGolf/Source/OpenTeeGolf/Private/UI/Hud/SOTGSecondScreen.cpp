@@ -4,6 +4,7 @@
 
 #include "UI/OTGUi.h"
 #include "App/OTGPrefs.h"
+#include "Algo/StableSort.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Widgets/SWindow.h"
@@ -314,12 +315,19 @@ FVector2D SOTGSecondScreen::Snap(const FString& Id, FVector2D At, const FVector2
 	if (!otg::prefs::SecondSnap()) return At;
 	// (each edge's candidates: the window's, and every other part's - lined up with it, or beside it)
 	TArray<double> Xs = { 0.0, CanvasSize.X - Size.X }, Ys = { 0.0, CanvasSize.Y - Size.Y };
+	const bool bOverlapOk = !otg::prefs::SecondApart();
 	for (const FString& O : Order)
 	{
 		if (O == Id || !IsShownPiece(O) || !Actual.Contains(O)) continue;
 		const FVector2D A = Actual[O], S = SizeOf(O);
-		Xs.Append({ A.X, A.X + S.X - Size.X, A.X + S.X + Gap, A.X - Gap - Size.X });
-		Ys.Append({ A.Y, A.Y + S.Y - Size.Y, A.Y + S.Y + Gap, A.Y - Gap - Size.Y });
+		Xs.Append({ A.X, A.X + S.X - Size.X });
+		Ys.Append({ A.Y, A.Y + S.Y - Size.Y });
+		// (parts let overlap, and this one put well on top of that one - more than a snap's reach into it
+		// both ways: it stays on top, lined up with its edges at most, never snapped out beside it)
+		const double Ix = FMath::Min(At.X + Size.X, A.X + S.X) - FMath::Max(At.X, A.X), Iy = FMath::Min(At.Y + Size.Y, A.Y + S.Y) - FMath::Max(At.Y, A.Y);
+		if (bOverlapOk && Ix > SnapPx && Iy > SnapPx) continue;
+		Xs.Append({ A.X + S.X + Gap, A.X - Gap - Size.X });
+		Ys.Append({ A.Y + S.Y + Gap, A.Y - Gap - Size.Y });
 	}
 	auto Pick = [](double V, const TArray<double>& C) {
 		double Best = V, D = SnapPx;
@@ -423,8 +431,15 @@ void SOTGSecondScreen::SetPieces(const TArray<FPiece>& Pieces)
 	Sizes.Reset();
 	Order.Reset();
 	Blocked.Reset();
-	for (const FPiece& P : Pieces)
+	// (added in the order they were last stacked, so the one on top where they overlap stays on top)
+	TArray<FString> Front;
+	otg::prefs::SecondFront().ParseIntoArray(Front, TEXT(","));
+	TArray<const FPiece*> Sorted;
+	for (const FPiece& P : Pieces) Sorted.Add(&P);
+	Algo::StableSortBy(Sorted, [&Front](const FPiece* P) { return Front.IndexOfByKey(P->Id); });
+	for (const FPiece* PP : Sorted)
 	{
+		const FPiece& P = *PP;
 		if (!P.Widget.IsValid()) continue;
 		const FString Id = P.Id;
 		Order.Add(Id);
@@ -437,19 +452,7 @@ void SOTGSecondScreen::SetPieces(const TArray<FPiece>& Pieces)
 		Piece->IsLocked = [Id]() { return otg::prefs::SecondLocked(Id); };
 		Piece->IsBlocked = [Self, Id]() { const TSharedPtr<SOTGSecondScreen> S = Self.Pin(); return S && S->Blocked == Id; };
 		Shown.Add(Id, Piece);
-		// (where it shows: moved out of the others' way - or, before it's laid out, where the player put
-		// it, as a share of the window - so it keeps its place on another monitor or at another size)
-		TWeakPtr<SOTGScreenPiece> W = Piece;
-		Canvas->AddSlot()
-			.Position(TAttribute<FVector2D>::CreateLambda([this, Id, W]() {
-				if (const FVector2D* A = Actual.Find(Id)) return *A;
-				const TSharedPtr<SOTGScreenPiece> P = W.Pin();
-				return Clamp(Places.FindRef(Id) * CanvasSize, P ? FVector2D(P->GetDesiredSize()) : FVector2D::ZeroVector);
-			}))
-			.Size(TAttribute<FVector2D>::CreateLambda([W]() { const TSharedPtr<SOTGScreenPiece> P = W.Pin(); return P ? FVector2D(P->GetDesiredSize()) : FVector2D::ZeroVector; }))
-			[
-				Piece
-			];
+		AddPieceSlot(Id, Piece);
 	}
 	Waiting->SetVisibility(Shown.Num() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 	if (bMenu) BuildMenu();
@@ -467,6 +470,7 @@ void SOTGSecondScreen::Dragged(const FString& Id, const FVector2D& AbsTopLeft, b
 	CanvasSize = FVector2D(G.GetLocalSize());
 	if (CanvasSize.X < 1 || CanvasSize.Y < 1) return;
 	const FVector2D Size = SizeOf(Id);
+	ToFront(Id);
 	// (kept wholly on the window, snapped to an edge near it)
 	FVector2D L = Clamp(FVector2D(G.AbsoluteToLocal(FVector2f(AbsTopLeft))), Size);
 	L = Clamp(Snap(Id, L, Size), Size);
@@ -487,6 +491,37 @@ void SOTGSecondScreen::Dragged(const FString& Id, const FVector2D& AbsTopLeft, b
 	otg::prefs::SetSecondPlace(Id, F);
 	Settle(Id);
 	UE_LOG(LogOTGSecond, Display, TEXT("Second screen: %s put at %.3f, %.3f"), *Id, F.X, F.Y);
+}
+
+// A part dragged goes on top of the others: its slot moved last on the canvas (drawn last), and the
+// stacking kept for next time
+void SOTGSecondScreen::ToFront(const FString& Id)
+{
+	const TSharedPtr<SOTGScreenPiece> P = Shown.FindRef(Id);
+	if (!P || Order.Num() && Order.Last() == Id) return;
+	const int32 At = Canvas->RemoveSlot(P.ToSharedRef());
+	if (At == INDEX_NONE) return;
+	AddPieceSlot(Id, P.ToSharedRef());
+	Order.Remove(Id);
+	Order.Add(Id);
+	otg::prefs::SetSecondFront(FString::Join(Order, TEXT(",")));
+}
+
+void SOTGSecondScreen::AddPieceSlot(const FString& Id, const TSharedRef<SOTGScreenPiece>& Piece)
+{
+	// (where it shows: moved out of the others' way - or, before it's laid out, where the player put
+	// it, as a share of the window - so it keeps its place on another monitor or at another size)
+	TWeakPtr<SOTGScreenPiece> W = Piece;
+	Canvas->AddSlot()
+		.Position(TAttribute<FVector2D>::CreateLambda([this, Id, W]() {
+			if (const FVector2D* A = Actual.Find(Id)) return *A;
+			const TSharedPtr<SOTGScreenPiece> P = W.Pin();
+			return Clamp(Places.FindRef(Id) * CanvasSize, P ? FVector2D(P->GetDesiredSize()) : FVector2D::ZeroVector);
+		}))
+		.Size(TAttribute<FVector2D>::CreateLambda([W]() { const TSharedPtr<SOTGScreenPiece> P = W.Pin(); return P ? FVector2D(P->GetDesiredSize()) : FVector2D::ZeroVector; }))
+		[
+			Piece
+		];
 }
 
 void SOTGSecondScreen::ToggleLock(const FString& Id)
@@ -634,7 +669,11 @@ void SOTGSecondScreen::BuildMenu()
 	// the layout
 	V->AddSlot().AutoHeight().Padding(0, 12, 0, 3)[Text(TEXT("LAYOUT"), 11, Gold, "Bold")];
 	V->AddSlot().AutoHeight().Padding(0, 1)[Check(TEXT("Snap to the edges and to other parts"), otg::prefs::SecondSnap(), [](bool b) { otg::prefs::SetSecondSnap(b); }, 13)];
-	V->AddSlot().AutoHeight().Padding(0, 1)[Check(TEXT("Keep parts from overlapping"), otg::prefs::SecondApart(), [this](bool b) { otg::prefs::SetSecondApart(b); Settle(); }, 13)];
+	V->AddSlot().AutoHeight().Padding(0, 1)[Check(TEXT("Let parts overlap"), !otg::prefs::SecondApart(), [this](bool b) { otg::prefs::SetSecondApart(!b); Settle(); }, 13)];
+	V->AddSlot().AutoHeight().Padding(26, 0, 0, 3)[SNew(STextBlock).Font(Font(10)).ColorAndOpacity(FLinearColor(0.7f, 0.74f, 0.68f, 0.85f)).WrapTextAt(380)
+		.Text_Lambda([]() { return FText::FromString(!otg::prefs::SecondApart()
+			? (otg::prefs::SecondSnap() ? TEXT("A part let go on another stays on top of it - snapping only lines it up with that part's edges.") : TEXT("A part let go on another stays on top of it."))
+			: TEXT("A part let go on another moves to the nearest free place.")); })];
 	{
 		const TArray<FString> SizeChoices = { TEXT("75"), TEXT("100"), TEXT("125"), TEXT("150"), TEXT("175"), TEXT("200"), TEXT("250") };
 		const FString SizeNow = FString::FromInt(otg::prefs::SecondSize());
@@ -779,6 +818,19 @@ bool SOTGSecondScreen::TestDrag(const FString& Id, const FVector2D& ByPx)
 	App.ProcessMouseButtonUpEvent(FPointerEvent(U, FSlateApplication::CursorPointerIndex, Last, Last, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState()));
 	UE_LOG(LogOTGSecond, Display, TEXT("Second screen test: %s %s by %.0f, %.0f%s"), *Id, bTaken ? TEXT("dragged") : TEXT("NOT taken hold of"), ByPx.X, ByPx.Y, P->IsDragging() ? TEXT(" (and NOT let go)") : TEXT(""));
 	return bTaken;
+}
+
+bool SOTGSecondScreen::TestDragOnto(const FString& Id, const FString& Onto, const FVector2D& Inset)
+{
+	if (!TheRoot.IsValid() || !TheRoot->Actual.Contains(Id) || !TheRoot->Actual.Contains(Onto)) return false;
+	return TestDrag(Id, TheRoot->Actual[Onto] + Inset - TheRoot->Actual[Id]);
+}
+
+bool SOTGSecondScreen::TestOn(const FString& A, const FString& B)
+{
+	if (!TheRoot.IsValid() || !TheRoot->Actual.Contains(A) || !TheRoot->Actual.Contains(B)) return false;
+	const SOTGSecondScreen& S = *TheRoot;
+	return Overlaps(FBox2D(S.Actual[A], S.Actual[A] + S.SizeOf(A)), FBox2D(S.Actual[B], S.Actual[B] + S.SizeOf(B)));
 }
 
 int32 SOTGSecondScreen::TestOverlaps()

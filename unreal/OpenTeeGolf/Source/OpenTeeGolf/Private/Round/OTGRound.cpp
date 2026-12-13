@@ -406,7 +406,26 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 				SOTGSecondScreen::TestOverlaps();
 				if (const TSharedPtr<SOTGSecondScreen> S = SOTGSecondScreen::Get()) S->ShowMenu(false);
 				otg::prefs::SetSecondLocked(TEXT("shots"), false);
-				*Step = 7; Wait(1); return true;
+				// (parts let overlap, snapping on: the shots let go well on top of the map stay on it)
+				{
+					static bool bApartWas = true, bSnapWas = true;
+					bApartWas = otg::prefs::SecondApart(); bSnapWas = otg::prefs::SecondSnap();
+					otg::prefs::SetSecondApart(false); otg::prefs::SetSecondSnap(true);
+					SOTGSecondScreen::TestDragOnto(TEXT("shots"), TEXT("map"), FVector2D(60, 50));
+					R->Hud->TestSecondPose(1e6, 3.05);
+					*Step = 7; Wait(3.5);
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) {
+						UE_LOG(LogTemp, Display, TEXT("secondscreentest: overlap allowed, shots dropped on the map: %s"), SOTGSecondScreen::TestOn(TEXT("shots"), TEXT("map")) ? TEXT("on top of it (right)") : TEXT("moved off it (wrong)"));
+						SOTGSecondScreen::Shot(TEXT("second_screen_overlap"));
+						return false;
+					}), 0.8f);
+					// (the settings put back once the picture's taken)
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float) {
+						otg::prefs::SetSecondApart(bApartWas); otg::prefs::SetSecondSnap(bSnapWas);
+						return false;
+					}), 2.5f);
+				}
+				return true;
 			default:
 				otg::prefs::SetSecondSize(SizeWas);
 				UE_LOG(LogTemp, Display, TEXT("secondscreentest: done"));
