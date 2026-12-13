@@ -6,7 +6,8 @@
 //   layer_native.png   deep rough and native grass, and the ground under every tree's crown (never on
 //                      a fairway, tee, green, fringe, first cut, path, bunker or water): a soft field,
 //                      0.5 on the outline
-//   layer_path.png     the cart paths, crisp edged; layer_fringe.png the fringes, the same
+//   layer_path.png     the cart paths, crisp edged; layer_fringe.png the collars round the greens: a
+//                      smooth band (collarField, from the export's own fields), else as the paths
 //   layer_mow.png      on and near the mown surfaces, which way the mower ran (along the nearest hole's
 //                      tee -> aims -> green line: one way over each whole fairway, green with its fringe, or tee): red, green = 0.5 + 0.5 x the direction (x east, y south)
 //   layer_stream.png   where the water's surface slopes (> STREAM_SLOPE per metre): a soft field
@@ -32,7 +33,7 @@ const BOULDER_SEED = 5;
 // north-west corner and size (metres); water: { pos, index } of water.glb (metres: x east, y up,
 // z south) or null; waterLayer: layer_water.png's bytes (M x M); heights: the heightmap's 16-bit
 // values (hn x hn) with heightRange metres; tick: yields to the page
-export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = [], x0, z1, size, water, waterLayer, waterM, greenField, heights, hn, heightRange, tick = async () => {}, status = () => {} }) {
+export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = [], x0, z1, size, water, waterLayer, waterM, greenField, collarField, heights, hn, heightRange, tick = async () => {}, status = () => {} }) {
   const out = [];
   const codes = s.codes;
   const idx = (name) => codes.indexOf(name);
@@ -88,8 +89,11 @@ export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = []
     if (idx(name) < 0) continue;
     let f = pick(table([name]));
     const share = mean(f);
-    for (let k = 0; k < 3; k++) f = boxBlur(f, 1);
-    if (name === 'fringe' && greenField) collarToGreen(f, greenField, waterM, sub, table(['sand', 'water']));
+    if (name === 'fringe' && collarField) f = resample(collarField, waterM);
+    else {
+      for (let k = 0; k < 3; k++) f = boxBlur(f, 1);
+      if (name === 'fringe' && greenField) collarToGreen(f, greenField, waterM, sub, table(['sand', 'water']));
+    }
     out.push({ file: `layer_${name}.png`, w: SIZE, h: SIZE, channels: 1, data: bytes(f), note: `${(100 * share).toFixed(2)}%` });
     await tick();
   }
@@ -132,6 +136,21 @@ function collarToGreen(f, green, gm, sub, off) {
       if (g > 0.25 && g < 1 && !(sub[q] !== 255 && off[sub[q]]) && 1 - g > f[q]) f[q] = 1 - g;
     }
   }
+}
+
+// A field gm x gm (each pixel's centre at (i + 0.5) / gm of the square) read at SIZE x SIZE, bilinear
+function resample(a, gm) {
+  if (gm === SIZE) return a;
+  const out = new Float32Array(SIZE * SIZE), sc = gm / SIZE;
+  for (let j = 0; j < SIZE; j++) {
+    const v = Math.min(gm - 1, Math.max(0, (j + 0.5) * sc - 0.5)), j0 = Math.floor(v), j1 = Math.min(gm - 1, j0 + 1), fy = v - j0;
+    for (let i = 0; i < SIZE; i++) {
+      const u = Math.min(gm - 1, Math.max(0, (i + 0.5) * sc - 0.5)), i0 = Math.floor(u), i1 = Math.min(gm - 1, i0 + 1), fx = u - i0;
+      const top = a[j0 * gm + i0] * (1 - fx) + a[j0 * gm + i1] * fx, bot = a[j1 * gm + i0] * (1 - fx) + a[j1 * gm + i1] * fx;
+      out[j * SIZE + i] = top * (1 - fy) + bot * fy;
+    }
+  }
+  return out;
 }
 
 // Box blur, radius r pixels, both ways, edges clamped (derive_layers.py's box_blur)

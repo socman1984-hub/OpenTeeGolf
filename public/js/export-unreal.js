@@ -404,6 +404,11 @@ async function exportCourse({ course, scene, id, solids, status, withModels, loa
     if (F.fairway[q] > ng) F.fairway[q] = ng;
     if (F.tee[q] > ng) F.tee[q] = ng;
   }
+  // The collar round each green: the green's outline grown FRINGE_M, less the green, any sand, water or
+  // tee - smooth outlines both sides, as the fairway's. (Cut from the play surfaces' metre grid it
+  // stepped and wobbled along the fairway, a metre wide here and two there: derive-layers.js)
+  const collar = new Float32Array(M * M);
+  for (let q = 0; q < M * M; q++) collar[q] = Math.min(fringe[q], 1 - F.green[q], 1 - F.bunker[q], 1 - F.water[q], 1 - F.tee[q]);
   await tick();
   // the rough: everything the others aren't
   F.rough = new Float32Array(M * M);
@@ -581,7 +586,7 @@ async function exportCourse({ course, scene, id, solids, status, withModels, loa
     const { layers, boulders } = await deriveLayers({
       surfaces: play.surfaces, codes8: codes, trees: play.trees, holes, x0, z1, size: span,
       water: wgeo ? { pos: wgeo.attributes.position.array, index: wgeo.index.array } : null,
-      waterLayer, waterM: M, greenField: F.green, heights: v16, hn: N, heightRange: range, tick, status,
+      waterLayer, waterM: M, greenField: F.green, collarField: collar, heights: v16, hn: N, heightRange: range, tick, status,
     });
     for (const l of layers) await put(l.file, await (l.channels === 3 ? pngRGB(l.data, l.w, l.h) : png8(l.data, l.w, l.h)), 'image/png');
     if (boulders) await put('boulders.json', JSON.stringify(boulders), 'application/json');
