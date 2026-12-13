@@ -35,6 +35,7 @@
 #include "Engine/World.h"
 #include "MeshDescription.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 
@@ -150,6 +151,64 @@ namespace
 
 	constexpr float GlassRoughness = 0.32f;   // (the windows' glass, as drawn: see Drawn below)
 
+	// Extra sections of the merged mesh, leaving the plugin's own houses intact.
+	enum EHouseFinish : int32
+	{
+		Shingle = FHearthlineMaterialSet::NumSlots, StandingSeam, Terracotta,
+		CedarShake, Limestone, RoofMembrane, FinishCount
+	};
+	const TCHAR* const Finishes[] = { TEXT("ArchitecturalShingles"), TEXT("StandingSeam"),
+		TEXT("Terracotta"), TEXT("CedarShake"), TEXT("Limestone"), TEXT("RoofMembrane") };
+	static_assert(UE_ARRAY_COUNT(Finishes) == FinishCount - Shingle);
+
+	// Linear multipliers on the same asphalt texture. These are vertex buffer
+	// bytes, so a whole neighbourhood still shares one shingle mesh section.
+	struct FShingleColour { const TCHAR* Name; FColor Tint; float Weight; };
+	const FShingleColour ShingleColours[] = {
+		{ TEXT("Charcoal"),       FColor( 72,  74,  78), 4.f },
+		{ TEXT("Pewter"),         FColor(240, 245, 250), 3.f },
+		{ TEXT("Weathered Wood"), FColor(218, 162, 112), 3.f },
+		{ TEXT("Chestnut"),       FColor(137,  68,  36), 2.f },
+		{ TEXT("Slate Blue"),     FColor( 79, 125, 194), 2.f },
+		{ TEXT("Driftwood"),      FColor(163, 147, 128), 3.f },
+		{ TEXT("Forest Green"),   FColor( 67, 126,  84), 1.f },
+		{ TEXT("Redwood"),        FColor(174,  57,  39), 1.f },
+	};
+
+	// Use the footprint seed for a repeatable choice. Within 40 m prefer an
+	// unused shade. In a dense block reuse the one that's farthest away.
+	struct FShinglePalette
+	{
+		struct FRoof { FVector2D Centre; int32 Colour; };
+		TMap<FIntPoint, TArray<FRoof>> Blocks;
+
+		const FShingleColour& Pick(const FVector2D& Centre, int32 Seed)
+		{
+			constexpr double Range = 40.0;
+			const FIntPoint Block(FMath::FloorToInt(Centre.X / Range), FMath::FloorToInt(Centre.Y / Range));
+			double Nearest[UE_ARRAY_COUNT(ShingleColours)];
+			for (double& D : Nearest) D = Range * Range;
+			for (int32 Y = -1; Y <= 1; ++Y)
+				for (int32 X = -1; X <= 1; ++X)
+					if (const TArray<FRoof>* Nearby = Blocks.Find(Block + FIntPoint(X, Y)))
+						for (const FRoof& R : *Nearby)
+							Nearest[R.Colour] = FMath::Min(Nearest[R.Colour], FVector2D::DistSquared(Centre, R.Centre));
+
+			FRandomStream Rng(Seed ^ 0x4a6c8d);
+			int32 Best = 0;
+			float Weight = 0;
+			for (int32 I = 0; I < UE_ARRAY_COUNT(ShingleColours); ++I)
+			{
+				if (Nearest[I] < Nearest[Best]) continue;
+				if (Nearest[I] > Nearest[Best]) Weight = 0;
+				Weight += ShingleColours[I].Weight;
+				if (Rng.FRand() * Weight < ShingleColours[I].Weight) Best = I;
+			}
+			Blocks.FindOrAdd(Block).Add(FRoof{ Centre, Best });
+			return ShingleColours[Best];
+		}
+	};
+
 	// (FHearthlineMaterialSet's Get and SlotName, which the plugin doesn't export: its surfaces in HearthlineSlot's order)
 	UMaterialInterface* SlotMat(const FHearthlineMaterialSet& S, int32 Slot)
 	{
@@ -159,6 +218,7 @@ namespace
 	}
 	FName SlotName(int32 Slot)
 	{
+		if (Slot >= Shingle) return FName(Finishes[Slot - Shingle]);
 		static const TCHAR* N[FHearthlineMaterialSet::NumSlots] = { TEXT("LapSiding"), TEXT("BoardAndBatten"), TEXT("Brick"), TEXT("Stucco"), TEXT("FieldStone"), TEXT("Concrete"),
 			TEXT("Shingles"), TEXT("Trim"), TEXT("Wood"), TEXT("Glass"), TEXT("Metal"), TEXT("Asphalt"), TEXT("Grass"), TEXT("Foliage") };
 		return FName(N[FMath::Clamp(Slot, 0, FHearthlineMaterialSet::NumSlots - 1)]);
@@ -273,8 +333,17 @@ void FOTGCourseProps::BuildHouses()
 		Drawn.Glass = G;
 	}
 
+	UMaterialInterface* Materials[FinishCount] = {};
+	for (int32 S = 0; S < Shingle; ++S) Materials[S] = SlotMat(Drawn, S);
+	for (int32 S = Shingle; S < FinishCount; ++S)
+	{
+		const FString Path = FString(TEXT("/Game/OpenTeeGolf/Game/Runtime/Houses/MI_House_")) + Finishes[S - Shingle];
+		if (FPackageName::DoesPackageExist(Path))
+			Materials[S] = LoadObject<UMaterialInterface>(nullptr, *Path);
+	}
 	struct FCell { TArray<FVector3f> P, N; TArray<FVector2f> UV; TArray<FVector4f> C; TArray<int32> Mat; FVector Origin = FVector::ZeroVector; int32 Houses = 0; };
 	TMap<FIntPoint, FCell> Cells;
+	FShinglePalette RoofPalette;
 	int32 Made = 0, Skipped = 0;
 	TMap<EHearthlineStyle, int32> Styles;
 	for (const FFoot& F : Feet)
@@ -323,6 +392,20 @@ void FOTGCourseProps::BuildHouses()
 		House->Style = Style;
 		House->Seed = Seed;
 		House->ApplyStyle();
+		// One choice across the main roof, dormers, garage and porches.
+		// Separate stream so adding a finish can't change a house's shape.
+		FRandomStream FinishRng(Seed ^ 0x5b9163);
+		const float Pick = FinishRng.FRand();
+		const bool bMetal = Style == EHearthlineStyle::Farmhouse ? Pick < 0.72f : Pick < 0.1f;
+		const bool bTile = (Style == EHearthlineStyle::Cottage || Style == EHearthlineStyle::Ranch) && Pick > 0.63f;
+		const int32 Pitched = bMetal ? StandingSeam : bTile ? Terracotta : Shingle;
+		const bool bCedar = (Style == EHearthlineStyle::CapeCod || Style == EHearthlineStyle::Craftsman) && FinishRng.FRand() < 0.45f;
+		const bool bLimestone = FinishRng.FRand() < 0.55f;
+		const float OffsetU = FinishRng.FRandRange(0.f, 2.f);
+		const FVector2f Offset(OffsetU, FinishRng.FRandRange(0.f, 2.f));
+		const float Light = FinishRng.FRandRange(0.68f, 1.f);
+		const float Warm = FinishRng.FRandRange(-0.09f, 0.09f);
+		const FVector4f Tint(FMath::Min(1.f, Light+Warm), Light, FMath::Min(1.f, Light-Warm), 1.f);
 		// (the style's house stretched to the rectangle: its boxes' extent, front to back and across)
 		double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
 		for (const FHearthlineVolume& V : House->Volumes)
@@ -376,6 +459,8 @@ void FOTGCourseProps::BuildHouses()
 		const UE::Geometry::FDynamicMeshUVOverlay* Uo = A && A->NumUVLayers() ? A->PrimaryUV() : nullptr;
 		const UE::Geometry::FDynamicMeshColorOverlay* Co = A && A->HasPrimaryColors() ? A->PrimaryColors() : nullptr;
 		const UE::Geometry::FDynamicMeshMaterialAttribute* Ma = A && A->HasMaterialID() ? A->GetMaterialID() : nullptr;
+		bool UsedFinish[FinishCount] = {};
+		FVector4f ShingleTint = Tint;
 		for (int32 t : Src->TriangleIndicesItr())
 		{
 			const UE::Geometry::FIndex3i Tri = Src->GetTriangle(t);
@@ -385,19 +470,41 @@ void FOTGCourseProps::BuildHouses()
 			const UE::Geometry::FIndex3i Ne = No && No->IsSetTriangle(t) ? No->GetTriangle(t) : UE::Geometry::FIndex3i::Invalid();
 			const UE::Geometry::FIndex3i Ue = Uo && Uo->IsSetTriangle(t) ? Uo->GetTriangle(t) : UE::Geometry::FIndex3i::Invalid();
 			const UE::Geometry::FIndex3i Ce = Co && Co->IsSetTriangle(t) ? Co->GetTriangle(t) : UE::Geometry::FIndex3i::Invalid();
+			const int32 m = Ma ? Ma->GetValue(t) : 0;
+			const int32 Original = ToSlot.IsValidIndex(m) ? ToSlot[m] : 0;
+			int32 Slot = Original;
+			if (Original == HearthlineSlot::Shingles) Slot = Pitched;
+			else if (Original == HearthlineSlot::LapSiding && bCedar) Slot = CedarShake;
+			else if (Original == HearthlineSlot::FieldStone && bLimestone) Slot = Limestone;
+			// EmitFlat uses concrete for the deck as well as for the foundation.
+			else if (Style == EHearthlineStyle::Modern && Original == HearthlineSlot::Concrete &&
+				FMath::Abs(Face.Z) > 0.999 && P[0].Z > House->FoundationHeight + 180) Slot = RoofMembrane;
+			if (!Materials[Slot]) Slot = Original; // projects built before the new maps
+			if (Slot == Shingle && !UsedFinish[Shingle])
+			{
+				const FShingleColour& Shade = RoofPalette.Pick(R.C, Seed);
+				// BuildFromMeshDescriptions encodes the vertex colours back to sRGB.
+				const FLinearColor C = FLinearColor::FromSRGBColor(Shade.Tint);
+				ShingleTint = FVector4f(C.R, C.G, C.B, 1.f);
+				UE_LOG(LogOTGHouses, Verbose, TEXT("House %d shingles: %s"), Made + 1, Shade.Name);
+			}
+			UsedFinish[Slot] = true;
+			const FVector4f& FinishTint = Slot == Shingle ? ShingleTint : Tint;
 			for (int32 k = 0; k < 3; k++)
 			{
 				Cell.P.Add(FVector3f(Xf.TransformPosition(P[k])));
 				const FVector3d N = Ne[k] >= 0 && No->IsElement(Ne[k]) ? FVector3d(No->GetElement(Ne[k])) : Face;
 				Cell.N.Add(FVector3f(Xf.TransformVectorNoScale(N)));
-				Cell.UV.Add(Ue[k] >= 0 && Uo->IsElement(Ue[k]) ? Uo->GetElement(Ue[k]) : FVector2f::ZeroVector);
-				Cell.C.Add(Ce[k] >= 0 && Co->IsElement(Ce[k]) ? Co->GetElement(Ce[k]) : FVector4f::One());
+				const FVector2f Tex = Ue[k] >= 0 && Uo->IsElement(Ue[k]) ? Uo->GetElement(Ue[k]) : FVector2f::ZeroVector;
+				Cell.UV.Add(Slot >= Shingle ? Tex + Offset : Tex);
+				Cell.C.Add(Slot >= Shingle ? FinishTint : (Ce[k] >= 0 && Co->IsElement(Ce[k]) ? Co->GetElement(Ce[k]) : FVector4f::One()));
 			}
-			const int32 m = Ma ? Ma->GetValue(t) : 0;
-			Cell.Mat.Add(ToSlot.IsValidIndex(m) ? ToSlot[m] : 0);
+			Cell.Mat.Add(Slot);
 		}
 		Cell.Houses++;
 		Made++;
+		for (int32 S = Shingle; S < FinishCount; ++S)
+			if (UsedFinish[S]) UE_LOG(LogOTGHouses, Verbose, TEXT("House %d at %.0f %.0f %.0f: %s"), Made, At.X, At.Y, At.Z, Finishes[S-Shingle]);
 		if (Made <= 6) UE_LOG(LogOTGHouses, Display, TEXT("House %d: %s, %.0f m2, at %.0f %.0f %.0f, facing %.0f"), Made, *StaticEnum<EHearthlineStyle>()->GetNameStringByValue(int64(Style)), F.Area, At.X, At.Y, At.Z, Xf.Rotator().Yaw);
 		Styles.FindOrAdd(Style)++;
 
@@ -453,7 +560,7 @@ void FOTGCourseProps::BuildHouses()
 		FStaticMeshOperations::ComputeTriangleTangentsAndNormals(MD);
 		FStaticMeshOperations::ComputeTangentsAndNormals(MD, EComputeNTBsFlags::Tangents | EComputeNTBsFlags::IgnoreDegenerateTriangles);
 		UStaticMesh* Mesh = NewObject<UStaticMesh>(Course);
-		for (int32 s : Used) Mesh->GetStaticMaterials().Add(FStaticMaterial(SlotMat(Drawn, s), SlotName(s)));
+		for (int32 s : Used) Mesh->GetStaticMaterials().Add(FStaticMaterial(Materials[s], SlotName(s)));
 		UStaticMesh::FBuildMeshDescriptionsParams Params;
 		Params.bBuildSimpleCollision = false;
 		Params.bFastBuild = true;

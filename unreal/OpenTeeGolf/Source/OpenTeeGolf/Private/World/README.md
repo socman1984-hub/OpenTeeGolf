@@ -34,6 +34,33 @@ Add `--cut green` to the grass command to bake just the putting surface.
 The generators need NumPy and Pillow, plus Numba for grass. Run `unreal/make_assets.ps1`
 to import the maps and rebuild the runtime material.
 
+## House finishes
+
+`OTGHouses.cpp` assigns a finish per house when merging the Hearthline meshes.
+Pitched roofs use architectural asphalt, standing-seam metal or terracotta. Modern
+flat decks use membrane. Some Cape Cod and Craftsman houses use cedar shakes in
+place of lap siding, and some stone walls and foundations use cut limestone.
+The original plugin materials remain the fallback if the game assets are missing.
+
+Asphalt roofs use one of eight colours from `ShingleColours` in `OTGHouses.cpp`.
+The footprint seed and nearby roofs determine the choice. The generator favours
+neutral colours and avoids reusing a colour within 40 m when one is available.
+The main roof, garage, porches and dormers share a vertex tint. All colours use
+the same asphalt texture set and material at both resolutions. To inspect the
+assignments, launch with `-LogCmds="LogOTGHouses Verbose"` and look for
+`shingles` in the log. See `unreal/textures/houses/shingle-colours.jpg` for samples.
+
+Run `python unreal/make_house_textures.py` with NumPy and Pillow to bake both
+sizes under `unreal/textures/houses`. Use `--only ArchitecturalShingles` for
+one finish. `tiles.json` specifies the square repeat in metres, with V running
+down the slope. Each set has sRGB colour, DirectX normals and a linear ORM map
+(red occlusion, green roughness, blue metallic).
+
+`unreal/make_assets.ps1` builds the material instances in
+`/Game/OpenTeeGolf/Game/Runtime/Houses`. Each streams from its 4K set, using the
+2K source if the 4K set is incomplete during import. For a custom mesh, use
+one UV unit per metre and white vertex colours for the original finish.
+
 ## Also here
 
 | File | What it is |

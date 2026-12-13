@@ -642,6 +642,80 @@ def photo_blur(s):
     except Exception:
         warn("Photo blur not set: " + traceback.format_exc().splitlines()[-1])
 
+def house_materials():
+    """Stream the house finishes from the best available source. One UV unit
+    on the generated houses is one metre. Per-house tints are vertex colours."""
+    root = os.path.join(BED_TEXTURES, "houses")
+    with open(os.path.join(root, "tiles.json")) as f:
+        sizes = json.load(f)
+    folder = CONTENT + "/Houses"
+    modes = {"Color": ("TC_DEFAULT", "SAMPLERTYPE_COLOR"),
+             "Normal": ("TC_NORMALMAP", "SAMPLERTYPE_NORMAL"),
+             "ORM": ("TC_MASKS", "SAMPLERTYPE_MASKS")}
+    textures = {}
+    for surface in sizes:
+        high = os.path.join(root, "4k")
+        use_high = all(os.path.isfile(os.path.join(high, surface+"_"+k+".jpg")) for k in modes)
+        source = high if use_high else os.path.join(root, "2k")
+        textures[surface] = {}
+        for k, (compression, _) in modes.items():
+            stem = surface+"_"+k
+            name = "T_House_"+stem
+            path = folder+"/"+name
+            if REIMPORT or not unreal.EditorAssetLibrary.does_asset_exist(path):
+                import_file(os.path.join(source, stem+".jpg"), folder, name, save=False)
+            t = unreal.load_asset(path)
+            t.set_editor_property("srgb", k == "Color")
+            t.set_editor_property("compression_settings", getattr(unreal.TextureCompressionSettings, compression))
+            t.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_PROJECT02)
+            t.set_editor_property("never_stream", False)
+            if not unreal.EditorAssetLibrary.save_loaded_asset(t, False):
+                raise RuntimeError("Could not save " + path)
+            textures[surface][k] = t
+
+    mat = new_material("M_HouseExterior")
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    uv = E(unreal.MaterialExpressionTextureCoordinate, -1200, 0)
+    tile = E(unreal.MaterialExpressionScalarParameter, -1200, 180)
+    tile.set_editor_property("parameter_name", "TileMetres")
+    tile.set_editor_property("default_value", 1.0)
+    div = E(unreal.MaterialExpressionDivide, -950, 0)
+    mel.connect_material_expressions(uv, "", div, "A")
+    mel.connect_material_expressions(tile, "", div, "B")
+    maps = {}
+    for i, (k, (_, sampler)) in enumerate(modes.items()):
+        node = E(unreal.MaterialExpressionTextureSampleParameter2D, -700, i*350)
+        node.set_editor_property("parameter_name", k)
+        node.set_editor_property("texture", textures["ArchitecturalShingles"][k])
+        node.set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, sampler))
+        mel.connect_material_expressions(div, "", node, "UVs")
+        maps[k] = node
+    colour = E(unreal.MaterialExpressionMultiply, -280, 0)
+    mel.connect_material_expressions(maps["Color"], "RGB", colour, "A")
+    mel.connect_material_expressions(E(unreal.MaterialExpressionVertexColor, -650, -250), "", colour, "B")
+    P = unreal.MaterialProperty
+    for node, channel, prop in ((colour, "", P.MP_BASE_COLOR), (maps["Normal"], "RGB", P.MP_NORMAL),
+                                (maps["ORM"], "R", P.MP_AMBIENT_OCCLUSION), (maps["ORM"], "G", P.MP_ROUGHNESS),
+                                (maps["ORM"], "B", P.MP_METALLIC)):
+        if not mel.connect_material_property(node, channel, prop):
+            raise RuntimeError("House material connection failed: " + str(prop))
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    for surface, metres in sizes.items():
+        name = "MI_House_" + surface
+        path = folder + "/" + name
+        mi = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else \
+            assets.create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mel.set_material_instance_parent(mi, mat)
+        mel.set_material_instance_scalar_parameter_value(mi, "TileMetres", metres)
+        for k, texture in textures[surface].items():
+            mel.set_material_instance_texture_parameter_value(mi, k, texture)
+        mel.update_material_instance(mi)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(mi, False):
+            raise RuntimeError("Could not save " + path)
+    log("House surfaces: " + ", ".join(sizes))
+
+
 def cup_opening(mat):
     """Clip the active cup in world cm, including across terrain tile seams."""
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
@@ -849,9 +923,11 @@ def build_ground(land):
     def wl(name, x, y):
         if "tex" not in water_look:
             water_look["tex"] = param_sample(mat, "WaterLook", big, -2000, 6400, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-        code = ("float g = L.r*(1-L.g), s = (1-L.r)*L.g, t = L.r*L.g; float v = 1-L.a;"
+        # Texture sample's default output is RGB. Read alpha from its own pin.
+        code = ("float g = L.r*(1-L.g), s = (1-L.r)*L.g, t = L.r*L.g; float v = 1-LAlpha;"
                 " float bm = L.b*(1-v), bg = (1-L.b)*v, bs = L.b*v; return " + WL_CODE[name] + ";")
-        return custom(code, unreal.CustomMaterialOutputType.CMOT_FLOAT1, [("L", water_look["tex"], "")], x, y)
+        return custom(code, unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                      [("L", water_look["tex"], "RGB"), ("LAlpha", water_look["tex"], "A")], x, y)
 
     S = unreal.MaterialSamplerType
     big = coords(N - 1, 0)                                      # 0..1 over the whole landscape
@@ -4588,6 +4664,7 @@ def build_runtime_assets():
         unreal.EditorAssetLibrary.save_directory(CONTENT)
         return
     step("Ground material", lambda: build_ground(None))
+    step("House materials", house_materials)
     step("Putting cup", cup_material)
     step("Grass mix preview", turf_preview_material)
     for name, fn in TOON_STEPS:
