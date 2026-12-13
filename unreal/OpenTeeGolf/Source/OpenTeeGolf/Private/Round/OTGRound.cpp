@@ -94,6 +94,11 @@ AOTGRound::AOTGRound()
 	AimStick = MakeMesh(TEXT("AimStick"), Cylinder.Object, true);
 	AimStickTop = MakeMesh(TEXT("AimStickTop"), Cylinder.Object, false);
 	CupMesh = MakeMesh(TEXT("Cup"), Cylinder.Object, false);
+	PuttingCup = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("PuttingCup"));
+	PuttingCup->SetupAttachment(RootComponent);
+	PuttingCup->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PuttingCup->SetCanEverAffectNavigation(false);
+	PuttingCup->SetVisibility(false);
 	PuttCircle = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PuttCircle"));
 	PuttCircle->SetupAttachment(RootComponent);
 	PuttCircle->SetStaticMesh(Cube.Object);
@@ -514,6 +519,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 
 void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (PuttingCup->IsVisible())
+		if (AOTGRuntimeCourse* RC = CourseOf(GetWorld())) RC->SetCupOpening(FVector::ZeroVector, 0);
 	History.Save();   // (a round left part way: the holes finished kept)
 	CaddieTalk.Stop();
 	Scene.ReleaseWeatherSound();
@@ -741,12 +748,8 @@ void AOTGRound::PlaceHoleMarks()
 	const FOTGHole& H = Hole();
 	// the flag, and a marker on the tee
 	const otg::V3 P = Pin();
-	PinMesh->SetWorldLocation(World(P) + FVector(0, 0, bMini ? FlagTopCm / 2 : 115));
-	PinMesh->SetWorldScale3D(FVector(0.02, 0.02, bMini ? FlagTopCm / 100 : 2.3));
+	PlaceCup(World(P));
 	FlagMesh->SetVisibility(false);   // (the cloth flag instead: UpdateFlag)
-	// (the cup: a dark disc 10.8 cm across, just above the green)
-	CupMesh->SetWorldLocation(World(P) + FVector(0, 0, 0.3));
-	CupMesh->SetWorldScale3D(FVector(0.108, 0.108, 0.002));
 	PlaceCourseMarks();   // (and every other hole's, and the tee markers)
 	// (the engine's cylinder and cone are a metre across and tall, centred: a peg 6 mm thick showing
 	// 3 cm, a cup 1.5 cm across turned wide side up, the ball resting in it TeeLiftCm up)
@@ -1323,6 +1326,25 @@ void AOTGRound::BuildCollider()
 			O.h = R.Top - R.Bottom + 0.5;
 			O.kind = "rail";
 			for (const FVector2D& Q : R.Pts) O.pts.emplace_back(Q.X, Q.Y);
+			Solids.push_back(O);
+		}
+	}
+	// the fences put up in the bridge designer (OTGCourseBridges.cpp BuildFences): a thin wall 1.2 m high
+	// along each, a piece a section long (so each piece sits on the ground under it, up or down a slope)
+	for (const FOTGFence& F : Data->Bridges.Fences)
+	{
+		const FVector2D A(F.AX, F.AZ), B(F.BX, F.BZ);
+		const double L = F.Length();
+		if (L < 0.1) continue;
+		const FVector2D Side = FVector2D(-(B - A).Y, (B - A).X) / L * 0.08;   // (16 cm thick: its posts)
+		const int32 N = FMath::Max(1, FMath::CeilToInt(L / 1.65));
+		for (int32 i = 0; i < N; i++)
+		{
+			const FVector2D P0 = FMath::Lerp(A, B, double(i) / N), P1 = FMath::Lerp(A, B, double(i + 1) / N);
+			otg::Solid O;
+			O.h = 1.2 + 0.5;   // (the collider stands it from half a metre under the ground beneath it)
+			O.kind = "rail";
+			for (const FVector2D& Q : { P0 - Side, P1 - Side, P1 + Side, P0 + Side }) O.pts.emplace_back(Q.X, Q.Y);
 			Solids.push_back(O);
 		}
 	}

@@ -147,14 +147,21 @@ namespace otg
 		// The course's bridges (as the bridge designer has them): nothing grows under them, ends and all
 		// (grown again round them at once when they change)
 		void SetBridges(const FOTGBridgeDesign& Design);
+		// Where the swimming pools' decks are (FOTGCoursePools: 1 per Cm-square cell of the level, N a side):
+		// nothing grows there. Before the first Update
+		void SetPaved(const TArray<uint8>& InPaved, int32 N, double CellCm) { Paved = InPaved; PavedN = N; PavedCellCm = CellCm; }
 		// A mask drawn again (the deep rough painted in the designer: the native mask round it): grown
-		// again on it at once
-		void SetMask(const FString& Name, const FPicture& P) { Clear(); Pics.Add(Name, P); }
+		// again on it at once - only the cells over Box (the course's metres, X east and Y north: the
+		// stroke's) when it is given, the old grass there kept until the new is placed; every cell without
+		void SetMask(const FString& Name, const FPicture& P, const FBox2D& Box = FBox2D(ForceInit));
 
 	private:
 		// (a copy, for the workers placing cells: the designer changes the course's own as they run)
 		FOTGBridgeDesign Bridges;
 		bool UnderBridge(double X, double Y) const;
+		TArray<uint8> Paved;
+		int32 PavedN = 0;
+		double PavedCellCm = 0;
 		struct FCellKey { int32 Kind, X, Y; bool operator==(const FCellKey& O) const { return Kind == O.Kind && X == O.X && Y == O.Y; } };
 		friend uint32 GetTypeHash(const FCellKey& K) { return HashCombine(HashCombine(::GetTypeHash(K.Kind), ::GetTypeHash(K.X)), ::GetTypeHash(K.Y)); }
 		struct FCell { TArray<UInstancedStaticMeshComponent*> Comps; bool bPending = false; };

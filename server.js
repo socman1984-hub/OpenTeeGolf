@@ -27,6 +27,7 @@ import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate 
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
 import { ensureBuildings } from './lib/buildings.js';
+import { ensurePools } from './lib/pools.js';
 import { ensurePaths } from './lib/paths.js';
 import { ensureParking } from './lib/parking.js';
 import { ensureRoads } from './lib/roads.js';
@@ -581,6 +582,24 @@ const EXPORTS = process.env.OTG_EXPORTS_DIR === '-' ? '' : process.env.OTG_EXPOR
 // (the Unreal game's courses folder: OTG_GAME_COURSES when the game has moved it)
 const GAME_COURSES = process.env.OTG_GAME_COURSES || path.join(process.env.USERPROFILE || os.homedir(), 'Documents', 'OpenTeeGolf', 'Courses');
 
+// An export's tree models left from an earlier one (tree_N.glb, its pictures, tree_models.json):
+// the export for the Unreal game writes none (the game draws Unreal's own trees), and one that does
+// names every picture it wrote in tree_models.json - written after trees.json, so one older than
+// that is an earlier export's. Every tree_* file it doesn't name.
+function staleTreeFiles(dir) {
+  const mtime = (n) => { try { return fs.statSync(path.join(dir, n)).mtimeMs; } catch { return -1; } };
+  const keep = new Set();
+  if (mtime('tree_models.json') >= mtime('trees.json')) {
+    try {
+      keep.add('tree_models.json');
+      for (const md of JSON.parse(fs.readFileSync(path.join(dir, 'tree_models.json'), 'utf8'))) for (const k of ['file', 'leaves', 'bark', 'barkNormal']) if (md[k]) keep.add(md[k]);
+    } catch { return []; }
+  }
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  return names.filter((n) => /^tree_(\d+(\.glb|_leaves\.png|_bark\.jpg|_bark_n\.jpg)|models\.json)$/.test(n) && !keep.has(n));
+}
+
 // The course's picture from the web (lib/coursephoto.js: a Wikimedia photo, or the club website's
 // share picture or logo) put beside the game's copy of the course as card.<png|jpg> + card.json
 // ({ file, kind: photo|logo, source, credit, page }; file null: nothing found), for the menu's course
@@ -677,7 +696,7 @@ async function runUpdate(id, log) {
       fs.writeFileSync(r.dataFile, JSON.stringify(nd0, null, 1));
     }
     const sat = satDir(r.dataFile);
-    for (const name of ['paths.json', 'buildings.json', 'buildings.src.json', 'parking.json', 'roads.json', 'phototrees.json', 'heather.json']) fs.rmSync(path.join(sat, name), { force: true });
+    for (const name of ['paths.json', 'buildings.json', 'buildings.src.json', 'pools.json', 'parking.json', 'roads.json', 'phototrees.json', 'heather.json']) fs.rmSync(path.join(sat, name), { force: true });
     summaries.delete(r.dataFile);
     const real = JSON.parse(fs.readFileSync(realFile(r.dataFile), 'utf8'));
     const nd = readCourseData(r.dataFile), geo = geoFor(nd, real);
@@ -747,11 +766,31 @@ async function runBuild(b, log) {
   // (the aerial photos: every source's downloaded and scored, the best in use - the course builder
   // shows them all to pick another; if it fails here, they're downloaded when the course is opened)
   log('', { step: 'imagery' });
+  const id = path.basename(path.dirname(r.dataFile));
   try {
     const cg = courseGeo(r.dataFile);
-    if (cg) await withTask(path.basename(path.dirname(r.dataFile)), 'imagery', () => ensureSatellite(cg.sat, cg.geo, cg.grid, log));
+    if (cg) {
+      // (and meanwhile what opening the course downloads next - buildings, paths, car parks, roads,
+      // tree heights, the distant land - so putting it in the game finds them all here: they came
+      // one after the other before, the photos here and the rest as the course first loaded)
+      const oob = (readCourseData(r.dataFile).pOOB?.coords || []).map((c) => [c.x, c.z]);
+      const rest = Promise.allSettled([
+        withTask(id, 'buildings', () => ensureBuildings(cg.sat, cg.geo, cg.grid, reporter(id, 'buildings'))),
+        withTask(id, 'paths', () => ensurePaths(cg.sat, cg.geo, cg.grid, oob, reporter(id, 'paths'))),
+        withTask(id, 'parking', () => ensureParking(cg.sat, cg.geo, cg.grid, reporter(id, 'parking'))),
+        withTask(id, 'roads', () => ensureRoads(cg.sat, cg.geo, cg.grid, oob, reporter(id, 'roads'))),
+        withTask(id, 'canopy', () => ensureCanopy(cg.sat, cg.geo, cg.grid, reporter(id, 'canopy'))),
+        withTask(id, 'farland', () => ensureFarLand(cg.sat, cg.geo, cg.grid, reporter(id, 'farland'), farHalfFor(readCourseData(r.dataFile)?.GolfSimBuilder?.farKm))),
+      ]);
+      try {
+        await withTask(id, 'imagery', () => ensureSatellite(cg.sat, cg.geo, cg.grid, log));
+      } finally {
+        // (any that failed are tried again as the course loads)
+        for (const x of await rest) if (x.status === 'rejected') console.log(`[build] ${id}: ${x.reason?.message || x.reason} (tried again as it loads)`);
+      }
+    }
   } catch (err) { log(`Aerial photos skipped for now (${err.message})`); }
-  return { courseId: path.basename(path.dirname(r.dataFile)), needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview };
+  return { courseId: id, needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview };
 }
 
 const httpServer = http.createServer(async (req, res) => {
@@ -928,8 +967,12 @@ const httpServer = http.createServer(async (req, res) => {
       fs.writeFileSync(path.join(game, m[2]), body);
       // (a full export's paths and car parks are the course's as it stands: the quick update's own copies of them go)
       if (m[2] === 'props.json') for (const n of ['paths_edit.json', 'parking_edit.json', 'heightmap_original.png']) fs.rmSync(path.join(game, n), { force: true });
-      // (the export's last file: the course's picture from the web beside it)
-      if (m[2] === 'course.json') ensureCard(m[1]).catch((err) => console.log(`[photo] ${m[1]}: ${err.message}`));
+      // (the export's last file: the course's picture from the web beside it, and tree models it
+      // didn't write gone - see staleTreeFiles)
+      if (m[2] === 'course.json') {
+        for (const d of [dir, game]) if (d) for (const n of staleTreeFiles(d)) fs.rmSync(path.join(d, n), { force: true });
+        ensureCard(m[1]).catch((err) => console.log(`[photo] ${m[1]}: ${err.message}`));
+      }
       return json(res, { ok: true, path: dir ? path.join(dir, m[2]) : null, game: path.join(game, m[2]) });
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/bunkers$/)) && req.method === 'PUT') {
@@ -1005,6 +1048,16 @@ const httpServer = http.createServer(async (req, res) => {
       const geo = geoFor(readCourseData(f), real);
       if (!geo) return json(res, []);
       return json(res, await withTask(m[1], 'buildings', () => ensureBuildings(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, reporter(m[1], 'buildings'))));
+    }
+    if ((m = p.match(/^\/api\/courses\/([\w-]+)\/pools$/))) {
+      // Swimming pools: the map's and the aerial photo's (after the photo and the buildings)
+      const f = courseFile(m[1]);
+      const rf = f && realFile(f);
+      if (!rf || !fs.existsSync(rf)) return json(res, []);
+      const real = JSON.parse(fs.readFileSync(rf, 'utf8'));
+      const geo = geoFor(readCourseData(f), real);
+      if (!geo) return json(res, []);
+      return json(res, await withTask(m[1], 'pools', () => ensurePools(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, real.features || {}, reporter(m[1], 'pools'))));
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/canopy$/))) {
       // Tree heights (downloaded the first time a course is opened); the grid itself is canopy.bin

@@ -81,6 +81,17 @@ void FOTGWaterDesign::MaterialParams(TArray<TPair<FName, float>>& Out) const
 		{ TEXT("Bed_Silt"), Silt }, { TEXT("Bed_Gravel"), Gravel }, { TEXT("Bed_Stones"), Stones }, { TEXT("Bed_Sand"), Sand } };
 }
 
+void FOTGWaterDesign::LookPixel(const FString& InEdge, const FString& InBottom, uint8 Out[4])
+{
+	// (each a corner of a square: the edge red, green - mud, grass, sand, stones; the bottom blue,
+	// 1 - alpha - silt, mud, gravel, sand)
+	const int32 E = FMath::Max(0, EdgeKeys().IndexOfByKey(InEdge)), B = FMath::Max(0, BottomKeys().IndexOfByKey(InBottom));
+	Out[2] = (E & 1) ? 255 : 0;          // R
+	Out[1] = (E & 2) ? 255 : 0;          // G
+	Out[0] = (B & 1) ? 255 : 0;          // B
+	Out[3] = (B & 2) ? 0 : 255;          // A
+}
+
 FOTGWaterDesign FOTGWaterDesign::Load(const FString& Dir)
 {
 	FOTGWaterDesign Out;
@@ -103,6 +114,17 @@ FOTGWaterDesign FOTGWaterDesign::Load(const FString& Dir)
 			P.Yaw = float((*A)[3]->AsNumber()); P.Scale = FMath::Clamp(float((*A)[4]->AsNumber()), 0.2f, 4.f);
 			Out.Plants.Add(P);
 		}
+	const TArray<TSharedPtr<FJsonValue>>* Ponds = nullptr;
+	if (J->TryGetArrayField(TEXT("ponds"), Ponds))
+		for (const TSharedPtr<FJsonValue>& V : *Ponds)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+			if (!V.IsValid() || !V->TryGetArray(A) || A->Num() < 4) continue;
+			FOTGPondLook P;
+			P.X = float((*A)[0]->AsNumber()); P.Z = float((*A)[1]->AsNumber());
+			P.Edge = (*A)[2]->AsString(); P.Bottom = (*A)[3]->AsString();
+			if (EdgeKeys().Contains(P.Edge) && BottomKeys().Contains(P.Bottom)) Out.Ponds.Add(P);
+		}
 	return Out;
 }
 
@@ -112,13 +134,16 @@ bool FOTGWaterDesign::Save(const FString& Dir) const
 	const FString Path = PathIn(Dir);
 	if (*this == FOTGWaterDesign()) return !IFileManager::Get().FileExists(*Path) || IFileManager::Get().Delete(*Path);
 	FString S = TEXT("{\n  \"version\": 1,\n");
-	S += TEXT("  \"about\": \"The water as the course designer's Water tab has it: the edge's and the pond bottom's look, and each plant - kind, x, z (course metres), yaw (degrees), scale\",\n");
+	S += TEXT("  \"about\": \"The water as the course designer's Water tab has it: the edge's and the pond bottom's look, each plant - kind, x, z (course metres), yaw (degrees), scale - and the ponds looking otherwise - x, z (a point in the pond), edge, bottom\",\n");
 	S += FString::Printf(TEXT("  \"edge\": \"%s\",\n  \"bottom\": \"%s\",\n  \"plants\": ["), *Edge, *Bottom);
 	for (int32 k = 0; k < Plants.Num(); k++)
 	{
 		const FOTGWaterPlant& P = Plants[k];
 		S += FString::Printf(TEXT("%s\n    [\"%s\",%.2f,%.2f,%.0f,%.2f]"), k ? TEXT(",") : TEXT(""), PlantKey(P.Kind), P.X, P.Z, P.Yaw, P.Scale);
 	}
-	S += Plants.Num() ? TEXT("\n  ]\n}\n") : TEXT("]\n}\n");
+	S += Plants.Num() ? TEXT("\n  ],\n  \"ponds\": [") : TEXT("],\n  \"ponds\": [");
+	for (int32 k = 0; k < Ponds.Num(); k++)
+		S += FString::Printf(TEXT("%s\n    [%.2f,%.2f,\"%s\",\"%s\"]"), k ? TEXT(",") : TEXT(""), Ponds[k].X, Ponds[k].Z, *Ponds[k].Edge, *Ponds[k].Bottom);
+	S += Ponds.Num() ? TEXT("\n  ]\n}\n") : TEXT("]\n}\n");
 	return FFileHelper::SaveStringToFile(S, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }

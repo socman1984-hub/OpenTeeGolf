@@ -55,4 +55,12 @@ private:
 	TSharedPtr<SBox> Body;
 	FString Status;
 	FRandomStream Rand = FRandomStream(1234);
+	// The ponds picked for a look of their own (Pick ponds ticked: a click picks the pond under it,
+	// Shift+click adds or drops one): their numbers (AOTGRuntimeCourse::PondAt) and where each was clicked
+	bool bPicking = false, bPickHeld = false;
+	TArray<int32> Picked;
+	TArray<FVector2D> PickedAt;
+	void PickAt(const FVector2D& XZ, bool bShift);
+	// (the look of a pond - its own, or the course's - and of the picked ones, when they share one)
+	void LookOf(int32 Pond, FString& Edge, FString& Bottom) const;
 };

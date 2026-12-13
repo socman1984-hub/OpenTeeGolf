@@ -126,7 +126,7 @@ bool AOTGRuntimeCourse::GroundAlong(const FVector& Origin, const FVector& Dir, F
 	return C.X >= Data->HeightX0 && C.Z <= Data->HeightZ1 && C.X <= Data->HeightX0 + (Data->HeightSamples - 1) * Data->MetresPerSample && C.Z >= Data->HeightZ1 - (Data->HeightSamples - 1) * Data->MetresPerSample;
 }
 
-void AOTGRuntimeCourse::MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt)
+void AOTGRuntimeCourse::MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt, TFunction<bool(double X, double Z)> CanPlace)
 {
 	if (!Data) return;
 	RingMarkAt = FPlatformTime::Seconds();
@@ -147,17 +147,32 @@ void AOTGRuntimeCourse::MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt)
 		RingMark->SetHasPerInstancePrevTransforms(true);
 		RingMark->SetupAttachment(RootComponent);
 		RingMark->RegisterComponent();
+		// (the red beads: a copy in its own colour)
+		UMaterialInstanceDynamic* No = UMaterialInstanceDynamic::Create(Base, this);
+		No->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.9f, 0.06f, 0.04f));
+		RingMarkNo = NewObject<UInstancedStaticMeshComponent>(this);
+		RingMarkNo->SetStaticMesh(Sphere);
+		RingMarkNo->SetMaterial(0, No);
+		RingMarkNo->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		RingMarkNo->SetCastShadow(false);
+		RingMarkNo->SetMobility(EComponentMobility::Movable);
+		RingMarkNo->SetHasPerInstancePrevTransforms(true);
+		RingMarkNo->SetupAttachment(RootComponent);
+		RingMarkNo->RegisterComponent();
 	}
 	RingMat->SetVectorParameterValue(TEXT("Color"), bAlt ? FLinearColor(0.25f, 0.6f, 1.f) : FLinearColor(1.f, 0.72f, 0.08f));
 	// beads round the edge on the ground, bigger for a bigger brush, and one in the middle
 	const double R = FMath::Max(0.5, RadiusM);
 	const int32 Count = FMath::Clamp(FMath::RoundToInt32(2 * PI * R / 0.9), 24, 96);
 	const double Bead = FMath::Clamp(R * 0.025, 0.12, 0.45);   // (metres across)
-	TArray<FTransform> Xf;
+	TArray<FTransform> Xf, XfNo;
 	Xf.Reserve(Count + 1);
 	auto At = [&](double X, double Z, double Size) {
-		const FVector W = Data->CourseToWorld(FVector(X, Data->GroundAt(X, Z) + Size * 0.3, Z));
-		Xf.Add(FTransform(FQuat::Identity, W, FVector(Size)));   // (the engine's sphere: a metre across)
+		// (on the ground as it's drawn - the ponds' banks lifted - or the water over it: at the course's
+		// own heights the beads sank into the bank and under the pond, and the ring went near the water)
+		FVector W = Data->CourseToWorld(FVector(X, Data->GroundAt(X, Z), Z));
+		W.Z = FMath::Max(Data->LevelOrigin.Z + DrawnGroundCmAt(X, Z), Water.OpenWaterAt(W)) + Size * 30.0;
+		(CanPlace && !CanPlace(X, Z) ? XfNo : Xf).Add(FTransform(FQuat::Identity, W, FVector(Size)));   // (the engine's sphere: a metre across)
 	};
 	for (int32 k = 0; k < Count; k++)
 	{
@@ -165,9 +180,13 @@ void AOTGRuntimeCourse::MarkRing(const FVector2D& XZ, double RadiusM, bool bAlt)
 		At(XZ.X + FMath::Cos(A) * R, XZ.Y + FMath::Sin(A) * R, Bead);
 	}
 	At(XZ.X, XZ.Y, Bead * 1.4);
-	if (RingMark->GetInstanceCount() == Xf.Num()) RingMark->BatchUpdateInstancesTransforms(0, Xf, true, true, false);
-	else { RingMark->ClearInstances(); RingMark->AddInstances(Xf, false, true); }
-	RingMark->SetVisibility(true);
+	auto Set = [](UInstancedStaticMeshComponent* C, const TArray<FTransform>& T) {
+		if (C->GetInstanceCount() == T.Num()) { if (T.Num()) C->BatchUpdateInstancesTransforms(0, T, true, true, false); }
+		else { C->ClearInstances(); if (T.Num()) C->AddInstances(T, false, true); }
+		C->SetVisibility(T.Num() > 0);
+	};
+	Set(RingMark, Xf);
+	if (RingMarkNo) Set(RingMarkNo, XfNo);
 }
 
 // ------------------------------------------------------------------ the bare ground
@@ -199,7 +218,7 @@ void AOTGRuntimeCourse::ApplyBare()
 	TInlineComponentArray<UInstancedStaticMeshComponent*> All(this);
 	for (UInstancedStaticMeshComponent* C : All)
 	{
-		if (!C || !C->IsVisible() || C == RingMark || C == WallMark || C == Trees.PickRing || C == Trees.ForestBeads || WallParts.Contains(C)) continue;
+		if (!C || !C->IsVisible() || C == RingMark || C == RingMarkNo || C == PondMarks || C == WallMark || C == Trees.PickRing || C == Trees.ForestBeads || WallParts.Contains(C)) continue;
 		C->SetVisibility(false);
 		BareHidden.Add(C);
 	}

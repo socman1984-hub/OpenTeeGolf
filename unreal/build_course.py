@@ -37,11 +37,15 @@ REIMPORT = True
 
 # The game's ground textures (CC0), next to the exports folder
 GAME_TEXTURES = os.path.normpath(os.path.join(EXPORT_DIR, "..", "..", "public", "textures"))
+if os.environ.get("OTG_RUNTIME"):
+    # The commandlet runs a temporary copy of this script, without a course export.
+    project = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir())
+    GAME_TEXTURES = os.path.normpath(os.path.join(project, "..", "..", "public", "textures"))
 # Their average colours (linear), as in the game (scene.js GROUND_MEAN): dividing by them keeps
 # the photo's colour and adds only the textures' detail
 # (the mown turf: unreal/textures/turf_*.jpg, ambientCG Grass005 at its full 2K - the web game's
 # lawn_*.jpg is the same grass at 1K, used when they're missing)
-GROUND_MEAN = {"lawn": (0.137, 0.239, 0.0275), "rough": (0.118, 0.152, 0.03), "sand": (0.462, 0.342, 0.165)}
+GROUND_MEAN = {"lawn": (0.137, 0.239, 0.0275), "rough": (0.118, 0.152, 0.03)}
 # The ground under the rough close by: thatch - moss, soil and twigs (unreal/textures/thatch_*.jpg,
 # ambientCG Ground037, CC0) - in place of the rough's own top-down grass, which seen between the blades
 # read as a bright, wavy pattern. Full up to THATCH_M[0] m off, gone by THATCH_M[1], THATCH_AMOUNT of it;
@@ -96,8 +100,8 @@ BANK_GRASS = 0.4
 BANK_SOFT = (0.2, 0.55)
 # The designer's Water tab (OTGWaterDesign.h) picks the water's edge and the pond bottom from a few looks:
 # they're the material's Bank_* and Bed_* parameters (each 0 = as above, so a course with none picked looks
-# the same), blending in textures the ground already reads - the bunkers' sand, the bed's pebbles - never new
-# ones (the ground is near 64). The sand, wet: BED_SAND_TINT under the water, BANK_SAND_TINT on the bank;
+# the same), sharing the unraked sand between bank and bed (the ground is near 64 textures).
+# The sand, wet: BED_SAND_TINT under the water, BANK_SAND_TINT on the bank;
 # the pebbles on a stony bank BANK_STONE_TINT
 BED_SAND_TINT = (0.55, 0.52, 0.45)
 BANK_SAND_TINT = (0.8, 0.77, 0.7)
@@ -113,10 +117,9 @@ PATH_ASPHALT_COLOR = os.path.join(BED_TEXTURES, "path_asphalt_color.jpg")
 ASPHALT_NORMAL = os.path.join(BED_TEXTURES, "asphalt_normal.jpg")
 # (metres a copy of it covers: its stones a centimetre or two across; larger, they read as flakes)
 ASPHALT_TILE_M = 1.5
-# The mown turf's ground (fairways, tees, greens) from Fab when it's in the project: Megascans Cut
-# Grass (Content/Fab, not in git - the public repo keeps the ambientCG turf above, used without it).
-# Its colour, normal and ORM maps (roughness in green): what the turf slots (TURF_SLOTS) start as;
-# the grass designer picks any of the Fab surfaces for each (OTGCourseGrass.cpp).
+# The fallback for cuts without a dedicated texture is Megascans Cut Grass
+# when installed, or the ambientCG turf above. The grass designer can still
+# select any of the Fab surfaces for each slot (OTGCourseGrass.cpp).
 # Megascans Cut Grass sfenffsa: an even speckle, nothing in it to repeat. (Grass Cut pjvqk0, tried as the
 # default for its separate blades, has pale bits of debris that showed as a grid every 2.5 m.) Its 4K maps
 # where there (the game uses a surface's 4K set where it has one - make_game_assets.py fab_turf_maps,
@@ -128,14 +131,14 @@ FAB_TURF_SETS = ("/Game/Fab/Megascans/Surfaces/Cut_Grass_sfenffsa/High/sfenffsa_
 # the tall grass, whose own ground (the rough's baked grass, its thatch close by) stays unless a texture
 # is picked for them (TURF_OPT_IN: Turf_<slot>_On)
 TURF_SLOTS = ("fairway", "tee", "green", "fringe", "cut1", "rough", "native")
-# The golf turf pack (Content/GolfTurf, not in git: T_GT_<name>_BC, _N, _ORH - the ORH unread: the ground's
-# roughness comes from the colour, read_r): when it's there each surface starts as its own grass from it, not all as the
-# one Fab cut grass (the rough's and the tall grass's only when picked: TURF_OPT_IN), and the bunkers
-# take its sand. The course editor's Grass tab offers them as "Golf turf: ..." (OTGCourseGrass.cpp)
+# The ground textures baked by make_grass_textures.py, in the order
+# shown in OTGCourseGrass.cpp's OwnCuts. The normal map follows the colour.
+OWN_CUTS = ("tee", "fairway", "fringe", "green", "rough", "native")
+# The golf turf pack supplies the first cut default and unraked
+# sand for the banks. Its other cuts remain available in the Grass tab.
 GOLF_TURF = "/Game/GolfTurf/Textures/T_GT_"
 GOLF_TURF_SLOTS = {"fairway": "Fairway", "tee": "Tee", "green": "Green", "fringe": "Fringe", "cut1": "SemiRough",
                    "rough": "Rough", "native": "Rough"}
-GOLF_TURF_SAND_MEAN = (0.513, 0.448, 0.252)   # (its sand's colour map's mean, linear)
 TURF_OPT_IN = ("rough", "native")
 # The surfaces that can mix more grasses in (the course editor's Grass tab: OTGCourseGrass.cpp ApplyTurfTexture)
 TURF_MIX_SLOTS = ("fairway", "tee", "green", "rough", "native")
@@ -388,8 +391,8 @@ def default_texture(kind):
         return _defaults[kind]
     import tempfile
     path = os.path.join(tempfile.gettempdir(), "OTG_Default_%s.png" % kind)
-    tiny_png(path, 4, 4, {"mask": 0, "photo": (70, 90, 50), "data": (255, 128, 128), "masks": (255, 128, 0)}[kind])
-    t = import_texture(path, "T_Default_" + kind, kind if kind not in ("photo", "masks") else "color")
+    tiny_png(path, 4, 4, {"mask": 0, "photo": (70, 90, 50), "data": (255, 128, 128), "masks": (255, 128, 0), "waterlook": (0, 0, 0)}[kind])
+    t = import_texture(path, "T_Default_" + kind, "data" if kind == "waterlook" else kind if kind not in ("photo", "masks") else "color")
     if kind == "masks":
         # (packed masks - red, green, blue each a mask - as the tree packs' Mask textures are)
         t.set_editor_property("srgb", False)
@@ -402,6 +405,8 @@ def default_texture(kind):
 def param_sample(mat, name, uv, x, y, sampler):
     """A texture parameter (the course's picture, set at run time) read at uv."""
     kind = {unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE: "mask", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR: "data"}.get(sampler, "photo")
+    if name == "WaterLook":
+        kind = "waterlook"   # (black: the game's own edge and bottom everywhere)
     n = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, x, y)
     n.set_editor_property("parameter_name", name)
     n.set_editor_property("texture", default_texture(kind))
@@ -472,7 +477,7 @@ def at(x, y, z):
 
 # ------------------------------------------------------------------ importing
 
-def import_file(path, folder, name=None):
+def import_file(path, folder, name=None, save=True):
     """Import a file into folder; returns the assets now in that folder. (A model already imported
     into its own folder is reused unless REIMPORT.)"""
     if not name and not REIMPORT and unreal.EditorAssetLibrary.does_directory_exist(folder):
@@ -486,7 +491,7 @@ def import_file(path, folder, name=None):
         task.destination_name = name
     task.automated = True
     task.replace_existing = True
-    task.save = True
+    task.save = save
     assets.import_asset_tasks([task])
     return [unreal.load_asset(p) for p in unreal.EditorAssetLibrary.list_assets(folder, recursive=True, include_folder=False)]
 
@@ -528,6 +533,40 @@ def import_texture(path, name, kind="color"):
                     pass
         unreal.EditorAssetLibrary.save_loaded_asset(t)
     return t
+
+
+def ground_maps(stem, extension):
+    """Keep 2K as the material default. The game can substitute a complete
+    4K pair at course load. Both live in the always-cooked runtime folder."""
+    high = os.path.join(BED_TEXTURES, "4k")
+    if RUNTIME and all(os.path.isfile(os.path.join(high, stem.lower() + "_" + k + extension))
+                       for k in ("color", "normal")):
+        import_ground_pair(stem, extension, high, "_4K")
+    return import_ground_pair(stem, extension, BED_TEXTURES, "")
+
+
+def import_ground_pair(stem, extension, source, suffix):
+    """Save each texture once, after setting the format and residency."""
+    maps = []
+    folder = CONTENT + "/Textures"
+    for kind in ("color", "normal"):
+        name = stem.lower() + "_" + kind
+        asset = "T_" + stem + suffix + "_" + kind
+        if REIMPORT or not unreal.EditorAssetLibrary.does_asset_exist(folder + "/" + asset):
+            import_file(os.path.join(source, name + extension), folder, asset, save=False)
+        t = unreal.load_asset(folder + "/" + asset)
+        t.set_editor_property("never_stream", True)
+        t.set_editor_property("srgb", kind == "color")
+        t.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT
+                              if kind == "color" else unreal.TextureCompressionSettings.TC_NORMALMAP)
+        if suffix == "_4K":
+            # The Windows world groups cook at 2048. Use the same 4096
+            # group as the other high-resolution grass maps.
+            t.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_PROJECT02)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(t, False):
+            raise RuntimeError("Could not save " + asset)
+        maps.append(t)
+    return tuple(maps)
 
 
 def new_material(name):
@@ -603,6 +642,40 @@ def photo_blur(s):
     except Exception:
         warn("Photo blur not set: " + traceback.format_exc().splitlines()[-1])
 
+def cup_opening(mat):
+    """Clip the active cup in world cm, including across terrain tile seams."""
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    pos = mel.create_material_expression(mat, unreal.MaterialExpressionWorldPosition, -840, -4100)
+    cup = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -840, -3920)
+    cup.set_editor_property("parameter_name", "CupXYRadius")
+    cup.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
+    mask = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -540, -4100)
+    mask.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    mask.set_editor_property("code", "float2 d = Pos.xy - Cup.xy; return step(Cup.z * Cup.z, dot(d,d));")
+    inputs = []
+    for name in ("Pos", "Cup"):
+        i = unreal.CustomInput()
+        i.set_editor_property("input_name", name)
+        inputs.append(i)
+    mask.set_editor_property("inputs", inputs)
+    mel.connect_material_expressions(pos, "", mask, "Pos")
+    mel.connect_material_expressions(cup, "", mask, "Cup")
+    mel.connect_material_property(mask, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+
+
+def cup_material():
+    """The cup mesh supplies colour, with the finish of each surface in alpha."""
+    mat = new_material("M_PuttingCup")
+    vertex = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -400, 0)
+    mel.connect_material_property(vertex, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(vertex, "A", unreal.MaterialProperty.MP_ROUGHNESS)
+    spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 260)
+    spec.set_editor_property("r", 0.16)
+    mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+
+
 def build_ground(land):
     """Landscape material: the photo for colour; lawn, rough and sand textures for detail and
     relief up close, picked by the surface masks; 3D grass on the rough."""
@@ -626,9 +699,7 @@ def build_ground(land):
         tex["lawn"] = import_texture(os.path.join(BED_TEXTURES, "turf_color.jpg"), "T_turf_color")
         tex["lawn_n"] = import_texture(os.path.join(BED_TEXTURES, "turf_normal.jpg"), "T_turf_normal", "normal")
         tex["lawn_r"] = import_texture(os.path.join(BED_TEXTURES, "turf_roughness.jpg"), "T_turf_roughness", "mask")
-    # (the mown turf's slots - TURF_SLOTS - start as the Fab cut grass when it's there: FAB_TURF. Their
-    # roughness is a packed ORM's green; without Fab, a plain one - the ambientCG roughness is a
-    # greyscale texture, which a masks parameter can't take)
+    # Base set for slots that have no dedicated maps.
     tex["turf"] = (tex["lawn"], tex["lawn_n"], default_texture("masks"))
     for base in FAB_TURF_SETS:
         if all(unreal.EditorAssetLibrary.does_asset_exist(base + s) for s in ("B", "N", "ORM")):
@@ -637,16 +708,25 @@ def build_ground(land):
             break
     tex["turf_slot"] = {}
     for slot, name in GOLF_TURF_SLOTS.items():
+        if slot in OWN_CUTS:
+            continue
         maps = [GOLF_TURF + name + s for s in ("_BC", "_N", "_ORH")]
         if all(unreal.EditorAssetLibrary.does_asset_exist(m_) for m_ in maps):
             tex["turf_slot"][slot] = tuple(unreal.load_asset(m_) for m_ in maps)
-    if tex["turf_slot"]:
-        log("Turf: the golf turf pack's to start with (%s)" % ", ".join(sorted(tex["turf_slot"])))
+    # Also reference our cuts from the ground so the cooker includes them.
+    # The material reads only colour and normal (roughness comes from read_r).
+    for slot in OWN_CUTS:
+        tex["turf_slot"][slot] = ground_maps("OTG_" + slot, ".jpg")
+    log("OpenTeeGolf ground textures: " + ", ".join(OWN_CUTS))
     sand = [GOLF_TURF + "Sand" + s for s in ("_BC", "_N")]
     if all(unreal.EditorAssetLibrary.does_asset_exist(m_) for m_ in sand):
         tex["sand"], tex["sand_n"] = (unreal.load_asset(m_) for m_ in sand)
-        GROUND_MEAN["sand"] = GOLF_TURF_SAND_MEAN
-        log("Bunkers: the golf turf pack's sand")
+    # Keep rake marks out of beaches and stream beds. The baked maps share a
+    # physical scale, and the colour is divided by its mean for OTG.Palette.Sand.
+    with open(os.path.join(BED_TEXTURES, "bunker.json")) as f:
+        bunker = json.load(f)
+    GROUND_MEAN["bunker"] = bunker["mean"]
+    tex["bunker"], tex["bunker_n"] = ground_maps("bunker", ".png")
     # the rough: the game's own rough grass photographed from above (bake_turf.py), when it's there -
     # the ground under the blades and on past them the same grass, not the web version's texture
     if os.path.exists(os.path.join(BED_TEXTURES, "rough_baked_color.jpg")):
@@ -675,9 +755,11 @@ def build_ground(land):
         tex["mud"], tex["mud_n"] = tex["bed"], tex["bed_n"]
 
     mat = new_material("M_CourseGround_Runtime" if RUNTIME else "M_CourseGround")
+    if RUNTIME:
+        cup_opening(mat)
     E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
 
-    def coords(scale, y):
+    def coords(scale, y, param=None):
         if RUNTIME:
             # (world position: the terrain's north-west corner is the level's origin; scale in
             # landscape samples is that many metres a texture - or, for the whole landscape, its size)
@@ -686,10 +768,12 @@ def build_ground(land):
             for ch in "rgba":
                 xy.set_editor_property(ch, ch in "rg")
             mel.connect_material_expressions(wp, "", xy, "")
-            if scale == N - 1:
+            if scale == N - 1 or param:
+                # (a parameter: the whole landscape's size, or a texture's metres the game can change -
+                # Bunker_TileM, the sand picked in the Grass tab: OTGCourseGrass.cpp ApplyBunkerTexture)
                 size = E(unreal.MaterialExpressionScalarParameter, -2400, y + 60)
-                size.set_editor_property("parameter_name", "LandSizeM")
-                size.set_editor_property("default_value", float(meta["sizeMetres"]))
+                size.set_editor_property("parameter_name", param or "LandSizeM")
+                size.set_editor_property("default_value", float(scale) * meta["metresPerSample"] if param else float(meta["sizeMetres"]))
             else:
                 size = E(unreal.MaterialExpressionConstant, -2400, y + 60)
                 size.set_editor_property("r", float(scale) * meta["metresPerSample"])
@@ -706,10 +790,14 @@ def build_ground(land):
         c.set_editor_property("mapping_scale", float(scale))
         return c
 
-    def sample(t, uv, x, y, sampler):
+    def sample(t, uv, x, y, sampler, parameter=None):
         if isinstance(t, str):
             return param_sample(mat, t, uv, x, y, sampler)
-        s = E(unreal.MaterialExpressionTextureSample, x, y)
+        if parameter:
+            s = E(unreal.MaterialExpressionTextureSampleParameter2D, x, y)
+            s.set_editor_property("parameter_name", parameter)
+        else:
+            s = E(unreal.MaterialExpressionTextureSample, x, y)
         s.set_editor_property("texture", t)
         s.set_editor_property("sampler_type", sampler)
         # (shared samplers: the ground reads more textures than DirectX 11's 16 samplers)
@@ -734,11 +822,36 @@ def build_ground(land):
         return c
 
     def sparam(name, v, x, y):
-        """A number the game sets at run time (the designer's Water tab: Bank_*, Bed_*)"""
+        """A number the game sets at run time"""
         c = E(unreal.MaterialExpressionScalarParameter, x, y)
         c.set_editor_property("parameter_name", name)
         c.set_editor_property("default_value", v)
         return c
+
+    # The Water tab's edge and bottom, pond by pond: the WaterLook texture over the land (the game draws
+    # it - AOTGRuntimeCourse::DrawWaterLook - each pond's bank and bed in its own look, the rest the
+    # course's). Red, green: the edge as a point on a square - mud (0, 0), grass (1, 0), sand (0, 1),
+    # stones (1, 1); blue, 1 - alpha: the bottom - silt, mud, gravel, sand the same way. Black (alpha 1):
+    # the game's own, mud and silt. Each of Bank_* and Bed_* worked out from it, as
+    # FOTGWaterDesign::MaterialParams has them for each look (one texture read: 61 of the shader's 64)
+    water_look = {}
+    WL_CODE = {
+        "Bank_Width":  "1.0 - 0.5*g + 2.0*s + 0.8*t",
+        "Bank_Grass":  "0.4 + 0.6*g - 0.35*s - 0.3*t",
+        "Bank_Sand":   "s",
+        "Bank_Stones": "t",
+        "Bed_Silt":    "1.0 - 0.65*bm - 0.75*bg - 0.85*bs",
+        "Bed_Gravel":  "1.0 - bm - 0.85*bs",
+        "Bed_Stones":  "bg",
+        "Bed_Sand":    "bs",
+    }
+
+    def wl(name, x, y):
+        if "tex" not in water_look:
+            water_look["tex"] = param_sample(mat, "WaterLook", big, -2000, 6400, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        code = ("float g = L.r*(1-L.g), s = (1-L.r)*L.g, t = L.r*L.g; float v = 1-L.a;"
+                " float bm = L.b*(1-v), bg = (1-L.b)*v, bs = L.b*v; return " + WL_CODE[name] + ";")
+        return custom(code, unreal.CustomMaterialOutputType.CMOT_FLOAT1, [("L", water_look["tex"], "")], x, y)
 
     S = unreal.MaterialSamplerType
     big = coords(N - 1, 0)                                      # 0..1 over the whole landscape
@@ -791,7 +904,16 @@ def build_ground(land):
             m["fringe"] = op(unreal.MaterialExpressionMax, m["fringe"], op(unreal.MaterialExpressionMultiply, near, ng, -1600, 2950), -1500, 2950)
     except Exception:
         warn("The collar up to the greens skipped:" + chr(10) + traceback.format_exc())
-    mown =op(unreal.MaterialExpressionAdd, op(unreal.MaterialExpressionAdd, m["fairway"], m["green"], -1500, 300, "", ""), m["tee"], -1300, 300, "", "")
+    # Some courses (including the range) have unbroken fairway under the
+    # bunker. Keep its colour, stripes and grass normals out of the sand.
+    turf_limit = E(unreal.MaterialExpressionOneMinus, -1650, 950)
+    mel.connect_material_expressions(m["bunker"], "", turf_limit, "")
+    for i, k in enumerate(("fairway", "green", "tee", "rough", "fringe")):
+        if k in m:
+            m[k] = op(unreal.MaterialExpressionMin, m[k], turf_limit, -1600, 200 + i * 160)
+    if collar_turf is not None:
+        collar_turf = op(unreal.MaterialExpressionMin, collar_turf, turf_limit, -1400, 2850)
+    mown = op(unreal.MaterialExpressionAdd, op(unreal.MaterialExpressionAdd, m["fairway"], m["green"], -1500, 300, "", ""), m["tee"], -1300, 300, "", "")
     # detail: each texture over its own average colour, weighted by its surface
     detail = None
     normal = None
@@ -827,6 +949,21 @@ def build_ground(land):
     except Exception:
         band = None
         warn("First cut's mown ground skipped:" + chr(10) + traceback.format_exc())
+
+    def custom(code, out_type, inputs, x, y):
+        c = E(unreal.MaterialExpressionCustom, x, y)
+        c.set_editor_property("code", code)
+        c.set_editor_property("output_type", out_type)
+        ins = []
+        for n_, _, _ in inputs:
+            ci = unreal.CustomInput()
+            ci.set_editor_property("input_name", n_)
+            ins.append(ci)
+        c.set_editor_property("inputs", ins)
+        for n_, node, out in inputs:
+            mel.connect_material_expressions(node, out, c, n_)
+        return c
+
     # The mown turf: a texture for each of TURF_SLOTS - the fairways, tees, greens, collars and the first
     # cut - parameters the game sets (Turf_<slot>_Colour, _Normal, _ORM: the grass designer's choice of
     # the Fab surfaces, FOTGTurfLook::Texture). Each read only where its own surface is (a branch in
@@ -873,20 +1010,6 @@ def build_ground(land):
         mel.connect_material_expressions(const(TURF_TWO[0], -1650, 3650), "", two, "A")
         mel.connect_material_expressions(const(TURF_TWO[1], -1650, 3700), "", two, "B")
         mel.connect_material_expressions(two_far, "", two, "Alpha")
-
-        def custom(code, out_type, inputs, x, y):
-            c = E(unreal.MaterialExpressionCustom, x, y)
-            c.set_editor_property("code", code)
-            c.set_editor_property("output_type", out_type)
-            ins = []
-            for n_, _, _ in inputs:
-                ci = unreal.CustomInput()
-                ci.set_editor_property("input_name", n_)
-                ins.append(ci)
-            c.set_editor_property("inputs", ins)
-            for n_, node, out in inputs:
-                mel.connect_material_expressions(node, out, c, n_)
-            return c
 
         # Each surface's grass, read so it doesn't repeat: a smooth random field over the ground picks, every
         # few tiles, where in the picture each tile is read from, the edges between blended (Inigo Quilez's
@@ -1009,10 +1132,25 @@ def build_ground(land):
         warn("Mown turf's textures skipped:" + chr(10) + traceback.format_exc())
     if turf_detail is not None:
         detail, normal = turf_detail, turf_normal
-    for i, (k, w, wout) in enumerate((("rough", rough_w, ""), ("sand", m["bunker"], ""))):
-        c = sample(tex[k], fine, -1800, 1600 + i * 500, S.SAMPLERTYPE_COLOR)
-        n = sample(tex[k + "_n"], fine, -1800, 1850 + i * 500, S.SAMPLERTYPE_NORMAL)
+    # Bend the pulls gently over several tiles so the same overlap doesn't
+    # line up across the bunker. Both maps follow exactly the same curves.
+    sand_uv = custom("""
+        return UV + float2(0.09*sin(1.73*UV.y + 0.42*UV.x), 0.07*sin(1.31*UV.x - 0.53*UV.y));
+    """, unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+        [("UV", coords(bunker["tile_m"] / meta["metresPerSample"], 2150, "Bunker_TileM"), "")], -2000, 2150)
+    for i, (k, w, wout) in enumerate((("rough", rough_w, ""), ("bunker", m["bunker"], ""))):
+        uv = sand_uv if k == "bunker" else fine
+        c = sample(tex[k], uv, -1800, 1600 + i * 500, S.SAMPLERTYPE_COLOR, "Bunker_Colour" if k == "bunker" else None)
+        n = sample(tex[k + "_n"], uv, -1800, 1850 + i * 500, S.SAMPLERTYPE_NORMAL, "Bunker_Normal" if k == "bunker" else None)
         r = op(unreal.MaterialExpressionDivide, c, const3(GROUND_MEAN[k], -1600, 1700 + i * 500), -1400, 1600 + i * 500, "RGB")
+        if k == "bunker":
+            # Sand pushed against the lip is shaded and less evenly groomed.
+            groom = custom("return 0.25 + 0.75*smoothstep(0.50, 0.60, Edge);",
+                           unreal.CustomMaterialOutputType.CMOT_FLOAT1, [("Edge", raw[k], "R")], -1600, 2490)
+            r = custom("return lerp(0.78, Colour, Groom);", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                       [("Colour", r, ""), ("Groom", groom, "")], -1300, 2100)
+            n = custom("return normalize(lerp(float3(0,0,1), Relief, Groom));", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                       [("Relief", n, "RGB"), ("Groom", groom, "")], -1300, 2350)
         if k in ("lawn", "rough"):
             # (the rough too: its 2.5 m repeat showed far off as a woven grid over the deep rough)
             y0 = 1500 + i * 500
@@ -1057,7 +1195,7 @@ def build_ground(land):
         dk = op(unreal.MaterialExpressionMultiply, r, w, -1200, 1600 + i * 500, "", wout)
         # (the lawn's and the rough's normal is the Lerp of their two repeats - one output, no "RGB": asked
         # for "RGB" the link failed, the rough's normal came out nothing and it took no sunlight, navy)
-        nk = op(unreal.MaterialExpressionMultiply, n, w, -1200, 1850 + i * 500, "" if k in ("lawn", "rough") else "RGB", wout)
+        nk = op(unreal.MaterialExpressionMultiply, n, w, -1200, 1850 + i * 500, "", wout)
         detail = dk if detail is None else op(unreal.MaterialExpressionAdd, detail, dk, -1000, 1600 + i * 500)
         normal = nk if normal is None else op(unreal.MaterialExpressionAdd, normal, nk, -1000, 1850 + i * 500)
     # (water: no detail, flat)
@@ -1203,7 +1341,8 @@ def build_ground(land):
         mel.connect_material_expressions(const(0.5, -1250, -190), "", nss, "Min")
         mel.connect_material_expressions(const(0.5 + 2.5 / 6.0, -1250, -110), "", nss, "Max")
         mel.connect_material_expressions(raw["native"], "R", nss, "Value")
-        mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, nss, const(0.85, -1000, -150), -950, -150), "", nat, "Alpha")
+        native_turf = op(unreal.MaterialExpressionMin, nss, turf_limit, -1050, -150)
+        mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, native_turf, const(0.85, -1000, -150), -950, -150), "", nat, "Alpha")
         turf = nat
     # the fringe round the greens: its own deeper green
     if "fringe" in m:
@@ -1524,7 +1663,7 @@ def build_ground(land):
         else:
             streamk = const(0.0, -1350, 5250)
         gravel = op(unreal.MaterialExpressionMultiply, patchy(patches, 0.40, 0.47, -1650, 5400),
-                    op(unreal.MaterialExpressionMultiply, const(POND_GRAVEL, -1600, 5450), sparam("Bed_Gravel", 1.0, -1700, 5480), -1500, 5450), -1350, 5400)
+                    op(unreal.MaterialExpressionMultiply, const(POND_GRAVEL, -1600, 5450), wl("Bed_Gravel", -1700, 5480), -1500, 5450), -1350, 5400)
         # (and only in the deeper middle of the channel: its edges are mud too, the line wandering)
         inner = E(unreal.MaterialExpressionSmoothStep, -1250, 5350)
         mel.connect_material_expressions(op(unreal.MaterialExpressionAdd, const(BED_INNER[0], -1400, 5350), wav, -1300, 5350), "", inner, "Min")
@@ -1535,26 +1674,26 @@ def build_ground(land):
         mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, flat, inner, -1250, 5250), "", stones, "B")
         mel.connect_material_expressions(streamk, "", stones, "Alpha")
         # (the Water tab's gravel bottom: stones all over - Bed_Stones; the stream's channel keeps its own)
-        stones = op(unreal.MaterialExpressionMax, stones, sparam("Bed_Stones", 0.0, -1250, 5300), -1150, 5250)
+        stones = op(unreal.MaterialExpressionMax, stones, wl("Bed_Stones", -1250, 5300), -1150, 5250)
         stony = E(unreal.MaterialExpressionLinearInterpolate, -1100, 3500)
         mel.connect_material_expressions(mud_c, "", stony, "A")
         mel.connect_material_expressions(bed, "", stony, "B")
         mel.connect_material_expressions(stones, "", stony, "Alpha")
         bed = stony
         silty = op(unreal.MaterialExpressionMultiply, patchy(silt_p, 0.26, 0.44, -1600, 4100),
-                   op(unreal.MaterialExpressionMultiply, const(BED_SILT_MAX, -1550, 4250), sparam("Bed_Silt", 1.0, -1650, 4280), -1500, 4250), -1400, 4100)
+                   op(unreal.MaterialExpressionMultiply, const(BED_SILT_MAX, -1550, 4250), wl("Bed_Silt", -1650, 4280), -1500, 4250), -1400, 4100)
         silted = E(unreal.MaterialExpressionLinearInterpolate, -1150, 3500)
         mel.connect_material_expressions(bed, "", silted, "A")
         mel.connect_material_expressions(const3(BED_SILT, -1300, 4200), "", silted, "B")
         mel.connect_material_expressions(silty, "", silted, "Alpha")
         bed = silted
-        # (the Water tab's sandy bottom: the bunkers' sand, wet - Bed_Sand)
+        # (the Water tab's sandy bottom: unraked sand, wet - Bed_Sand)
         sand_s = sample(tex["sand"], mud_uv, -1800, 4300, S.SAMPLERTYPE_COLOR)
         sand_bed = op(unreal.MaterialExpressionMultiply, sand_s, const3(BED_SAND_TINT, -1650, 4350), -1550, 4300, "RGB", "")
         sanded = E(unreal.MaterialExpressionLinearInterpolate, -1100, 3450)
         mel.connect_material_expressions(bed, "", sanded, "A")
         mel.connect_material_expressions(sand_bed, "", sanded, "B")
-        mel.connect_material_expressions(sparam("Bed_Sand", 0.0, -1250, 3450), "", sanded, "Alpha")
+        mel.connect_material_expressions(wl("Bed_Sand", -1250, 3450), "", sanded, "Alpha")
         bed = sanded
         # deeper toward the middle: the water's distance field runs 0.5 on the shore to 1 three metres in
         # (dark by BED_DEEP_M: the water's murk hides the bed a little further in, and where the bed was still
@@ -1572,7 +1711,7 @@ def build_ground(land):
         # with none, the blend was a step right on the waterline - a hard, ragged edge)
         lo = op(unreal.MaterialExpressionSubtract, const(0.5 - 0.25 / 6.0, -1000, 5600),
                 op(unreal.MaterialExpressionMultiply, patchy(patches, BANK_SOFT[0], BANK_SOFT[1], -1300, 5700),
-                   op(unreal.MaterialExpressionMultiply, const(BANK_M / 6.0, -1150, 5750), sparam("Bank_Width", 1.0, -1250, 5780), -1100, 5750), -1000, 5700), -900, 5600)
+                   op(unreal.MaterialExpressionMultiply, const(BANK_M / 6.0, -1150, 5750), wl("Bank_Width", -1250, 5780), -1100, 5750), -1000, 5700), -900, 5600)
         bank = E(unreal.MaterialExpressionSmoothStep, -800, 5600)
         mel.connect_material_expressions(lo, "", bank, "Min")
         mel.connect_material_expressions(const(0.5, -900, 5700), "", bank, "Max")
@@ -1583,15 +1722,15 @@ def build_ground(land):
         bank_sandy = E(unreal.MaterialExpressionLinearInterpolate, -650, 5520)
         mel.connect_material_expressions(bank_mud, "", bank_sandy, "A")
         mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, sand_s, const3(BANK_SAND_TINT, -800, 5560), -720, 5560, "RGB", ""), "", bank_sandy, "B")
-        mel.connect_material_expressions(sparam("Bank_Sand", 0.0, -800, 5600), "", bank_sandy, "Alpha")
+        mel.connect_material_expressions(wl("Bank_Sand", -800, 5600), "", bank_sandy, "Alpha")
         bank_stony = E(unreal.MaterialExpressionLinearInterpolate, -620, 5560)
         mel.connect_material_expressions(bank_sandy, "", bank_stony, "A")
         mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, small, const3(BANK_STONE_TINT, -800, 5640), -720, 5640, "RGB", ""), "", bank_stony, "B")
-        mel.connect_material_expressions(sparam("Bank_Stones", 0.0, -800, 5680), "", bank_stony, "Alpha")
+        mel.connect_material_expressions(wl("Bank_Stones", -800, 5680), "", bank_stony, "Alpha")
         bank_c = E(unreal.MaterialExpressionLinearInterpolate, -600, 5450)   # (grass through the mud: Bank_Grass, BANK_GRASS unless picked)
         mel.connect_material_expressions(bank_stony, "", bank_c, "A")
         mel.connect_material_expressions(base, "", bank_c, "B")
-        mel.connect_material_expressions(sparam("Bank_Grass", BANK_GRASS, -700, 5420), "", bank_c, "Alpha")
+        mel.connect_material_expressions(wl("Bank_Grass", -700, 5420), "", bank_c, "Alpha")
         banked = E(unreal.MaterialExpressionLinearInterpolate, -350, -100)
         mel.connect_material_expressions(base, "", banked, "A")
         mel.connect_material_expressions(bank_c, "", banked, "B")
@@ -4215,6 +4354,7 @@ TOON_LINE_DARK = 0.45   # (how much darker the ground is on it)
 
 def build_toon_ground():
     mat = new_material("M_CourseGround_Toon")
+    cup_opening(mat)
     E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
 
     def const(v, x, y):
@@ -4448,6 +4588,7 @@ def build_runtime_assets():
         unreal.EditorAssetLibrary.save_directory(CONTENT)
         return
     step("Ground material", lambda: build_ground(None))
+    step("Putting cup", cup_material)
     step("Grass mix preview", turf_preview_material)
     for name, fn in TOON_STEPS:
         step(name, fn)

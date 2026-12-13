@@ -16,11 +16,13 @@
 //   trees.json         [{ x, y, z, h, r, kind, variant, yaw, sx, sy, sz }] in Unreal centimetres
 //                      (variant: which tree_N.glb; yaw degrees; sx, sy, sz its scale as the game
 //                      draws it: sx, sy across, sz up)
-//   tree_N.glb         the game's tree models (bark and leaves with their pictures), metres
+//   tree_N.glb         the game's tree models (bark and leaves, their pictures in the files below), metres
+//                      (these four and tree_models.json only with models: the Unreal game doesn't use them)
 //   tree_N_leaves.png  its leaf picture in the colours the game draws it (the game tints leaves as it
 //                      draws them: summer green, the species' own shade)
 //   tree_N_bark.jpg, tree_N_bark_n.jpg   its bark picture and relief (tiling already in the uvs)
-//   tree_models.json   [{ variant, kind, file, height, crown, leaves, bark, barkNormal }] (metres)
+//   tree_models.json   [{ variant, kind, file, height, crown, leaves, bark, barkNormal }] (metres; trees
+//                      with the same picture name the same file - the first variant's)
 //   grass_tuft.glb     a tuft of grass blades for Unreal's landscape grass, metres
 //   water.glb          every pond, lake and stream surface as one mesh, in the same frame as the
 //                      landscape (glTF x = east, y = up, z = south, metres from the north-west
@@ -57,7 +59,30 @@ import { bayCorners } from './parking.js';
 
 const SIZES = [505, 1009, 2017, 4033, 8129];
 
-export async function exportForUnreal({ course, scene, id, solids = [], status = () => {} }) {
+// models: false leaves out the tree models (tree_N.glb and their pictures, tree_models.json) - the
+// Unreal game draws Unreal's own trees from trees.json and never reads them; only build_course.py does
+export async function exportForUnreal({ course, scene, id, solids = [], status = () => {}, models: withModels = true, loadSeconds = null }) {
+  // (the 3D view held still while it runs: every frame drawn took the page's time from the export,
+  // and the browser only encodes a picture when the page is idle - see blobOf)
+  const held = scene.hold;
+  scene.hold = true;
+  try {
+    return await exportCourse({ course, scene, id, solids, status, withModels, loadSeconds });
+  } finally {
+    scene.hold = held;
+  }
+}
+
+async function exportCourse({ course, scene, id, solids, status, withModels, loadSeconds }) {
+  // (how long each step took, in the console at the end)
+  const times = [];
+  let lapAt = performance.now(), lapName = 'start';
+  const report = status;
+  status = (m) => {
+    const name = String(m).replace(/….*$/, '');
+    if (name !== lapName) { times.push([lapName, performance.now() - lapAt]); lapAt = performance.now(); lapName = name; }
+    report(m);
+  };
   const { minX, maxX, minZ, maxZ } = course.bounds;
   const W = maxX - minX, H = maxZ - minZ;
   // Samples a side: the smallest size that covers the course at 1 m, else 2 m between samples
@@ -66,8 +91,25 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
   const span = (N - 1) * step;                       // metres across the landscape
   const x0 = (minX + maxX) / 2 - span / 2, z1 = (minZ + maxZ) / 2 + span / 2; // its north-west corner
   const at = (i, j) => [x0 + i * step, z1 - j * step];
-  const put = (file, body, type) => fetch(`/api/export/${id}/${file}`, { method: 'PUT', headers: { 'Content-Type': type }, body })
-    .then((r) => { if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); });
+  // Files go to the server a few at a time while the export carries on (each was waited for in
+  // turn); put returns once its file is on its way, flush once all have arrived. A failed one
+  // fails the export at the next put or flush.
+  const sending = new Set();
+  let sendError = null;
+  const put = async (file, body, type) => {
+    if (sendError) throw sendError;
+    while (sending.size >= PUTS_AT_ONCE) await Promise.race(sending);
+    if (sendError) throw sendError;
+    const p = fetch(`/api/export/${id}/${file}`, { method: 'PUT', headers: { 'Content-Type': type }, body })
+      .then((r) => { if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`); })
+      .catch((err) => { sendError ||= err; })
+      .finally(() => sending.delete(p));
+    sending.add(p);
+  };
+  const flush = async () => {
+    while (sending.size) await Promise.all(sending);
+    if (sendError) throw sendError;
+  };
 
   // ---- heights (beyond the course: the land around it as the game draws it, easing into the
   // real distant land, or the course's edge carried outward without it)
@@ -224,7 +266,7 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
       const L = scene.farLayers[k], img = L.tex.image;
       if (!img?.width) continue;
       const file = `far_${k}.jpg`;
-      await put(file, await new Promise((r) => img.toBlob(r, 'image/jpeg', 0.88)), 'image/jpeg');
+      await put(file, await blobOf(img, 'image/jpeg', 0.88), 'image/jpeg');
       layers.push({ file, halfMetres: L.half });
     }
     // (in the export's frame: metres east and south of the landscape's north-west corner, heights
@@ -278,11 +320,11 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
       g.strokeStyle = '#fff'; g.lineWidth = (2 * grow) / ms; g.lineJoin = g.lineCap = 'round';
       for (const f of polys) { path(f); g.stroke(); }
     }
-    return blurredField(c, FIELD_BLUR_M);
+    return blurredField(c, FIELD_BLUR_M, true);
   };
   // A filled shape (white on black, M x M) as a distance field: blurred by sigma metres, the
   // distance read back from the blur (see field)
-  function blurredField(src, sigma) {
+  function blurredField(src, sigma, keepShape = false) {
     const c = document.createElement('canvas');
     c.width = c.height = M;
     const g = c.getContext('2d', { willReadFrequently: true });
@@ -290,15 +332,31 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     g.filter = `blur(${sigma / ms}px)`;
     g.drawImage(src, 0, 0);
     const d = g.getImageData(0, 0, M, M).data, out = new Float32Array(M * M);
+    // (the shape itself, unblurred: where the blur reads a pixel clearly the wrong side of the outline -
+    // a bunker's horn or a neck under ~1.4 m wide, which the blur thins below 0.5 - the shape's side
+    // kept, just over or under the edge. Its tip came out cut off, a pale sliver of sand on its own
+    // a metre from the bunker. 2026-12-12)
+    // (not the photo's fairways: their shape is a 1 m grid, its steps what the blur is for)
+    const s = keepShape ? src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, M, M).data : null;
+    const PIX = ms / (2 * SDF_M), KEEP = 0.25 / (2 * SDF_M);   // (a pixel in the field's units; 25 cm)
     for (let q = 0; q < out.length; q++) {
       // (nothing of the shape within the blur's reach: 0 - and all of it: 1. Read through the probit
       // they'd come out at a floor of 0.5 + sigma * -3.29 / 6, under 0.06 at a 1 m blur: below any
       // edge the game cuts at)
       const v = d[q * 4];
-      if (v === 0) { out[q] = 0; continue; }
-      if (v === 255) { out[q] = 1; continue; }
-      const b = Math.min(0.9995, Math.max(0.0005, v / 255));
-      out[q] = Math.max(0, Math.min(1, 0.5 + (sigma * probit(b)) / (2 * SDF_M)));
+      let f;
+      if (v === 0) f = 0;
+      else if (v === 255) f = 1;
+      else {
+        const b = Math.min(0.9995, Math.max(0.0005, v / 255));
+        f = Math.max(0, Math.min(1, 0.5 + (sigma * probit(b)) / (2 * SDF_M)));
+      }
+      if (s) {
+        const inside = s[q * 4] >= 128;
+        if (inside && f < 0.5 - PIX) f = 0.5 + KEEP;
+        else if (!inside && f > 0.5 + PIX) f = 0.5 - KEEP;
+      }
+      out[q] = f;
     }
     return out;
   }
@@ -353,7 +411,7 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
   // the photo, its mown grass evened out where the course has game colours (see evenMownPhoto)
   if (photoCanvas) {
     evenMownPhoto(photoCanvas, F, M, course.surface);
-    await put('photo.jpg', await new Promise((r) => photoCanvas.toBlob(r, 'image/jpeg', 0.9)), 'image/jpeg');
+    await put('photo.jpg', await blobOf(photoCanvas, 'image/jpeg', 0.9), 'image/jpeg');
     const [psx, psz] = course.photoShift || [0, 0];   // (what this photo.jpg has: the quick update moves it from there)
     await put('photo_shift.json', new Blob([JSON.stringify({ x: psx, z: psz })]), 'application/json');
     try {
@@ -390,30 +448,45 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     return out;
   });
   await put('trees.json', JSON.stringify(trees), 'application/json');
+  // (on the server before any tree model: the server tells an earlier export's models from this
+  // one's by tree_models.json being newer than trees.json - server.js staleTreeFiles)
+  await flush();
 
   // ---- models: the trees the course uses, a grass tuft, and the water
-  status('Exporting tree models…');
-  await tick();
   const exporter = new GLTFExporter();
-  const glb = (object) => exporter.parseAsync(object, { binary: true, maxTextureSize: 2048 }).then((b) => new Blob([b], { type: 'model/gltf-binary' }));
-  const used = [...new Set(trees.map((t) => t.variant).filter((v) => v != null))];
-  const list = [];
-  for (const vi of used) {
-    const { v, near } = models[vi];
-    const mesh = treeMesh(near);
-    if (!mesh) continue;
-    await put(`tree_${vi}.glb`, await glb(mesh), 'model/gltf-binary');
-    const entry = { variant: vi, kind: v.kind, file: `tree_${vi}.glb`, height: +near.height.toFixed(3), crown: +near.crown.toFixed(3) };
-    const leafPng = await picture(near.leafMat?.map, 'image/png', (d) => leafColours(d, v));
-    if (leafPng) { await put(`tree_${vi}_leaves.png`, leafPng, 'image/png'); entry.leaves = `tree_${vi}_leaves.png`; }
-    const barkJpg = await picture(near.barkMat?.map, 'image/jpeg');
-    if (barkJpg) { await put(`tree_${vi}_bark.jpg`, barkJpg, 'image/jpeg'); entry.bark = `tree_${vi}_bark.jpg`; }
-    const barkN = await picture(near.barkMat?.normalMap, 'image/jpeg');
-    if (barkN) { await put(`tree_${vi}_bark_n.jpg`, barkN, 'image/jpeg'); entry.barkNormal = `tree_${vi}_bark_n.jpg`; }
-    list.push(entry);
-    status(`Exporting tree models… ${list.length}/${used.length}`);
+  const glb = (object) => exporter.parseAsync(object, { binary: true }).then((b) => new Blob([b], { type: 'model/gltf-binary' }));
+  if (withModels) {
+    status('Exporting tree models…');
+    await tick();
+    const used = [...new Set(trees.map((t) => t.variant).filter((v) => v != null))];
+    const list = [];
+    // (each picture written once: variants share their bark, and often their leaves in the same
+    // colours; the others point at the first one's file)
+    const files = new Map();
+    const once = async (key, file, make) => {
+      if (!key) return null;
+      if (!files.has(key)) files.set(key, make().then(async (b) => { if (!b) return null; await put(file, b, b.type); return file; }));
+      return files.get(key);
+    };
+    for (const vi of used) {
+      const { v, near } = models[vi];
+      const mesh = treeMesh(near);
+      if (!mesh) continue;
+      await put(`tree_${vi}.glb`, await glb(mesh), 'model/gltf-binary');
+      const entry = { variant: vi, kind: v.kind, file: `tree_${vi}.glb`, height: +near.height.toFixed(3), crown: +near.crown.toFixed(3) };
+      const lm = near.leafMat?.map, bm = near.barkMat?.map, bn = near.barkMat?.normalMap;
+      const leaves = await once(lm?.image && `${imageKey(lm.image)}|${JSON.stringify([v.tint || null, !!v.raw, !!v.green])}`,
+        `tree_${vi}_leaves.png`, () => picture(lm, 'image/png', (d) => leafColours(d, v)));
+      if (leaves) entry.leaves = leaves;
+      const bark = await once(bm?.image && imageKey(bm.image), `tree_${vi}_bark.jpg`, () => picture(bm, 'image/jpeg'));
+      if (bark) entry.bark = bark;
+      const barkN = await once(bn?.image && imageKey(bn.image), `tree_${vi}_bark_n.jpg`, () => picture(bn, 'image/jpeg'));
+      if (barkN) entry.barkNormal = barkN;
+      list.push(entry);
+      status(`Exporting tree models… ${list.length}/${used.length}`);
+    }
+    await put('tree_models.json', JSON.stringify(list, null, 1), 'application/json');
   }
-  await put('tree_models.json', JSON.stringify(list, null, 1), 'application/json');
   {
     const g = tuftGeometry({ blades: 12, spread: 0.04, lean: [0.01, 0.05], height: [0.08, 0.16], width: [0.006, 0.01] });
     const keep = new THREE.BufferGeometry();
@@ -498,6 +571,8 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
       ? [r3(t.x), r3(t.z), r3(t.trunkTop), r3(t.trunkR), t.kind || '', 1, r3(t.coneBase), r3(t.coneH), r3(t.coneR)]
       : [r3(t.x), r3(t.z), r3(t.trunkTop), r3(t.trunkR), t.kind || '', 0, r3(t.cy), r3(t.rh), r3(t.rv)]),
     solids: solids.filter((b) => b.pts?.length >= 3).map((b) => ({ h: r3(b.h), kind: b.kind || 'building', pts: b.pts.map(([x, z]) => [r3(x), r3(z)]) })),
+    // (swimming pools, lib/pools.js: the game digs each a tiled basin with water in it, OTGPools.cpp)
+    pools: (course.pools || []).filter((p) => p.pts?.length >= 3).map((p) => ({ src: p.src, pts: p.pts.map(([x, z]) => [r3(x), r3(z)]) })),
   };
   await put('play.json', JSON.stringify(play), 'application/json');
   // ---- the masks the Unreal game grows its grass, stripes, pebbles and boulders from
@@ -528,12 +603,40 @@ export async function exportForUnreal({ course, scene, id, solids = [], status =
     photo: scene.imagery ? { provider: scene.imagery.provider || null, source: scene.imagery.source, attribution: scene.imagery.attribution || null, pick: scene.imagery.pick } : null,
     exported: new Date().toISOString(),
   };
+  // (course.json last: once it's there, the export is complete)
+  await flush();
+  times.push([lapName, performance.now() - lapAt]);
+  console.log(`[export] ${id}: ${times.map(([k, ms]) => `${k} ${(ms / 1000).toFixed(1)} s`).join(' · ')}`);
+  // (how long it took, step by step: loading the course, then each part of the export)
+  if (loadSeconds) meta.loadSeconds = loadSeconds;
+  meta.exportSeconds = Object.fromEntries(times.map(([k, ms]) => [k, +(ms / 1000).toFixed(1)]));
   await put('course.json', JSON.stringify(meta, null, 1), 'application/json');
+  await flush();
   status(`Exported ${N}×${N} landscape, ${trees.length.toLocaleString()} trees, ${holes.length} holes`);
   return meta;
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const PUTS_AT_ONCE = 6;
+
+// A canvas (or image) as a file. Not canvas.toBlob: Chrome encodes for that only when the page is
+// idle, and waits up to a second for it - with the course drawing every frame there never was a
+// moment, and every picture took a second however small. An OffscreenCanvas encodes at once.
+async function blobOf(src, type, quality) {
+  let oc = src;
+  if (!(typeof OffscreenCanvas !== 'undefined' && src instanceof OffscreenCanvas)) {
+    oc = new OffscreenCanvas(src.width, src.height);
+    oc.getContext('2d').drawImage(src, 0, 0);
+  }
+  return oc.convertToBlob({ type, quality });
+}
+// (the same picture, the same key: for writing each tree picture once)
+const imageKeys = new WeakMap();
+let nextImageKey = 1;
+function imageKey(img) {
+  if (!imageKeys.has(img)) imageKeys.set(img, `img${nextImageKey++}`);
+  return imageKeys.get(img);
+}
 
 // layer_road.png: the public roads (OpenStreetMap, each as wide as lib/roads.js made it), the paved
 // car parks and their aisles, on the landscape's square (ROAD_SIZE pixels a side, row 0 north), crisp
@@ -639,12 +742,11 @@ async function picture(tex, type, change = null) {
   const img = tex?.image;
   if (!img || !(img.width > 0)) return null;
   const k = Math.min(1, 2048 / Math.max(img.width, img.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const c = new OffscreenCanvas(Math.round(img.width * k), Math.round(img.height * k));
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(img, 0, 0, c.width, c.height);
   if (change) { const d = g.getImageData(0, 0, c.width, c.height); change(d.data); g.putImageData(d, 0, 0); }
-  return new Promise((r) => c.toBlob(r, type, 0.9));
+  return blobOf(c, type, 0.9);
 }
 // The game's leaf colouring (trees.js leafColour), in linear light: aspen-type pictures turned
 // summer green, then a richer green (not for raw pictures: moss, flowers stay their colours) and
@@ -662,8 +764,10 @@ function leafColours(d, v) {
   }
 }
 
-// A tree model as one mesh for glTF: bark (its picture tiled as the game tiles it) and leaves (cut
-// out by their picture's alpha, both sides), with plain standard materials the exporter knows
+// A tree model as one mesh for glTF: bark (its picture's tiling put into the uvs) and leaves (both
+// sides), with plain standard materials the exporter knows and no pictures: build_course.py dresses
+// them in tree_N_*.png / .jpg (dress_tree, by the materials' names), and packing the pictures into
+// every model too was most of the time the export took over the trees
 function treeMesh(near) {
   const strip = (g) => {
     const out = new THREE.BufferGeometry();
@@ -680,9 +784,8 @@ function treeMesh(near) {
     const uv = bark.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * bm.repeat.x + bm.offset.x, uv.getY(i) * bm.repeat.y + bm.offset.y);
   }
-  const plain = (t) => { if (!t) return null; const c = t.clone(); c.repeat.set(1, 1); c.offset.set(0, 0); c.needsUpdate = true; return c; };
-  const barkMat = new THREE.MeshStandardMaterial({ name: 'Bark', map: plain(bm), normalMap: plain(near.barkMat?.normalMap), roughness: 0.9 });
-  const leafMat = new THREE.MeshStandardMaterial({ name: 'Leaves', map: near.leafMat?.map || null, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.75 });
+  const barkMat = new THREE.MeshStandardMaterial({ name: 'Bark', roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ name: 'Leaves', alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.75 });
   const b = new THREE.Mesh(bark, barkMat), l = new THREE.Mesh(leaves, leafMat);
   b.name = 'Bark'; l.name = 'Leaves';
   const group = new THREE.Group();

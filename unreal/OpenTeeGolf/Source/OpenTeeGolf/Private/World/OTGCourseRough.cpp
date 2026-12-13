@@ -74,7 +74,7 @@ void AOTGRuntimeCourse::RoughPainted(const FBox2D& Box, bool bFinal)
 	}
 	if (!bFinal) return;
 	// the grass grown again on it (the deep rough's tall grass in, the rough's out - and the other way)
-	if (Turf.Grass.IsValid()) Turf.Grass->SetMask(TEXT("native"), *P);
+	if (Turf.Grass.IsValid()) Turf.Grass->SetMask(TEXT("native"), *P, NativeDirty);   // (only the grass round the stroke: all of it grown again was the deep rough vanishing on every click)
 	UE_LOG(LogOTGRough, Display, TEXT("Deep rough painted: the native mask drawn again in %.0f x %.0f m, grass grown again (%.2f s)"),
 		NativeDirty.GetSize().X, NativeDirty.GetSize().Y, FPlatformTime::Seconds() - T0);
 	NativeDirty = FBox2D(ForceInit);

@@ -60,7 +60,7 @@ Copy-Item (Join-Path $cluster 'package.json'), (Join-Path $cluster 'MIT-LICENCE.
 
 # geotiff and its dependencies (the server reads tree-height maps with it), and hyparquet and fzstd
 # (it reads Overture's building outlines with them: lib/overture.js)
-foreach ($dep in 'geotiff', 'hyparquet', 'fzstd', '@petamoriken\float16', 'lerc', 'pako', 'parse-headers', 'quick-lru', 'web-worker', 'xml-utils', 'zstddec') {
+foreach ($dep in 'geotiff', 'hyparquet', 'fzstd', 'jpeg-js', '@petamoriken\float16', 'lerc', 'pako', 'parse-headers', 'quick-lru', 'web-worker', 'xml-utils', 'zstddec') {
   $dst = Join-Path $stage "node_modules\$dep"
   New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
   Copy-Item -Recurse (Join-Path $root "node_modules\$dep") $dst

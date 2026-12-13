@@ -6,6 +6,7 @@
 #include "UI/OTGUi.h"
 #include "World/OTGRuntimeCourse.h"
 #include "World/OTGBiomes.h"
+#include "World/OTGCourseDefaults.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSlider.h"
@@ -519,6 +520,31 @@ void SOTGGrassDesigner::Rebuild()
 			Apply();
 			Status = TEXT("The game's own grass (not saved yet)");
 			Rebuild();
+		}, 12)]
+	];
+	// the course defaults: what every new course starts with (OTGCourseDefaults.h)
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("New courses start with"), 12, Soft)];
+	V->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Save as course defaults"), [this]() {
+			FString Where;
+			const FString Dir = otg::defaults::Dir();
+			const bool bOk = Course.IsValid() && Course->SaveGrassKinds(&Where, Dir) && Course->SaveTurfLooks(&Where, Dir);
+			Status = bOk ? FString(TEXT("Saved: every new course starts with this grass")) : FString(TEXT("Couldn't save ")) + Where;
+		}, 12)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Use course defaults"), [this]() {
+			if (!otg::defaults::Has()) { Status = TEXT("No course defaults saved: new courses get the game's own"); return; }
+			Edit = otg::FGrass::LoadKinds(otg::defaults::Dir());
+			SetTurf(FOTGCourseTurf::ReadTurfLooks(otg::defaults::Dir()));
+			Apply();
+			bUnsaved = true;
+			Status = TEXT("The course defaults (not saved for this course yet)");
+			Rebuild();
+		}, 12)]
+		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear defaults"), [this]() {
+			const bool bOk = otg::defaults::Clear();
+			Status = bOk ? FString(TEXT("Course defaults cleared: new courses get the game's own")) : FString(TEXT("Couldn't clear the course defaults"));
 		}, 12)]
 	];
 	V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)

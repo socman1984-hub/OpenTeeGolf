@@ -129,7 +129,10 @@ namespace
 			const FVector3f C = FVector3f(X, Y, 0) + D * (Lean * H * T * T) + FVector3f(0, 0, H * T * (1 - 0.15f * T * Lean / 0.35f));
 			const float Hw = FMath::Max(0.08f, W * 0.5f * (1 - T * 0.92f));
 			const FVector3f Up = FVector3f(0, 0, 1) - D * (2 * Lean * T);   // (along the blade)
-			const FVector3f Nrm = FVector3f::CrossProduct(S, Up).GetSafeNormal();
+			// (the normal tipped well up, as foliage's are: across the blade - flat, facing sideways - a clump
+			// of upright blades took next to no light from a high sun or the sky, each shaded by the rest, and
+			// read near black by the water. 2026-12-12)
+			const FVector3f Nrm = (FVector3f::CrossProduct(S, Up).GetSafeNormal() * 0.55f + FVector3f(0, 0, 1)).GetSafeNormal();
 			const FLinearColor Col = Mix(Foot, Tip, T);
 			const int32 L = B.Add(C - S * Hw, Nrm, Col), Rr = B.Add(C + S * Hw, Nrm, Col);
 			if (L0 >= 0) { B.Tri(L0, R0, Rr); B.Tri(L0, Rr, L); }
@@ -183,7 +186,7 @@ namespace
 	{
 		FRandomStream R(Seed * 104729 + 7);
 		FBuild B;
-		const FLinearColor Foot(0.07f, 0.1f, 0.035f), Tip(0.2f, 0.24f, 0.09f), Dry(0.3f, 0.25f, 0.12f);   // (half this read near black)
+		const FLinearColor Foot(0.1f, 0.14f, 0.05f), Tip(0.24f, 0.29f, 0.11f), Dry(0.32f, 0.27f, 0.13f);   // (half this read near black)
 		for (int32 k = 0; k < 16; k++)
 		{
 			const float A = R.FRandRange(0.f, 2 * PI), D = R.FRandRange(0.f, 30.f);
@@ -205,7 +208,7 @@ namespace
 	{
 		FRandomStream R(Seed * 15485863 + 3);
 		FBuild B;
-		const FLinearColor Foot(0.09f, 0.11f, 0.045f), Tip(0.27f, 0.27f, 0.12f), Plume(0.32f, 0.25f, 0.15f);
+		const FLinearColor Foot(0.12f, 0.15f, 0.06f), Tip(0.3f, 0.31f, 0.14f), Plume(0.26f, 0.2f, 0.12f);   // (the plume a little down: in the sun it read near white)
 		for (int32 k = 0; k < 26; k++)
 		{
 			const float A = R.FRandRange(0.f, 2 * PI), D = R.FRandRange(0.f, 34.f);
@@ -236,17 +239,128 @@ namespace
 
 void AOTGRuntimeCourse::ApplyWaterLook(UMaterialInstanceDynamic* M) const
 {
-	if (!M) return;
-	TArray<TPair<FName, float>> P;
-	WaterLook.MaterialParams(P);
-	for (const TPair<FName, float>& V : P) M->SetScalarParameterValue(V.Key, V.Value);
+	// (none yet - drawn once the ponds are known, DrawWaterLook - the material's own black: the game's look)
+	if (M && WaterLookTex) M->SetTextureParameterValue(TEXT("WaterLook"), WaterLookTex);
+}
+
+int32 AOTGRuntimeCourse::PondAt(double X, double Z) const
+{
+	if (!Data) return -1;
+	const FVector L = Data->CourseToWorld(FVector(X, 0, Z)) - Data->LevelOrigin;
+	const FVector2D Q(L.X, L.Y);
+	for (int32 k = 0; k < Water.PondOutlines.Num(); k++)
+	{
+		const TArray<FVector2D>& R = Water.PondOutlines[k];
+		if (R.Num() < 3 || !FBox2D(R).IsInside(Q)) continue;
+		bool bIn = false;
+		for (int32 a = 0, b = R.Num() - 1; a < R.Num(); b = a++)
+			if ((R[a].Y > Q.Y) != (R[b].Y > Q.Y) && Q.X < (R[b].X - R[a].X) * (Q.Y - R[a].Y) / (R[b].Y - R[a].Y) + R[a].X) bIn = !bIn;
+		if (bIn) return k;
+	}
+	return -1;
+}
+
+void AOTGRuntimeCourse::DrawWaterLook()
+{
+	if (!Data || LandCm <= 0) return;
+	// (a few metres a pixel: a pond's own look reaches out past its bank, onto the grass, and the
+	// blend between two looks falls there, where neither shows)
+	constexpr int32 Size = 1024;
+	constexpr double ReachCm = 1200;
+	otg::FPicture P;
+	P.W = P.H = Size; P.Channels = 4;
+	P.Pixels.SetNumUninitialized(Size * Size * 4);
+	uint8 Px[4];
+	FOTGWaterDesign::LookPixel(WaterLook.Edge, WaterLook.Bottom, Px);
+	for (int32 i = 0; i < Size * Size; i++) FMemory::Memcpy(&P.Pixels[i * 4], Px, 4);
+	const double Cm = LandCm / Size;
+	TSet<int32> Done;
+	for (const FOTGPondLook& L : WaterLook.Ponds)
+	{
+		const int32 k = PondAt(L.X, L.Z);
+		if (k < 0 || Done.Contains(k)) continue;
+		Done.Add(k);
+		FOTGWaterDesign::LookPixel(L.Edge, L.Bottom, Px);
+		const TArray<FVector2D>& R = Water.PondOutlines[k];
+		const FBox2D Box = FBox2D(R).ExpandBy(ReachCm);
+		const int32 I0 = FMath::Max(0, FMath::FloorToInt32(Box.Min.X / Cm)), I1 = FMath::Min(Size - 1, FMath::CeilToInt32(Box.Max.X / Cm));
+		const int32 J0 = FMath::Max(0, FMath::FloorToInt32(Box.Min.Y / Cm)), J1 = FMath::Min(Size - 1, FMath::CeilToInt32(Box.Max.Y / Cm));
+		for (int32 j = J0; j <= J1; j++)
+			for (int32 i = I0; i <= I1; i++)
+			{
+				const FVector2D Q((i + 0.5) * Cm, (j + 0.5) * Cm);
+				bool bIn = false;
+				double D2 = TNumericLimits<double>::Max();
+				for (int32 a = 0, b = R.Num() - 1; a < R.Num(); b = a++)
+				{
+					const FVector2D& Pa = R[a]; const FVector2D& Pb = R[b];
+					if ((Pa.Y > Q.Y) != (Pb.Y > Q.Y) && Q.X < (Pb.X - Pa.X) * (Q.Y - Pa.Y) / (Pb.Y - Pa.Y) + Pa.X) bIn = !bIn;
+					if (bIn) continue;
+					const FVector2D AB = Pb - Pa;
+					const double T = FMath::Clamp(FVector2D::DotProduct(Q - Pa, AB) / FMath::Max(AB.SizeSquared(), 1e-6), 0.0, 1.0);
+					D2 = FMath::Min(D2, FVector2D::DistSquared(Q, Pa + AB * T));
+				}
+				if (bIn || D2 <= ReachCm * ReachCm) FMemory::Memcpy(&P.Pixels[(j * Size + i) * 4], Px, 4);
+			}
+	}
+	WaterLookTex = otg::MakeTexture(P, otg::ETexKind::Data, this);
+	if (GroundMat && WaterLookTex) GroundMat->SetTextureParameterValue(TEXT("WaterLook"), WaterLookTex);
+}
+
+void AOTGRuntimeCourse::MarkPonds(const TArray<int32>& Ponds)
+{
+	if (!Data) return;
+	PondMarksAt = FPlatformTime::Seconds();
+	if (!PondMarks)
+	{
+		UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+		if (!Sphere || !Base) return;
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
+		M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.1f, 0.85f, 1.f));
+		PondMarks = NewObject<UInstancedStaticMeshComponent>(this);
+		PondMarks->SetStaticMesh(Sphere);
+		PondMarks->SetMaterial(0, M);
+		PondMarks->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		PondMarks->SetCastShadow(false);
+		PondMarks->SetMobility(EComponentMobility::Movable);
+		PondMarks->SetupAttachment(RootComponent);
+		PondMarks->RegisterComponent();
+	}
+	if (Ponds == PondMarksShown) { PondMarks->SetVisibility(Ponds.Num() > 0); return; }
+	PondMarksShown = Ponds;
+	// beads round each pond's edge, a metre and a half apart, on the bank or the water there
+	TArray<FTransform> Xf;
+	for (const int32 k : Ponds)
+	{
+		if (!Water.PondOutlines.IsValidIndex(k)) continue;
+		const TArray<FVector2D>& R = Water.PondOutlines[k];
+		double Next = 0, Run = 0;   // (cm along the edge: the next bead's, the start of this piece's)
+		for (int32 a = 0; a < R.Num(); a++)
+		{
+			const FVector2D Pa = R[a], Pb = R[(a + 1) % R.Num()];
+			const double Len = FVector2D::Distance(Pa, Pb);
+			for (; Next <= Run + Len; Next += 150)
+			{
+				const FVector2D Q = Pa + (Pb - Pa) * ((Next - Run) / FMath::Max(Len, 1e-3));
+				const FVector C = Data->WorldToCourse(FVector(Data->LevelOrigin.X + Q.X, Data->LevelOrigin.Y + Q.Y, 0));
+				const double G = Data->LevelOrigin.Z + DrawnGroundCmAt(C.X, C.Z);
+				const FVector W(Data->LevelOrigin.X + Q.X, Data->LevelOrigin.Y + Q.Y, G);
+				Xf.Add(FTransform(FQuat::Identity, FVector(W.X, W.Y, FMath::Max(G, Water.WaterTopAt(W)) + 15), FVector(0.3)));
+			}
+			Run += Len;
+		}
+	}
+	PondMarks->ClearInstances();
+	if (Xf.Num()) PondMarks->AddInstances(Xf, false, true);
+	PondMarks->SetVisibility(Xf.Num() > 0);
 }
 
 void AOTGRuntimeCourse::SetWaterDesign(const FOTGWaterDesign& D)
 {
-	const bool bLook = D.Edge != WaterLook.Edge || D.Bottom != WaterLook.Bottom, bPlants = D.Plants != WaterLook.Plants;
+	const bool bLook = D.Edge != WaterLook.Edge || D.Bottom != WaterLook.Bottom || D.Ponds != WaterLook.Ponds, bPlants = D.Plants != WaterLook.Plants;
 	WaterLook = D;
-	if (bLook) ApplyWaterLook(GroundMat);
+	if (bLook) DrawWaterLook();
 	if (bPlants) BuildWaterPlants();
 }
 
@@ -303,6 +417,9 @@ void AOTGRuntimeCourse::BuildWaterPlants()
 				C->InstanceStartCullDistance = k == 0 ? 15000 : 30000;
 				C->InstanceEndCullDistance = k == 0 ? 20000 : 40000;
 				C->SetCastShadow(k != 0);
+				// (the pads: not in the ray-traced or distance-field scene - their reflection in the water
+				// under them read as a dark rim that flickered from frame to frame)
+				if (k == 0) { C->bVisibleInRayTracing = false; C->bAffectDistanceFieldLighting = false; }
 				C->SetupAttachment(RootComponent);
 				C->RegisterComponent();
 				WaterPlantParts.Add(C);
@@ -319,7 +436,7 @@ void AOTGRuntimeCourse::BuildWaterPlants()
 		{
 			const double Top = Water.OpenWaterAt(At);
 			if (Top < -1e9) { Skipped++; continue; }   // (the water's not there now: a course exported again)
-			Zc = Top + 2.0;
+			Zc = Top + 4.0;   // (clear of the water's ripples: at 2 cm their edges dipped in and out - a dark rim that blinked)
 		}
 		else Zc = Data->LevelOrigin.Z + DrawnGroundCmAt(P.X, P.Z) - 5.0;   // (stood in the ground, under the water too)
 		Xf[int32(P.Kind) * Variants + VariantOf(P)].Add(FTransform(FRotator(0, P.Yaw, 0), FVector(At.X, At.Y, Zc), FVector(P.Scale)));

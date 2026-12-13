@@ -6,6 +6,7 @@
 #include "World/OTGRuntimeCourse.h"
 #include "Course/OTGCourseData.h"
 #include "Widgets/Input/SSlider.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -39,7 +40,17 @@ void SOTGWaterDesigner::Construct(const FArguments&)
 	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
 		if (bStroking && FPlatformTime::Seconds() - LastHover > 0.3) End();
 		if (!Course.IsValid() || !GetVisibility().IsVisible()) return EActiveTimerReturnType::Continue;
-		if (bHover && FPlatformTime::Seconds() - LastHover < 0.3) Course->MarkRing(HoverXZ, RadiusM, bHoverAlt != (Tool == TEXT("remove")));
+		if (Picked.Num()) Course->MarkPonds(Picked);
+		if (bHover && FPlatformTime::Seconds() - LastHover < 0.3 && !bPicking)
+		{
+			// (adding a plant: the ring red where it can't grow - a lily pad off the water, a reed far from it)
+			EOTGWaterPlant Kind;
+			const bool bAdding = !bHoverAlt && FOTGWaterDesign::PlantFromKey(Tool, Kind);
+			TWeakObjectPtr<AOTGRuntimeCourse> C = Course;
+			Course->MarkRing(HoverXZ, RadiusM, bHoverAlt != (Tool == TEXT("remove")), bAdding
+				? TFunction<bool(double, double)>([C, Kind](double X, double Z) { return C.IsValid() && C->CanGrowWaterPlant(Kind, X, Z); })
+				: TFunction<bool(double, double)>());
+		}
 		return EActiveTimerReturnType::Continue;
 	}));
 }
@@ -176,6 +187,13 @@ void SOTGWaterDesigner::Hover(const FVector& Origin, const FVector& Dir, bool bD
 	FVector W;
 	bHover = Course->GroundAlong(Origin, Dir, HoverXZ, W);
 	bHoverAlt = bShift;
+	if (bPicking)
+	{
+		// (a click: the pond under it picked - on the press, once)
+		if (bDown && !bPickHeld && bHover) PickAt(HoverXZ, bShift);
+		bPickHeld = bDown;
+		return;
+	}
 	if (!bDown || !bHover)
 	{
 		if (bStroking && !bDown) End();
@@ -211,9 +229,49 @@ void SOTGWaterDesigner::SetLook(const FString& Which, const FString& Key)
 {
 	if (!Course.IsValid()) return;
 	FOTGWaterDesign D = Course->WaterDesign();
-	if (Which == TEXT("edge") && FOTGWaterDesign::EdgeKeys().Contains(Key)) D.Edge = Key;
-	else if (Which == TEXT("bottom") && FOTGWaterDesign::BottomKeys().Contains(Key)) D.Bottom = Key;
+	const bool bEdge = Which == TEXT("edge");
+	if (!(bEdge ? FOTGWaterDesign::EdgeKeys() : FOTGWaterDesign::BottomKeys()).Contains(Key)) return;
+	if (!Picked.Num())
+	{
+		// every pond without a look of its own
+		(bEdge ? D.Edge : D.Bottom) = Key;
+		Change(D);
+		return;
+	}
+	// the picked ponds: each its own look (dropped when it comes back to the course's)
+	for (int32 p = 0; p < Picked.Num(); p++)
+	{
+		int32 Have = INDEX_NONE;
+		for (int32 k = 0; k < D.Ponds.Num(); k++) if (Course->PondAt(D.Ponds[k].X, D.Ponds[k].Z) == Picked[p]) { Have = k; break; }
+		FOTGPondLook L;
+		if (Have != INDEX_NONE) L = D.Ponds[Have];
+		else { L.X = float(PickedAt[p].X); L.Z = float(PickedAt[p].Y); L.Edge = D.Edge; L.Bottom = D.Bottom; }
+		(bEdge ? L.Edge : L.Bottom) = Key;
+		if (Have != INDEX_NONE) D.Ponds.RemoveAt(Have);
+		if (L.Edge != D.Edge || L.Bottom != D.Bottom) D.Ponds.Add(L);
+	}
 	Change(D);
+}
+
+void SOTGWaterDesigner::LookOf(int32 Pond, FString& Edge, FString& Bottom) const
+{
+	const FOTGWaterDesign& D = Course->WaterDesign();
+	Edge = D.Edge; Bottom = D.Bottom;
+	for (const FOTGPondLook& L : D.Ponds)
+		if (Course->PondAt(L.X, L.Z) == Pond) { Edge = L.Edge; Bottom = L.Bottom; return; }
+}
+
+void SOTGWaterDesigner::PickAt(const FVector2D& XZ, bool bShift)
+{
+	if (!Course.IsValid()) return;
+	const int32 Pond = Course->PondAt(XZ.X, XZ.Y);
+	const int32 Was = Picked.IndexOfByKey(Pond);
+	if (!bShift) { Picked.Reset(); PickedAt.Reset(); }
+	if (Pond < 0) { Status = bShift ? Status : FString(TEXT("No pond there: none picked")); Rebuild(); return; }
+	if (bShift && Was != INDEX_NONE) { Picked.RemoveAt(Was); PickedAt.RemoveAt(Was); }
+	else { Picked.Add(Pond); PickedAt.Add(XZ); }
+	Status.Empty();
+	Rebuild();
 }
 
 bool SOTGWaterDesigner::Save(FString* Where)
@@ -255,14 +313,28 @@ void SOTGWaterDesigner::Rebuild()
 
 	// the look
 	V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)[Text(TEXT("Look"), 15, Gold, "Bold")];
-	Row(TEXT("Water's edge"), SNew(SBox).WidthOverride(280).HAlign(HAlign_Left)[Dropdown(FOTGWaterDesign::EdgeKeys(), D.Edge,
+	// (the ponds it's for: picked ones, or all)
+	V->AddSlot().AutoHeight().Padding(18, 2, 0, 2)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[SNew(SCheckBox).IsChecked(bPicking ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState St) { if (bStroking) End(); bPicking = St == ECheckBoxState::Checked; Rebuild(); })]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(TEXT("Pick ponds"), 12, Ink)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)[Text(Picked.Num() ? FString::Printf(TEXT("%d picked"), Picked.Num()) : FString(TEXT("none picked: every pond")), 12, Picked.Num() ? Gold : Soft)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)[Picked.Num() ? TSharedRef<SWidget>(Button(TEXT("Pick none"), [this]() { Picked.Reset(); PickedAt.Reset(); Rebuild(); }, 11)) : SNullWidget::NullWidget]
+	];
+	FString ShowEdge = D.Edge, ShowBottom = D.Bottom;
+	if (Picked.Num()) LookOf(Picked[0], ShowEdge, ShowBottom);
+	Row(TEXT("Water's edge"), SNew(SBox).WidthOverride(280).HAlign(HAlign_Left)[Dropdown(FOTGWaterDesign::EdgeKeys(), ShowEdge,
 		[](const FString& K) { return FOTGWaterDesign::EdgeLabel(K); },
 		[this](const FString& K) { SetLook(TEXT("edge"), K); })]);
-	Row(TEXT("Pond bottom"), SNew(SBox).WidthOverride(280).HAlign(HAlign_Left)[Dropdown(FOTGWaterDesign::BottomKeys(), D.Bottom,
+	Row(TEXT("Pond bottom"), SNew(SBox).WidthOverride(280).HAlign(HAlign_Left)[Dropdown(FOTGWaterDesign::BottomKeys(), ShowBottom,
 		[](const FString& K) { return FOTGWaterDesign::BottomLabel(K); },
 		[this](const FString& K) { SetLook(TEXT("bottom"), K); })]);
 	V->AddSlot().AutoHeight().Padding(18, 4, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(460).Text(FText::FromString(
-		TEXT("Every pond and stream on the course: the ground round the water, and what shows through the shallows.")))];
+		bPicking ? TEXT("Click a pond to pick it, Shift+click to pick more or drop one: picked ponds are ringed in blue, and the look above is theirs alone. Clicks pick ponds while this is ticked, rather than planting.")
+		: Picked.Num() ? TEXT("The ground round the picked ponds, and what shows through their shallows (ringed in blue). Pick none to set every other pond's.")
+		: TEXT("Every pond and stream on the course: the ground round the water, and what shows through the shallows. Tick Pick ponds to give some ponds a look of their own.")))];
 
 	// the plants
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Plants"), 15, Gold, "Bold")];

@@ -421,7 +421,13 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 		int32 WantTab = -1;
 		if (TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortesttab="), WantTab) && Tab != WantTab) { Tab = WantTab; Changed(); TestAt = FPlatformTime::Seconds() + 1; }
 		// (-editortestopen=tee: that surface's grass opened in the Grass tab; -editortestheight=: its preview from that high)
-		else if (FString Op; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestopen="), Op) && !TurfOpen.Contains(Op)) { TurfOpen.Add(Op); TurfFocus = Op; FParse::Value(FCommandLine::Get(), TEXT("editortestheight="), TurfTiles); Changed(); TestAt = FPlatformTime::Seconds() + 3; }
+		// (-editortestopen=bunker: the bunker sand's pictures)
+		else if (FString Op; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestopen="), Op) && (Op == TEXT("bunker") ? !bSandOpen : !TurfOpen.Contains(Op)))
+		{
+			if (Op == TEXT("bunker")) bSandOpen = true;
+			else { TurfOpen.Add(Op); TurfFocus = Op; }
+			FParse::Value(FCommandLine::Get(), TEXT("editortestheight="), TurfTiles); Changed(); TestAt = FPlatformTime::Seconds() + 3;
+		}
 		else if (double Z = 0; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestzoom="), Z) && Z > 0 && FMath::Abs(Canvas->Scale - Z) > 1e-3) { Canvas->Scale = Z; Changed(); TestAt = FPlatformTime::Seconds() + 1; }
 		// (-editortestat=X,Z: the map centred there, course metres)
 		else if (FString At; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestat="), At, false) && At.Contains(TEXT(","))

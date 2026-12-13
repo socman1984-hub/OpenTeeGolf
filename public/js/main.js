@@ -1,5 +1,5 @@
 // OpenTeeGolf game loop: course setup, receiving shots, rules and HUD.
-import { buildCourse, TEE_TYPES } from './course.js';
+import { buildCourse, TEE_TYPES, pointInPoly } from './course.js';
 import { smoothLine } from './roads.js';
 import { fitRiverBanks, riverPhoto, needsBanks, markOldRivers, photoAround } from './riverbanks.js';
 import { fitBunkers, needsBunkerFit } from './bunkerfit.js';
@@ -235,7 +235,7 @@ function cardFor(c) {
       ue.href = '#';
       ue.className = 'edit-link';
       ue.textContent = 'Export to Unreal';
-      ue.title = 'Export this course and build it for the OpenTeeGolf Unreal game (about 10 minutes)';
+      ue.title = 'Export this course and build it for the OpenTeeGolf Unreal game (a minute or two)';
       ue.onclick = (e) => { e.preventDefault(); e.stopPropagation(); exportToUnreal(c); };
       links.appendChild(ue);
     }
@@ -461,6 +461,7 @@ const loader = {
     const r = this.rows.get(id);
     if (!r || r.state !== 'run') return;
     r.state = 'done';
+    r.t1 = Date.now();
     r.el.className = 'lstep done';
     r.el.querySelector('.lbar').firstChild.style.width = '100%';
     r.el.querySelector('.ldetail').textContent = msg;
@@ -518,7 +519,7 @@ const loader = {
   },
 };
 $('loading-back').onclick = () => location.reload();
-const SERVER_STEPS = { imagery: 'Aerial imagery', buildings: 'Buildings', paths: 'Cart paths', parking: 'Car parks', roads: 'Roads', canopy: 'Tree heights', farland: 'Distant hills' };
+const SERVER_STEPS = { imagery: 'Aerial imagery', buildings: 'Buildings', pools: 'Swimming pools', paths: 'Cart paths', parking: 'Car parks', roads: 'Roads', canopy: 'Tree heights', farland: 'Distant hills' };
 const size = (n) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 // Fetch with a byte counter (for the big course files)
@@ -637,6 +638,8 @@ $('btn-start').onclick = async () => {
         watch('farland', 'Distant hills', `/api/courses/${id}/farland`, null),
       ]);
       S.imageryLoading = false;
+      // (pools come after the photo and the buildings: they're found in the one beside the other)
+      real.pools = await watch('pools', 'Swimming pools', `/api/courses/${id}/pools`, []);
       real.paths = (paths || []).map((p) => ({ ...p, pts: smoothLine(p.pts) })); // (straight runs straight, bends rounded)
       real.parking = parking;
       real.roads = roads;
@@ -863,6 +866,11 @@ function ueFail(msg) {
 async function exportToUnreal(c) {
   ueOpen(c.name, 'Export to Unreal', c);
   S.exporting = true;
+  // (the course out of sight under the export screen: no frames drawn while it loads and exports -
+  // they only took the page's time. For the Unreal game's hidden browser, which closes when it's
+  // done, no shaders made ready for play either)
+  scene.hold = true;
+  if (HELPER_EXPORT) scene.skipWarmup = true;
   // the course, loaded out of sight: its loading steps move the bar
   const track = setInterval(() => {
     const rows = [...loader.rows.values()];
@@ -879,9 +887,14 @@ async function exportToUnreal(c) {
     for (let t = 0; S.phase !== 'ready' && t < 600; t++) await new Promise((r) => setTimeout(r, 200));
     clearInterval(track);
     if (S.phase !== 'ready') throw new Error('the course did not finish loading');
+    // (how long each loading step took: in the console, and in course.json beside the export's own)
+    const loadSeconds = { total: Math.round((Date.now() - ue.t0) / 1000), ...Object.fromEntries([...loader.rows.values()]
+      .map((r) => [r.el.querySelector('.llabel').textContent, +(((r.t1 || Date.now()) - r.t0) / 1000).toFixed(1)])) };
+    console.log(`[export] ${c.id} loaded:`, loadSeconds);
     ueSet('export', 0, 'Exporting…');
+    // (the tree models only for build_course.py: not when the Unreal game asked for it)
     await exportForUnreal({
-      course: S.course, scene, id: c.id, solids: S.solids || [],
+      course: S.course, scene, id: c.id, solids: S.solids || [], models: !HELPER_EXPORT, loadSeconds,
       status: (m) => {
         const step = EXPORT_STEPS.find(([k]) => m.includes(k));
         let f = step ? step[1] : 0;
@@ -894,11 +907,13 @@ async function exportToUnreal(c) {
   } catch (err) {
     clearInterval(track);
     S.exporting = false;
+    scene.hold = false;
     openMenu();
     ueFail(`The export failed: ${err.message}`);
     return;
   }
   S.exporting = false;
+  scene.hold = false;
   openMenu();
   ue.total = 1;
   ue.stage = UE_STAGES.length;
@@ -915,7 +930,7 @@ async function exportToUnreal(c) {
 const practiceKind = () => S.practice?.kind || null;
 // Loading steps that download (from this game's server, or through it from the map, imagery and
 // weather services); the others are worked out on this computer
-const DOWNLOAD_STEPS = new Set(['terrain-data', 'canopy-file', 'farland-file', 'imagery', 'buildings', 'paths', 'parking', 'roads', 'canopy', 'farland', 'weather', 'riverbanks']);
+const DOWNLOAD_STEPS = new Set(['terrain-data', 'canopy-file', 'farland-file', 'imagery', 'buildings', 'pools', 'paths', 'parking', 'roads', 'canopy', 'farland', 'weather', 'riverbanks']);
 
 const KEYS_HELP = {
   round: $('keys').textContent,
@@ -1759,7 +1774,8 @@ function pathRelief(ball) {
 
 // Drop where the ball last crossed into the penalty area, moved a little back to dry land.
 function waterDrop(res) {
-  const hz = S.course.hazards.find((z) => z.dropZone && S.course.surfaceAt(res.rest.x, res.rest.z) === 'water');
+  // (the drop zone of the penalty area the ball is in: not another one's, nor for a pool)
+  const hz = S.course.hazards.find((z) => z.dropZone && !z.innerOOB && (z.poly?.length ? pointInPoly(z.poly, res.rest.x, res.rest.z) : false));
   if (hz?.dropZone) return { ...hz.dropZone, y: S.course.heightAt(hz.dropZone.x, hz.dropZone.z) ?? hz.dropZone.y };
   const pts = res.points;
   for (let i = pts.length - 1; i >= 0; i--) {

@@ -68,6 +68,16 @@ struct FOTGSolid
 	UPROPERTY() TArray<FVector2D> Footprint;
 };
 
+// A swimming pool (play.json pools, lib/pools.js: the map's or found in the aerial photo): its edge
+// (course metres, x east and z north); drawn dug into the ground, OTGPools.cpp
+USTRUCT()
+struct FOTGPool
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FVector2D> Pts;
+	UPROPERTY() FString Src;
+};
+
 USTRUCT()
 struct FOTGDropZone
 {
@@ -134,6 +144,7 @@ public:
 	UPROPERTY() TArray<uint8> Surfaces;
 	UPROPERTY() TArray<FOTGTreeShape> Trees;
 	UPROPERTY() TArray<FOTGSolid> Solids;
+	UPROPERTY() TArray<FOTGPool> Pools;
 	UPROPERTY() TArray<FOTGDropZone> DropZones;
 	// Where the export's origin (the landscape's north-west corner, at HeightBase) is in the level
 	UPROPERTY() FVector LevelOrigin = FVector::ZeroVector;

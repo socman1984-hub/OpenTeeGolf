@@ -66,7 +66,7 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs CaddieCmd(TEXT("OTG.Caddie"), TEXT("The caddie's numbers in the log: what the player hits each club, today's form, and its club for this shot"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieReport(); }));
 	FAutoConsoleCommandWithWorldAndArgs CaddieAskCmd(TEXT("OTG.Caddie.Ask"), TEXT("OTG.Caddie.Ask <a question>: ask the caddie in writing - its answer on the HUD, in the log, and spoken when its voice is installed"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieAsk(FString::Join(A, TEXT(" "))); }));
 	FAutoConsoleCommandWithWorldAndArgs CaddieKeyCmd(TEXT("OTG.Caddie.Key"), TEXT("OTG.Caddie.Key 1|0: (testing) the talk key (C) held down or let go"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieKey(A.Num() && A[0] != TEXT("0")); }));
-	FAutoConsoleCommandWithWorldAndArgs CastCmd(TEXT("OTG.Round.CastTest"), TEXT("(testing) what a ball meets flying at the flagstick and at the nearest trunk"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CastTest(); }));
+	FAutoConsoleCommandWithWorldAndArgs CastCmd(TEXT("OTG.Round.CastTest"), TEXT("(testing) what a ball meets flying at the flagstick and at the nearest trunk; or with x z x z [height]: along that line, course metres"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { TArray<double> L; for (const FString& S : A) L.Add(FCString::Atod(*S)); if (AOTGRound* R = RoundIn(W)) R->CastTest(L); }));
 	FAutoConsoleCommandWithWorldAndArgs PanelCmd(TEXT("OTG.Round.ShotPanel"), TEXT("The test shot panel (the T key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleShotPanel(); }));
 	FAutoConsoleCommandWithWorldAndArgs ShotDataCmd(TEXT("OTG.Round.ShotData"), TEXT("Which shot numbers show, and where (the I key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleShotSettings(); }));
 	FAutoConsoleCommandWithWorldAndArgs FreeCmd(TEXT("OTG.Round.FreeView"), TEXT("The free view (the F key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleFreeView(); }));
@@ -289,6 +289,10 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 4) R->AddWallAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]), A.Num() > 4 ? A[4] : FString(TEXT("stone")));
 		}));
+	FAutoConsoleCommandWithWorldAndArgs FenceAddCmd(TEXT("OTG.Bridges.Fence"), TEXT("OTG.Bridges.Fence <x> <z> <x> <z>: (testing) a stretch of wooden fence between two points (course metres), as two clicks would make it"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 4) R->AddFenceAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]));
+		}));
 	FAutoConsoleCommandWithWorldAndArgs BridgeShowCmd(TEXT("OTG.Bridges.Show"), TEXT("OTG.Bridges.Show [which, 1..; last] [distance m] [height m] [yaw]: (testing) the free view looking at a bridge, from its side"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			AOTGRuntimeCourse* C = CourseOf(W);
@@ -303,7 +307,7 @@ namespace
 			const double Side = FMath::RadiansToDegrees(FMath::Atan2(Along.Y, Along.X)) + 90;
 			R->FreeLookAt(Mid, Arg(1, 25) * 100, Arg(2, 6) * 100, A.IsValidIndex(3) ? Arg(3, 0) : Side);
 		}));
-	FAutoConsoleCommandWithWorldAndArgs BridgeEditCmd(TEXT("OTG.Bridges.Edit"), TEXT("OTG.Bridges.Edit shape flat|arch, rails on|off, look wood|stone|white, width|rise <m>, build|cancel|out: (testing) the picked or new bridge"),
+	FAutoConsoleCommandWithWorldAndArgs BridgeEditCmd(TEXT("OTG.Bridges.Edit"), TEXT("OTG.Bridges.Edit shape flat|arch, rails on|off, look wood|stone|white|japanese, width|rise <m>, build|cancel|out: (testing) the picked or new bridge"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && A.Num()) R->EditBridge(A[0], A.Num() > 1 ? A[1] : FString());
 		}));

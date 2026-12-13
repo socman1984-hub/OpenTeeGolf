@@ -50,7 +50,7 @@ AOTGRuntimeCourse::AOTGRuntimeCourse()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-	Ground.Course = Water.Course = Trees.Course = FarLand.Course = Props.Course = Turf.Course = this;
+	Ground.Course = Water.Course = Trees.Course = FarLand.Course = Props.Course = Turf.Course = Pools.Course = this;
 }
 
 void AOTGRuntimeCourse::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -61,6 +61,7 @@ void AOTGRuntimeCourse::AddReferencedObjects(UObject* InThis, FReferenceCollecto
 	C->Water.AddReferencedObjects(Collector);
 	C->Trees.AddReferencedObjects(Collector);
 	C->Turf.AddReferencedObjects(Collector);
+	C->Pools.AddReferencedObjects(Collector);
 }
 
 void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FString&)> Progress)
@@ -82,6 +83,7 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 	FarLand.BuildFarLand();
 	Props.BuildHouses();   // (before the props: the export's blocks under Hearthline's houses left out there)
 	Props.BuildProps();
+	Pools.Build();
 	BuildBridges();
 	Turf.BuildGrass();
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%s built in %.1f s"), *D->CourseName, FPlatformTime::Seconds() - T0);
@@ -110,7 +112,7 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 	Steps.Add({ TEXT("Rocks and water"), [this]() { Trees.BuildBoulders(); Water.BuildWater(); Water.BuildSea(); } });
 	Steps.Add({ TEXT("The land round it"), [this]() { FarLand.BuildFarLand(); } });
 	Steps.Add({ TEXT("Houses"), [this]() { Props.BuildHouses(); } });   // (OTGHouses.cpp: before the props - the export's blocks under them left out there)
-	Steps.Add({ TEXT("Paths and buildings"), [this]() { Props.BuildProps(); BuildBridges(); } });
+	Steps.Add({ TEXT("Paths and buildings"), [this]() { Props.BuildProps(); Pools.Build(); BuildBridges(); } });
 	Steps.Add({ TEXT("Grass"), [this]() { Turf.BuildGrass(); } });
 	StepsTotal = Steps.Num();
 	if (Progress) Progress(0.f, Steps[0].Key);
@@ -888,6 +890,7 @@ static TAutoConsoleVariable<float> CVarMowGreen(TEXT("OTG.Mow.Green"), 1.f, TEXT
 
 void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 {
+	M->SetVectorParameterValue(TEXT("CupXYRadius"), CupXYRadius);
 	for (const auto& P : Textures) M->SetTextureParameterValue(P.Key, P.Value);
 	M->SetScalarParameterValue(TEXT("LandSizeM"), float(LandCm / 100.0));
 	M->SetScalarParameterValue(TEXT("LandSizeCm"), float(LandCm));
@@ -947,7 +950,8 @@ void AOTGRuntimeCourse::Tick(float Dt)
 		}
 		return;
 	}
-	if (!bWaterPlantsBuilt && Data) { bWaterPlantsBuilt = true; BuildWaterPlants(); }   // (the water there to stand them on)
+	if (!bWaterPlantsBuilt && Data) { bWaterPlantsBuilt = true; BuildWaterPlants(); DrawWaterLook(); }   // (and the water's looks: the ponds' outlines known now)
+	if (PondMarks && PondMarks->IsVisible() && FPlatformTime::Seconds() - PondMarksAt > 0.25) PondMarks->SetVisibility(false);   // (the water there to stand them on)
 	if (!Turf.Grass.IsValid()) return;
 	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	if (PC && PC->PlayerCameraManager) Turf.Grass->Update(PC->PlayerCameraManager->GetCameraLocation());

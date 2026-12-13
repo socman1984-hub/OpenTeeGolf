@@ -19,6 +19,21 @@ Each part is a class of its own (`Public/World/OTGCourseParts.h`):
 Each part reaches the course through its `Course` pointer. The parts are plain structs; the course
 reports their objects to the garbage collector (`AddReferencedObjects`).
 
+## Ground texture resolution
+
+The detailed ground uses 4K colour and normal maps for raked sand and the OpenTeeGolf tee,
+fairway, fringe, putting green, rough and deep rough. If either map is missing, the course loads the 2K
+pair. To use less video memory, run `OTG.Turf.4K 0` before loading a course. Set it to
+`1` to prefer 4K again. This setting also applies to Fab surfaces with both sizes.
+Course texture choices keep the same names at either resolution.
+
+To regenerate the source maps, run `python unreal/make_grass_textures.py` and
+`python unreal/make_bunker_texture.py` from the repository root for the 2K files in
+`unreal/textures`. Run both again with `--size 4096` for `unreal/textures/4k`.
+Add `--cut green` to the grass command to bake just the putting surface.
+The generators need NumPy and Pillow, plus Numba for grass. Run `unreal/make_assets.ps1`
+to import the maps and rebuild the runtime material.
+
 ## Also here
 
 | File | What it is |
@@ -27,6 +42,7 @@ reports their objects to the garbage collector (`AddReferencedObjects`).
 | `OTGGroundEdits.h`, `OTGGroundEdits.cpp` | `FOTGGroundEdits`: the ground as the designer's Ground tab shaped it, saved per course as changes to the export's heights (`ground_edits.json`); and its brushes (raise, lower, smooth, flatten, set height, roll, put back, mound, hollow, ramp). |
 | `OTGTreeDesign.h` | `FOTGTreeDesign`: the tree designer's changes, saved per course; forest presets and a course's forests. |
 | `OTGBiomes.h`, `OTGBiomes.cpp` | Grass biomes and forest presets, the library they're kept in (Documents\OpenTeeGolf\Library), and a course's biomes (`biomes.json`). |
+| `OTGCourseDefaults.h`, `OTGCourseDefaults.cpp` | The course defaults: the grass and turf every new course starts with (Library\Defaults: `grass.json`, `turf.json`), given to a course once, the first time the game lists it. |
 | `OTGPreviewStage.h`, `OTGPreviewStage.cpp`, `OTGCoursePreview.cpp` | The studio's live preview: a plot built by the course's own code in the menu's level, with its own sun, sky and camera. |
 | `OTGPalette.h` | The turf's palette: one green, each cut set apart by its lightness. |
 | `OTGKiteDemo.h` | The KiteDemo pack's pieces the game uses. |

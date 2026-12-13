@@ -162,6 +162,20 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 		for (const TSharedPtr<FJsonValue>& P : O->GetArrayField(TEXT("pts"))) { const auto& XZ = P->AsArray(); S.Footprint.Add(FVector2D(XZ[0]->AsNumber(), XZ[1]->AsNumber())); }
 		Solids.Add(S);
 	}
+	Pools.Reset();
+	const TArray<TSharedPtr<FJsonValue>>* PoolsJ = nullptr;   // (exports before 2026-12-13 have none)
+	if (Play->TryGetArrayField(TEXT("pools"), PoolsJ))
+		for (const TSharedPtr<FJsonValue>& V : *PoolsJ)
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			if (!O.IsValid()) continue;
+			FOTGPool P;
+			O->TryGetStringField(TEXT("src"), P.Src);
+			const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
+			if (O->TryGetArrayField(TEXT("pts"), Pts))
+				for (const TSharedPtr<FJsonValue>& Q : *Pts) { const auto& XZ = Q->AsArray(); if (XZ.Num() >= 2) P.Pts.Add(FVector2D(XZ[0]->AsNumber(), XZ[1]->AsNumber())); }
+			if (P.Pts.Num() >= 3) Pools.Add(P);
+		}
 	DropZones.Reset();
 	for (const TSharedPtr<FJsonValue>& V : Play->GetArrayField(TEXT("dropZones")))
 	{

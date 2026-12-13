@@ -62,7 +62,7 @@ public:
 	void DropUnplayable();             // (an unplayable lie: +1 stroke, a drop within two club lengths - OTGRoundInput.cpp)
 	void DropNearPin(double Yards);    // (testing)
 	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)
-	void CastTest();                   // (testing)
+	void CastTest(const TArray<double>& Line = {});   // (testing)
 	void SurfaceTest();                // (testing) carry and roll by landing surface, logged
 	void CaddieReport() { Caddie.Report(); }   // (OTG.Caddie: the player's bag, today's form and the advice, logged)
 	void CaddieAsk(const FString& Question) { CaddieTalk.Ask(Question); }   // (OTG.Caddie.Ask: a typed question)
@@ -110,6 +110,7 @@ public:
 	void EditBridge(const FString& Field, const FString& Value);
 	void AddBridgeAt(double AX, double AZ, double BX, double BZ);
 	void AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look);   // (testing: a wall along a pond's edge)
+	void AddFenceAt(double AX, double AZ, double BX, double BZ);   // (testing: a stretch of wooden fence)
 	// The designer's Ground tab: the ground shaped (the samples and by how many units - the ball's
 	// ground those samples again; bFinal, the stroke done: what it hits, the flag, tee and ball put back
 	// on it), the cursor's line each frame (the brush's ring there; at work while the left button's
@@ -307,6 +308,8 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> TeeMesh;      // (the tee's peg...)
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> TeeHeadMesh;  // (...and its cup)
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> CupMesh;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> PuttingCup;
+	void PlaceCup(const FVector& Centre);
 	// (the ball's flight drawn as a ribbon: Plugins/OTGShotTracer)
 	UPROPERTY() TObjectPtr<UOTGShotTracerComponent> TracerMesh;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BallMat;

@@ -212,6 +212,8 @@ private:
 	TMap<FString, TSharedPtr<FSlateBrush>> TurfBigBrushes;   // (the big picture of each: a grass's folder, or own:<slot>)
 	FString TurfHoverSlot, TurfHoverKey;   // (the tile the mouse is over: the big picture shows it, else the one in use)
 	TSet<FString> TurfOpen;   // (the surfaces opened to their pictures: all closed to begin with)
+	bool bSandOpen = false;   // (the bunker sand's pictures open)
+	TMap<FString, TSharedPtr<FSlateBrush>> SandBrushes;   // (each sand's picture, by key: "" the game's raked sand)
 	// The preview pinned over the Grass tab's list (it stays as the list scrolls): a close-up of the grass,
 	// and the surface from a few steps up as the game lays it - its mix, in its shares (the % sliders); drag
 	// moves over it, the wheel zooms. The surface shown: the one the mouse is over, else the last opened
