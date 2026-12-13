@@ -677,7 +677,7 @@ async function runUpdate(id, log) {
       fs.writeFileSync(r.dataFile, JSON.stringify(nd0, null, 1));
     }
     const sat = satDir(r.dataFile);
-    for (const name of ['paths.json', 'buildings.json', 'parking.json', 'roads.json', 'phototrees.json', 'heather.json']) fs.rmSync(path.join(sat, name), { force: true });
+    for (const name of ['paths.json', 'buildings.json', 'buildings.src.json', 'parking.json', 'roads.json', 'phototrees.json', 'heather.json']) fs.rmSync(path.join(sat, name), { force: true });
     summaries.delete(r.dataFile);
     const real = JSON.parse(fs.readFileSync(realFile(r.dataFile), 'utf8'));
     const nd = readCourseData(r.dataFile), geo = geoFor(nd, real);

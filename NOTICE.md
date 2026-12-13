@@ -10,6 +10,7 @@ OpenTeeGolf is free software under the GNU General Public License v3 (see `LICEN
 | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) via [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js) 1.1 (collisions) | MIT |
 | [EZ-Tree](https://github.com/dgreenheck/ez-tree) 1.1 (procedural trees, with its bark and leaf textures) | MIT |
 | [geotiff.js](https://github.com/geotiffjs/geotiff.js) 3.0 (reading tree-height maps) | MIT |
+| [hyparquet](https://github.com/hyparam/hyparquet) 1.35 and [fzstd](https://github.com/101arrowz/fzstd) 0.1 (reading Overture's building outlines, `lib/overture.js`) | MIT |
 | [OpenFairwayPhysics](https://github.com/digitalhand/uopengolf/tree/main/Plugins/OpenFairwayPhysics), part of uopengolf (Copyright (c) 2026 uopengolf contributors; its equations and calibration come from [ogolf-physics](https://github.com/digitalhand/ogolf-physics)' OpenFairway, MIT): the golf ball physics (flight, wind, bounce, roll and green speed), ported to JavaScript in `public/js/openfairway.js` from revision `51d5fffd`; the Unreal game has revision `170f6df9` (`unreal/OpenTeeGolf/Plugins/OTGBallPhysics`) | MIT |
 | [ironsight](https://github.com/divotmaker/ironsight) (Copyright 2026 Eric Thill): the Mevo+ protocol, ported to JavaScript in `lib/mevo.js` | MIT OR Apache-2.0 (used under MIT) |
 | [Creek Water Studio](https://github.com/bjlin-meshy/creek-water-studio) (bjlin-meshy): the ideas behind the clear creek water, its stony bed, the foam and leaves drifting on it and the creek sounds (`public/js/flotsam.js`, `public/js/creek-sound.js`, stream water in `public/js/scene.js`) | MIT |
@@ -91,6 +92,7 @@ are responsible for following these terms.
 | Data | Source | Terms |
 | --- | --- | --- |
 | Course features, cart paths, roads, car parks, buildings, search | [OpenStreetMap](https://www.openstreetmap.org/copyright) via Overpass, Nominatim, Photon and the OSM API | © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/). Follow each service's usage policy. |
+| Building outlines and heights where OpenStreetMap has none | [Overture Maps Foundation](https://overturemaps.org) buildings (GeoParquet on AWS / Azure), which include OpenStreetMap, Microsoft ML Buildings, Google Open Buildings and Esri Community Maps | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/): © OpenStreetMap contributors, Overture Maps Foundation ([attribution](https://docs.overturemaps.org/attribution/)) |
 | Elevation (US) | [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) | Public domain |
 | Elevation (Netherlands) | [AHN](https://www.ahn.nl) via [PDOK](https://www.pdok.nl) | CC0 |
 | Elevation (Flanders, Belgium) | [Digitaal Hoogtemodel Vlaanderen II](https://www.vlaanderen.be/digitaal-vlaanderen), Digitaal Vlaanderen | Modellicentie Gratis Hergebruik (free reuse with attribution) |

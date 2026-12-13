@@ -24,7 +24,9 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@dgreenheck/ez-tree": "1.1.0",
+    "fzstd": "0.1.1",
     "geotiff": "3.0.5",
+    "hyparquet": "1.35.1",
     "jolt-physics": "1.1.0",
     "leaflet": "1.9.4",
     "leaflet.markercluster": "1.5.3",

@@ -48,6 +48,7 @@ Each course pack is built from data the web version of OpenTeeGolf downloads for
 | Data | Source | Terms |
 | --- | --- | --- |
 | Course features, cart paths, roads, buildings | [OpenStreetMap](https://www.openstreetmap.org/copyright) | © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/). The course packs are derived databases under the ODbL. |
+| Building outlines and heights where OpenStreetMap has none | [Overture Maps Foundation](https://overturemaps.org) (including Microsoft ML Buildings, Google Open Buildings and Esri Community Maps) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/): © OpenStreetMap contributors, Overture Maps Foundation |
 | Elevation (US courses) | [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) | Public domain |
 | Elevation (Netherlands) | [AHN](https://www.ahn.nl) via [PDOK](https://www.pdok.nl) | CC0 |
 | Elevation (Flanders, Belgium) | [Digitaal Hoogtemodel Vlaanderen II](https://www.vlaanderen.be/digitaal-vlaanderen), Digitaal Vlaanderen | Modellicentie Gratis Hergebruik (free reuse with attribution) |

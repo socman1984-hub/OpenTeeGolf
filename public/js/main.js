@@ -708,6 +708,7 @@ $('btn-start').onclick = async () => {
     $('credits').textContent = [
       scene.imagery?.attribution,
       real ? 'Map data © OpenStreetMap contributors' : '',
+      buildings.some((b) => b.src === 'overture') ? 'Buildings: Overture Maps (ODbL)' : '',
       real?.source?.elevation ? `Elevation: ${real.source.elevation.split(',')[0]}` : '',
       canopy ? 'Tree heights: Meta & WRI (CC BY 4.0)' : '',
       farland?.sentinelAttribution ? 'Distant land: Sentinel-2 cloudless 2020 by EOX (CC BY-NC-SA 4.0), Terrarium elevation' : '',
