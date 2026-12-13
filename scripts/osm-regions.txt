@@ -1,0 +1,5 @@
+# Geofabrik regions (download.geofabrik.de paths) the course builder's map tiles are made from:
+# scripts/osm-tiles.py --all. A tile is made only where it lies wholly inside a region, so a region
+# list should overlap at borders (or use the bigger region there). Each extract is downloaded into
+# data/osm-build/extracts and kept, so a region costs its extract's size on disk.
+north-america/canada/ontario
