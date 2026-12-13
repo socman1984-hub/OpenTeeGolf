@@ -487,6 +487,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 			+ SVerticalBox::Slot().FillHeight(1)[SAssignNew(Body, SBox)]
 			// an update: there is one (Update now / Later), how the download's going, ready to restart
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[UpdateBar()]
+			// the scenery missing: courses load bare until it's downloaded
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SceneryBar()]
 			// the version, and where the course data comes from
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
 			[
@@ -500,6 +502,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		+ SOverlay::Slot()[BoostChoiceWindow()]
 		// starting a round on a course whose traced or generated shapes haven't been looked over
 		+ SOverlay::Slot()[ReviewFirstWindow()]
+		// starting a round with the scenery missing: download it, or play the course bare
+		+ SOverlay::Slot()[NoSceneryWindow()]
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and
 		// its download - before the game starts
 		+ SOverlay::Slot()[StartupWindow()]
@@ -660,6 +664,7 @@ TSharedRef<SWidget> SOTGMainMenu::UpdateBar()
 		const S X = St();
 		if (U && U->StartupWindowOpen()) return EVisibility::Collapsed;   // (the start-up window says it all)
 		if (X == S::Downloading || X == S::Ready) return EVisibility::Visible;
+		if (U && U->SceneryMissing()) return EVisibility::Collapsed;   // (SceneryBar says it)
 		if (X == S::Available) return bUpdateLater || (U && U->WasDeclined()) ? EVisibility::Collapsed : EVisibility::Visible;
 		if (X == S::Failed) return U && (U->WasAsked() || U->BytesDone() > 0) ? EVisibility::Visible : EVisibility::Collapsed;
 		return EVisibility::Collapsed;
@@ -700,6 +705,98 @@ TSharedRef<SWidget> SOTGMainMenu::UpdateBar()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
 			[
 				SNew(SBox).Visibility(When({ S::Ready }))[Button(TEXT("Restart now"), [this]() { if (UOTGUpdateSubsystem* U = Updater()) U->ApplyAndRestart(); }, 14, true)]
+			]
+		];
+}
+
+TSharedRef<SWidget> SOTGMainMenu::SceneryBar()
+{
+	using S = EOTGUpdateState;
+	auto Shown = [this]() {
+		UOTGUpdateSubsystem* U = Updater();
+		if (!U || !U->SceneryMissing() || U->StartupWindowOpen()) return EVisibility::Collapsed;
+		// (downloading or ready to restart: the update bar shows how it's going)
+		const S X = U->GetState();
+		return X == S::Downloading || X == S::Ready ? EVisibility::Collapsed : EVisibility::Visible;
+	};
+	auto Line = [this]() {
+		UOTGUpdateSubsystem* U = Updater();
+		if (!U) return FString();
+		const double Gb = U->SceneryBytesMissing() / (1024.0 * 1024.0 * 1024.0);
+		FString L = FString::Printf(TEXT("%d of the game's scenery files (%.1f GB) aren't downloaded, so courses load without their trees, turf and water. Download them now: the game starts again by itself when they're in."),
+			U->SceneryFilesMissing(), Gb);
+		if (U->GetState() == S::Checking) L += TEXT("  Asking GitHub for them...");
+		else if (U->GetState() == S::Failed && !U->GetMessage().IsEmpty()) L += FString::Printf(TEXT("  Last try: %s."), *U->GetMessage());
+		return L;
+	};
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.16f, 0.06f, 0.02f, 0.9f)).Padding(FMargin(16, 10))
+		.Visibility_Lambda(Shown)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[SNew(STextBlock).Font(Font(15, "Bold")).ColorAndOpacity(Gold).AutoWrapText(true).Text(FText::FromString(TEXT("The scenery isn't installed")))]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+				[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Ink).AutoWrapText(true).Text_Lambda([Line]() { return FText::FromString(Line()); })]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+			[Button(TEXT("Download the scenery"), [this]() { if (UOTGUpdateSubsystem* U = Updater()) U->GetScenery(); }, 14, true)]
+		];
+}
+
+TSharedRef<SWidget> SOTGMainMenu::NoSceneryWindow()
+{
+	auto Close = [this]() { bNoSceneryAsking = false; Rebuild(); };
+	// (testing, -scenerytest: the scenery taken as missing - the menu photographed,
+	// Saved/Screenshots/noscenery_menu.png, then Start on the Play page's course and the window,
+	// noscenery_start.png - and the game closed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("scenerytest")))
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this](double, float) {
+			static int32 Step = 0, Wait = 0;
+			if (!GEngine || ++Wait < 4) return EActiveTimerReturnType::Continue;
+			UOTGUpdateSubsystem* U = Updater();
+			if (U && U->StartupWindowOpen()) { U->CloseStartupWindow(); return EActiveTimerReturnType::Continue; }
+			auto Shot = [](const TCHAR* N) { GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s"), N)); };
+			if (Step == 0) { Shot(TEXT("noscenery_menu")); Step = 1; Wait = 0; }
+			else if (Step == 1) { Start(); UE_LOG(LogTemp, Display, TEXT("scenerytest: asking %d"), bNoSceneryAsking ? 1 : 0); Step = 2; Wait = 0; }
+			else if (Step == 2) { Shot(TEXT("noscenery_start")); Step = 3; Wait = 0; }
+			else if (Step == 3) { FPlatformMisc::RequestExit(false, TEXT("scenerytest")); return EActiveTimerReturnType::Stop; }
+			return EActiveTimerReturnType::Continue;
+		}));
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.005f, 0.012f, 0.008f, 0.82f))
+		.Visibility_Lambda([this]() { return bNoSceneryAsking ? EVisibility::Visible : EVisibility::Collapsed; })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(680)
+			[
+				Card(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Scenery"), 11, Gold)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+					[SNew(STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true).Text(FText::FromString(TEXT("The scenery isn't installed")))]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this]() {
+							UOTGUpdateSubsystem* U = Updater();
+							const double Gb = U ? U->SceneryBytesMissing() / (1024.0 * 1024.0 * 1024.0) : 0;
+							return FText::FromString(FString::Printf(TEXT("The game's scenery (%.1f GB) hasn't downloaded, so this course will have no trees, turf or water: just its shape and holes. Download it now and the game starts again by itself when it's in, or play the course bare."), Gb));
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Play it bare"), [this]() {
+							bNoSceneryAsking = false;
+							bNoSceneryOk = true;
+							Start();
+						}, 14)]
+						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Download the scenery"), [this, Close]() {
+							if (UOTGUpdateSubsystem* U = Updater()) U->GetScenery();
+							Close();
+						}, 14, true)]
+					]
+					, FMargin(28, 24))
 			]
 		];
 }
@@ -899,6 +996,13 @@ void SOTGMainMenu::Start()
 	{
 		ReviewFirstId = Setup.CourseId;
 		ReviewFirstCount = N;
+		Rebuild();
+		return;
+	}
+	// (the scenery missing: the course would load with no trees, turf or water - asked first)
+	if (UOTGUpdateSubsystem* U = Updater(); U && U->SceneryMissing() && !bNoSceneryOk)
+	{
+		bNoSceneryAsking = true;
 		Rebuild();
 		return;
 	}

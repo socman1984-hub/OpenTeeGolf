@@ -156,6 +156,12 @@ private:
 	int32 CaddieTestGrade = 0;               // (1 quick, 2 fair, 3 too slow or no model answered)
 	double CaddieNextPoll = 0;               // (a download going: asked again each second)
 	TSharedRef<SWidget> UpdateBar();
+	// The scenery (pakchunk1 on) missing from the installed game: every course would load bare, with
+	// no trees, turf or water. A bar on the menu says so (Download the scenery), and Start the round
+	// asks first: download it, or play the course bare (asked once a run)
+	TSharedRef<SWidget> SceneryBar();
+	TSharedRef<SWidget> NoSceneryWindow();
+	bool bNoSceneryAsking = false, bNoSceneryOk = false;
 	TSharedRef<SWidget> StartupWindow();   // (on start: an update offered, and downloaded, before the game)
 	TSharedRef<SWidget> DriverWindow();    // (on start: the graphics driver is out of date - App/OTGDriverCheck.h)
 	class UOTGUpdateSubsystem* Updater() const;
