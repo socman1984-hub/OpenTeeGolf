@@ -13,6 +13,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 - The second screen: lock a part in place, parts snap to edges and each other and never pile up, and a menu ticks each part on or off and tidies them up. New parts: the last shot traced from the side and above, this round's shots, the scorecard, round stats and strokes gained, the hole and the course in your past rounds, and your averages with the club in hand.
 - Swing replay with any launch monitor: pick a webcam (or the Mevo+'s own camera) and each swing is cut out and kept to watch again, slowed or a frame at a time.
 - Course designer: a Water tab to grow lily pads, cattails and reeds and choose each pond's edge (wet mud, grassy bank, sandy beach, stones) and bottom, and a Deep rough tab to paint deep rough onto the rough or rub it back out.
+- Course defaults: set up a course's grass as you like it (the turf, sand, rough and tall grass), then Save as course defaults in the grass designer, and every new course starts with it. Clear defaults goes back to the game's own.
 - The minimap gives the distance to the front and back of the green as well as the pin.
 - The course list shows a photo of each course or its club's logo, fills in at once, and has Large, Compact and List views.
 - Collars round the greens are an even, smooth band, and pond banks are a dark wet edge with the bottom fading out as the water deepens.
