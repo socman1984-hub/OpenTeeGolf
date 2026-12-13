@@ -117,7 +117,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 				Note(TEXT("Waiting for ") + HoleVote.Waiting() + TEXT(" to say yes."), Gold);
 				Btn(TEXT("Stop asking"), Do([Again](AOTGRound& R) { R.HoleVote.Cancel(TEXT("You stopped asking")); Again(); }));
 			}
-			else if (!bPractice) Note(bAsk ? TEXT("Online, everyone has to say yes first. The hole you leave isn't scored.") : TEXT("The hole you leave isn't scored. The round doesn't come back to a skipped hole: pick it here to play it."));
+			else if (!bPractice) Note(bAsk ? TEXT("Online, everyone has to say yes first. The hole you leave isn't scored.") : TEXT("The hole you leave isn't scored. To play a skipped hole later, pick it here."));
 			// ---- players
 			if (!Turns.Game->Single() && !Online.bTogether)
 			{
