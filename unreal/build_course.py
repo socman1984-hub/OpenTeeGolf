@@ -716,6 +716,57 @@ def house_materials():
     log("House surfaces: " + ", ".join(sizes))
 
 
+def house_brick_material():
+    """Use the Hearthline brick relief and separate the clay from the mortar
+    before applying the house's brick colour. No duplicate texture sets."""
+    paths = ["/HearthlineHomes/Textures/T_HH_Brick_" + s for s in ("D", "N", "ORM")]
+    if not all(unreal.EditorAssetLibrary.does_asset_exist(p) for p in paths):
+        log("Hearthline brick maps unavailable, keeping the plugin material")
+        return
+    mat = new_material("M_HouseBrick")
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    S = unreal.MaterialSamplerType
+    maps = []
+    for i, path in enumerate(paths):
+        texture = unreal.load_asset(path)
+        sampler = (S.SAMPLERTYPE_COLOR, S.SAMPLERTYPE_NORMAL, S.SAMPLERTYPE_MASKS)[i]
+        if i == 2 and texture.get_editor_property("compression_settings") != unreal.TextureCompressionSettings.TC_MASKS:
+            sampler = S.SAMPLERTYPE_LINEAR_COLOR
+        sample = E(unreal.MaterialExpressionTextureSample, -800, i * 340)
+        sample.set_editor_property("texture", texture)
+        sample.set_editor_property("sampler_type", sampler)
+        maps.append(sample)
+    colour, normal, orm = maps
+    vertex = E(unreal.MaterialExpressionVertexColor, -800, -220)
+    mix = E(unreal.MaterialExpressionCustom, -360, 0)
+    mix.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    # Linear RGB of typical clay is (0.40,0.15,0.10), mortar (0.59,0.57,0.54).
+    # A linear combination also preserves joint coverage in distant mip levels.
+    mix.set_editor_property("code", """
+        float fired = max(0, (Brick.r - 1.09 * Brick.b) / 0.29);
+        float joint = max(0, Brick.b - 0.10 * fired);
+        return saturate(pow(saturate(Tint.rgb), 2.2) * fired + float3(.79,.76,.70) * joint);
+    """)
+    inputs = []
+    for name in ("Brick", "Tint"):
+        param = unreal.CustomInput()
+        param.set_editor_property("input_name", name)
+        inputs.append(param)
+    mix.set_editor_property("inputs", inputs)
+    if not (mel.connect_material_expressions(colour, "RGB", mix, "Brick") and
+            mel.connect_material_expressions(vertex, "", mix, "Tint")):
+        raise RuntimeError("Could not connect brick and vertex colours")
+    P = unreal.MaterialProperty
+    for node, channel, prop in ((mix, "", P.MP_BASE_COLOR), (normal, "RGB", P.MP_NORMAL),
+                                (orm, "R", P.MP_AMBIENT_OCCLUSION), (orm, "G", P.MP_ROUGHNESS),
+                                (orm, "B", P.MP_METALLIC)):
+        if not mel.connect_material_property(node, channel, prop):
+            raise RuntimeError("Brick material connection failed: " + str(prop))
+    mel.recompile_material(mat)
+    if not unreal.EditorAssetLibrary.save_loaded_asset(mat, False):
+        raise RuntimeError("Could not save M_HouseBrick")
+
+
 def cup_opening(mat):
     """Clip the active cup in world cm, including across terrain tile seams."""
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
@@ -4665,6 +4716,7 @@ def build_runtime_assets():
         return
     step("Ground material", lambda: build_ground(None))
     step("House materials", house_materials)
+    step("Brick material", house_brick_material)
     step("Putting cup", cup_material)
     step("Grass mix preview", turf_preview_material)
     for name, fn in TOON_STEPS:

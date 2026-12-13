@@ -43,8 +43,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGHouses, Log, All);
 
 namespace
 {
-	constexpr double MinAreaM2 = 60, MaxAreaM2 = 650;   // (a house's footprint)
-	constexpr double MinSideM = 6, MaxSideM = 40;
+	// (a house's footprint: up to 1200 m2 - the big homes round courses in Florida and the like, 800-1000 m2
+	// with their garages and covered terraces, stood as plain blocks past 650. Past BigAreaM2 only
+	// squarish ones, no longer than BigAspect to one: a long strip that size is a row of condos)
+	constexpr double MinAreaM2 = 60, MaxAreaM2 = 1200, BigAreaM2 = 650, BigAspect = 2.2;
+	constexpr double MinSideM = 6, MaxSideM = 45;
+	constexpr double MaxOutlineSideM = 60;              // (a house built along its outline: OutlineBoxes)
 	constexpr double MinFill = 0.55;                    // (of the rectangle round it: L and T shapes, not odd ones)
 	constexpr double MinHeightM = 2.5;                  // (lower: a parked car's box)
 	constexpr double TwoStoreyM = 7.5;                  // (taller: a two-storey style only)
@@ -107,6 +111,69 @@ namespace
 	// The smallest rectangle round the points: centre, its axis U (V square to it), half sizes along each
 	struct FRect { FVector2D C, U, V; double HalfU = 0, HalfV = 0; };
 
+	// A footprint one box can't stand for - an L, Z or U shape, or a big home - as the boxes along its
+	// outline: in the house's own frame (metres, X to its front, Y to its right, from C), the outline on
+	// a half-metre grid and the largest rectangles taken from it in turn, each at least 4 m a side, up to
+	// six, until nine-tenths of it is covered. None if that leaves more than a fifth of it out.
+	struct FBoxM { double X0, X1, Y0, Y1; };
+	TArray<FBoxM> OutlineBoxes(const TArray<FVector2D>& Pts, const FVector2D& C, const FVector2D& Fwd, const FVector2D& Right)
+	{
+		constexpr double G = 0.5, MinSide = 4, MinArea = 12;
+		TArray<FVector2D> L;
+		double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
+		for (const FVector2D& P : Pts)
+		{
+			const FVector2D Q(FVector2D::DotProduct(P - C, Fwd), FVector2D::DotProduct(P - C, Right));
+			L.Add(Q);
+			X0 = FMath::Min(X0, Q.X); X1 = FMath::Max(X1, Q.X); Y0 = FMath::Min(Y0, Q.Y); Y1 = FMath::Max(Y1, Q.Y);
+		}
+		const int32 NX = FMath::CeilToInt((X1 - X0) / G), NY = FMath::CeilToInt((Y1 - Y0) / G);
+		if (NX < 2 || NY < 2 || NX * NY > 40000) return {};
+		TArray<uint8> In;
+		In.Init(0, NX * NY);
+		int32 Total = 0;
+		for (int32 j = 0; j < NY; j++)
+			for (int32 i = 0; i < NX; i++)
+			{
+				const double x = X0 + (i + 0.5) * G, y = Y0 + (j + 0.5) * G;
+				bool bIn = false;
+				for (int32 a = 0, b = L.Num() - 1; a < L.Num(); b = a++)
+					if ((L[a].Y > y) != (L[b].Y > y) && x < (L[b].X - L[a].X) * (y - L[a].Y) / (L[b].Y - L[a].Y) + L[a].X) bIn = !bIn;
+				if (bIn) { In[j * NX + i] = 1; Total++; }
+			}
+		TArray<FBoxM> Out;
+		int32 Covered = 0;
+		const int32 MinCells = FMath::CeilToInt(MinSide / G);
+		TArray<int32> H, S;
+		while (Out.Num() < 6 && Covered < Total * 0.9)
+		{
+			// (the largest rectangle of cells still in: each row's column heights, a stack of rising ones)
+			H.Init(0, NX);
+			int32 Best = 0, Bi0 = 0, Bi1 = 0, Bj0 = 0, Bj1 = 0;
+			for (int32 j = 0; j < NY; j++)
+			{
+				for (int32 i = 0; i < NX; i++) H[i] = In[j * NX + i] ? H[i] + 1 : 0;
+				S.Reset();
+				for (int32 i = 0; i <= NX; i++)
+				{
+					const int32 h = i < NX ? H[i] : 0;
+					while (S.Num() && H[S.Last()] >= h)
+					{
+						const int32 Hh = H[S.Pop()], Left = S.Num() ? S.Last() + 1 : 0, W = i - Left;
+						if (Hh >= MinCells && W >= MinCells && Hh * W > Best) { Best = Hh * W; Bi0 = Left; Bi1 = i - 1; Bj0 = j - Hh + 1; Bj1 = j; }
+					}
+					S.Push(i);
+				}
+			}
+			if (Best * G * G < MinArea) break;
+			for (int32 j = Bj0; j <= Bj1; j++) for (int32 i = Bi0; i <= Bi1; i++) In[j * NX + i] = 0;
+			Covered += Best;
+			Out.Add({ X0 + Bi0 * G, X0 + (Bi1 + 1) * G, Y0 + Bj0 * G, Y0 + (Bj1 + 1) * G });
+		}
+		if (Covered < Total * 0.8) return {};
+		return Out;
+	}
+
 	FRect MinRect(const TArray<FVector2D>& In)
 	{
 		// (the convex hull: monotone chain)
@@ -161,10 +228,21 @@ namespace
 		TEXT("Terracotta"), TEXT("CedarShake"), TEXT("Limestone"), TEXT("RoofMembrane") };
 	static_assert(UE_ARRAY_COUNT(Finishes) == FinishCount - Shingle);
 
-	// Linear multipliers on the same asphalt texture. These are vertex buffer
-	// bytes, so a whole neighbourhood still shares one shingle mesh section.
-	struct FShingleColour { const TCHAR* Name; FColor Tint; float Weight; };
-	const FShingleColour ShingleColours[] = {
+	// Vertex buffer bytes. Hearthline paint and the brick material decode sRGB.
+	// Shingles and cedar use linear multipliers on the original texture.
+	struct FHouseColour
+	{
+		const TCHAR* Name;
+		FColor Tint;
+		float Weight;
+		FVector4f Vertex() const
+		{
+			// BuildFromMeshDescriptions encodes the vertex colours back to sRGB.
+			const FLinearColor C = FLinearColor::FromSRGBColor(Tint);
+			return FVector4f(C.R, C.G, C.B, 1.f);
+		}
+	};
+	const FHouseColour ShingleColours[] = {
 		{ TEXT("Charcoal"),       FColor( 72,  74,  78), 4.f },
 		{ TEXT("Pewter"),         FColor(240, 245, 250), 3.f },
 		{ TEXT("Weathered Wood"), FColor(218, 162, 112), 3.f },
@@ -174,40 +252,159 @@ namespace
 		{ TEXT("Forest Green"),   FColor( 67, 126,  84), 1.f },
 		{ TEXT("Redwood"),        FColor(174,  57,  39), 1.f },
 	};
+	const FHouseColour SidingColours[] = {
+		{ TEXT("Oyster White"),   FColor(244, 242, 230), 4.f },
+		{ TEXT("Warm Linen"),     FColor(224, 207, 174), 3.f },
+		{ TEXT("Sandstone"),      FColor(183, 154, 121), 2.f },
+		{ TEXT("Fog Gray"),       FColor(177, 188, 191), 3.f },
+		{ TEXT("Sage"),           FColor(150, 162, 130), 3.f },
+		{ TEXT("Juniper"),        FColor( 63,  92,  79), 2.f },
+		{ TEXT("Coastal Blue"),   FColor(103, 143, 169), 3.f },
+		{ TEXT("Deep Navy"),      FColor( 42,  64,  90), 2.f },
+		{ TEXT("Barn Red"),       FColor(137,  57,  48), 1.f },
+		{ TEXT("Graphite"),       FColor( 72,  77,  81), 2.f },
+		{ TEXT("Clay"),           FColor(167, 114,  85), 1.f },
+		{ TEXT("Buttercream"),    FColor(237, 213, 151), 1.f },
+	};
+	const FHouseColour BrickColours[] = {
+		{ TEXT("Colonial Red"),   FColor(157,  74,  53), 4.f },
+		{ TEXT("Burnt Sienna"),   FColor(185, 101,  61), 3.f },
+		{ TEXT("Merlot"),         FColor(111,  51,  50), 2.f },
+		{ TEXT("Cocoa"),          FColor(104,  73,  59), 2.f },
+		{ TEXT("Buff"),           FColor(194, 155, 105), 2.f },
+		{ TEXT("Smokestone"),     FColor(129, 124, 115), 2.f },
+		{ TEXT("Ivory"),          FColor(215, 201, 172), 1.f },
+		{ TEXT("Ironspot"),       FColor( 70,  65,  64), 1.f },
+	};
+	const FHouseColour CedarColours[] = {
+		{ TEXT("Honey"),          FColor(255, 215, 164), 3.f },
+		{ TEXT("Silvered"),       FColor(108, 162, 237), 2.f },
+		{ TEXT("Walnut"),         FColor( 72,  52,  45), 2.f },
+		{ TEXT("Russet"),         FColor(176,  86,  58), 2.f },
+		{ TEXT("Moss"),           FColor( 68, 112, 112), 1.f },
+		{ TEXT("Weathered Oak"),  FColor(140, 153, 159), 2.f },
+	};
+
+	// Keep the three paints together. A scheme can exclude wall hues on
+	// either the main facade or secondary surfaces (e.g. a brick chimney).
+	enum EWallHue : uint8 { RedWall = 1, BlueWall = 2, GreenWall = 4 };
+	uint8 WallHue(FColor C)
+	{
+		if (C.R > C.G + 34 && C.R > C.B + 42) return RedWall;
+		if (C.B > C.R + 24) return BlueWall;
+		if (C.G > C.R + 10 && C.G > C.B + 10) return GreenWall;
+		return 0;
+	}
+
+	struct FHouseAccents
+	{
+		const TCHAR* Name;
+		uint32 Trim, Shutters, Door; // opaque sRGB, AARRGGBB
+		uint8 MinWall, MaxWall, Avoid;
+	};
+	const FHouseAccents Accents[] = {
+		// Dark siding, brick and cedar. Pale shutters outline the windows.
+		{ TEXT("Lighthouse"), 0xfffaf6eb, 0xffbbc8c9, 0xffa3372e,   0, 116, RedWall },
+		{ TEXT("Flax"),       0xfff3e6cc, 0xffc5b89e, 0xff284c43,   0, 122, 0 },
+		{ TEXT("Pearl"),      0xffe5e6e0, 0xfffaf7ed, 0xff28576a,   0, 135, GreenWall },
+		{ TEXT("Hearth"),     0xfff2eada, 0xffd8c9ab, 0xff934728,   0, 125, RedWall },
+		{ TEXT("Drift"),      0xffdfd8cc, 0xfff6f1e6, 0xff29303a,   0, 124, 0 },
+		{ TEXT("Bay"),        0xfff9f8ef, 0xffbac2b1, 0xff176460,   0, 108, GreenWall },
+		// Midtones and masonry. Dark shutters paired with light casing.
+		{ TEXT("Carriage"),   0xfff5f0e4, 0xff292d30, 0xff203e56,  76, 212, 0 },
+		{ TEXT("Cypress"),    0xffefe3cb, 0xff203d34, 0xff683c26,  98, 222, BlueWall },
+		{ TEXT("Port"),       0xfff6f6f0, 0xff1d3148, 0xff872c34, 100, 232, RedWall },
+		{ TEXT("Oak"),        0xffe3d6bd, 0xff43352c, 0xff854b27, 104, 174, 0 },
+		{ TEXT("Iron"),       0xffe0e2e0, 0xff222629, 0xff316765,  82, 183, 0 },
+		{ TEXT("Orchard"),    0xfff7edda, 0xff343935, 0xffa73023,  98, 220, RedWall },
+		{ TEXT("Mariner"),    0xfffaf8ee, 0xff293c49, 0xffbc792b, 110, 210, RedWall },
+		{ TEXT("Briar"),      0xffece6db, 0xff3f302f, 0xff4b5841, 105, 192, BlueWall },
+		// Light walls can take deeper trim and brighter door colours.
+		{ TEXT("Slate"),      0xff525d64, 0xff253443, 0xffa44a2d, 175, 255, RedWall },
+		{ TEXT("Magnolia"),   0xffc4bba8, 0xff303435, 0xff752635, 206, 255, RedWall },
+		{ TEXT("Foundry"),    0xff373b3d, 0xff485052, 0xffbb7846, 175, 255, 0 },
+		{ TEXT("Seagrass"),   0xffabb7af, 0xff38564c, 0xff274641, 203, 255, BlueWall },
+		{ TEXT("Harbor"),     0xffa4acb2, 0xff36556c, 0xff1b555d, 199, 255, GreenWall },
+		{ TEXT("Chestnut"),   0xff66594d, 0xff3c322c, 0xffab633d, 165, 255, 0 },
+	};
 
 	// Use the footprint seed for a repeatable choice. Within 40 m prefer an
 	// unused shade. In a dense block reuse the one that's farthest away.
-	struct FShinglePalette
+	struct FNeighbourPalette
 	{
-		struct FRoof { FVector2D Centre; int32 Colour; };
-		TMap<FIntPoint, TArray<FRoof>> Blocks;
+		struct FChoice { FVector2D Centre; int32 Colour; };
+		TMap<FIntPoint, TArray<FChoice>> Blocks;
 
-		const FShingleColour& Pick(const FVector2D& Centre, int32 Seed)
+		template <int32 Count>
+		const FHouseColour& Pick(const FHouseColour (&Colours)[Count], const FVector2D& Centre, int32 Seed)
+		{
+			return Pick(Colours, Centre, Seed, [](const FHouseColour& C) { return C.Weight; });
+		}
+
+		template <typename T, int32 Count, typename WeightFn>
+		const T& Pick(const T (&Colours)[Count], const FVector2D& Centre, int32 Seed, WeightFn WeightFor)
 		{
 			constexpr double Range = 40.0;
 			const FIntPoint Block(FMath::FloorToInt(Centre.X / Range), FMath::FloorToInt(Centre.Y / Range));
-			double Nearest[UE_ARRAY_COUNT(ShingleColours)];
+			double Nearest[Count];
 			for (double& D : Nearest) D = Range * Range;
 			for (int32 Y = -1; Y <= 1; ++Y)
 				for (int32 X = -1; X <= 1; ++X)
-					if (const TArray<FRoof>* Nearby = Blocks.Find(Block + FIntPoint(X, Y)))
-						for (const FRoof& R : *Nearby)
+					if (const TArray<FChoice>* Nearby = Blocks.Find(Block + FIntPoint(X, Y)))
+						for (const FChoice& R : *Nearby)
 							Nearest[R.Colour] = FMath::Min(Nearest[R.Colour], FVector2D::DistSquared(Centre, R.Centre));
 
-			FRandomStream Rng(Seed ^ 0x4a6c8d);
-			int32 Best = 0;
+			FRandomStream Rng(Seed);
+			int32 Best = INDEX_NONE;
 			float Weight = 0;
-			for (int32 I = 0; I < UE_ARRAY_COUNT(ShingleColours); ++I)
+			for (int32 I = 0; I < Count; ++I)
 			{
-				if (Nearest[I] < Nearest[Best]) continue;
-				if (Nearest[I] > Nearest[Best]) Weight = 0;
-				Weight += ShingleColours[I].Weight;
-				if (Rng.FRand() * Weight < ShingleColours[I].Weight) Best = I;
+				const float W = WeightFor(Colours[I]);
+				if (W <= 0 || (Best != INDEX_NONE && Nearest[I] < Nearest[Best])) continue;
+				if (Best == INDEX_NONE || Nearest[I] > Nearest[Best]) Weight = 0;
+				Weight += W;
+				if (Rng.FRand() * Weight < W) Best = I;
 			}
-			Blocks.FindOrAdd(Block).Add(FRoof{ Centre, Best });
-			return ShingleColours[Best];
+			if (!ensure(Best != INDEX_NONE)) return Colours[0];
+			Blocks.FindOrAdd(Block).Add(FChoice{ Centre, Best });
+			return Colours[Best];
 		}
 	};
+
+	const FHouseAccents& ApplyAccents(AHearthlineHouse& H, FNeighbourPalette& Palette, const FVector2D& Centre,
+		const FHouseColour* Paint, const FHouseColour* Brick, const FHouseColour* Stain)
+	{
+		// Use the main cladding for contrast, so a chimney cannot turn a
+		// light house into a dark one. Cedar colours multiply the texture.
+		FColor Wall = H.WallColor.ToFColorSRGB();
+		if (H.Cladding == EHearthlineCladding::Brick)
+			Wall = Brick ? Brick->Tint : FColor(157, 74, 53);
+		else if (H.Cladding == EHearthlineCladding::FieldStone)
+			Wall = FColor(162, 153, 139);
+		else if (H.Cladding == EHearthlineCladding::LapSiding && Stain)
+		{
+			const FLinearColor Wood = FLinearColor::FromSRGBColor(FColor(143, 120, 94));
+			Wall = (Wood * Stain->Tint.ReinterpretAsLinear()).ToFColorSRGB();
+		}
+		else if (Paint && (H.Cladding == EHearthlineCladding::LapSiding || H.Cladding == EHearthlineCladding::BoardAndBatten))
+			Wall = Paint->Tint;
+
+		const uint8 Hues = WallHue(Wall) | (Paint ? WallHue(Paint->Tint) : 0) | (Brick ? WallHue(Brick->Tint) : 0);
+		const float Lightness = 0.213f * Wall.R + 0.715f * Wall.G + 0.072f * Wall.B;
+		const FHouseAccents& A = Palette.Pick(Accents, Centre, H.Seed ^ 0x5dc217, [=](const FHouseAccents& Scheme)
+		{
+			return Lightness >= Scheme.MinWall && Lightness <= Scheme.MaxWall && !(Hues & Scheme.Avoid) ? 1.f : 0.f;
+		});
+		// Keep contrasting sashes on modern and farmhouse presets. Frames
+		// and gutters that matched the old trim follow the new paint.
+		const FLinearColor Trim = FLinearColor::FromSRGBColor(FColor(A.Trim));
+		if (H.SashColor == H.TrimColor) H.SashColor = Trim;
+		if (H.GutterColor == H.TrimColor) H.GutterColor = Trim;
+		H.TrimColor = Trim;
+		H.ShutterColor = FLinearColor::FromSRGBColor(FColor(A.Shutters));
+		H.DoorColor = FLinearColor::FromSRGBColor(FColor(A.Door));
+		return A;
+	}
 
 	// (FHearthlineMaterialSet's Get and SlotName, which the plugin doesn't export: its surfaces in HearthlineSlot's order)
 	UMaterialInterface* SlotMat(const FHearthlineMaterialSet& S, int32 Slot)
@@ -335,6 +532,10 @@ void FOTGCourseProps::BuildHouses()
 
 	UMaterialInterface* Materials[FinishCount] = {};
 	for (int32 S = 0; S < Shingle; ++S) Materials[S] = SlotMat(Drawn, S);
+	const TCHAR* BrickPath = TEXT("/Game/OpenTeeGolf/Game/Runtime/M_HouseBrick");
+	UMaterialInterface* BrickMaterial = FPackageName::DoesPackageExist(BrickPath)
+		? LoadObject<UMaterialInterface>(nullptr, BrickPath) : nullptr;
+	if (BrickMaterial) Materials[HearthlineSlot::Brick] = BrickMaterial;
 	for (int32 S = Shingle; S < FinishCount; ++S)
 	{
 		const FString Path = FString(TEXT("/Game/OpenTeeGolf/Game/Runtime/Houses/MI_House_")) + Finishes[S - Shingle];
@@ -343,7 +544,7 @@ void FOTGCourseProps::BuildHouses()
 	}
 	struct FCell { TArray<FVector3f> P, N; TArray<FVector2f> UV; TArray<FVector4f> C; TArray<int32> Mat; FVector Origin = FVector::ZeroVector; int32 Houses = 0; };
 	TMap<FIntPoint, FCell> Cells;
-	FShinglePalette RoofPalette;
+	FNeighbourPalette RoofPalette, PaintPalette, BrickPalette, CedarPalette, AccentPalette;
 	int32 Made = 0, Skipped = 0;
 	TMap<EHearthlineStyle, int32> Styles;
 	for (const FFoot& F : Feet)
@@ -351,7 +552,10 @@ void FOTGCourseProps::BuildHouses()
 		if (F.Type != TEXT("house") || F.Area < MinAreaM2 || F.Area > MaxAreaM2) continue;
 		const FRect R = MinRect(F.Pts);
 		const double SideA = R.HalfU * 2, SideB = R.HalfV * 2;
-		if (FMath::Min(SideA, SideB) < MinSideM || FMath::Max(SideA, SideB) > MaxSideM || F.Area / (SideA * SideB) < MinFill) { Skipped++; continue; }
+		// (one box stretched to the rectangle round it, or - an odd shape, or a big home - boxes along its outline)
+		const bool bOneBox = FMath::Min(SideA, SideB) >= MinSideM && FMath::Max(SideA, SideB) <= MaxSideM && F.Area / (SideA * SideB) >= MinFill && F.Area <= BigAreaM2;
+		if (!bOneBox && (FMath::Min(SideA, SideB) < MinSideM || FMath::Max(SideA, SideB) > MaxOutlineSideM
+			|| (F.Area > BigAreaM2 && FMath::Max(SideA, SideB) > BigAspect * FMath::Min(SideA, SideB)))) { Skipped++; continue; }
 
 		// its front: of the rectangle's four sides, the one facing furthest from the nearest of the course
 		FVector2D Away = FVector2D::ZeroVector;
@@ -362,6 +566,9 @@ void FOTGCourseProps::BuildHouses()
 		int32 Front = 0;
 		for (int32 k = 1; k < 4; k++) if (FVector2D::DotProduct(Sides[k], Away) > FVector2D::DotProduct(Sides[Front], Away)) Front = k;
 		const FVector2D Fwd = Sides[Front];
+		// (the house's right, in the course's x east, z north: its +Y once it's turned to face Fwd)
+		const TArray<FBoxM> Boxes = bOneBox ? TArray<FBoxM>() : OutlineBoxes(F.Pts, R.C, Fwd, FVector2D(Fwd.Y, -Fwd.X));
+		if (!bOneBox && !Boxes.Num()) { Skipped++; continue; }
 		const double DepthCm = (Front < 2 ? SideA : SideB) * 100, WidthCm = (Front < 2 ? SideB : SideA) * 100;
 
 		// its style, from its shape and height, and its seed from where it stands (the same house every time)
@@ -406,6 +613,34 @@ void FOTGCourseProps::BuildHouses()
 		const float Light = FinishRng.FRandRange(0.68f, 1.f);
 		const float Warm = FinishRng.FRandRange(-0.09f, 0.09f);
 		const FVector4f Tint(FMath::Min(1.f, Light+Warm), Light, FMath::Min(1.f, Light-Warm), 1.f);
+		if (Boxes.Num())
+		{
+			// (the style's look - walls, windows, roof kind - on the outline's boxes: the first, the
+			// largest, the style's main one, the rest like it; each roof's ridge along its longer side,
+			// no more than 4.5 m over its eaves. Door, porches and chimney on the main one, the garage
+			// on the last, the smallest)
+			const FHearthlineVolume Main = House->Volumes[0];
+			House->Volumes.Reset();
+			for (int32 k = 0; k < Boxes.Num(); k++)
+			{
+				const FBoxM& B = Boxes[k];
+				FHearthlineVolume V = Main;
+				V.Offset = FVector2D((B.X0 + B.X1) * 50.0, (B.Y0 + B.Y1) * 50.0);
+				V.Depth = float((B.X1 - B.X0) * 100);
+				V.Width = float((B.Y1 - B.Y0) * 100);
+				V.bRidgeAlongWidth = V.Width >= V.Depth;
+				V.Pitch = FMath::Min(V.Pitch, float(FMath::RadiansToDegrees(FMath::Atan(450.0 / (FMath::Min(V.Width, V.Depth) * 0.5)))));
+				V.FloorOffset = 0;
+				if (k) V.DormersFront = 0;
+				House->Volumes.Add(V);
+			}
+			House->DoorVolume = 0;
+			for (FHearthlinePorch& P : House->Porches) P.Volume = 0;
+			for (FHearthlineOpeningSpec& O : House->Openings) O.Volume = FMath::Min(O.Volume, Boxes.Num() - 1);
+			House->Chimney.Volume = 0;
+			if (House->bGarage && Boxes.Num() > 1) { House->GarageVolume = Boxes.Num() - 1; House->Volumes.Last().Storeys = 1; House->Volumes.Last().DormersFront = 0; }
+			else House->bGarage = false;
+		}
 		// (the style's house stretched to the rectangle: its boxes' extent, front to back and across)
 		double X0 = TNumericLimits<double>::Max(), X1 = -X0, Y0 = X0, Y1 = -X0;
 		for (const FHearthlineVolume& V : House->Volumes)
@@ -421,6 +656,7 @@ void FOTGCourseProps::BuildHouses()
 		const double Cx = (X0 + X1) / 2, Cy = (Y0 + Y1) / 2;
 		for (FHearthlineVolume& V : House->Volumes)
 		{
+			if (Boxes.Num()) break;   // (along its outline already)
 			V.Offset = FVector2D((V.Offset.X - Cx) * Sx - (DepthCm - WallsDepth) / 2, (V.Offset.Y - Cy) * Sy);
 			V.Depth = FMath::Max(float(V.Depth * Sx), 250.f);
 			V.Width = FMath::Max(float(V.Width * Sy), 250.f);
@@ -431,6 +667,20 @@ void FOTGCourseProps::BuildHouses()
 		House->LotTrees = 0;
 		House->bGenerateCollision = false;
 		House->LitWindowFraction = 0;
+		// ApplyStyle already built the unscaled house with just its used
+		// materials. Choose finishes before Rebuild writes the different
+		// paints to vertices sharing the same trim material.
+		const auto Surfaces = House->ShellComponent->GetMaterials();
+		const bool bShake = bCedar && Materials[CedarShake];
+		const bool bLap = Surfaces.Contains(Set.LapSiding.Get());
+		const bool bBatten = Surfaces.Contains(Set.BoardAndBatten.Get());
+		const FHouseColour* Paint = ((bLap && !bShake) || bBatten)
+			? &PaintPalette.Pick(SidingColours, R.C, Seed ^ 0x63c1e5) : nullptr;
+		const FHouseColour* Brick = (BrickMaterial && Surfaces.Contains(Set.Brick.Get()))
+			? &BrickPalette.Pick(BrickColours, R.C, Seed ^ 0x7d0423) : nullptr;
+		const FHouseColour* Stain = (bLap && bShake)
+			? &CedarPalette.Pick(CedarColours, R.C, Seed ^ 0x2c8a41) : nullptr;
+		const FHouseAccents& Scheme = ApplyAccents(*House, AccentPalette, R.C, Paint, Brick, Stain);
 		House->Rebuild();
 		const UE::Geometry::FDynamicMesh3* Src = House->ShellComponent->GetMesh();
 		if (!Src || !Src->TriangleCount()) { Skipped++; continue; }
@@ -460,7 +710,26 @@ void FOTGCourseProps::BuildHouses()
 		const UE::Geometry::FDynamicMeshColorOverlay* Co = A && A->HasPrimaryColors() ? A->PrimaryColors() : nullptr;
 		const UE::Geometry::FDynamicMeshMaterialAttribute* Ma = A && A->HasMaterialID() ? A->GetMaterialID() : nullptr;
 		bool UsedFinish[FinishCount] = {};
-		FVector4f ShingleTint = Tint;
+		FVector4f Tints[FinishCount];
+		bool Override[FinishCount] = {};
+		for (int32 S = Shingle; S < FinishCount; ++S) { Tints[S] = Tint; Override[S] = true; }
+		if (Paint)
+		{
+			const FVector4f Base = Paint->Vertex();
+			Tints[HearthlineSlot::LapSiding] = Base;
+			// Mix a little trim paint into board-and-batten gables.
+			const FLinearColor Trim = House->TrimColor;
+			Tints[HearthlineSlot::BoardAndBatten] = bLap && !bShake ?
+				FMath::Lerp(Base, FVector4f(Trim.R, Trim.G, Trim.B, 1.f), 0.23f) : Base;
+			Override[HearthlineSlot::LapSiding] = Override[HearthlineSlot::BoardAndBatten] = true;
+		}
+		if (Brick) { Tints[HearthlineSlot::Brick] = Brick->Vertex(); Override[HearthlineSlot::Brick] = true; }
+		if (Stain) Tints[CedarShake] = Stain->Vertex();
+		UE_LOG(LogOTGHouses, Verbose, TEXT("House %d walls at %.0f %.0f: siding=%s, brick=%s, cedar=%s"),
+			Made + 1, At.X, At.Y, Paint ? Paint->Name : TEXT("-"), Brick ? Brick->Name : TEXT("-"), Stain ? Stain->Name : TEXT("-"));
+		UE_LOG(LogOTGHouses, Verbose, TEXT("House %d accents: %s, trim=%06X, shutters=%06X, door=%06X, facing=%.1f"),
+			Made + 1, Scheme.Name, Scheme.Trim & 0xffffff, House->bShutters ? Scheme.Shutters & 0xffffff : 0u,
+			Scheme.Door & 0xffffff, Xf.Rotator().Yaw);
 		for (int32 t : Src->TriangleIndicesItr())
 		{
 			const UE::Geometry::FIndex3i Tri = Src->GetTriangle(t);
@@ -482,14 +751,11 @@ void FOTGCourseProps::BuildHouses()
 			if (!Materials[Slot]) Slot = Original; // projects built before the new maps
 			if (Slot == Shingle && !UsedFinish[Shingle])
 			{
-				const FShingleColour& Shade = RoofPalette.Pick(R.C, Seed);
-				// BuildFromMeshDescriptions encodes the vertex colours back to sRGB.
-				const FLinearColor C = FLinearColor::FromSRGBColor(Shade.Tint);
-				ShingleTint = FVector4f(C.R, C.G, C.B, 1.f);
+				const FHouseColour& Shade = RoofPalette.Pick(ShingleColours, R.C, Seed ^ 0x4a6c8d);
+				Tints[Shingle] = Shade.Vertex();
 				UE_LOG(LogOTGHouses, Verbose, TEXT("House %d shingles: %s"), Made + 1, Shade.Name);
 			}
 			UsedFinish[Slot] = true;
-			const FVector4f& FinishTint = Slot == Shingle ? ShingleTint : Tint;
 			for (int32 k = 0; k < 3; k++)
 			{
 				Cell.P.Add(FVector3f(Xf.TransformPosition(P[k])));
@@ -497,7 +763,7 @@ void FOTGCourseProps::BuildHouses()
 				Cell.N.Add(FVector3f(Xf.TransformVectorNoScale(N)));
 				const FVector2f Tex = Ue[k] >= 0 && Uo->IsElement(Ue[k]) ? Uo->GetElement(Ue[k]) : FVector2f::ZeroVector;
 				Cell.UV.Add(Slot >= Shingle ? Tex + Offset : Tex);
-				Cell.C.Add(Slot >= Shingle ? FinishTint : (Ce[k] >= 0 && Co->IsElement(Ce[k]) ? Co->GetElement(Ce[k]) : FVector4f::One()));
+				Cell.C.Add(Override[Slot] ? Tints[Slot] : (Ce[k] >= 0 && Co->IsElement(Ce[k]) ? Co->GetElement(Ce[k]) : FVector4f::One()));
 			}
 			Cell.Mat.Add(Slot);
 		}
