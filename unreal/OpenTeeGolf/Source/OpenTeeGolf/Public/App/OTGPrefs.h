@@ -22,6 +22,38 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// How each hole starts (AOTGRound's FOTGRoundFlyover): "flyover" (the camera flies down the hole from
+	// the tee to the green - the course's own flyover where its designer made one - then to the ball),
+	// "overview" (the hole from high behind the tee for a few seconds, as the game always did) or "none"
+	// (straight to the ball). The round's menu changes it mid-round
+	inline FString HoleIntro()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("HoleIntro"), S, GGameUserSettingsIni);
+		return S == TEXT("overview") || S == TEXT("none") ? S : FString(TEXT("flyover"));
+	}
+	inline void SetHoleIntro(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("HoleIntro"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
+	// Practice on a course: every shot from the same spot (the one the ball was dropped on, or the tee) -
+	// off, play on from where it finishes, back to the spot once it's holed
+	inline bool PracticeSameSpot()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("PracticeSameSpot"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetPracticeSameSpot(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("PracticeSameSpot"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// How the ball shows when it lies in grass long enough to hide it: "outline" (a ring round it, its
 	// own size on the screen), "tag" (a "Ball" label over it) or "none"
 	inline FString BallMarker()

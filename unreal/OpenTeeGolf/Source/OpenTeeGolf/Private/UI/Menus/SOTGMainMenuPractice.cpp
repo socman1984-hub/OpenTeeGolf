@@ -78,7 +78,45 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 				]
 			]);
 	};
+	// (a fairway running up to a green with its flag)
+	auto CourseArt = []() {
+		return StaticCastSharedRef<SWidget>(SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SBox).WidthOverride(190).HeightOverride(46)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.30f, 0.62f, 0.30f, 1.f))]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(-20, 0, 0, 0)
+				[
+					SNew(SBox).WidthOverride(96).HeightOverride(80).HAlign(HAlign_Center).VAlign(VAlign_Center)
+					[
+						SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.38f, 0.74f, 0.36f, 1.f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+						[
+							SNew(SBox).WidthOverride(12).HeightOverride(12)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.9f, 0.1f, 0.08f, 1.f))]
+						]
+					]
+				]
+			]);
+	};
 	static const FSlateRoundedBoxBrush ArtBrush(FLinearColor::White, 9.f);
+	// (practice on a course: the courses to pick from - the Play page's at first)
+	TSharedRef<SWidget> CoursePick = SNullWidget::NullWidget;
+	{
+		TArray<FString> Ids;
+		TMap<FString, FString> NameOf;
+		for (const FOTGCourseInfo& I : CourseList) { Ids.Add(I.Id); NameOf.Add(I.Id, I.Name.IsEmpty() ? I.Id : I.Name); }
+		Ids.Sort([&NameOf](const FString& A, const FString& B) { return NameOf[A] < NameOf[B]; });
+		if (PracticeCourse.IsEmpty() || !Ids.Contains(PracticeCourse)) PracticeCourse = Ids.Contains(Setup.CourseId) ? Setup.CourseId : Ids.Num() ? Ids[0] : FString();
+		if (Ids.Num())
+			CoursePick = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Text(TEXT("Course"), 14, Soft)]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					Dropdown(Ids, PracticeCourse, [NameOf](const FString& Id) { const FString* N = NameOf.Find(Id); return N ? *N : Id; },
+						[this](const FString& Id) { PracticeCourse = Id; Rebuild(); }, 14)
+				];
+	}
 	TSharedRef<SHorizontalBox> Cards = SNew(SHorizontalBox);
 	for (int32 i = 0; i < PracticeModes.Num(); i++)
 	{
@@ -88,7 +126,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 		const FLinearColor Tint = i % 2 ? FLinearColor(0.10f, 0.30f, 0.30f, 1.f) : FLinearColor(0.12f, 0.32f, 0.16f, 1.f);
 		Cards->AddSlot().AutoWidth().Padding(0, 0, 20, 0)
 		[
-			SNew(SBox).WidthOverride(440)
+			SNew(SBox).WidthOverride(PracticeModes.Num() > 2 ? 400 : 440)
 			[
 				Card(
 					SNew(SVerticalBox)
@@ -97,7 +135,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						SNew(SBox).HeightOverride(180)
 						[
 							SNew(SBorder).BorderImage(&ArtBrush).BorderBackgroundColor(Tint).Padding(FMargin(20, 14))
-							[i % 2 ? PuttArt() : RangeArt()]
+							[i == 2 ? CourseArt() : i % 2 ? PuttArt() : RangeArt()]
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
@@ -107,6 +145,8 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[bReady ? SNullWidget::NullWidget : Pill(TEXT("Coming soon"), FLinearColor(1.f, 0.82f, 0.35f, 0.18f), Gold)]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
+					// (on a course: which one)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)

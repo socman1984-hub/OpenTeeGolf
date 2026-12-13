@@ -145,9 +145,35 @@ public:
 	double GetSunHour() const { return SunHour; }
 	double WindFromRelative() const;
 	const FOTGWeather& GetWeather() const { return Weather; }
-	void TogglePause();
+	void TogglePause();                // (Esc, or the Menu button: the round's menu - OTGRoundMenu.cpp)
 	bool IsPaused() const { return bPaused; }
 	void QuitToMenu();
+
+	// ---- the round's menu (OTGRoundMenu.cpp): the hole, settings, the launch monitor
+	void ShowMenu(int32 Tab = -1);     // (shown or built again on that tab: 0 the round, 1 settings, 2 the launch monitor; -1 the one it was on)
+	void SkipHole();                   // (on to the next hole, this one left unscored - online: once everyone says yes)
+	void GoToHole(int32 Number);       // (that hole, 1 the first - online: once everyone says yes)
+	void GoToHoleNow(int32 Index);     // (everyone's agreed: there now)
+	void FinishHole();                 // (this player's hole finished for them: the strokes it would likely take, and a penalty stroke)
+	int32 FinishScore(int32* ToHoleOut = nullptr) const;
+	void PickTurn(int32 Side);         // (a click on a player's name: their turn now - taking turns)
+	void SwitchTurn(int32 Side);       // (done: the side's ball, the view behind it)
+	void WatchFlyover();               // (the hole's flyover again)
+	void EditFlyover();                // (the course designer open on its Flyover tab)
+	FOTGRoundFlyover& Flyovers() { return Flyover; }
+	FOTGRoundHoleVote& Votes() { return HoleVote; }
+	bool IsHoleNumberInRound(int32 Number) const;
+
+	// ---- practice on the course (OTGRoundPractice.cpp): any hole, the ball dropped anywhere, played
+	// again from the same spot or on from where it finishes - nothing scored
+	bool IsPractice() const { return bPractice; }
+	void PracticePick(bool bOn);       // (waiting for a click - on the course or the minimap - where the ball goes)
+	bool PracticeClick(const FVector& Origin, const FVector& Dir);   // (a click on the course: true, used)
+	void PracticeDropAt(double X, double Z);   // (course metres: the ball there, on the nearest hole)
+	void PracticeDropAlong(double Frac);
+	void PracticeToTee();
+	void PracticeAgain();              // (the ball back on the spot - or the tee - for another go)
+	void UpdatePracticeBar();
 
 	// ---- shots
 	void OnShot(const FOTGShot& Shot);
@@ -190,6 +216,17 @@ private:
 	friend struct FOTGRoundReplay;
 	friend struct FOTGRoundHistory;
 	friend struct FOTGRoundCaddie;
+	friend struct FOTGRoundFlyover;
+	friend struct FOTGRoundHoleVote;
+	FOTGRoundFlyover Flyover;   // (the camera down the hole as it starts)
+	FOTGRoundHoleVote HoleVote; // (online: everyone agrees before going to another hole)
+	int32 MenuTab = 0, MenuHolePick = -1;
+	bool bFinishingHole = false;   // (HoleOut from the menu's Finish this hole: the others told so)
+	void HoleIntro();           // (the hole's start, as the settings have it: the flyover, the view from above the tee, or the ball)
+	TSet<int32> HolesStarted;   // (the holes started this round: the next hole is the next one not yet started)
+	int32 FirstHole = 0;
+	bool bPractice = false, bPickingSpot = false, bQuietStart = false, bPracticeReset = false;
+	TOptional<otg::V3> PracticeSpot;   // (where the ball was dropped: unset, the tee)
 	FOTGRoundCaddie Caddie;     // (the club for the shot, from the player's own distances: OTGCaddie.h)
 	friend struct FOTGRoundCaddieTalk;
 	FOTGRoundCaddieTalk CaddieTalk;   // (the caddie asked out loud, and answering)

@@ -1,7 +1,8 @@
 // The course's designers, opened in a round over the course itself, every change seen at once: the
 // grass (SOTGGrassDesigner.h), the trees, the rocks and the bushes (SOTGTreeDesigner.h, a tab each), the
 // bridges (SOTGBridgeDesigner.h), the ground's shape (SOTGGroundDesigner.h), the deep rough
-// (SOTGRoughDesigner.h) and the water - its plants and looks (SOTGWaterDesigner.h), on tabs (R).
+// (SOTGRoughDesigner.h), the water - its plants and looks (SOTGWaterDesigner.h) - and each hole's
+// flyover (made by the round: FOTGRoundFlyover), on tabs (R).
 
 #pragma once
 
@@ -67,7 +68,10 @@ public:
 		if (Current == 4) return BridgePanel.IsValid() && BridgePanel->WorldClick(Origin, Dir, bGround, Ground);
 		return Current >= 1 && Current <= 3 && Trees().IsValid() && Trees()->WorldClick(Origin, Dir, bGround, Ground);
 	}
-	void ShowTab(int32 Tab);   // 0 the grass, 1 the trees, 2 the rocks, 3 the bushes, 4 the bridges, 5 the ground, 6 the deep rough, 7 the water
+	void ShowTab(int32 Tab);   // 0 the grass, 1 the trees, 2 the rocks, 3 the bushes, 4 the bridges, 5 the ground, 6 the deep rough, 7 the water, 8 the flyover
+	// The Flyover tab's content: made by the round (FOTGRoundFlyover - the hole and the camera are its),
+	// each time the tab's shown
+	TFunction<TSharedRef<SWidget>()> MakeFlyover;
 
 private:
 	TSharedPtr<SOTGGrassDesigner> GrassPanel;
@@ -78,6 +82,6 @@ private:
 	TSharedPtr<SOTGRoughDesigner> RoughPanel;
 	TSharedPtr<SOTGWaterDesigner> WaterPanel;
 	TSharedPtr<class SWidgetSwitcher> Switch;
-	TSharedPtr<SBox> TabRow;
+	TSharedPtr<SBox> TabRow, FlyoverBox;
 	int32 Current = 0;
 };

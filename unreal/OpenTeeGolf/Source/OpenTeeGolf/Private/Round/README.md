@@ -22,10 +22,14 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | `FOTGRoundNet` | `OTGRoundNet.cpp` | An online game's other players: their shots flown here (taking turns: on the round's own ball; everyone at once: their own balls and tracers), where they finished, the hole gate, the host's weather. |
 | `FOTGRoundReplay` | `OTGRoundReplay.cpp` | Shots watched again: the last (V) or any of this round's or the course's saved ones (the H list), paused, slowed, saved (K); online, shown to everyone - asked first, played only if all say yes, the asker controlling it and the others kept in step (`rp_*` messages); and a saved shot watched from the menu's Saved shots. |
 | `FOTGRoundHistory` | `OTGHistoryRecord.cpp` | The round kept to look back at: every shot, each player's hole (putts, penalties, fairway, green), written to `Saved/History` (`.otground`, about 12 KB a round; `OTGHistory.h`) after every hole and when the round is left. The menu's History tab reads them. |
+| `FOTGRoundFlyover` | `OTGRoundFlyover.cpp` | The flyover at the start of each hole: an automatic path from tee to green over the ground, or the course's own (views placed in the designer's Flyover tab, saved to the course's `flyover.json`; a course pack's in `Saved/Flyovers/<id>.json`). Enter skips it. |
+| `FOTGRoundHoleVote` | `OTGRoundMenu.cpp` | Online: skipping or going to another hole asked of everyone (`hv_*` messages), done only once all say yes. |
 
 The round's own code is spread by purpose: `OTGRound.cpp` (setup, the hole, every frame),
 `OTGRoundShot.cpp` (shots), `OTGRoundInput.cpp` (the keys), `OTGRoundCommands.cpp` (the `OTG.Round.*`
-console commands), and the designer hooks in `OTGRoundExtras.cpp`. The tracer is its own plugin
+console commands), the designer hooks in `OTGRoundExtras.cpp`, the in-round menu (top right, or Esc: this round, settings,
+the launch monitor - skip, go to, finish a hole, whose turn) in `OTGRoundMenu.cpp`, and practice on a course (any
+hole, the ball dropped anywhere, every shot from that spot or on from where it finished) in `OTGRoundPractice.cpp`. The tracer is its own plugin
 (Plugins/OTGShotTracer). Each part reaches the round through its `Round` pointer.
 
 ## Also here

@@ -127,6 +127,7 @@ void AOTGRound::Continue()
 		if (Phase == EPhase::Ready) return;
 	}
 	if (Replay.bWatch && !Replay.bOn && Phase == EPhase::Ready) { Replay.StartLast(); return; }
+	if (Flyover.bOn) { Flyover.Stop(true); return; }   // (the hole's flyover skipped: to the ball)
 	if (Phase == EPhase::Flying) AnimT = 1e9;
 	else if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
 	else if (Penalty.bOn && Phase == EPhase::Resting) PickPenalty(Penalty.Picked);   // (the lit choice)
@@ -257,6 +258,7 @@ void AOTGRound::CastTest(const TArray<double>& Line)
 // Aim at a spot (course metres): the minimap, or a click on the ground
 void AOTGRound::AimAt(double X, double Z)
 {
+	if (bPickingSpot) { PracticeDropAt(X, Z); return; }   // (practice: the minimap clicked for where the ball goes)
 	if (Phase != EPhase::Ready || bPaused || Replay.bWatch) return;
 	const double D = FMath::Sqrt((X - Ball.x) * (X - Ball.x) + (Z - Ball.z) * (Z - Ball.z));
 	if (D < 1) return;

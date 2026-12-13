@@ -351,7 +351,14 @@ void FOTGRoundHud::UpdateHudInfo()
 					: Stk > 0 ? FString::Printf(TEXT("%d stroke%s"), Stk, Stk == 1 ? TEXT("") : TEXT("s")) : FString(TEXT("on the tee"));
 				Rows.Add({ G.SideLabel(i), Note, S.Colour, bUp });
 			}
-		Round->Hud->SetPlayers(Rows);
+		// (taking turns: a click on a name makes it that player's turn - AOTGRound::PickTurn)
+		TFunction<void(int32)> Pick;
+		if (Rows.Num() && !Round->Online.bTogether && Round->Phase != AOTGRound::EPhase::Done && G.F.Shared != TEXT("scramble"))
+		{
+			TWeakObjectPtr<AOTGRound> Self(Round);
+			Pick = [Self](int32 Side) { if (Self.IsValid()) Self->PickTurn(Side); };
+		}
+		Round->Hud->SetPlayers(Rows, Pick);
 	}
 	if (!Round->Turns.Game->Single())
 	{

@@ -37,6 +37,7 @@ namespace
 	constexpr double TileRepeatCm = 200;    // (one copy of the tiles' texture)
 	const TCHAR* PoolTiles = TEXT("/Game/Fab/Megascans/Surfaces/Swimming_Pool_Tiles_ufflcabew/High/ufflcabew_tier_1/Materials/MI_ufflcabew.MI_ufflcabew");
 	const FLinearColor DeckColour(0.46f, 0.44f, 0.39f), CopingColour(0.62f, 0.60f, 0.55f);
+	const FLinearColor PlainTiles(0.30f, 0.56f, 0.66f);   // (the basin with no tiles in the game's content: painted)
 
 	double SignedArea(const TArray<FVector2D>& P)
 	{
@@ -82,6 +83,11 @@ namespace
 		FMeshDescription MD;
 		FStaticMeshAttributes Attr{ MD };
 		FPolygonGroupID Paving, Tiles, Water;
+		// (no tiles: the basin in the paving's material, its colour in the UVs as the paving's - the
+		// tiles' own UVs there read as colours, a basin of lime and orange)
+		bool bPlainTiles = false;
+		FVector2f TileUV(const FVector2f& UV) const { return bPlainTiles ? FVector2f(PlainTiles.R, PlainTiles.G) : UV; }
+		FVector2f TileUV1() const { return bPlainTiles ? FVector2f(PlainTiles.B, 0) : FVector2f::ZeroVector; }
 		FBuilder()
 		{
 			Attr.Register();
@@ -124,7 +130,7 @@ namespace
 		void TileQuad(const FVector (&Q)[4], const FVector2f (&UV)[4], const FVector& N)
 		{
 			FVertexInstanceID V[4];
-			for (int32 k = 0; k < 4; k++) V[k] = Vertex(Q[k], N, UV[k], FVector2f::ZeroVector);
+			for (int32 k = 0; k < 4; k++) V[k] = Vertex(Q[k], N, TileUV(UV[k]), TileUV1());
 			Tri(Tiles, V[0], V[1], V[2], N);
 			Tri(Tiles, V[0], V[2], V[3], N);
 		}
@@ -136,7 +142,11 @@ namespace
 			TArray<UE::Geometry::FIndex3i> T;
 			PolygonTriangulation::TriangulateSimplePolygon(V, T, false);
 			TArray<FVertexInstanceID> I;
-			for (const FVector2D& Q : P) I.Add(Vertex(FVector(Q.X, Q.Y, Z), FVector::UpVector, FVector2f(Q.X / TileRepeatCm, Q.Y / TileRepeatCm), FVector2f::ZeroVector));
+			for (const FVector2D& Q : P)
+			{
+				const FVector2f UV(Q.X / TileRepeatCm, Q.Y / TileRepeatCm);
+				I.Add(Vertex(FVector(Q.X, Q.Y, Z), FVector::UpVector, G == Tiles ? TileUV(UV) : UV, G == Tiles ? TileUV1() : FVector2f::ZeroVector));
+			}
 			for (const UE::Geometry::FIndex3i& t : T)
 				if (t.A >= 0 && t.B >= 0 && t.C >= 0 && t.A < I.Num() && t.B < I.Num() && t.C < I.Num()) Tri(G, I[t.A], I[t.B], I[t.C], FVector::UpVector);
 		}
@@ -258,7 +268,12 @@ void FOTGCoursePools::Build()
 		const int32 i = FMath::Clamp(FMath::RoundToInt(X / Step), 0, N - 1), j = FMath::Clamp(FMath::RoundToInt(Y / Step), 0, N - 1);
 		return double(Hs[j * N + i]) * ZScale;
 	};
+	UMaterialInterface* Paving = Load<UMaterialInterface>(TEXT("M_Prop_building"));
+	UMaterialInterface* Tiles = LoadObject<UMaterialInterface>(nullptr, PoolTiles);
+	UMaterialInterface* WaterM = Load<UMaterialInterface>(TEXT("M_Water"));
+	if (!Tiles) UE_LOG(LogOTGPools, Warning, TEXT("Pools: no swimming pool tiles in the game's content (%s): the basins painted"), PoolTiles);
 	FBuilder B;
+	B.bPlainTiles = !Tiles;
 	for (const FDeck& Dk : Decks)
 	{
 		const double Rim = Dk.RimCm;
@@ -375,10 +390,6 @@ void FOTGCoursePools::Build()
 		}
 	}
 	UStaticMesh* SM = NewObject<UStaticMesh>(Course);
-	UMaterialInterface* Paving = Load<UMaterialInterface>(TEXT("M_Prop_building"));
-	UMaterialInterface* Tiles = LoadObject<UMaterialInterface>(nullptr, PoolTiles);
-	UMaterialInterface* WaterM = Load<UMaterialInterface>(TEXT("M_Water"));
-	if (!Tiles) UE_LOG(LogOTGPools, Warning, TEXT("Pools: no swimming pool tiles in the game's content (%s): the basins drawn in the paving's"), PoolTiles);
 	SM->GetStaticMaterials().Add(FStaticMaterial(Paving, TEXT("Paving")));
 	SM->GetStaticMaterials().Add(FStaticMaterial(Tiles ? Tiles : Paving, TEXT("Tiles")));
 	SM->GetStaticMaterials().Add(FStaticMaterial(WaterM ? WaterM : Paving, TEXT("Water")));

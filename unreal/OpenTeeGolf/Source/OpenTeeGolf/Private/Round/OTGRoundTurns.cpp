@@ -144,7 +144,7 @@ void FOTGRoundTurns::BeginTurn(int32 I, bool bSameSpot)
 // Each player's round kept with their profile
 void FOTGRoundTurns::RecordRound()
 {
-	if (Round->Setup_.Picked.IsEmpty() && !Round->Online.bOn) return;
+	if ((Round->Setup_.Picked.IsEmpty() && !Round->Online.bOn) || Round->bPractice) return;
 	TArray<FOTGPlayerProfile> Profiles = FOTGPlayers::Load();
 	for (const FOTGGamePlayer& P : Game->Players)
 	{

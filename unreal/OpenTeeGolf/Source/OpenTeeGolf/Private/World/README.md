@@ -50,6 +50,41 @@ the same asphalt texture set and material at both resolutions. To inspect the
 assignments, launch with `-LogCmds="LogOTGHouses Verbose"` and look for
 `shingles` in the log. See `unreal/textures/houses/shingle-colours.jpg` for samples.
 
+The same 40 m spacing rule applies independently to 12 siding paints, eight
+brick colours and six cedar stains. See `unreal/textures/houses/wall-colours.jpg`.
+Lap siding and board-and-batten share a paint, with lighter board-and-batten
+gables on painted houses. Brick walls, foundations and chimney stacks on one
+house share a finish. The `walls at` lines in the verbose house log list the
+colours used on each house.
+
+Each house gets one of 20 coordinated trim, shutter and door schemes from
+`Accents` in `OTGHouses.cpp`. The main wall's brightness sets the contrast.
+The hues of the main wall, siding and brick can each exclude a scheme, even
+when the brick is only on a chimney. The same 40 m preference applies to
+the whole scheme. See `unreal/textures/houses/house-accents.png` for example
+pairings. The verbose `accents` log lists sRGB hex values in that order,
+with 000000 for styles without shutters.
+
+Hearthline's `ApplyStyle` builds the unscaled model, so its active materials
+are available before the final `Rebuild`. Set the three paints between these
+calls to preserve their separate vertex colours in the shared trim section.
+Sashes and gutters that matched the original trim follow the new trim.
+
+Garage doors use the Hearthline `GarageStyle` and `bGarageWindows` settings.
+`GarageDesigns` weights six designs by house style. `ApplyGarage` picks one
+of seven finishes using the final trim, shutters, entry paint and wall colour.
+Modern garage wings can have their own wall finish. Wood tones use the
+existing painted material. Designs and colour choices each prefer variety
+within 40 m and have separate seeds from the other house features.
+The verbose `garage` lines report only doors that fit the final model.
+See `unreal/textures/houses/garage-doors.png` for examples of the six designs
+using colours assigned on Valley Country Club.
+
+`house_brick_material` in `build_course.py` builds `M_HouseBrick` from the
+Hearthline maps. It separates clay from mortar using the red and blue channels
+of that specific texture. Check the colour separation if replacing those maps.
+Earlier builds without this material keep Hearthline's original brick tints.
+
 Run `python unreal/make_house_textures.py` with NumPy and Pillow to bake both
 sizes under `unreal/textures/houses`. Use `--only ArchitecturalShingles` for
 one finish. `tiles.json` specifies the square repeat in metres, with V running

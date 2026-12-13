@@ -194,6 +194,27 @@ void SOTGHud::Construct(const FArguments&)
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 2, 0, 0)[SAssignNew(ReplayInfo, STextBlock).Font(Font(13)).ColorAndOpacity(Soft)]
 	];
+	SAssignNew(PracticeBarBox, SBox).Visibility(EVisibility::Collapsed);
+	// the round's menu: a button at the top right (three bars and the word), the same as Esc
+	{
+		auto Bar = []() { return SNew(SBox).WidthOverride(16).HeightOverride(2)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Ink)]; };
+		MenuButton = SNew(SButton)
+			.ButtonStyle(&ButtonStyle(false))
+			.ContentPadding(FMargin(12, 7))
+			.ToolTipText(FText::FromString(TEXT("The round's menu: the hole, settings, the launch monitor (Esc)")))
+			.OnClicked_Lambda([this]() { if (OnMenuButton) OnMenuButton(); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[Bar()]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[Bar()]
+					+ SVerticalBox::Slot().AutoHeight()[Bar()]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(TEXT("Menu"), 15, Ink, "Bold")]
+			];
+	}
 	ChildSlot
 	[
 		SNew(SOverlay)
@@ -340,7 +361,12 @@ void SOTGHud::Construct(const FArguments&)
 		[
 			SAssignNew(ListSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
-		// the pause menu
+		// a question for everyone online (go to another hole?), under the banners
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 90, 0, 0)
+		[
+			SAssignNew(VoteSlot, SBox).Visibility(EVisibility::Collapsed)
+		]
+		// the round's menu
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
 			SAssignNew(PauseSlot, SBox).Visibility(EVisibility::Collapsed)
@@ -632,6 +658,10 @@ void SOTGHud::LayoutHud()
 	// (the top middle: the frame rate first, and a replay's tag)
 	Stacks[1]->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 8)[PerfBox.ToSharedRef()];
 	Stacks[1]->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 8)[ReplayTag.ToSharedRef()];
+	// (practice on a course: its bar first at the top in the middle)
+	if (PracticeBarBox) Stacks[1]->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 8)[PracticeBarBox.ToSharedRef()];
+	// (the top right: the menu's button first, always there)
+	if (MenuButton) Stacks[2]->AddSlot().AutoHeight().HAlign(HAlign_Right).Padding(0, 0, 0, 8)[MenuButton.ToSharedRef()];
 	for (const FHudPart& P : HudParts())
 	{
 		const FString Place = otg::prefs::HudPlace(P.Id, P.Default);
@@ -1171,17 +1201,20 @@ void SOTGHud::SetStandings(const FString& Title, const TArray<FOTGStanding>& Row
 	StandBox2->SetVisibility(Rows.Num() ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 }
 
-void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows)
+void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick)
 {
-	FString Key;
+	FString Key = OnPick ? TEXT("pick:") : TEXT("");
 	for (const FPlayerRow& R : Rows) Key += R.Name + TEXT("|") + R.Note + (R.bUp ? TEXT("*") : TEXT(""));
 	if (Key == PlayersKey || !PlayerList.IsValid()) return;
 	PlayersKey = Key;
 	for (const TSharedPtr<SVerticalBox>& L : { PlayerList, PlayerList2 })
 	{
 	L->ClearChildren();
-	for (const FPlayerRow& R : Rows)
+	// (the course screen's list: a click on a name makes it their turn)
+	const bool bPick = OnPick && L == PlayerList;
+	for (int32 RowIdx = 0; RowIdx < Rows.Num(); RowIdx++)
 	{
+		const FPlayerRow& R = Rows[RowIdx];
 		// (whoever is up: a gold ring round their row, their name in gold, UP beside it)
 		const TSharedRef<SWidget> Row = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(R.Colour)]]
@@ -1191,6 +1224,13 @@ void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows)
 		L->AddSlot().AutoHeight().Padding(0, 1)
 		[
 			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(R.bUp ? Gold : FLinearColor::Transparent).Padding(2)
+			.Cursor(bPick && !R.bUp ? EMouseCursor::Hand : EMouseCursor::Default)
+			.ToolTipText(bPick && !R.bUp ? FText::FromString(FString::Printf(TEXT("Make it %s's turn"), *R.Name)) : FText::GetEmpty())
+			.OnMouseButtonDown_Lambda([bPick, OnPick, RowIdx](const FGeometry&, const FPointerEvent& E) {
+				if (!bPick || E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+				OnPick(RowIdx);
+				return FReply::Handled();
+			})
 			[
 				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(R.bUp ? FLinearColor(0.05f, 0.09f, 0.06f, 0.95f) : FLinearColor::Transparent).Padding(FMargin(6, 3))
 				[
@@ -1199,7 +1239,8 @@ void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows)
 			]
 		];
 	}
-	L->SetVisibility(Rows.Num() ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	if (bPick && Rows.Num()) L->AddSlot().AutoHeight().Padding(2, 3, 0, 0)[Text(TEXT("Click a name to make it their turn"), 11, Soft)];
+	L->SetVisibility(!Rows.Num() ? EVisibility::Collapsed : bPick ? EVisibility::SelfHitTestInvisible : EVisibility::HitTestInvisible);
 	}
 }
 
@@ -1402,24 +1443,48 @@ void SOTGHud::HideScorecard()
 	CardSlot->SetVisibility(EVisibility::Collapsed);
 }
 
-void SOTGHud::ShowPause(FSimpleDelegate OnResume, FSimpleDelegate OnScorecard, FSimpleDelegate OnQuit)
+void SOTGHud::ShowMenu(const TSharedRef<SWidget>& Content)
 {
 	PauseSlot->SetContent(
 		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0, 0, 0, 0.45f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
-			Box(SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 24, 0)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)[Text(TEXT("Paused"), 28, Ink, "Bold")]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[Button(TEXT("Resume"), [OnResume]() { OnResume.ExecuteIfBound(); }, 17)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[Button(TEXT("Scorecard"), [OnScorecard]() { OnScorecard.ExecuteIfBound(); }, 17)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[Button(TEXT("Quit to the menu"), [OnQuit]() { OnQuit.ExecuteIfBound(); }, 17)]
-				]
-				+ SHorizontalBox::Slot().AutoWidth()[SNew(SOTGLaunchMonitorPanel)],
-				FMargin(28, 22), Solid)
+			Box(Content, FMargin(28, 22), Solid)
 		]);
 	PauseSlot->SetVisibility(EVisibility::Visible);
+}
+
+bool SOTGHud::IsMenuShown() const
+{
+	return PauseSlot->GetVisibility() == EVisibility::Visible;
+}
+
+void SOTGHud::ShowVote(const FString& Title, const FString& Small, const TArray<FChoice>& Buttons)
+{
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (const FChoice& O : Buttons)
+	{
+		TFunction<void()> Pick = O.OnPick;
+		Row->AddSlot().AutoWidth().Padding(4, 0)[Button(O.Label, [Pick]() { if (Pick) Pick(); }, 15, O.bOn)];
+	}
+	VoteSlot->SetContent(Box(SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 4)[Text(Title, 19, Ink, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, Buttons.Num() ? 10 : 0)[Text(Small, 13, Soft)]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Row],
+		FMargin(22, 12), Solid));
+	VoteSlot->SetVisibility(EVisibility::SelfHitTestInvisible);
+}
+
+void SOTGHud::SetPracticeBar(TSharedPtr<SWidget> Content)
+{
+	if (!PracticeBarBox) return;
+	PracticeBarBox->SetContent(Content.IsValid() ? Content.ToSharedRef() : SNullWidget::NullWidget);
+	PracticeBarBox->SetVisibility(Content.IsValid() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
+}
+
+void SOTGHud::HideVote()
+{
+	VoteSlot->SetVisibility(EVisibility::Collapsed);
+	VoteSlot->SetContent(SNullWidget::NullWidget);
 }
 
 void SOTGHud::ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options)
