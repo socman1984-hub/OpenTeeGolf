@@ -65,7 +65,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Caddie.Round = CaddieTalk.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Caddie.Round = CaddieTalk.Round = Flyover.Round = HoleVote.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -175,6 +175,15 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		Club = TEXT("I7");
 	}
 	bMini = Data->Generated == AOTGMiniGolf::CourseId;
+	// (practice on the course: one player - the first picked, or you - in a round of every hole, from the first)
+	bPractice = Setup_.bPractice && !bRange && !bMini;
+	if (bPractice)
+	{
+		if (Setup_.Picked.Num() > 1) Setup_.Picked.SetNum(1);
+		Setup_.Format = TEXT("stroke");
+		Setup_.Holes = 18;
+		Setup_.bAutoPutt = false;
+	}
 	if (bMini)
 	{
 		// (calm, no slope grid, a short flag)
@@ -191,7 +200,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 
 	// The players and the game (nobody picked: a round on your own; an online game: its players)
 	TArray<FOTGGamePlayer> Players;
-	const bool bOnline = !bRange && !bMini && Online.Begin(Setup_, Players);
+	const bool bOnline = !bRange && !bMini && !bPractice && Online.Begin(Setup_, Players);
 	const TArray<FOTGPlayerProfile> Profiles = bOnline ? TArray<FOTGPlayerProfile>() : FOTGPlayers::Load();
 	for (const FString& Id : Setup_.Picked)
 		for (const FOTGPlayerProfile& P : Profiles)
@@ -217,6 +226,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	Turns.Game = MakeUnique<FOTGGame>(Players, Setup_.Format, Setup_.bHandicaps, HoleInfo);
 	const int32 First = FMath::Clamp(Setup_.StartHole - 1, 0, FMath::Max(0, Data->Holes.Num() - 1));
 	LastHole = Setup_.Holes == 9 ? FMath::Min(First + 9, Data->Holes.Num()) : Data->Holes.Num();
+	FirstHole = First;
+	if (bPractice) { FirstHole = 0; LastHole = Data->Holes.Num(); }   // (practice: any hole)
 
 	// (the level's own markers: every tee and every pin day; the round shows its own)
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
@@ -275,6 +286,10 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	{
 		Hud = SNew(SOTGHud);
 		GEngine->GameViewport->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
+		{
+			TWeakObjectPtr<AOTGRound> Me(this);
+			Hud->OnMenuButton = [Me]() { if (Me.IsValid() && !Me->IsHeld()) Me->TogglePause(); };
+		}
 		// the minimap: the course photo, over the landscape's area
 		const FString PhotoPath = FString::Printf(TEXT("/Game/Courses/%s/Build/Textures/T_CoursePhoto.T_CoursePhoto"), *Data->CourseId);
 		UTexture2D* Photo = nullptr;
@@ -508,6 +523,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	UE_LOG(LogOTGRound, Display, TEXT("Round on %s: %d holes, %d trunks and buildings to hit; %s, %d side(s), %s tees, %s pins"), *Data->CourseName, Data->Holes.Num(), int32(Collider.Count()),
 		*Turns.Game->F.Name, Turns.Game->Sides.Num(), *TeeName, *PinName);
 	StartHole(First);
+	UpdatePracticeBar();
 	// (a saved shot to watch, from the menu's Saved shots: this round plays only that)
 	if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && !CS->PendingReplay.IsEmpty())
 	{
@@ -769,6 +785,11 @@ void AOTGRound::StartHole(int32 Index)
 	Replay.Stop();
 	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
 	HoleIndex = Index;
+	HolesStarted.Add(Index);
+	Flyover.Stop(false);
+	bPracticeReset = false;
+	if (!bQuietStart) { PracticeSpot.Reset(); bPickingSpot = false; }
+	if (Hud) Hud->HideVote();
 	const FOTGHole& H = Hole();
 	// every side on its tee (a player's own tees, or the round's), the honour first
 	Turns.Game->StartHole(Index, [&](const FOTGSide& S) {
@@ -792,7 +813,7 @@ void AOTGRound::StartHole(int32 Index)
 	ShowPuttCircle();
 	ResetAim(false);
 	PlaceBall(Ball);
-	Camera.OverviewView();
+	if (!bQuietStart) HoleIntro();
 	double LenM = Dist(Ball, P);
 	if (bMini && H.Path.Num() > 1)
 	{
@@ -809,9 +830,11 @@ void AOTGRound::StartHole(int32 Index)
 		HoleBannerTitle = H.Name.IsEmpty() ? FString::Printf(TEXT("Hole %d"), H.Number) : FString::Printf(TEXT("Hole %d  ·  %s"), H.Number, *H.Name);
 		HoleBannerSub = FString::Printf(TEXT("Par %d  ·  %s%s"), H.Par, *HoleLen(LenM),
 			Turns.Game->Single() ? TEXT("") : Online.bTogether ? TEXT("  ·  everyone plays at once") : *FString::Printf(TEXT("  ·  %s to play"), *Turns.Game->SideLabel(Turns.SideIdx)));
+		if (bPractice) HoleBannerSub = FString::Printf(TEXT("Practice  ·  Par %d  ·  %s"), H.Par, *HoleLen(LenM));
 		HudView.Banner(HoleBannerTitle, HoleBannerSub, 3.f);
 	}
 	HudView.UpdateHudInfo();
+	if (bPractice) UpdatePracticeBar();
 	TellLaunchMonitor(true);
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d, par %d, %s"), H.Number, H.Par, *HoleLen(LenM));
 }
@@ -821,7 +844,7 @@ void AOTGRound::Reveal()
 	if (!bHeld) return;
 	bHeld = false;
 	// (the top view from its start, and the hole's banner, now that they can be seen)
-	if (Phase == EPhase::Ready && !Camera.bFreeView) Camera.OverviewView();
+	if (Phase == EPhase::Ready && !Camera.bFreeView) HoleIntro();
 	if (!HoleBannerTitle.IsEmpty()) HudView.Banner(HoleBannerTitle, HoleBannerSub, 3.f);
 	UE_LOG(LogOTGRound, Display, TEXT("Round shown"));
 }
@@ -947,7 +970,7 @@ void AOTGRound::Tick(float Dt)
 	// see the ball and where you're aiming - only from view: the ball still meets them; back as the ball's hit)
 	if (AOTGRuntimeCourse* SeeRC = CourseOf(GetWorld()))
 	{
-		if (Phase == EPhase::Ready && !Camera.bFreeView && !OnGreen() && !bMini && otg::prefs::SeeThrough())
+		if (Phase == EPhase::Ready && !Camera.bFreeView && !Flyover.bOn && !OnGreen() && !bMini && otg::prefs::SeeThrough())
 		{
 			const FVector Bw = World(Ball);
 			const FVector Dir(FMath::Sin(Heading), -FMath::Cos(Heading), 0);
@@ -1120,6 +1143,7 @@ void AOTGRound::Tick(float Dt)
 				EveryoneIn(TEXT("Everyone's in"), FString::Printf(TEXT("Hole %d"), Hole().Number));
 			}
 		}
+		else if (PhaseTimer <= 0 && bPracticeReset) { bPracticeReset = false; PracticeAgain(); }   // (practice: holed - another go)
 		else if (PhaseTimer <= 0) Turns.BeginTurn(Turns.NextSide, false);
 	}
 	else if (Phase == EPhase::Holed)
@@ -1148,7 +1172,11 @@ void AOTGRound::Tick(float Dt)
 	{
 		if (Scene.LookStampNow() != Scene.LookStamp) { Scene.ApplyLook(); Scene.ApplyWeatherToScene(); }
 	}
-	if (!Camera.bFreeView) Camera.UpdateCamera(Dt);   // (the free view moves it itself: FreeFly)
+	// (the hole's flyover places the camera itself while it flies - standing at its start behind the
+	// loading screen; the free view moves it itself: FreeFly)
+	const bool bFlyover = Flyover.bOn && Flyover.Tick(bHeld || bPaused ? 0.f : Dt);
+	if (!Camera.bFreeView && !bFlyover) Camera.UpdateCamera(Dt);
+	HoleVote.Tick(Dt);
 	if (bFlightLookDue && !Camera.bFreeView)
 	{
 		// (a full shot in flight: the look, from where the camera is now - see the flight above)
@@ -1235,12 +1263,11 @@ void AOTGRound::Tick(float Dt)
 
 void AOTGRound::TogglePause()
 {
-	if (Phase == EPhase::Done) return;
+	// (the round's menu: OTGRoundMenu.cpp - play waits while it's open)
 	bPaused = !bPaused;
 	if (Hud)
 	{
-		if (bPaused) Hud->ShowPause(FSimpleDelegate::CreateUObject(this, &AOTGRound::TogglePause), FSimpleDelegate::CreateUObject(this, &AOTGRound::ToggleScorecard),
-			FSimpleDelegate::CreateUObject(this, &AOTGRound::QuitToMenu));
+		if (bPaused) ShowMenu();
 		else Hud->HidePause();
 	}
 	TellLaunchMonitor(!bPaused && Phase == EPhase::Ready);

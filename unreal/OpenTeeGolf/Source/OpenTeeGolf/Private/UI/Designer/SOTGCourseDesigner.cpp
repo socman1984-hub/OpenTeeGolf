@@ -34,6 +34,7 @@ void SOTGCourseDesigner::Construct(const FArguments&)
 			+ SWidgetSwitcher::Slot()[SAssignNew(GroundPanel, SOTGGroundDesigner)]
 			+ SWidgetSwitcher::Slot()[SAssignNew(RoughPanel, SOTGRoughDesigner)]
 			+ SWidgetSwitcher::Slot()[SAssignNew(WaterPanel, SOTGWaterDesigner)]
+			+ SWidgetSwitcher::Slot()[SAssignNew(FlyoverBox, SBox)]
 		]
 	];
 	RockPanel->SetMode(SOTGTreeDesigner::ModeRocks);
@@ -43,15 +44,16 @@ void SOTGCourseDesigner::Construct(const FArguments&)
 
 void SOTGCourseDesigner::ShowTab(int32 Tab)
 {
-	Current = FMath::Clamp(Tab, 0, 7);
+	Current = FMath::Clamp(Tab, 0, 8);
+	if (Current == 8 && MakeFlyover) FlyoverBox->SetContent(MakeFlyover());
 	Switch->SetActiveWidgetIndex(Current);
 	if (Current != 5) Closed();   // (bare ground only while shaping it)
 	// (the trees', rocks' and bushes' tabs each keep their own copy of the course's tree design: the one
 	// shown takes it afresh, with what the others changed)
 	if (Current >= 1 && Current <= 3 && Course.IsValid() && Trees().IsValid()) Trees()->Open(Course.Get());
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-	const TCHAR* Names[] = { TEXT("Grass"), TEXT("Trees"), TEXT("Rocks"), TEXT("Bushes"), TEXT("Bridges"), TEXT("Ground"), TEXT("Deep rough"), TEXT("Water") };
-	for (int32 t = 0; t < 8; t++)
+	const TCHAR* Names[] = { TEXT("Grass"), TEXT("Trees"), TEXT("Rocks"), TEXT("Bushes"), TEXT("Bridges"), TEXT("Ground"), TEXT("Deep rough"), TEXT("Water"), TEXT("Flyover") };
+	for (int32 t = 0; t < 9; t++)
 		Row->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[Button(Names[t], [this, t]() { ShowTab(t); }, 13, Current == t)];
 	TabRow->SetContent(Row);
 }

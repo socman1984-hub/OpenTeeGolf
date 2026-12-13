@@ -491,6 +491,7 @@ void AOTGRound::ToggleGrassDesigner(int32 Tab)
 		Hud->Designer()->BridgeTab()->OnChanged = [Self]() { if (Self.IsValid()) Self->RefreshBridges(); };
 		Hud->Designer()->GroundTab()->OnChanged = [Self](const TMap<int32, int32>& Changed, bool bFinal) { if (Self.IsValid()) Self->GroundShaped(Changed, bFinal); };
 		Hud->Designer()->RoughTab()->OnChanged = [Self](bool bFinal) { if (Self.IsValid()) Self->SurfacesPainted(bFinal); };
+		Hud->Designer()->MakeFlyover = [Self]() { return Self.IsValid() ? Self->Flyovers().DesignerPanel() : SNullWidget::NullWidget; };
 		Hud->Designer()->Open(C);
 		if (Tab >= 0) Hud->Designer()->ShowTab(Tab);
 	}

@@ -108,6 +108,11 @@ void AOTGGameMode::StartPlay()
 	FParse::Value(Cmd, TEXT("hole="), Setup.StartHole);
 	FParse::Value(Cmd, TEXT("tee="), Setup.Tee);
 	FParse::Value(Cmd, TEXT("pin="), Setup.Pin);
+	if (FParse::Param(Cmd, TEXT("practice"))) Setup.bPractice = true;   // (testing: practice on the course)
+	{
+		FString Who;   // (testing, -players=<id>,<id>: those profiles, in that order)
+		if (FParse::Value(Cmd, TEXT("players="), Who, false)) Who.ParseIntoArray(Setup.Picked, TEXT(","));
+	}
 	// (the mouse aims: on the minimap, or a click on the ground)
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
@@ -270,6 +275,7 @@ void AOTGPlayerController::SetupInputComponent()
 		// heights, so it needs no collision on the ground)
 		FVector Origin, Dir;
 		if (!DeprojectMousePositionToWorld(Origin, Dir)) return;
+		if (R->PracticeClick(Origin, Dir)) return;   // (practice: where the ball goes)
 		if (R->DesignClick(Origin, Dir)) return;
 		if (!R->IsFreeView()) R->AimAlongRay(Origin, Dir);
 	}, true);

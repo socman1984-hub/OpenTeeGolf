@@ -111,21 +111,30 @@ public:
 	void HideReplayList();
 	bool IsReplayListShown() const;
 	void SetKeysLine(const FString& Line);
+	struct FChoice { FString Label; TFunction<void()> OnPick; bool bOn = false; };
 	void ShowShotSettings(bool bShow);
 	bool IsShotSettingsShown() const;
 	void SetStatus(const FString& Text, bool bReady);
 	void SetStandings(const FString& Title, const TArray<FOTGStanding>& Rows, const FString& Summary);
-	// Players together: everyone in order of play, top left under the hole, whoever is hitting ringed
+	// Players together: everyone in order of play, top left under the hole, whoever is hitting ringed.
+	// OnPick set: each name a button - a click makes it that player's turn (taking turns)
 	struct FPlayerRow { FString Name, Note; FLinearColor Colour; bool bUp = false; };
-	void SetPlayers(const TArray<FPlayerRow>& Rows);
+	void SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick = nullptr);
 	void Banner(const FString& Title, const FString& Small, float Seconds);
 	void Toast(const FString& Text, float Seconds);
 	void ShowScorecard(const FOTGCard& Card);
 	void HideScorecard();
-	void ShowPause(FSimpleDelegate OnResume, FSimpleDelegate OnScorecard, FSimpleDelegate OnQuit);
+	// The round's menu (Esc, or the Menu button at the top right): its content made by the round
+	// (OTGRoundMenu.cpp), over a dimmed screen; shown again with new content when it changes
+	void ShowMenu(const TSharedRef<SWidget>& Content);
+	bool IsMenuShown() const;
+	TFunction<void()> OnMenuButton;   // (the Menu button, top right)
+	// A question for everyone online (go to another hole?): its words and buttons, at the top in the
+	// middle; empty Buttons: just the words (waiting for the others)
+	void ShowVote(const FString& Title, const FString& Small, const TArray<FChoice>& Buttons);
+	void HideVote();
 	// A choice to make before play goes on (out of bounds, the water: replay or drop) - each option a
-	// button, the one taken now lit; Hide when it's made
-	struct FChoice { FString Label; TFunction<void()> OnPick; bool bOn = false; };
+	// button, the one taken now lit; Hide when it's made (FChoice: further up)
 	void ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options);
 	void HideChoice();
 	void HidePause();
@@ -153,12 +162,16 @@ public:
 	bool IsPerfShown() const;
 	// The driving range: its panel where the minimap is, and its own keys along the bottom
 	void SetPractice(const TSharedRef<SWidget>& Content, const FString& KeysText);
+	// Practice on a course: its bar of buttons at the top in the middle (null: none)
+	void SetPracticeBar(TSharedPtr<SWidget> Content);
 
 private:
 	TSharedPtr<STextBlock> Info1, Info2, ClubText, Shot1, Shot2, Status, BannerTitle, BannerSmall, ToastText, Keys;
 	TSharedPtr<SBorder> BannerBox, ToastBox, ShotBox, StandBox;
 	TSharedPtr<SVerticalBox> StandList, PlayerList;
-	TSharedPtr<SBox> CardSlot, PauseSlot, MapBox, ChoiceSlot;
+	TSharedPtr<SBox> CardSlot, PauseSlot, MapBox, ChoiceSlot, VoteSlot;
+	TSharedPtr<SWidget> MenuButton;
+	TSharedPtr<SBox> PracticeBarBox;
 	float BannerLeft = 0, ToastLeft = 0;
 	TSharedPtr<SOTGMinimap> Map;
 	TSharedPtr<SOTGWind> WindBox;

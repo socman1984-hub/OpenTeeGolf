@@ -392,6 +392,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 	}
 	// (-menushots: opens on Saved shots)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menushots"))) Page = EPage::Shots;
+	// (-menupractice: opens on Practice)
+	if (FParse::Param(FCommandLine::Get(), TEXT("menupractice"))) Page = EPage::Practice;
 	// (-menuhistory: opens on History; -historytest: made-up rounds there, each view photographed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menuhistory"))) Page = EPage::History;
 	if (FParse::Param(FCommandLine::Get(), TEXT("historytest"))) HistoryTest();
@@ -426,6 +428,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	PracticeModes = {
 		{ TEXT("Driving range"), TEXT("Hit any club as often as you like, with the ball's flight and every number from the launch monitor."), nullptr },
 		{ TEXT("Putt-putt"), TEXT("A short course of fun putting holes, for a few minutes or a whole evening."), nullptr },
+		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
 	};
 	// (their starts: the range on your own; the putt-putt with the players picked on the Play tab)
 	SetPracticeMode(TEXT("Driving range"), [this]() { if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(); });
@@ -437,6 +440,19 @@ void SOTGMainMenu::Construct(const FArguments&)
 		C->PendingSetup.CourseId = AOTGMiniGolf::CourseId;
 		C->bHasPendingSetup = true;
 		C->PlayCourse(AOTGMiniGolf::CourseId);
+	});
+	// (practice on a course: the one picked on its card - or the Play page's - one player, nothing scored)
+	SetPracticeMode(TEXT("On a course"), [this]() {
+		UOTGCourseSubsystem* C = Courses();
+		const FString Id = PracticeCourse.IsEmpty() ? Setup.CourseId : PracticeCourse;
+		if (!C || Id.IsEmpty()) return;
+		Remember();
+		C->PendingSetup = Setup;
+		C->PendingSetup.CourseId = Id;
+		C->PendingSetup.StartHole = 1;
+		C->PendingSetup.bPractice = true;
+		C->bHasPendingSetup = true;
+		C->PlayCourse(Id);
 	});
 	ChildSlot
 	[
@@ -816,7 +832,7 @@ void SOTGMainMenu::Rebuild()
 	struct FGroup { const TCHAR* Name; TArray<TPair<const TCHAR*, EPage>> Pages; };
 	const FGroup Groups[] = {
 		{ TEXT("Play"), { { TEXT("On this computer"), EPage::Play }, { TEXT("Online"), EPage::Online } } },
-		{ TEXT("Practice"), { { TEXT("Range and putt-putt"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
+		{ TEXT("Practice"), { { TEXT("Range, putt-putt and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
 		{ TEXT("History"), { { TEXT("History"), EPage::History } } },
 		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
 		{ TEXT("Players"), { { TEXT("Players"), EPage::Players } } },
