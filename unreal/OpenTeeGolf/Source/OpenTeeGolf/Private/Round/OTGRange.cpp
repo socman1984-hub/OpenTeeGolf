@@ -560,13 +560,38 @@ void AOTGRangeProps::SetWind(const FVector& Down, double S)
 
 // ------------------------------------------------------------------ target practice
 
-FString FOTGTargetGame::BestKey() const { return FString::Printf(TEXT("TargetBest_%d_%s_%s"), Shots, *Targets, bWhereStops ? TEXT("stops") : TEXT("lands")); }
+FString FOTGTargetGame::BestKey(int32 Yards) const
+{
+	if (IsClosest()) return FString::Printf(TEXT("ClosestBest_%d_%s"), Yards, bGreenOnly ? TEXT("green") : TEXT("any"));
+	return FString::Printf(TEXT("TargetBest_%d_%s_%s"), Shots, *Targets, bWhereStops ? TEXT("stops") : TEXT("lands"));
+}
 
 FString FOTGTargetGame::Describe() const
 {
+	if (IsClosest())
+	{
+		const FString Pin = Targets == TEXT("random") ? FString(TEXT("a pin picked at random")) : FString::Printf(TEXT("the %s pin"), *otg::units::Distance(FCString::Atoi(*Targets) / 1.0936133));
+		return FString::Printf(TEXT("%d ball%s each, %s%s"), Shots, Shots == 1 ? TEXT("") : TEXT("s"), *Pin, bGreenOnly ? TEXT(", on the green to count") : TEXT(""));
+	}
 	const FString Which = Targets == TEXT("random") ? FString(TEXT("random targets")) : Targets == TEXT("ladder") ? FString(TEXT("up and down the range"))
 		: FString::Printf(TEXT("the %s target"), *otg::units::Distance(FCString::Atoi(*Targets) / 1.0936133));
 	return FString::Printf(TEXT("%d shots, %s%s"), Shots, *Which, bWhereStops ? TEXT(", scored where it stops") : TEXT(""));
+}
+
+int32 FOTGTargetScore::Leader() const
+{
+	int32 Found = -1;
+	for (int32 i = 0; i < Balls.Num(); i++)
+		if (Balls[i].bCounts && (Found < 0 || Balls[i].DistM < Balls[Found].DistM)) Found = i;
+	return Found;
+}
+
+int32 FOTGTargetScore::ClosestOf(int32 Player) const
+{
+	int32 Found = -1;
+	for (int32 i = 0; i < Balls.Num(); i++)
+		if (Balls[i].Player == Player && Balls[i].bCounts && (Found < 0 || Balls[i].DistM < Balls[Found].DistM)) Found = i;
+	return Found;
 }
 
 void otg::range::RingRadii(const FTarget& T, double OutR[NumRings])
@@ -651,4 +676,45 @@ void AOTGRangeProps::ShowRings(const UOTGCourseData* D, const otg::range::FTarge
 		Annulus(R[i] - LineM / 2, R[i] + LineM / 2, Line);
 	}
 	UE_LOG(LogOTGRange, Display, TEXT("Target practice: rings round the %d yd target, %.1f m across"), T->Yards, R[otg::range::NumRings - 1] * 2);
+}
+
+UInstancedStaticMeshComponent* AOTGRangeProps::MarkIsm(const FLinearColor& Colour)
+{
+	const FString Key = Colour.ToString();
+	if (UInstancedStaticMeshComponent** Have = MarkByLook.Find(Key)) return *Have;
+	UInstancedStaticMeshComponent* C = NewObject<UInstancedStaticMeshComponent>(this);
+	C->SetStaticMesh(CylinderMesh);
+	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	C->SetCastShadow(false);
+	C->SetMobility(EComponentMobility::Movable);
+	C->SetupAttachment(RootComponent);
+	C->RegisterComponent();
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(BaseMat, this);
+	M->SetVectorParameterValue(TEXT("Color"), Colour);
+	C->SetMaterial(0, M);
+	Parts.Add(C);   // (kept from the garbage collector with the rest)
+	MarkByLook.Add(Key, C);
+	return C;
+}
+
+void AOTGRangeProps::ShowMarks(const UOTGCourseData* D, const FOTGTargetScore& S)
+{
+	for (const TPair<FString, UInstancedStaticMeshComponent*>& M : MarkByLook) M.Value->ClearInstances();
+	if (!D || !CylinderMesh) return;
+	const int32 Lead = S.Leader();
+	for (int32 i = 0; i < S.Balls.Num(); i++)
+	{
+		const FOTGTargetScore::FBall& B = S.Balls[i];
+		const FLinearColor C = S.Game.PlayerColour(B.Player) * (B.bCounts ? 1.f : 0.35f);
+		UInstancedStaticMeshComponent* Ism1 = MarkIsm(C);
+		const double Cm = i == Lead ? 80 : 50;
+		const FVector At = D->CourseToWorld(FVector(B.X, D->GroundAt(B.X, B.Z), B.Z)) + FVector(0, 0, 2.5);
+		Ism1->AddInstance(FTransform(FRotator::ZeroRotator, At, FVector(Cm, Cm, 3) / 100.0), true);
+		// (the leader's ringed in white)
+		if (i == Lead)
+		{
+			UInstancedStaticMeshComponent* Ring = MarkIsm(FLinearColor(0.95f, 0.95f, 0.92f));
+			Ring->AddInstance(FTransform(FRotator::ZeroRotator, At - FVector(0, 0, 0.8), FVector(Cm + 22, Cm + 22, 3) / 100.0), true);
+		}
+	}
 }

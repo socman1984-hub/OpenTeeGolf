@@ -32,27 +32,51 @@ struct FOTGRangeShot
 	double EarlySpin = -1;         // (Mevo+: the radar's first spin estimate, shown above the final; -1 none)
 };
 
-// Target practice on the range (the menu's Practice > Target practice, or -targetpractice): a round of
-// so many shots, each at one of the target greens with rings painted round it - 10 points for the
-// bullseye, then 5, 3 and 1 - scored where the ball first lands (or, picked, where it stops). A ball
-// holed at the 150 scores the bullseye. The best score for each way of playing is kept.
+// A game on the range: target practice or closest to the pin (the menu's Practice cards, or
+// -targetpractice / -closest).
+//  - Target practice: a round of so many shots, each at one of the target greens with rings painted
+//    round it - 10 points for the bullseye, then 5, 3 and 1 - scored where the ball first lands (or,
+//    picked, where it stops). A ball holed at the 150 scores the bullseye. The best score for each way
+//    of playing is kept.
+//  - Closest to the pin: everyone playing takes turns hitting so many balls at one pin; each ball's
+//    mark stays where it stopped, in its player's colour, and the closest ball wins - only balls on
+//    the green count, unless picked otherwise. A holed ball can't be beaten. The closest ball ever at
+//    each pin is kept.
 struct FOTGTargetGame
 {
-	int32 Shots = 10;
-	FString Targets = TEXT("random");   // "random" (a different green each shot), "ladder" (50 up to 250 and back), or one green's yards ("150")
-	bool bWhereStops = false;            // (scored where the ball stops, not where it lands)
-	// (the key its best score is kept under, and how it reads: "10 shots, random targets")
-	FString BestKey() const;
+	FString Kind = TEXT("targets");     // "targets" or "closest"
+	int32 Shots = 10;                    // (closest: balls each)
+	FString Targets = TEXT("random");   // "random" (a different green each shot - closest: one for the game), "ladder" (50 up to 250 and back), or one green's yards ("150")
+	bool bWhereStops = false;            // (target practice: scored where the ball stops, not where it lands)
+	bool bGreenOnly = true;              // (closest: only balls on the green count)
+	struct FPlayer { FString Name; FLinearColor Colour = FLinearColor(0.95f, 0.75f, 0.1f); };
+	TArray<FPlayer> Players;             // (closest: who takes turns - none, just you)
+	bool IsClosest() const { return Kind == TEXT("closest"); }
+	int32 NumPlayers() const { return IsClosest() ? FMath::Max(1, Players.Num()) : 1; }
+	int32 TotalShots() const { return Shots * NumPlayers(); }
+	FString PlayerName(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Name : FString(TEXT("You")); }
+	FLinearColor PlayerColour(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Colour : FPlayer().Colour; }
+	// (the key its best is kept under - closest: by the pin's yards - and how it reads: "10 shots, random targets")
+	FString BestKey(int32 Yards = 0) const;
 	FString Describe() const;
 };
 
-// How a game of target practice stands, for the range panel
+// How a game on the range stands, for the range panel
 struct FOTGTargetScore
 {
 	FOTGTargetGame Game;
 	int32 Shot = 0, Points = 0, Best = 0, TargetYards = 0;
-	TArray<int32> Each;          // (each shot's points so far)
+	TArray<int32> Each;          // (target practice: each shot's points so far)
 	bool bOver = false, bNewBest = false;
+	// closest to the pin: every ball hit - whose, where it stopped (course metres), how far from the
+	// pin, whether it counts - and the closest ever at this pin (metres; -1 none)
+	struct FBall { int32 Player = 0; double X = 0, Z = 0, DistM = 0; bool bCounts = true; };
+	TArray<FBall> Balls;
+	double BestM = -1;
+	int32 Turn() const { return Shot % Game.NumPlayers(); }
+	// (the closest ball that counts: an index into Balls, -1 none; and a player's)
+	int32 Leader() const;
+	int32 ClosestOf(int32 Player) const;
 };
 
 class UOTGCourseData;
@@ -96,10 +120,14 @@ public:
 	void SetWind(const FVector& Down, double S);
 	// Target practice: the rings painted round this target green (null: none), following the ground
 	void ShowRings(const UOTGCourseData* D, const otg::range::FTarget* T);
+	// Closest to the pin: a disc in its player's colour where each ball stopped (the leader's bigger)
+	void ShowMarks(const UOTGCourseData* D, const FOTGTargetScore& S);
 
 private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Rings;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> RingMats;
+	TMap<FString, UInstancedStaticMeshComponent*> MarkByLook;   // (the marks' own: cleared each time, never the props')
+	UInstancedStaticMeshComponent* MarkIsm(const FLinearColor& Colour);
 	UInstancedStaticMeshComponent* Ism(UStaticMesh* Mesh, const FLinearColor& Colour);
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;

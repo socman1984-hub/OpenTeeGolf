@@ -428,6 +428,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	PracticeModes = {
 		{ TEXT("Driving range"), TEXT("Hit any club as often as you like, with the ball's flight and every number from the launch monitor."), nullptr },
 		{ TEXT("Target practice"), TEXT("Rings round the range's greens: 10 points for the bullseye, then 5, 3 and 1. Pick how many shots, and beat your best."), nullptr },
+		{ TEXT("Closest to the pin"), TEXT("Everyone picked on the Play page takes turns at one of the range's pins. Every ball is marked where it stops, and the closest wins."), nullptr },
 		{ TEXT("Putt-putt"), TEXT("A short course of fun putting holes, for a few minutes or a whole evening."), nullptr },
 		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
 	};
@@ -450,6 +451,32 @@ void SOTGMainMenu::Construct(const FArguments&)
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
 		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&TargetGame);
+	});
+	ClosestGame.Kind = TEXT("closest");
+	ClosestGame.Shots = 3;
+	ClosestGame.Targets = TEXT("150");
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("ClosestBalls"), ClosestGame.Shots, GGameUserSettingsIni);
+		GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("ClosestPin"), ClosestGame.Targets, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("ClosestGreenOnly"), ClosestGame.bGreenOnly, GGameUserSettingsIni);
+		ClosestGame.Shots = FMath::Clamp(ClosestGame.Shots, 1, 20);
+	}
+	// (closest to the pin: the players picked on the Play page, in their colours)
+	SetPracticeMode(TEXT("Closest to the pin"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("ClosestBalls"), ClosestGame.Shots, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("ClosestPin"), *ClosestGame.Targets, GGameUserSettingsIni);
+			GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("ClosestGreenOnly"), ClosestGame.bGreenOnly, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		FOTGTargetGame G = ClosestGame;
+		G.Players.Reset();
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
+				G.Players.Add({ P->Name, P->Colour });
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&G);
 	});
 	SetPracticeMode(TEXT("Putt-putt"), [this]() {
 		UOTGCourseSubsystem* C = Courses();
@@ -851,7 +878,7 @@ void SOTGMainMenu::Rebuild()
 	struct FGroup { const TCHAR* Name; TArray<TPair<const TCHAR*, EPage>> Pages; };
 	const FGroup Groups[] = {
 		{ TEXT("Play"), { { TEXT("On this computer"), EPage::Play }, { TEXT("Online"), EPage::Online } } },
-		{ TEXT("Practice"), { { TEXT("Range, putt-putt and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
+		{ TEXT("Practice"), { { TEXT("Range, games and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
 		{ TEXT("History"), { { TEXT("History"), EPage::History } } },
 		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
 		{ TEXT("Players"), { { TEXT("Players"), EPage::Players } } },

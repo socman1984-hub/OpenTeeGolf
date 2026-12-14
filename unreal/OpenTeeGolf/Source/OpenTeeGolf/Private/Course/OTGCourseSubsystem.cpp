@@ -109,9 +109,26 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	// (-range: straight onto the driving range; -targetpractice [-targetshots=N] [-targets=random|ladder|150]
 	// [-targetstops]: target practice on it)
-	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")))
+	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")))
 	{
+		// (-closest: closest to the pin instead [-closestanywhere] [-closestplayers=Sam,Alex], the same
+		// -targetshots for balls each and -targets for the pin)
 		FOTGTargetGame G;
+		if (FParse::Param(FCommandLine::Get(), TEXT("closest")))
+		{
+			G.Kind = TEXT("closest");
+			G.Shots = 3;
+			G.Targets = TEXT("150");
+			G.bGreenOnly = !FParse::Param(FCommandLine::Get(), TEXT("closestanywhere"));
+			FString Names;
+			if (FParse::Value(FCommandLine::Get(), TEXT("closestplayers="), Names, false))
+			{
+				TArray<FString> Parts;
+				Names.ParseIntoArray(Parts, TEXT(","));
+				const TArray<FLinearColor> Colours = FOTGPlayers::Colours();
+				for (int32 i = 0; i < Parts.Num(); i++) G.Players.Add({ Parts[i], Colours.Num() ? Colours[i % Colours.Num()] : FLinearColor::Red });
+			}
+		}
 		FParse::Value(FCommandLine::Get(), TEXT("targetshots="), G.Shots);
 		FParse::Value(FCommandLine::Get(), TEXT("targets="), G.Targets);
 		G.bWhereStops = FParse::Param(FCommandLine::Get(), TEXT("targetstops"));

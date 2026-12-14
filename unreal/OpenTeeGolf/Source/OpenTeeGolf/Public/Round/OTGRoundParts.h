@@ -318,7 +318,7 @@ struct FOTGRoundRangeMode
 	TObjectPtr<UMaterialInstanceDynamic> RangeDotMat;
 	int32 RangeBalls = 0;
 
-	// target practice (FOTGTargetGame, OTGRange.h): the game, how it stands, the target green this shot
+	// target practice or closest to the pin (FOTGTargetGame, OTGRange.h): the game, how it stands, the target green this shot
 	// (an index into otg::range::Targets) and whether the next ball goes to a new one
 	TOptional<FOTGTargetGame> Game;
 	FOTGTargetScore Score;
@@ -328,6 +328,8 @@ struct FOTGRoundRangeMode
 	void NextTarget();
 	void AimAtTarget();      // (the aim turned to the target and out to it)
 	FString ScoreShot();     // (the shot just stopped scored: what to say about it)
+	FString ScoreClosest();  // (closest to the pin's)
+	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
 };
 
 // An online game (UOTGNetSubsystem, OTGNetSubsystem.h): the players at the other computers, a side

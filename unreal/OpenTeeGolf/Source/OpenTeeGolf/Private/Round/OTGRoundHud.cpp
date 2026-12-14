@@ -293,6 +293,16 @@ void FOTGRoundHud::UpdateHudInfo()
 		{
 			const FOTGTargetScore& S = RM.Score;
 			const FString Target = otg::units::Metric() ? otg::units::Distance(S.TargetYards / M_TO_YD) : FString::Printf(TEXT("%d yd"), S.TargetYards);
+			if (RM.Game->IsClosest())
+			{
+				const int32 Ball = FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->TotalShots());
+				const int32 Hitter = Round->Phase == AOTGRound::EPhase::Resting && S.Shot > 0 ? (S.Shot - 1) % RM.Game->NumPlayers() : S.Turn();
+				const FString L2 = S.bOver ? FString(TEXT("Game over"))
+					: RM.Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  ball %d of %d"), *RM.Game->PlayerName(Hitter), (Ball - 1) / RM.Game->NumPlayers() + 1, RM.Game->Shots)
+					: FString::Printf(TEXT("Ball %d of %d"), Ball, RM.Game->Shots);
+				Round->Hud->SetInfo(TEXT("Closest to the pin"), L2, FString::Printf(TEXT("%s  ·  pin %s"), RC.Name, *Target));
+				return;
+			}
 			const FString Line2 = S.bOver ? FString::Printf(TEXT("Game over  ·  %d points"), S.Points)
 				: FString::Printf(TEXT("Shot %d of %d  ·  %d point%s"), FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->Shots), RM.Game->Shots, S.Points, S.Points == 1 ? TEXT("") : TEXT("s"));
 			Round->Hud->SetInfo(TEXT("Target practice"), Line2, FString::Printf(TEXT("%s  ·  target %s"), RC.Name, *Target));

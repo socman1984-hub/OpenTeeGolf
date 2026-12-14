@@ -136,6 +136,7 @@ void FOTGRoundRangeMode::UpdateRange()
 	if (RangePanel) RangePanel->Show(RangeShots, Round->Club, Clubs[ClubIndex(Round->Club)].Name, Game ? &Score : nullptr);
 	if (!RangeDots) return;
 	RangeDots->ClearInstances();
+	if (Game) return;   // (a game: its rings or marks instead)
 	int32 Shown = 0;
 	for (int32 i = RangeShots.Num() - 1; i >= 0 && Shown < 10; i--)
 	{
@@ -146,7 +147,7 @@ void FOTGRoundRangeMode::UpdateRange()
 	}
 }
 
-// ------------------------------------------------------------------ target practice
+// ------------------------------------------------------------------ target practice, closest to the pin
 
 namespace
 {
@@ -164,13 +165,24 @@ void FOTGRoundRangeMode::StartGame()
 	if (!Game) return;
 	Score = FOTGTargetScore();
 	Score.Game = *Game;
-	Score.Best = BestOf(*Game);
 	TargetIdx = -1;
+	if (Game->IsClosest())
+	{
+		// (closest to the pin: one pin for the whole game, and the closest ball ever there)
+		TargetIdx = PickTarget();
+		const TArray<otg::range::FTarget>& T = otg::range::Targets();
+		int32 Cm = 0;
+		if (GConfig && T.IsValidIndex(TargetIdx)) GConfig->GetInt(TEXT("OpenTeeGolf"), *Game->BestKey(T[TargetIdx].Yards), Cm, GGameUserSettingsIni);
+		Score.BestM = Cm > 0 ? Cm / 100.0 : -1;
+	}
+	else Score.Best = BestOf(*Game);
 	NextTarget();
-	Round->HudView.Banner(TEXT("Target practice"), FString::Printf(TEXT("%s  ·  10 points for the bullseye, then 5, 3 and 1"), *Game->Describe()), 3.5f);
-	UE_LOG(LogOTGRound, Display, TEXT("Target practice: %s (best %d)"), *Game->Describe(), Score.Best);
-	// (testing, -targettest: test shots until the game's over - Saved/Screenshots/target_first after the
-	// first has stopped, target_over at the end - then the game closed)
+	if (Game->IsClosest())
+		Round->HudView.Banner(TEXT("Closest to the pin"), Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  %s first"), *Game->Describe(), *Game->PlayerName(0)) : Game->Describe(), 3.5f);
+	else Round->HudView.Banner(TEXT("Target practice"), FString::Printf(TEXT("%s  ·  10 points for the bullseye, then 5, 3 and 1"), *Game->Describe()), 3.5f);
+	UE_LOG(LogOTGRound, Display, TEXT("%s: %s, %d player(s) (best %d, closest %.2f m)"), Game->IsClosest() ? TEXT("Closest to the pin") : TEXT("Target practice"), *Game->Describe(), Game->NumPlayers(), Score.Best, Score.BestM);
+	// (testing, -targettest: test shots until the game's over - Saved/Screenshots/target_tee (or closest_tee)
+	// at the start, _first after the first has stopped, _over at the end - then the game closed)
 	static bool bTesting = false;
 	if (!bTesting && FParse::Param(FCommandLine::Get(), TEXT("targettest")))
 	{
@@ -178,17 +190,20 @@ void FOTGRoundRangeMode::StartGame()
 		TWeakObjectPtr<AOTGRound> Weak(Round);
 		TSharedRef<double> Next = MakeShared<double>(FPlatformTime::Seconds() + 25);   // (past the loading screen)
 		TSharedRef<int32> Step = MakeShared<int32>(0);
-		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Next, Step](float) {
+		const FString Kind = Game->IsClosest() ? TEXT("closest") : TEXT("target");
+		const double GiveUp = FPlatformTime::Seconds() + 600;   // (never left running: ten minutes at most)
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Next, Step, Kind, GiveUp](float) {
 			AOTGRound* X = Weak.Get();
 			if (!X) return false;
+			if (FPlatformTime::Seconds() > GiveUp) { UE_LOG(LogOTGRound, Warning, TEXT("Target test: out of time, closing")); FPlatformMisc::RequestExit(false, TEXT("targettest")); return false; }
 			if (FPlatformTime::Seconds() < *Next) return true;
 			*Next = FPlatformTime::Seconds() + 1.0;
 			FOTGRoundRangeMode& M = X->RangeMode;
-			auto Shot = [X](const TCHAR* Name) { if (GEngine) GEngine->Exec(X->GetWorld(), *FString::Printf(TEXT("OTG.Shot %s"), Name)); };
-			if (*Step == 0 && X->Phase == AOTGRound::EPhase::Ready) { Shot(TEXT("target_tee")); *Step = 1; *Next = FPlatformTime::Seconds() + 2; return true; }
-			if (*Step == 1 && M.Score.Shot == 1 && X->Phase == AOTGRound::EPhase::Resting) { Shot(TEXT("target_first")); *Step = 2; return true; }
+			auto Shot = [X, Kind](const TCHAR* Name) { if (GEngine) GEngine->Exec(X->GetWorld(), *FString::Printf(TEXT("OTG.Shot %s_%s"), *Kind, Name)); };
+			if (*Step == 0 && X->Phase == AOTGRound::EPhase::Ready) { Shot(TEXT("tee")); *Step = 1; *Next = FPlatformTime::Seconds() + 2; return true; }
+			if (*Step == 1 && M.Score.Shot == 1 && X->Phase == AOTGRound::EPhase::Resting) { Shot(TEXT("first")); *Step = 2; return true; }
 			if (*Step == 2 && M.Score.bOver && X->Phase == AOTGRound::EPhase::Resting) { *Step = 3; *Next = FPlatformTime::Seconds() + 1.5; return true; }
-			if (*Step == 3) { Shot(TEXT("target_over")); *Step = 4; *Next = FPlatformTime::Seconds() + 3; return true; }
+			if (*Step == 3) { Shot(TEXT("over")); *Step = 4; *Next = FPlatformTime::Seconds() + 3; return true; }
 			if (*Step == 4) { UE_LOG(LogOTGRound, Display, TEXT("Target test: done, closing")); FPlatformMisc::RequestExit(false, TEXT("targettest")); return false; }
 			if (X->Phase == AOTGRound::EPhase::Ready && *Step >= 1 && *Step < 3) X->TestShot();
 			return true;
@@ -198,11 +213,10 @@ void FOTGRoundRangeMode::StartGame()
 
 // The next shot's target: a different green at random, the next one up or down the ladder, or the one
 // picked - its rings painted, the club whose carry is nearest it, and the aim on it
-void FOTGRoundRangeMode::NextTarget()
+int32 FOTGRoundRangeMode::PickTarget() const
 {
-	bTargetDue = false;
 	const TArray<otg::range::FTarget>& T = otg::range::Targets();
-	if (!Game || !T.Num()) return;
+	if (!Game || !T.Num()) return -1;
 	int32 I = 0;
 	if (Game->Targets == TEXT("random"))
 	{
@@ -223,9 +237,26 @@ void FOTGRoundRangeMode::NextTarget()
 		const int32 Yd = FCString::Atoi(*Game->Targets);
 		for (int32 k = 0; k < T.Num(); k++) if (T[k].Yards == Yd) I = k;
 	}
+	return I;
+}
+
+// The next shot: its target (closest to the pin: the same pin all game) - the rings painted round it, or
+// the balls so far marked - the club whose carry is nearest it, the aim on it, and whose turn it is
+void FOTGRoundRangeMode::NextTarget()
+{
+	bTargetDue = false;
+	const TArray<otg::range::FTarget>& T = otg::range::Targets();
+	if (!Game || !T.Num()) return;
+	const int32 I = Game->IsClosest() && T.IsValidIndex(TargetIdx) ? TargetIdx : PickTarget();
+	if (!T.IsValidIndex(I)) return;
 	TargetIdx = I;
 	Score.TargetYards = T[I].Yards;
-	if (RangeProps && Round->Data) RangeProps->ShowRings(Round->Data, &T[I]);
+	if (RangeProps && Round->Data)
+	{
+		RangeProps->ShowRings(Round->Data, Game->IsClosest() ? nullptr : &T[I]);
+		RangeProps->ShowMarks(Round->Data, Score);
+	}
+	if (Game->NumPlayers() > 1 && Score.Shot > 0) Round->HudView.Toast(FString::Printf(TEXT("%s to hit"), *Game->PlayerName(Score.Turn())), 2.f);
 	// (the club: the one whose usual carry is nearest the target - no putter)
 	int32 Best = 0;
 	for (int32 c = 0; c < NumClubs - 1; c++)
@@ -252,6 +283,7 @@ FString FOTGRoundRangeMode::ScoreShot()
 {
 	const TArray<otg::range::FTarget>& Ts = otg::range::Targets();
 	if (!Game || !Ts.IsValidIndex(TargetIdx)) return FString();
+	if (Game->IsClosest()) return ScoreClosest();
 	const otg::range::FTarget& T = Ts[TargetIdx];
 	const auto& Res = Round->Res;
 	const bool bHoled = Res.result == "holed", bOff = Res.result == "oob";
@@ -289,6 +321,68 @@ FString FOTGRoundRangeMode::ScoreShot()
 			Score.bNewBest ? FString::Printf(TEXT("A new best, out of %d  ·  another game in a moment (Enter: now)"), Max)
 			: FString::Printf(TEXT("Out of %d  ·  your best: %d  ·  another game in a moment (Enter: now)"), Max, Score.Best), 7.f);
 		UE_LOG(LogOTGRound, Display, TEXT("Target practice over: %d points of %d (best %d%s)"), Score.Points, Max, Score.Best, Score.bNewBest ? TEXT(", new") : TEXT(""));
+	}
+	return Say;
+}
+
+// Closest to the pin: the ball that's just stopped - how far from the pin, whether it counts (on the
+// pin's green, unless anywhere will do; off the range never), its mark left there. The last ball ends
+// the game: the closest wins, and the closest ever at this pin is kept
+FString FOTGRoundRangeMode::ScoreClosest()
+{
+	const otg::range::FTarget& T = otg::range::Targets()[TargetIdx];
+	const auto& Res = Round->Res;
+	const bool bHoled = Res.result == "holed", bOff = Res.result == "oob";
+	const double D = bHoled ? 0.0 : FMath::Sqrt(FMath::Square(Res.rest.x - T.X) + FMath::Square(Res.rest.z - T.Z));
+	const bool bOnGreen = bHoled || (Round->Course.SurfaceAt(Res.rest.x, Res.rest.z) == otg::Surface::Green && D < T.R * 1.6);
+	const bool bCounts = !bOff && (!Game->bGreenOnly || bOnGreen);
+	FOTGTargetScore::FBall B;
+	B.Player = Score.Turn();
+	B.X = Res.rest.x; B.Z = Res.rest.z; B.DistM = D; B.bCounts = bCounts;
+	Score.Balls.Add(B);
+	Score.Shot++;
+	bTargetDue = true;
+	if (RangeProps && Round->Data) RangeProps->ShowMarks(Round->Data, Score);
+	const bool bLeads = bCounts && Score.Leader() == Score.Balls.Num() - 1 && Score.Balls.Num() > 1;
+	const FString Who = Game->NumPlayers() > 1 ? Game->PlayerName(B.Player) + TEXT(": ") : FString();
+	const FString Away = D < 20 ? Round->Putt(D) : Round->Len(D);
+	const FString Say = bHoled ? Who + TEXT("In the hole!")
+		: bOff ? Who + TEXT("Off the range  ·  doesn't count")
+		: !bCounts ? FString::Printf(TEXT("%sOff the green, %s from the pin  ·  doesn't count"), *Who, *Away)
+		: FString::Printf(TEXT("%s%s from the pin%s"), *Who, *Away, bLeads ? TEXT("  ·  closest so far!") : TEXT(""));
+	UE_LOG(LogOTGRound, Display, TEXT("Closest to the pin, ball %d of %d (%s) at the %d yd pin: %.2f m%s%s"), Score.Shot, Game->TotalShots(), *Game->PlayerName(B.Player), T.Yards, D,
+		bCounts ? TEXT("") : TEXT(", doesn't count"), bLeads ? TEXT(", leads") : TEXT(""));
+	if (Score.Shot >= Game->TotalShots())
+	{
+		Score.bOver = true;
+		const int32 Lead = Score.Leader();
+		FString Title, Sub;
+		if (Lead < 0)
+		{
+			Title = Game->bGreenOnly ? TEXT("Nobody on the green") : TEXT("Nobody on the range");
+			Sub = TEXT("No winner this time");
+		}
+		else
+		{
+			const FOTGTargetScore::FBall& W = Score.Balls[Lead];
+			const FString Dist = W.DistM <= 0 ? FString(TEXT("in the hole")) : (W.DistM < 20 ? Round->Putt(W.DistM) : Round->Len(W.DistM)) + TEXT(" from the pin");
+			if (Score.BestM < 0 || W.DistM < Score.BestM)
+			{
+				Score.bNewBest = true;
+				Score.BestM = W.DistM;
+				if (GConfig)
+				{
+					GConfig->SetInt(TEXT("OpenTeeGolf"), *Game->BestKey(T.Yards), FMath::Max(1, FMath::RoundToInt32(W.DistM * 100)), GGameUserSettingsIni);
+					GConfig->Flush(false, GGameUserSettingsIni);
+				}
+			}
+			Title = Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s wins"), *Game->PlayerName(W.Player)) : FString::Printf(TEXT("Closest: %s"), *Dist);
+			Sub = Game->NumPlayers() > 1 ? Dist : FString();
+			const FString Best = Score.bNewBest ? FString(TEXT("the closest yet at this pin")) : FString::Printf(TEXT("closest yet here: %s"), *(Score.BestM < 20 ? Round->Putt(Score.BestM) : Round->Len(Score.BestM)));
+			Sub = Sub.IsEmpty() ? Best : Sub + TEXT("  ·  ") + Best;
+		}
+		Round->HudView.Banner(Title, Sub + TEXT("  ·  another game in a moment (Enter: now)"), 7.f);
+		UE_LOG(LogOTGRound, Display, TEXT("Closest to the pin over: %s (%s)"), *Title, *Sub);
 	}
 	return Say;
 }

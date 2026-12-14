@@ -7,6 +7,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SWrapBox.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/SBoxPanel.h"
 
 using namespace otg::ui;
@@ -43,8 +44,54 @@ void SOTGRangePanel::Construct(const FArguments&)
 void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Club, const FString& ClubName, const FOTGTargetScore* Game)
 {
 	Body->ClearChildren();
+	// closest to the pin: who's to hit, then everyone's closest ball, the leader first
+	if (Game && Game->Game.IsClosest())
+	{
+		const FOTGTargetScore& G = *Game;
+		const FOTGTargetGame& R = G.Game;
+		const FString Pin = otg::units::Metric() ? otg::units::Distance(G.TargetYards / YdPerM) : FString::Printf(TEXT("%d yd"), G.TargetYards);
+		auto Far = [](double M) { return M < 20 ? otg::units::Short(M) : otg::units::Distance(M); };
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			Text(G.bOver ? FString(TEXT("Closest to the pin  ·  game over"))
+				: R.NumPlayers() > 1 ? FString::Printf(TEXT("Closest to the pin  ·  %s to hit"), *R.PlayerName(G.Turn()))
+				: FString::Printf(TEXT("Closest to the pin  ·  ball %d of %d"), FMath::Min(G.Shot + 1, R.Shots), R.Shots), 15, Soft, "Bold")
+		];
+		// (each player: their colour, name, closest ball that counts and balls hit)
+		TArray<int32> Order;
+		for (int32 p = 0; p < R.NumPlayers(); p++) Order.Add(p);
+		Order.Sort([&G](int32 A, int32 B) {
+			const int32 a = G.ClosestOf(A), b = G.ClosestOf(B);
+			if ((a < 0) != (b < 0)) return a >= 0;
+			return a >= 0 && b >= 0 ? G.Balls[a].DistM < G.Balls[b].DistM : A < B;
+		});
+		TSharedRef<SGridPanel> Table = SNew(SGridPanel).FillColumn(1, 1.f);
+		static const FSlateRoundedBoxBrush Dot(FLinearColor::White, 6.f);
+		const int32 Lead = G.Leader();
+		for (int32 r = 0; r < Order.Num(); r++)
+		{
+			const int32 p = Order[r];
+			const int32 Best = G.ClosestOf(p);
+			int32 Hit = 0;
+			for (const FOTGTargetScore::FBall& B : G.Balls) if (B.Player == p) Hit++;
+			const bool bLeads = Best >= 0 && Best == Lead;
+			Table->AddSlot(0, r).Padding(0, 3, 8, 3).VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(12).HeightOverride(12)[SNew(SBorder).BorderImage(&Dot).BorderBackgroundColor(R.PlayerColour(p)).Padding(0)]
+			];
+			Table->AddSlot(1, r).Padding(0, 3, 10, 3)[Text(R.PlayerName(p), 15, bLeads ? Gold : Ink, "Bold")];
+			Table->AddSlot(2, r).Padding(0, 3, 10, 3)[Text(Best < 0 ? FString(TEXT("-")) : G.Balls[Best].DistM <= 0 ? FString(TEXT("Holed")) : Far(G.Balls[Best].DistM), 15, bLeads ? Gold : Ink, "Bold")];
+			Table->AddSlot(3, r).Padding(0, 3, 0, 3)[Text(FString::Printf(TEXT("%d/%d"), Hit, R.Shots), 12, Soft)];
+		}
+		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 4)[Table];
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
+		[
+			Text(FString::Printf(TEXT("Pin %s  ·  %s%s"), *Pin, R.bGreenOnly ? TEXT("on the green to count") : TEXT("anywhere counts"),
+				G.BestM >= 0 ? *FString::Printf(TEXT("  ·  closest yet %s"), *Far(G.BestM)) : TEXT("")), 12, Soft)
+		];
+	}
 	// target practice: the game so far
-	if (Game)
+	else if (Game)
 	{
 		const FOTGTargetScore& G = *Game;
 		const FString Target = otg::units::Metric() ? otg::units::Distance(G.TargetYards / YdPerM) : FString::Printf(TEXT("%d yd"), G.TargetYards);
