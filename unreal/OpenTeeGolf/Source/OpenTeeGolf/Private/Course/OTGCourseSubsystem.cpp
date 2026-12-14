@@ -82,6 +82,14 @@ namespace
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) {
 			if (UOTGCourseSubsystem* S = SubsystemOf(World)) S->PlayRange();
 		}));
+	FAutoConsoleCommandWithWorldAndArgs TargetCommand(TEXT("OTG.Range.Targets"), TEXT("OTG.Range.Targets [shots] [random|ladder|50..250] [stops]: target practice on the range"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			FOTGTargetGame G;
+			if (Args.Num() > 0) G.Shots = FMath::Clamp(FCString::Atoi(*Args[0]), 1, 50);
+			if (Args.Num() > 1) G.Targets = Args[1];
+			G.bWhereStops = Args.Num() > 2 && Args[2] == TEXT("stops");
+			if (UOTGCourseSubsystem* S = SubsystemOf(World)) S->PlayRange(&G);
+		}));
 }
 
 void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -99,7 +107,17 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FTimerDelegate Open = FTimerDelegate::CreateWeakLambda(this, [this, Id]() { PlayCourse(Id); });
 		GetGameInstance()->GetTimerManager().SetTimerForNextTick(Open);
 	}
-	// (-range: straight onto the driving range)
+	// (-range: straight onto the driving range; -targetpractice [-targetshots=N] [-targets=random|ladder|150]
+	// [-targetstops]: target practice on it)
+	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")))
+	{
+		FOTGTargetGame G;
+		FParse::Value(FCommandLine::Get(), TEXT("targetshots="), G.Shots);
+		FParse::Value(FCommandLine::Get(), TEXT("targets="), G.Targets);
+		G.bWhereStops = FParse::Param(FCommandLine::Get(), TEXT("targetstops"));
+		G.Shots = FMath::Clamp(G.Shots, 1, 50);
+		GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, G]() { PlayRange(&G); }));
+	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("range")))
 		GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { PlayRange(); }));
 	// (-shot=<seconds>: a screenshot of the game that long after it starts, then quit - for checking
@@ -291,8 +309,10 @@ bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 	return true;
 }
 
-bool UOTGCourseSubsystem::PlayRange()
+bool UOTGCourseSubsystem::PlayRange(const FOTGTargetGame* Game)
 {
+	RangeGame.Reset();
+	if (Game) RangeGame = *Game;
 	FString Dir, Why;
 	if (!otg::range::Ensure(Dir, &Why)) { UE_LOG(LogOTGCourses, Warning, TEXT("No driving range: %s"), *Why); return false; }
 	UOTGCourseData* D = NewObject<UOTGCourseData>(this);

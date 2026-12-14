@@ -14,7 +14,8 @@
 //    engine shapes as the round's ball and flagstick, so a Shipping build has them all).
 //
 // Opened with OTG.Range (console), -range (command line) or the menu's Driving range button
-// (UOTGCourseSubsystem::PlayRange).
+// (UOTGCourseSubsystem::PlayRange). Target practice (FOTGTargetGame) plays it as a game of shots at
+// ringed targets.
 
 #pragma once
 
@@ -31,8 +32,33 @@ struct FOTGRangeShot
 	double EarlySpin = -1;         // (Mevo+: the radar's first spin estimate, shown above the final; -1 none)
 };
 
+// Target practice on the range (the menu's Practice > Target practice, or -targetpractice): a round of
+// so many shots, each at one of the target greens with rings painted round it - 10 points for the
+// bullseye, then 5, 3 and 1 - scored where the ball first lands (or, picked, where it stops). A ball
+// holed at the 150 scores the bullseye. The best score for each way of playing is kept.
+struct FOTGTargetGame
+{
+	int32 Shots = 10;
+	FString Targets = TEXT("random");   // "random" (a different green each shot), "ladder" (50 up to 250 and back), or one green's yards ("150")
+	bool bWhereStops = false;            // (scored where the ball stops, not where it lands)
+	// (the key its best score is kept under, and how it reads: "10 shots, random targets")
+	FString BestKey() const;
+	FString Describe() const;
+};
+
+// How a game of target practice stands, for the range panel
+struct FOTGTargetScore
+{
+	FOTGTargetGame Game;
+	int32 Shot = 0, Points = 0, Best = 0, TargetYards = 0;
+	TArray<int32> Each;          // (each shot's points so far)
+	bool bOver = false, bNewBest = false;
+};
+
 class UOTGCourseData;
 class UStaticMesh;
+class UProceduralMeshComponent;
+class UMaterialInstanceDynamic;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 
@@ -43,6 +69,13 @@ namespace otg::range
 	// A target green: its distance (yards from the middle mat), centre and radius (course metres), flag colour
 	struct FTarget { int32 Yards = 0; double X = 0, Z = 0, R = 0; FLinearColor Colour; };
 	OPENTEEGOLF_API const TArray<FTarget>& Targets();
+	// Target practice's rings round a target green: their radii (metres, the bullseye first - growing
+	// with the distance, as the spread of shots does) and their points
+	constexpr int32 NumRings = 4;
+	constexpr int32 RingPoints[NumRings] = { 10, 5, 3, 1 };
+	OPENTEEGOLF_API void RingRadii(const FTarget& T, double OutR[NumRings]);
+	// (the points for a ball at X, Z course metres: 0 off the rings)
+	OPENTEEGOLF_API int32 RingScore(const FTarget& T, double X, double Z);
 	// The mown fan's half width (metres) at a distance down the range
 	OPENTEEGOLF_API double HalfWidth(double Z);
 	// Where the game keeps it, and writing it there if it isn't (or is an older layout)
@@ -61,8 +94,12 @@ public:
 	void Build(const UOTGCourseData* D);
 	// The flags blown out downwind (Down: the way the wind blows, in the level; S 0 calm .. 1 strong)
 	void SetWind(const FVector& Down, double S);
+	// Target practice: the rings painted round this target green (null: none), following the ground
+	void ShowRings(const UOTGCourseData* D, const otg::range::FTarget* T);
 
 private:
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Rings;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> RingMats;
 	UInstancedStaticMeshComponent* Ism(UStaticMesh* Mesh, const FLinearColor& Colour);
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;

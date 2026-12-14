@@ -6,6 +6,7 @@
 #include "UI/OTGUnits.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 
 using namespace otg::ui;
@@ -39,14 +40,48 @@ void SOTGRangePanel::Construct(const FArguments&)
 	Show({}, FString(), FString());
 }
 
-void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Club, const FString& ClubName)
+void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Club, const FString& ClubName, const FOTGTargetScore* Game)
 {
 	Body->ClearChildren();
+	// target practice: the game so far
+	if (Game)
+	{
+		const FOTGTargetScore& G = *Game;
+		const FString Target = otg::units::Metric() ? otg::units::Distance(G.TargetYards / YdPerM) : FString::Printf(TEXT("%d yd"), G.TargetYards);
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			Text(G.bOver ? FString(TEXT("Target practice  ·  game over")) : FString::Printf(TEXT("Target practice  ·  shot %d of %d"), FMath::Min(G.Shot + 1, G.Game.Shots), G.Game.Shots), 15, Soft, "Bold")
+		];
+		TSharedRef<SGridPanel> Top = SNew(SGridPanel);
+		const TPair<FString, FString> Cells[] = {
+			{ TEXT("Points"), FString::FromInt(G.Points) }, { G.bOver ? TEXT("Out of") : TEXT("Target"), G.bOver ? FString::FromInt(G.Game.Shots * 10) : Target },
+			{ G.bNewBest ? TEXT("New best!") : TEXT("Best"), G.Best > 0 ? FString::FromInt(G.Best) : FString(TEXT("-")) },
+		};
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Cells); i++)
+			Top->AddSlot(i, 0).Padding(0, 0, 22, 6)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Key, 11, Soft)]
+				+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Value, 22, i == 0 || (i == 2 && G.bNewBest) ? Gold : Ink, "Bold")]
+			];
+		Body->AddSlot().AutoHeight()[Top];
+		// (each shot's points, in a row: the bullseyes gold)
+		if (G.Each.Num())
+		{
+			TSharedRef<SWrapBox> Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 2));
+			for (int32 i = 0; i < G.Each.Num(); i++)
+				Row->AddSlot()[Text(FString::FromInt(G.Each[i]), 14, G.Each[i] >= 10 ? Gold : G.Each[i] ? Ink : Soft, "Bold")];
+			Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Row];
+		}
+		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Text(G.Game.Describe(), 12, Soft)];
+	}
 	// the last shot
-	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(Shots.Num() ? FString::Printf(TEXT("Last shot  ·  %s"), *Shots.Last().ClubName) : FString(TEXT("Driving range")), 15, Soft, "Bold")];
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(Shots.Num() ? FString::Printf(TEXT("Last shot  ·  %s"), *Shots.Last().ClubName) : FString(Game ? TEXT("Your shots") : TEXT("Driving range")), 15, Soft, "Bold")];
 	if (!Shots.Num())
 	{
-		Body->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("Hit a ball with your launch monitor, or press T for the test shot panel (Space for a quick one). Each shot's numbers show here, with your recent shots and averages for the club in hand.")))
+		Body->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Game
+			? TEXT("Hit a ball at the target with your launch monitor, or press T for the test shot panel (Space for a quick one). The club and aim are set for each target: change them as you like.")
+			: TEXT("Hit a ball with your launch monitor, or press T for the test shot panel (Space for a quick one). Each shot's numbers show here, with your recent shots and averages for the club in hand.")))
 			.Font(Font(13)).ColorAndOpacity(Ink).AutoWrapText(true)];
 		return;
 	}

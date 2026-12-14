@@ -38,6 +38,8 @@
 #include "UI/Hud/SOTGRange.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Containers/Ticker.h"
 #include "Misc/Parse.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -87,7 +89,8 @@ void FOTGRoundRangeMode::RangeShotDone()
 		if (D < NearM) { NearM = D; Near = &T; }
 	}
 	FString Say;
-	if (Round->Res.result == "holed") Say = TEXT("In the hole at the 150!");
+	if (Game && !Score.bOver) Say = ScoreShot();
+	else if (Round->Res.result == "holed") Say = TEXT("In the hole at the 150!");
 	else if (Round->Res.result == "oob" || Rest == otg::Surface::None || Rest == otg::Surface::Oob) Say = TEXT("Off the range");
 	else if (Near && Rest == otg::Surface::Green && NearM < Near->R * 1.4) Say = FString::Printf(TEXT("On the %s green, %s from the flag"), *RangeFlag(Near->Yards), *Round->Putt(NearM));
 	else if (Near && NearM < 25) Say = FString::Printf(TEXT("%s from the %s flag"), *Round->Len(NearM), *RangeFlag(Near->Yards));
@@ -97,7 +100,7 @@ void FOTGRoundRangeMode::RangeShotDone()
 	Round->HudView.ShowShotData(true);
 	UpdateRange();
 	Round->Phase = AOTGRound::EPhase::Resting;
-	Round->PhaseTimer = Round->PendingShot ? 0.0 : 3.5;
+	Round->PhaseTimer = Round->PendingShot ? 0.0 : Game && Score.bOver ? 8.0 : 3.5;   // (target practice over: a while to see the score)
 	Round->HudView.UpdateHudInfo();
 }
 
@@ -112,6 +115,9 @@ void FOTGRoundRangeMode::NewBall()
 	Round->ClearTracer();
 	Round->Phase = AOTGRound::EPhase::Ready;
 	Round->PlaceBall(Round->Ball);
+	// (target practice: on to the next target, or once it's over another game)
+	if (Game && Score.bOver) StartGame();
+	else if (Game && bTargetDue) NextTarget();
 	Round->ShowAim();
 	Round->Camera.AddressView(false);
 	Round->HudView.UpdateHudInfo();
@@ -127,7 +133,7 @@ void FOTGRoundRangeMode::NewBall()
 // The range panel, and a gold mark where each of the last ten shots with this club stopped
 void FOTGRoundRangeMode::UpdateRange()
 {
-	if (RangePanel) RangePanel->Show(RangeShots, Round->Club, Clubs[ClubIndex(Round->Club)].Name);
+	if (RangePanel) RangePanel->Show(RangeShots, Round->Club, Clubs[ClubIndex(Round->Club)].Name, Game ? &Score : nullptr);
 	if (!RangeDots) return;
 	RangeDots->ClearInstances();
 	int32 Shown = 0;
@@ -138,4 +144,151 @@ void FOTGRoundRangeMode::UpdateRange()
 		Shown++;
 		RangeDots->AddInstance(FTransform(FRotator::ZeroRotator, Round->World(Round->OnGround(S.RestX, S.RestZ)) + FVector(0, 0, 2), FVector(0.7, 0.7, 0.02)), true);
 	}
+}
+
+// ------------------------------------------------------------------ target practice
+
+namespace
+{
+	int32 BestOf(const FOTGTargetGame& G)
+	{
+		int32 B = 0;
+		if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), *G.BestKey(), B, GGameUserSettingsIni);
+		return B;
+	}
+}
+
+// A new game: no points yet, the best for this way of playing, the first target
+void FOTGRoundRangeMode::StartGame()
+{
+	if (!Game) return;
+	Score = FOTGTargetScore();
+	Score.Game = *Game;
+	Score.Best = BestOf(*Game);
+	TargetIdx = -1;
+	NextTarget();
+	Round->HudView.Banner(TEXT("Target practice"), FString::Printf(TEXT("%s  ·  10 points for the bullseye, then 5, 3 and 1"), *Game->Describe()), 3.5f);
+	UE_LOG(LogOTGRound, Display, TEXT("Target practice: %s (best %d)"), *Game->Describe(), Score.Best);
+	// (testing, -targettest: test shots until the game's over - Saved/Screenshots/target_first after the
+	// first has stopped, target_over at the end - then the game closed)
+	static bool bTesting = false;
+	if (!bTesting && FParse::Param(FCommandLine::Get(), TEXT("targettest")))
+	{
+		bTesting = true;
+		TWeakObjectPtr<AOTGRound> Weak(Round);
+		TSharedRef<double> Next = MakeShared<double>(FPlatformTime::Seconds() + 25);   // (past the loading screen)
+		TSharedRef<int32> Step = MakeShared<int32>(0);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Next, Step](float) {
+			AOTGRound* X = Weak.Get();
+			if (!X) return false;
+			if (FPlatformTime::Seconds() < *Next) return true;
+			*Next = FPlatformTime::Seconds() + 1.0;
+			FOTGRoundRangeMode& M = X->RangeMode;
+			auto Shot = [X](const TCHAR* Name) { if (GEngine) GEngine->Exec(X->GetWorld(), *FString::Printf(TEXT("OTG.Shot %s"), Name)); };
+			if (*Step == 0 && X->Phase == AOTGRound::EPhase::Ready) { Shot(TEXT("target_tee")); *Step = 1; *Next = FPlatformTime::Seconds() + 2; return true; }
+			if (*Step == 1 && M.Score.Shot == 1 && X->Phase == AOTGRound::EPhase::Resting) { Shot(TEXT("target_first")); *Step = 2; return true; }
+			if (*Step == 2 && M.Score.bOver && X->Phase == AOTGRound::EPhase::Resting) { *Step = 3; *Next = FPlatformTime::Seconds() + 1.5; return true; }
+			if (*Step == 3) { Shot(TEXT("target_over")); *Step = 4; *Next = FPlatformTime::Seconds() + 3; return true; }
+			if (*Step == 4) { UE_LOG(LogOTGRound, Display, TEXT("Target test: done, closing")); FPlatformMisc::RequestExit(false, TEXT("targettest")); return false; }
+			if (X->Phase == AOTGRound::EPhase::Ready && *Step >= 1 && *Step < 3) X->TestShot();
+			return true;
+		}));
+	}
+}
+
+// The next shot's target: a different green at random, the next one up or down the ladder, or the one
+// picked - its rings painted, the club whose carry is nearest it, and the aim on it
+void FOTGRoundRangeMode::NextTarget()
+{
+	bTargetDue = false;
+	const TArray<otg::range::FTarget>& T = otg::range::Targets();
+	if (!Game || !T.Num()) return;
+	int32 I = 0;
+	if (Game->Targets == TEXT("random"))
+	{
+		// (its own random numbers: the game's are seeded for every shot, so the same ones would come up)
+		static FRandomStream Pick{ int32(FPlatformTime::Cycles()) };
+		I = Pick.RandRange(0, T.Num() - 1);
+		if (I == TargetIdx && T.Num() > 1) I = (I + Pick.RandRange(1, T.Num() - 1)) % T.Num();
+	}
+	else if (Game->Targets == TEXT("ladder"))
+	{
+		// (up and back down: 50, 100 .. 250, 200 .. 100, 50, ...)
+		const int32 Period = FMath::Max(1, 2 * (T.Num() - 1));
+		const int32 K = Score.Shot % Period;
+		I = K < T.Num() ? K : Period - K;
+	}
+	else
+	{
+		const int32 Yd = FCString::Atoi(*Game->Targets);
+		for (int32 k = 0; k < T.Num(); k++) if (T[k].Yards == Yd) I = k;
+	}
+	TargetIdx = I;
+	Score.TargetYards = T[I].Yards;
+	if (RangeProps && Round->Data) RangeProps->ShowRings(Round->Data, &T[I]);
+	// (the club: the one whose usual carry is nearest the target - no putter)
+	int32 Best = 0;
+	for (int32 c = 0; c < NumClubs - 1; c++)
+		if (FMath::Abs(Clubs[c].CarryYd - T[I].Yards) < FMath::Abs(Clubs[Best].CarryYd - T[I].Yards)) Best = c;
+	Round->SetClub(Clubs[Best].Code);
+	AimAtTarget();
+	UpdateRange();
+}
+
+void FOTGRoundRangeMode::AimAtTarget()
+{
+	const TArray<otg::range::FTarget>& T = otg::range::Targets();
+	if (!T.IsValidIndex(TargetIdx)) return;
+	Round->Heading = HeadingTo(Round->Ball, T[TargetIdx].X, T[TargetIdx].Z);
+	Round->AimDist = FMath::Sqrt(FMath::Square(T[TargetIdx].X - Round->Ball.x) + FMath::Square(T[TargetIdx].Z - Round->Ball.z));
+	Round->ShowAim();
+	Round->TellLaunchMonitor(Round->Phase == AOTGRound::EPhase::Ready);
+}
+
+// The shot that's just stopped, scored on the target's rings: where it first came down (or where it
+// stopped, if that's the game), holed counting as the bullseye and off the range as nothing. The last
+// shot ends the game - the best kept if it beats it
+FString FOTGRoundRangeMode::ScoreShot()
+{
+	const TArray<otg::range::FTarget>& Ts = otg::range::Targets();
+	if (!Game || !Ts.IsValidIndex(TargetIdx)) return FString();
+	const otg::range::FTarget& T = Ts[TargetIdx];
+	const auto& Res = Round->Res;
+	const bool bHoled = Res.result == "holed", bOff = Res.result == "oob";
+	const bool bLanding = !Game->bWhereStops && Res.hasCarryPoint;
+	const double X = bLanding ? Res.carryPoint.x : Res.rest.x, Z = bLanding ? Res.carryPoint.z : Res.rest.z;
+	const double D = FMath::Sqrt(FMath::Square(X - T.X) + FMath::Square(Z - T.Z));
+	const int32 Pts = bHoled ? otg::range::RingPoints[0] : bOff ? 0 : otg::range::RingScore(T, X, Z);
+	Score.Each.Add(Pts);
+	Score.Points += Pts;
+	Score.Shot++;
+	bTargetDue = true;
+	const FString Away = D < 9 ? Round->Putt(D) : Round->Len(D);
+	FString Say = bHoled ? FString(TEXT("In the hole! 10 points"))
+		: Pts == otg::range::RingPoints[0] ? FString::Printf(TEXT("Bullseye! 10 points  ·  %s from the middle"), *Away)
+		: Pts ? FString::Printf(TEXT("%d point%s  ·  %s from the middle"), Pts, Pts == 1 ? TEXT("") : TEXT("s"), *Away)
+		: bOff ? FString(TEXT("Off the range  ·  no points"))
+		: FString::Printf(TEXT("No points  ·  %s from the middle"), *Away);
+	UE_LOG(LogOTGRound, Display, TEXT("Target practice shot %d of %d at the %d yd target: %s %.1f m from the middle, %d points (%d in all)"),
+		Score.Shot, Game->Shots, T.Yards, bLanding ? TEXT("landed") : TEXT("stopped"), D, Pts, Score.Points);
+	if (Score.Shot >= Game->Shots)
+	{
+		Score.bOver = true;
+		const int32 Max = Game->Shots * otg::range::RingPoints[0];
+		if (Score.Points > Score.Best)
+		{
+			Score.bNewBest = Score.Best > 0 || Score.Points > 0;
+			Score.Best = Score.Points;
+			if (GConfig)
+			{
+				GConfig->SetInt(TEXT("OpenTeeGolf"), *Game->BestKey(), Score.Points, GGameUserSettingsIni);
+				GConfig->Flush(false, GGameUserSettingsIni);
+			}
+		}
+		Round->HudView.Banner(FString::Printf(TEXT("%d points"), Score.Points),
+			Score.bNewBest ? FString::Printf(TEXT("A new best, out of %d  ·  another game in a moment (Enter: now)"), Max)
+			: FString::Printf(TEXT("Out of %d  ·  your best: %d  ·  another game in a moment (Enter: now)"), Max, Score.Best), 7.f);
+		UE_LOG(LogOTGRound, Display, TEXT("Target practice over: %d points of %d (best %d%s)"), Score.Points, Max, Score.Best, Score.bNewBest ? TEXT(", new") : TEXT(""));
+	}
+	return Say;
 }

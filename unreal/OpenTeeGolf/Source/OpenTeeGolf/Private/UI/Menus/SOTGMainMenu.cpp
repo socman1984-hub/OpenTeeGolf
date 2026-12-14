@@ -427,11 +427,30 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// the Practice tab's ways in (SetPracticeMode gives one its start)
 	PracticeModes = {
 		{ TEXT("Driving range"), TEXT("Hit any club as often as you like, with the ball's flight and every number from the launch monitor."), nullptr },
+		{ TEXT("Target practice"), TEXT("Rings round the range's greens: 10 points for the bullseye, then 5, 3 and 1. Pick how many shots, and beat your best."), nullptr },
 		{ TEXT("Putt-putt"), TEXT("A short course of fun putting holes, for a few minutes or a whole evening."), nullptr },
 		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
 	};
 	// (their starts: the range on your own; the putt-putt with the players picked on the Play tab)
 	SetPracticeMode(TEXT("Driving range"), [this]() { if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(); });
+	// (target practice: as picked on its card, kept for next time)
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("TargetShots"), TargetGame.Shots, GGameUserSettingsIni);
+		GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("TargetPick"), TargetGame.Targets, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("TargetStops"), TargetGame.bWhereStops, GGameUserSettingsIni);
+		TargetGame.Shots = FMath::Clamp(TargetGame.Shots, 1, 50);
+	}
+	SetPracticeMode(TEXT("Target practice"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("TargetShots"), TargetGame.Shots, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("TargetPick"), *TargetGame.Targets, GGameUserSettingsIni);
+			GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("TargetStops"), TargetGame.bWhereStops, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&TargetGame);
+	});
 	SetPracticeMode(TEXT("Putt-putt"), [this]() {
 		UOTGCourseSubsystem* C = Courses();
 		if (!C) return;

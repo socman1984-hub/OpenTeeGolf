@@ -173,6 +173,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		Setup_.Picked.Reset();
 		Setup_.Format = TEXT("stroke");
 		Club = TEXT("I7");
+		// (target practice, if the range was opened for it)
+		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>()) RangeMode.Game = CS->RangeGame;
 	}
 	bMini = Data->Generated == AOTGMiniGolf::CourseId;
 	// (practice on the course: one player - the first picked, or you - in a round of every hole, from the first)
@@ -820,7 +822,8 @@ void AOTGRound::StartHole(int32 Index)
 		LenM = 0;
 		for (int32 i = 1; i < H.Path.Num(); i++) LenM += FVector2D::Distance(FVector2D(H.Path[i - 1].X, H.Path[i - 1].Z), FVector2D(H.Path[i].X, H.Path[i].Z));
 	}
-	if (bRange)
+	if (bRange && RangeMode.Game) RangeMode.StartGame();
+	else if (bRange)
 	{
 		HudView.Banner(TEXT("Driving range"), otg::units::Metric() ? TEXT("Targets at 46, 91, 137, 183 and 229 metres (50 to 250 yards)") : TEXT("Targets at 50, 100, 150, 200 and 250 yards"), 3.f);
 		RangeMode.UpdateRange();
@@ -854,6 +857,7 @@ void AOTGRound::ResetAim(bool bToPin)
 	// (the range: the aim stays where the player turned it, at the club's carry)
 	if (bRange)
 	{
+		if (RangeMode.Game && RangeMode.TargetIdx >= 0) { SetClub(Club); RangeMode.AimAtTarget(); return; }   // (target practice: at the target)
 		AimDist = RangeMode.ClubCarryM();
 		SetClub(Club);
 		ShowAim();

@@ -317,6 +317,17 @@ struct FOTGRoundRangeMode
 	TObjectPtr<UInstancedStaticMeshComponent> RangeDots;   // (where the club's last shots stopped)
 	TObjectPtr<UMaterialInstanceDynamic> RangeDotMat;
 	int32 RangeBalls = 0;
+
+	// target practice (FOTGTargetGame, OTGRange.h): the game, how it stands, the target green this shot
+	// (an index into otg::range::Targets) and whether the next ball goes to a new one
+	TOptional<FOTGTargetGame> Game;
+	FOTGTargetScore Score;
+	int32 TargetIdx = -1;
+	bool bTargetDue = false;
+	void StartGame();
+	void NextTarget();
+	void AimAtTarget();      // (the aim turned to the target and out to it)
+	FString ScoreShot();     // (the shot just stopped scored: what to say about it)
 };
 
 // An online game (UOTGNetSubsystem, OTGNetSubsystem.h): the players at the other computers, a side

@@ -287,6 +287,17 @@ void FOTGRoundHud::UpdateHudInfo()
 	{
 		UpdateWindBox();
 		const FClub& RC = Clubs[ClubIndex(Round->Club)];
+		// (target practice: the shot, the points so far, the target)
+		const FOTGRoundRangeMode& RM = Round->RangeMode;
+		if (RM.Game)
+		{
+			const FOTGTargetScore& S = RM.Score;
+			const FString Target = otg::units::Metric() ? otg::units::Distance(S.TargetYards / M_TO_YD) : FString::Printf(TEXT("%d yd"), S.TargetYards);
+			const FString Line2 = S.bOver ? FString::Printf(TEXT("Game over  ·  %d points"), S.Points)
+				: FString::Printf(TEXT("Shot %d of %d  ·  %d point%s"), FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->Shots), RM.Game->Shots, S.Points, S.Points == 1 ? TEXT("") : TEXT("s"));
+			Round->Hud->SetInfo(TEXT("Target practice"), Line2, FString::Printf(TEXT("%s  ·  target %s"), RC.Name, *Target));
+			return;
+		}
 		const FString R2 = Round->Phase == AOTGRound::EPhase::Flying ? FString::Printf(TEXT("Ball %d  ·  on its way"), Round->RangeMode.RangeBalls + 1)
 			: Round->Phase == AOTGRound::EPhase::Resting ? FString::Printf(TEXT("Ball %d  ·  a new ball in a moment (Enter: now)"), Round->RangeMode.RangeBalls)
 			: FString::Printf(TEXT("Ball %d  ·  on the mat"), Round->RangeMode.RangeBalls + 1);

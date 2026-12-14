@@ -20,6 +20,7 @@
 #include "CoreMinimal.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Round/OTGPlayers.h"
+#include "Round/OTGRange.h"
 #include "LaunchMonitor/OTGLaunchMonitorTypes.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "Round/OTGHistory.h"
@@ -89,6 +90,7 @@ private:
 	bool bConfirmShotDelete = false;
 	TArray<FPracticeMode> PracticeModes;
 	FString PracticeCourse;   // (Practice > On a course: the course picked - empty, the Play page's)
+	FOTGTargetGame TargetGame;   // (Practice > Target practice: how it's played - kept between games, GameUserSettings.ini)
 	// the Play page's course list: what's typed in the search, the order, and the rows shown
 	enum class ESort : uint8 { Name, Recent, Added };
 	ESort Sort = ESort::Name;

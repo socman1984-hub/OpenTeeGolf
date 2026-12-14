@@ -25,6 +25,8 @@
 #include "Course/OTGCourseData.h"
 #include "OTGLaunchMonitorSubsystem.h"
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
+#include "Round/OTGRange.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -48,7 +50,7 @@ void SOTGMainMenu::SetPracticeMode(const FString& Name, TFunction<void()> Open)
 {
 	if (FPracticeMode* M = PracticeModes.FindByPredicate([&](const FPracticeMode& X) { return X.Name == Name; })) M->Open = MoveTemp(Open);
 	else PracticeModes.Add({ Name, FString(), MoveTemp(Open) });
-	if (Page == EPage::Practice) Rebuild();
+	if (Page == EPage::Practice && SubBar.IsValid()) Rebuild();   // (not while the menu's still being made: -menupractice)
 }
 
 TSharedRef<SWidget> SOTGMainMenu::PracticePage()
@@ -117,14 +119,63 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						[this](const FString& Id) { PracticeCourse = Id; Rebuild(); }, 14)
 				];
 	}
-	TSharedRef<SHorizontalBox> Cards = SNew(SHorizontalBox);
+	// (target practice: rings round a green)
+	auto TargetArt = []() {
+		const FLinearColor Ring[] = { FLinearColor(0.88f, 0.88f, 0.85f, 1.f), FLinearColor(0.04f, 0.22f, 0.80f, 1.f), FLinearColor(0.85f, 0.06f, 0.04f, 1.f), FLinearColor(1.f, 0.72f, 0.04f, 1.f) };
+		const float Size[] = { 140, 104, 68, 32 };
+		TSharedRef<SOverlay> O = SNew(SOverlay);
+		for (int32 k = 0; k < 4; k++)
+			O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(Size[k]).HeightOverride(Size[k])[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(Ring[k]).Padding(0)]
+			];
+		return StaticCastSharedRef<SWidget>(O);
+	};
+	// (target practice: how many shots, which targets, where it's scored)
+	TSharedRef<SWidget> TargetPick = SNullWidget::NullWidget;
+	{
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> ShotChoices = { TEXT("5"), TEXT("10"), TEXT("15"), TEXT("20"), TEXT("25") };
+		TArray<FString> Picks = { TEXT("random"), TEXT("ladder") };
+		for (const otg::range::FTarget& T : otg::range::Targets()) Picks.Add(FString::FromInt(T.Yards));
+		const FString Shots = FString::FromInt(TargetGame.Shots);
+		ShotChoices.AddUnique(Shots);   // (one set some other way: -targetshots, the console)
+		TargetPick = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Shots"), Dropdown(ShotChoices, Shots,
+					[](const FString& V) { return V + TEXT(" shots"); },
+					[this](const FString& V) { TargetGame.Shots = FCString::Atoi(*V); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Targets"), Dropdown(Picks, Picks.Contains(TargetGame.Targets) ? TargetGame.Targets : FString(TEXT("random")),
+					[](const FString& V) {
+						if (V == TEXT("random")) return FString(TEXT("A different one each shot"));
+						if (V == TEXT("ladder")) return FString(TEXT("Up and down the range"));
+						return FString::Printf(TEXT("Only the %s"), *otg::units::Distance(FCString::Atoi(*V) / 1.0936133));
+					},
+					[this](const FString& V) { TargetGame.Targets = V; Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Row(TEXT("Scored"), Dropdown(TArray<FString>{ TEXT("lands"), TEXT("stops") }, TargetGame.bWhereStops ? TEXT("stops") : TEXT("lands"),
+					[](const FString& V) { return V == TEXT("stops") ? FString(TEXT("Where the ball stops")) : FString(TEXT("Where the ball lands")); },
+					[this](const FString& V) { TargetGame.bWhereStops = V == TEXT("stops"); Rebuild(); }, 14))
+			];
+	}
+	TSharedRef<SWrapBox> Cards = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(20, 20));
 	for (int32 i = 0; i < PracticeModes.Num(); i++)
 	{
 		const FPracticeMode& M = PracticeModes[i];
 		const bool bReady = bool(M.Open);
 		const TFunction<void()> Open = M.Open;
 		const FLinearColor Tint = i % 2 ? FLinearColor(0.10f, 0.30f, 0.30f, 1.f) : FLinearColor(0.12f, 0.32f, 0.16f, 1.f);
-		Cards->AddSlot().AutoWidth().Padding(0, 0, 20, 0)
+		Cards->AddSlot()
 		[
 			SNew(SBox).WidthOverride(PracticeModes.Num() > 2 ? 400 : 440)
 			[
@@ -135,7 +186,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						SNew(SBox).HeightOverride(180)
 						[
 							SNew(SBorder).BorderImage(&ArtBrush).BorderBackgroundColor(Tint).Padding(FMargin(20, 14))
-							[i == 2 ? CourseArt() : i % 2 ? PuttArt() : RangeArt()]
+							[M.Name == TEXT("On a course") ? CourseArt() : M.Name == TEXT("Putt-putt") ? PuttArt() : M.Name == TEXT("Target practice") ? TargetArt() : RangeArt()]
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
@@ -146,7 +197,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
 					// (on a course: which one)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : SNullWidget::NullWidget]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)

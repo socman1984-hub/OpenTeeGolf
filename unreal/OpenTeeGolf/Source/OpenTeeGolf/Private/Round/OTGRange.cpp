@@ -14,6 +14,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "ProceduralMeshComponent.h"
+#include "UI/OTGUnits.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -554,4 +556,99 @@ void AOTGRangeProps::SetWind(const FVector& Down, double S)
 			const FVector Along = R.Vector();
 			F.Comp->UpdateInstanceTransform(F.Index, FTransform(R, F.Top + Along * 28 - FVector(0, 0, 4), FVector(0.55, 0.015, 0.36)), true, true);
 		}
+}
+
+// ------------------------------------------------------------------ target practice
+
+FString FOTGTargetGame::BestKey() const { return FString::Printf(TEXT("TargetBest_%d_%s_%s"), Shots, *Targets, bWhereStops ? TEXT("stops") : TEXT("lands")); }
+
+FString FOTGTargetGame::Describe() const
+{
+	const FString Which = Targets == TEXT("random") ? FString(TEXT("random targets")) : Targets == TEXT("ladder") ? FString(TEXT("up and down the range"))
+		: FString::Printf(TEXT("the %s target"), *otg::units::Distance(FCString::Atoi(*Targets) / 1.0936133));
+	return FString::Printf(TEXT("%d shots, %s%s"), Shots, *Which, bWhereStops ? TEXT(", scored where it stops") : TEXT(""));
+}
+
+void otg::range::RingRadii(const FTarget& T, double OutR[NumRings])
+{
+	// (the outer ring 8 m across at 50 yards, 25 m at 250: wider than the green, as a shot's spread is)
+	const double Outer = 4 + T.Z * 0.09;
+	const double Part[NumRings] = { 0.16, 0.38, 0.66, 1.0 };
+	for (int32 i = 0; i < NumRings; i++) OutR[i] = Outer * Part[i];
+}
+
+int32 otg::range::RingScore(const FTarget& T, double X, double Z)
+{
+	double R[NumRings];
+	RingRadii(T, R);
+	const double D = FMath::Sqrt(FMath::Square(X - T.X) + FMath::Square(Z - T.Z));
+	for (int32 i = 0; i < NumRings; i++) if (D <= R[i]) return RingPoints[i];
+	return 0;
+}
+
+// The rings as paint on the grass: an annulus each (gold, red, blue, white from the middle out, a thin
+// dark line between), every vertex on the ground a few centimetres up, so they follow the green's slopes
+void AOTGRangeProps::ShowRings(const UOTGCourseData* D, const otg::range::FTarget* T)
+{
+	if (!Rings)
+	{
+		Rings = NewObject<UProceduralMeshComponent>(this);
+		Rings->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Rings->SetCastShadow(false);
+		Rings->SetVisibleInRayTracing(false);   // (procedural meshes in the ray tracing scene cost the render thread dearly)
+		Rings->SetupAttachment(RootComponent);
+		Rings->RegisterComponent();
+	}
+	Rings->ClearAllMeshSections();
+	if (!D || !T) return;
+	double R[otg::range::NumRings];
+	otg::range::RingRadii(*T, R);
+	const FLinearColor Colours[otg::range::NumRings] = { FLinearColor(1.f, 0.72f, 0.04f), FLinearColor(0.85f, 0.06f, 0.04f), FLinearColor(0.04f, 0.22f, 0.80f), FLinearColor(0.88f, 0.88f, 0.85f) };
+	const FLinearColor Line(0.02f, 0.02f, 0.02f);
+	auto At = [D](double X, double Z) { return D->CourseToWorld(FVector(X, D->GroundAt(X, Z), Z)) + FVector(0, 0, 4); };
+	constexpr int32 Around = 120;
+	int32 Section = 0;
+	auto Annulus = [&](double R0, double R1, const FLinearColor& Colour) {
+		TArray<FVector> V, N;
+		TArray<int32> Tr;
+		TArray<FVector2D> UV;
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt32((R1 - R0) / 1.2));
+		for (int32 j = 0; j <= Steps; j++)
+		{
+			const double Rr = FMath::Lerp(R0, R1, double(j) / Steps);
+			for (int32 i = 0; i < Around; i++)
+			{
+				const double A = 2 * PI * i / Around;
+				V.Add(At(T->X + FMath::Sin(A) * Rr, T->Z + FMath::Cos(A) * Rr));
+				N.Add(FVector::UpVector);
+				UV.Add(FVector2D(double(i) / Around, double(j) / Steps));
+			}
+		}
+		auto Tri = [&](int32 A, int32 B, int32 C) {
+			if (FVector::DotProduct(FVector::CrossProduct(V[C] - V[A], V[B] - V[A]), FVector::UpVector) < 0) Swap(B, C);
+			Tr.Append({ A, B, C });
+		};
+		const bool bDisc = R0 <= 0;
+		for (int32 j = 0; j < Steps; j++)
+			for (int32 i = 0; i < Around; i++)
+			{
+				const int32 I1 = (i + 1) % Around;
+				const int32 A = j * Around + i, B = j * Around + I1, C = (j + 1) * Around + i, Dd = (j + 1) * Around + I1;
+				if (!(bDisc && j == 0)) Tri(A, B, Dd);
+				Tri(A, Dd, C);
+			}
+		Rings->CreateMeshSection_LinearColor(Section, V, Tr, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+		while (RingMats.Num() <= Section) RingMats.Add(UMaterialInstanceDynamic::Create(BaseMat, this));
+		RingMats[Section]->SetVectorParameterValue(TEXT("Color"), Colour);
+		Rings->SetMaterial(Section, RingMats[Section]);
+		Section++;
+	};
+	const double LineM = 0.12;
+	for (int32 i = 0; i < otg::range::NumRings; i++)
+	{
+		const double R0 = i ? R[i - 1] + LineM / 2 : 0;
+		Annulus(R0, R[i] - LineM / 2, Colours[i]);
+		Annulus(R[i] - LineM / 2, R[i] + LineM / 2, Line);
+	}
+	UE_LOG(LogOTGRange, Display, TEXT("Target practice: rings round the %d yd target, %.1f m across"), T->Yards, R[otg::range::NumRings - 1] * 2);
 }
