@@ -40,6 +40,9 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 & (Join-Path $Engine 'Build\BatchFiles\RunUAT.bat') BuildCookRun "-project=$Project" -platform=Win64 -clientconfig=Shipping `
   -build -cook -stage -pak -iostore -archive "-archivedirectory=$out" -prereqs -nodebuginfo -unattended -utf8output -nop4 -noP4
 if ($LASTEXITCODE -ne 0) { throw "Packaging failed ($LASTEXITCODE)" }
+# (the root certificates the updater needs: without them only Windows' own, and on some PCs GitHub's
+# release files won't download - see n.VerifyPeer in DefaultEngine.ini)
+if (-not (Select-String -Quiet -SimpleMatch 'cacert.pem' (Join-Path $out 'Windows\Manifest_UFSFiles_Win64.txt'))) { throw 'cacert.pem was not packaged: the game could not download updates or the scenery on some PCs.' }
 
 # ---- the release folder
 $name = "OpenTeeGolf-Unreal-$version-win-x64"
