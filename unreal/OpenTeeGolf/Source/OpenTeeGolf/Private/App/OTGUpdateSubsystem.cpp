@@ -185,6 +185,38 @@ void UOTGUpdateSubsystem::CountDone()
 	for (const FLane& L : Lane) if (L.Item != INDEX_NONE) Done += L.Got;
 }
 
+void UOTGUpdateSubsystem::Get(const FString& Url, TFunction<void(int32, const FString&)> Then)
+{
+	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
+	R->SetURL(Url);
+	R->SetVerb(TEXT("GET"));
+	R->SetHeader(TEXT("User-Agent"), Agent);
+	R->SetHeader(TEXT("Accept"), TEXT("application/vnd.github+json"));
+	R->SetTimeout(60);
+	R->OnProcessRequestComplete().BindLambda([Self, Then, Url](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
+		if (!Self.IsValid()) return;
+		const int32 Code = bOk && Res.IsValid() ? Res->GetResponseCode() : 0;
+		if (Code != 200) UE_LOG(LogOTGUpdate, Warning, TEXT("%s: %s"), *Url, Code ? *FString::Printf(TEXT("answered %d"), Code) : TEXT("no answer (no connection, or it timed out)"));
+		Then(Code, Code ? Res->GetContentAsString() : FString());
+	});
+	R->ProcessRequest();
+	Req = R;
+}
+
+void UOTGUpdateSubsystem::CheckFailed(const FString& Why)
+{
+	// (the scenery missing: its addresses are in this version's own file list - fetched from those,
+	// whatever GitHub's API says; the newer release is looked for again next time)
+	if (MissingScenery > 0)
+	{
+		UE_LOG(LogOTGUpdate, Warning, TEXT("Update: %s - getting the scenery from this version's file list"), *Why);
+		GotManifest(Installed.Text);
+		return;
+	}
+	Fail(Why);
+}
+
 void UOTGUpdateSubsystem::Check(bool bUserAsked)
 {
 	if (State == EOTGUpdateState::Off || State == EOTGUpdateState::Checking || State == EOTGUpdateState::Downloading || State == EOTGUpdateState::Ready) return;
@@ -192,20 +224,6 @@ void UOTGUpdateSubsystem::Check(bool bUserAsked)
 	State = EOTGUpdateState::Checking;
 	Message.Empty();
 	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
-	auto Get = [Self](const FString& Url, TFunction<void(int32, const FString&)> Then) {
-		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
-		R->SetURL(Url);
-		R->SetVerb(TEXT("GET"));
-		R->SetHeader(TEXT("User-Agent"), Agent);
-		R->SetHeader(TEXT("Accept"), TEXT("application/vnd.github+json"));
-		R->SetTimeout(30);
-		R->OnProcessRequestComplete().BindLambda([Self, Then](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
-			if (!Self.IsValid()) return;
-			Then(bOk && Res.IsValid() ? Res->GetResponseCode() : 0, bOk && Res.IsValid() ? Res->GetContentAsString() : FString());
-		});
-		R->ProcessRequest();
-		Self->Req = R;
-	};
 	if (!OverrideUrl.IsEmpty())
 	{
 		Get(OverrideUrl, [Self](int32 Code, const FString& Body) {
@@ -214,30 +232,40 @@ void UOTGUpdateSubsystem::Check(bool bUserAsked)
 		});
 		return;
 	}
-	if (Installed.Repo.IsEmpty()) { Fail(TEXT("this copy doesn't say where its releases are")); return; }
-	// the newest release of the game (the web version's releases share the repository: tags unreal-v*)
-	Get(FString::Printf(TEXT("https://api.github.com/repos/%s/releases?per_page=30"), *Installed.Repo), [Self, Get](int32 Code, const FString& Body) {
-		if (Code != 200) { Self->Fail(Code ? FString::Printf(TEXT("GitHub answered %d"), Code) : FString(TEXT("no connection to GitHub"))); return; }
+	if (Installed.Repo.IsEmpty()) { CheckFailed(TEXT("this copy doesn't say where its releases are")); return; }
+	// the newest release of the game: the highest tag unreal-v<x.y.z> (the web version's releases share
+	// the repository; unreal-v<x.y.z>-files<n> are extra files of a release). The tags, not the list of
+	// releases: each release lists its thousand files, and that list grew to 8 MB - past the time
+	// allowed on a slow line, so the check (and the scenery) failed as "no connection"
+	Get(FString::Printf(TEXT("https://api.github.com/repos/%s/git/matching-refs/tags/unreal-v"), *Installed.Repo), [Self](int32 Code, const FString& Body) {
+		if (Code != 200) { Self->CheckFailed(Code ? FString::Printf(TEXT("GitHub answered %d"), Code) : FString(TEXT("no connection to GitHub"))); return; }
 		TArray<TSharedPtr<FJsonValue>> List;
-		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), List)) { Self->Fail(TEXT("GitHub's answer didn't read")); return; }
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), List)) { Self->CheckFailed(TEXT("GitHub's answer didn't read")); return; }
+		TArray<FString> Versions;
 		for (const TSharedPtr<FJsonValue>& V : List)
 		{
-			const TSharedPtr<FJsonObject> R = V->AsObject();
-			if (!R.IsValid() || R->GetBoolField(TEXT("draft")) || R->GetBoolField(TEXT("prerelease")) || !R->GetStringField(TEXT("tag_name")).StartsWith(TEXT("unreal-v"))) continue;
-			const TArray<TSharedPtr<FJsonValue>>* Assets = nullptr;
-			if (!R->TryGetArrayField(TEXT("assets"), Assets)) continue;
-			for (const TSharedPtr<FJsonValue>& A : *Assets)
-				if (A->AsObject()->GetStringField(TEXT("name")) == TEXT("manifest.json"))
-				{
-					Get(A->AsObject()->GetStringField(TEXT("browser_download_url")), [Self](int32 C2, const FString& B2) {
-						if (C2 != 200) { Self->Fail(FString::Printf(TEXT("the release's file list didn't download (%d)"), C2)); return; }
-						Self->GotManifest(B2);
-					});
-					return;
-				}
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			FString Ref;
+			if (!O.IsValid() || !O->TryGetStringField(TEXT("ref"), Ref) || !Ref.RemoveFromStart(TEXT("refs/tags/unreal-v"))) continue;
+			bool bPlain = !Ref.IsEmpty();
+			for (TCHAR C : Ref) bPlain &= FChar::IsDigit(C) || C == TEXT('.');
+			if (bPlain) Versions.Add(Ref);
 		}
-		// (no release of the Unreal game yet: what's installed is all there is)
-		Self->GotManifest(Self->Installed.Text);
+		Versions.Sort([](const FString& A, const FString& B) { return Newer(A, B); });
+		Self->ReleaseManifest(Versions, 0);
+	});
+}
+
+void UOTGUpdateSubsystem::ReleaseManifest(TArray<FString> Versions, int32 i)
+{
+	// (none newer than this one: what's installed is all there is - only what's missing is fetched)
+	if (!Versions.IsValidIndex(i) || !Newer(Versions[i], Installed.Version)) { GotManifest(Installed.Text); return; }
+	// (a tag whose release isn't out yet - a draft - has no file list: the one before it)
+	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
+	Get(FString::Printf(TEXT("https://github.com/%s/releases/download/unreal-v%s/manifest.json"), *Installed.Repo, *Versions[i]), [Self, Versions, i](int32 Code, const FString& Body) {
+		if (Code == 404 && i < 3) { Self->ReleaseManifest(Versions, i + 1); return; }
+		if (Code != 200) { Self->CheckFailed(FString::Printf(TEXT("the release's file list didn't download (%d)"), Code)); return; }
+		Self->GotManifest(Body);
 	});
 }
 

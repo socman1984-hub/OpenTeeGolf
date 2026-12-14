@@ -123,6 +123,9 @@ private:
 	};
 
 	void Fail(const FString& Why);
+	void Get(const FString& Url, TFunction<void(int32, const FString&)> Then);
+	void CheckFailed(const FString& Why);
+	void ReleaseManifest(TArray<FString> Versions, int32 i);
 	void GotManifest(const FString& Json);
 	void StopLanes();
 	void NextFile(int32 Lane);
