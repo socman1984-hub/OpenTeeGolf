@@ -27,7 +27,7 @@ class OPENTEEGOLF_API AOTGKnockdown : public AActor
 
 public:
 	AOTGKnockdown();
-	// The kinds of structure ("tower", "wall", "pyramid", "castle"), and one at random
+	// The kinds of structure ("tower", "wall", "pyramid", "castle", "city"), and one at random
 	static const TArray<FString>& Kinds();
 	static FString KindName(const FString& Kind);
 	// A new structure (the last cleared away): Kind at X, Z (course metres), its face to (FaceX, FaceZ),

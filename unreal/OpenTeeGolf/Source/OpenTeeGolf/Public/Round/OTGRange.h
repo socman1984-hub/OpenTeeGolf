@@ -51,7 +51,7 @@ struct FOTGRangeShot
 //    Ends go on, the first to hit taking turns, until someone reaches 11, 15 or 21.
 struct FOTGTargetGame
 {
-	FString Kind = TEXT("targets");     // "targets", "closest", "long", "bocce" or "knock"
+	FString Kind = TEXT("targets");     // "targets", "closest", "long", "bocce", "knock", "balloons", "hoops", "boats" or "twentyone"
 	int32 Shots = 10;                    // (closest: balls each)
 	FString Targets = TEXT("random");   // "random" (a different green each shot - closest: one for the game), "ladder" (50 up to 250 and back), or one green's yards ("150")
 	bool bWhereStops = false;            // (target practice: scored where the ball stops, not where it lands)
@@ -66,9 +66,14 @@ struct FOTGTargetGame
 	bool IsLong() const { return Kind == TEXT("long"); }
 	bool IsBocce() const { return Kind == TEXT("bocce"); }
 	bool IsKnock() const { return Kind == TEXT("knock"); }
-	bool TakesTurns() const { return IsClosest() || IsLong() || IsBocce(); }
+	// (balloon pop, hoops, sink the boats: targets the ball meets in its flight - AOTGRangeTargets)
+	bool UsesTargets() const { return Kind == TEXT("balloons") || Kind == TEXT("hoops") || Kind == TEXT("boats"); }
+	bool IsTwentyOne() const { return Kind == TEXT("twentyone"); }
+	bool UsesTotals() const { return IsBocce() || IsTwentyOne(); }   // (each player's points, in Totals)
+	bool TakesTurns() const { return IsClosest() || IsLong() || IsBocce() || IsTwentyOne(); }
 	int32 NumPlayers() const { return TakesTurns() ? FMath::Max(1, Players.Num()) : 1; }
-	FString Title() const { return IsClosest() ? TEXT("Closest to the pin") : IsLong() ? TEXT("Long drive") : IsBocce() ? TEXT("Golf bocce") : IsKnock() ? TEXT("Knock-down") : TEXT("Target practice"); }
+	FString Title() const { return IsClosest() ? TEXT("Closest to the pin") : IsLong() ? TEXT("Long drive") : IsBocce() ? TEXT("Golf bocce") : IsKnock() ? TEXT("Knock-down")
+		: Kind == TEXT("balloons") ? TEXT("Balloon pop") : Kind == TEXT("hoops") ? TEXT("Hoops") : Kind == TEXT("boats") ? TEXT("Sink the boats") : IsTwentyOne() ? TEXT("Exactly 21") : TEXT("Target practice"); }
 	int32 TotalShots() const { return Shots * NumPlayers(); }
 	FString PlayerName(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Name : FString(TEXT("You")); }
 	FLinearColor PlayerColour(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Colour : FPlayer().Colour; }
@@ -102,6 +107,8 @@ struct FOTGTargetScore
 	int32 DownAll = 0, Hits = 0, OnFull = 0, Cleared = 0;
 	bool bRecorded = false;   // (kept in History)
 	int32 Turn() const { return (EndStarter + Shot) % Game.NumPlayers(); }
+	// (sink the boats etc: what's been met - popped, through, sunk - this game, counted in Down)
+	FString CountLabel() const { return Game.Kind == TEXT("balloons") ? TEXT("Popped") : Game.Kind == TEXT("hoops") ? TEXT("Through") : TEXT("Sunk"); }
 	// (the best ball that counts - the closest, or the longest - an index into Balls, -1 none; and a player's)
 	int32 Leader() const;
 	int32 BestOf(int32 Player) const;
@@ -148,7 +155,9 @@ public:
 	// The flags blown out downwind (Down: the way the wind blows, in the level; S 0 calm .. 1 strong)
 	void SetWind(const FVector& Down, double S);
 	// Target practice: the rings painted round this target green (null: none), following the ground
-	void ShowRings(const UOTGCourseData* D, const otg::range::FTarget* T);
+	void ShowRings(const UOTGCourseData* D, const otg::range::FTarget* T) { TArray<const otg::range::FTarget*> L; if (T) L.Add(T); ShowRingsOn(D, L); }
+	// (exactly 21: round several at once)
+	void ShowRingsOn(const UOTGCourseData* D, const TArray<const otg::range::FTarget*>& Ts);
 	// Long drive: the grid painted down the range - its sides HalfM either side of the middle line, a
 	// line across every 25 yards - from FromM to the bank (course metres down the range; HalfM 0: none)
 	void ShowGrid(const UOTGCourseData* D, double HalfM, double FromM);

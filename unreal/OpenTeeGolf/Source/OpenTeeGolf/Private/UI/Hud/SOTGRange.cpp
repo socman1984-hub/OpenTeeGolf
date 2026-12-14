@@ -62,7 +62,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		TArray<int32> Order;
 		for (int32 p = 0; p < R.NumPlayers(); p++) Order.Add(p);
 		Order.Sort([&G](int32 A, int32 B) {
-			if (G.Game.IsBocce() && G.Totals.IsValidIndex(A) && G.Totals.IsValidIndex(B) && G.Totals[A] != G.Totals[B]) return G.Totals[A] > G.Totals[B];
+			if (G.Game.UsesTotals() && G.Totals.IsValidIndex(A) && G.Totals.IsValidIndex(B) && G.Totals[A] != G.Totals[B]) return G.Totals[A] > G.Totals[B];
 			const int32 a = G.BestOf(A), b = G.BestOf(B);
 			if ((a < 0) != (b < 0)) return a >= 0;
 			return a >= 0 && b >= 0 ? G.Beats(G.Balls[a].DistM, G.Balls[b].DistM) : A < B;
@@ -83,6 +83,14 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 			];
 			Table->AddSlot(1, r).Padding(0, 3, 10, 3)[Text(R.PlayerName(p), 15, bLeads ? Gold : Ink, "Bold")];
 			const FString Ball = Best < 0 ? FString(TEXT("-")) : G.Balls[Best].DistM <= 0 ? FString(TEXT("Holed")) : Far(G.Balls[Best].DistM);
+			if (R.IsTwentyOne())
+			{
+				// (exactly 21: the points, big, and how many to go)
+				const int32 Have = G.Totals.IsValidIndex(p) ? G.Totals[p] : 0;
+				Table->AddSlot(2, r).Padding(0, 3, 10, 3).VAlign(VAlign_Center)[Text(Have == 21 ? FString(TEXT("21!")) : FString::Printf(TEXT("%d to go"), 21 - Have), 12, bLeads ? Gold : Soft)];
+				Table->AddSlot(3, r).Padding(0, 3, 0, 3)[Text(FString::FromInt(Have), 17, Gold, "Bold")];
+				continue;
+			}
 			if (R.IsBocce())
 			{
 				// (golf bocce: the points, big; this end's closest ball and balls hit, small)
@@ -96,7 +104,9 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 4)[Table];
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
 		[
-			SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(R.IsBocce()
+			SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(R.IsTwentyOne()
+				? FString::Printf(TEXT("Shot %d of %d each  ·  rings on every green: 10, 5, 3 and 1  ·  over 21 goes back to 11"), FMath::Min(G.Shot / FMath::Max(1, R.NumPlayers()) + 1, R.Shots), R.Shots)
+				: R.IsBocce()
 				? FString::Printf(TEXT("End %d  ·  pin %s  ·  %s  ·  on the green to count"), G.End, *Pin, *R.Describe())
 				: R.IsLong()
 				? FString::Printf(TEXT("%s%s"), *R.Describe(), G.BestM >= 0 ? *FString::Printf(TEXT("  ·  longest yet %s"), *Far(G.BestM)) : TEXT(""))
@@ -117,6 +127,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		const TPair<FString, FString> Cells[] = {
 			{ TEXT("Points"), FString::FromInt(G.Points) },
 			G.Game.IsKnock() ? TPair<FString, FString>(TEXT("Down"), FString::Printf(TEXT("%d/%d"), G.Down, G.Blocks))
+			: G.Game.UsesTargets() ? TPair<FString, FString>(G.CountLabel(), FString::FromInt(G.Down))
 			: TPair<FString, FString>(G.bOver ? TEXT("Out of") : TEXT("Target"), G.bOver ? FString::FromInt(G.Game.Shots * 10) : Target),
 			{ G.bNewBest ? TEXT("New best!") : TEXT("Best"), G.Best > 0 ? FString::FromInt(G.Best) : FString(TEXT("-")) },
 		};
@@ -149,6 +160,14 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 	{
 		Body->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Game && Game->Game.IsLong()
 			? TEXT("Hit a drive down the grid with your launch monitor, or press T for the test shot panel (Space for a quick one). It must finish between the grid's side lines to count.")
+			: Game && Game->Game.Kind == TEXT("balloons")
+			? TEXT("Fly the ball through the balloons with your launch monitor, or press T for the test shot panel (Space for a quick one). The further and higher a balloon, the more it's worth; gold ones double. One shot can pop several.")
+			: Game && Game->Game.Kind == TEXT("hoops")
+			? TEXT("Fly the ball through the hoops with your launch monitor, or press T for the test shot panel (Space for a quick one). The small ones score most, and more the further off they are. One shot can go through several.")
+			: Game && Game->Game.Kind == TEXT("boats")
+			? TEXT("Hit the boats sailing on the pond with your launch monitor, or press T for the test shot panel (Space for a quick one). The small ones score most. A ball that comes down in the water is gone.")
+			: Game && Game->Game.IsTwentyOne()
+			? TEXT("Hit at any green's rings with your launch monitor, or press T for the test shot panel (Space for a quick one): 10, 5, 3 and 1 points. Make exactly 21 to win - go over and it's back to 11.")
 			: Game && Game->Game.IsKnock()
 			? TEXT("Knock the structure down with your launch monitor, or press T for the test shot panel (Space for a quick one). Fly it a little past the front: a ball landing short stops in front of it. 10 points for each block that falls, double if the ball hits it before it lands, and 50 more for knocking it down.")
 			: Game

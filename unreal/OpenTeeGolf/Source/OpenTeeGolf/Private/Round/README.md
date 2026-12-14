@@ -18,7 +18,7 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | `FOTGRoundWaterFx` | `OTGRoundExtras.cpp` | Rings on the water from a ball going in, and from the rain. |
 | `FOTGRoundFlag` | `OTGRoundExtras.cpp` | The flag's cloth in the wind. |
 | `FOTGRoundSlopeGrid` | `OTGRoundSlopeGrid.cpp` | The slope grid on the green (G). |
-| `FOTGRoundRangeMode` | `OTGRoundRange.cpp` | The driving range, and its games: target practice, closest to the pin, long drive, golf bocce (on a course's par 3 too) and knock-down. |
+| `FOTGRoundRangeMode` | `OTGRoundRange.cpp` | The driving range, and its games: target practice, closest to the pin, long drive, golf bocce (on a course's par 3 too), knock-down, balloon pop, hoops, sink the boats and exactly 21. |
 | `FOTGRoundCoach` | `OTGRoundCoach.cpp`, `OTGCoach.cpp` | The swing coach on the driving range (not in its games): each shot read by the ball-flight laws (face, path, strike; `OTGCoach.h`), the faults ranked by the yards they cost, drills graded ball by ball at three levels, a 12-ball skills test scored out of 100, progress kept in `Saved/Coach`, tempo and key pictures from the swing clip, and questions to Claude through the caddie's talk (`role: "coach"`, `lib/caddie.js`). Its panel is `UI/Hud/SOTGCoach.cpp`. `-range -coachtest` photographs it. |
 | `FOTGRoundNet` | `OTGRoundNet.cpp` | An online game's other players: their shots flown here (taking turns: on the round's own ball; everyone at once: their own balls and tracers), where they finished, the hole gate, the host's weather. |
 | `FOTGRoundReplay` | `OTGRoundReplay.cpp` | Shots watched again: the last (V) or any of this round's or the course's saved ones (the H list), paused, slowed, saved (K); online, shown to everyone - asked first, played only if all say yes, the asker controlling it and the others kept in step (`rp_*` messages); and a saved shot watched from the menu's Saved shots. |
@@ -42,5 +42,6 @@ hole, the ball dropped anywhere, every shot from that spot or on from where it f
 | `OTGShotRecord.h` | `FOTGShotRecord`: a shot kept to watch again - its path thinned to the points the ball needs (within 1.5 cm), delta-coded and zlib-packed, about 1 KB a drive - and the Saved/Shots files. |
 | `OTGRange.h` | The driving range's level and props, and target practice's rings and scoring. |
 | `OTGGameHistory.h` | The range games' results (games.json in the History folder) for History's Range games view. |
-| `OTGKnockdown.h` | Knock-down's structures: physics blocks asleep till the ball hits one, handed to the ball's collider as prisms before each shot. |
+| `OTGRangeTargets.h` | Balloon pop's balloons, the hoops and the boats on their pond: targets met in the ball's flight (they don't change it), checked each frame of it. |
+| `OTGKnockdown.h` | Knock-down's structures (a city block among them): physics blocks asleep till the ball hits one, handed to the ball's collider as prisms before each shot. |
 | `OTGMiniGolf.h` and `OTGMiniGolf*.cpp` | The putt-putt: nine holes it makes itself (the layout in `OTGMiniGolfLayout.h`). |

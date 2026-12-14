@@ -653,7 +653,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 		});
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Range games"), 22, Ink, "Bold")]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 14)[Para(TEXT("Target practice, closest to the pin, long drive, golf bocce and knock-down: each game's result is kept here when it finishes."), 12, Dim)];
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 14)[Para(TEXT("Every game on the Practice page - target practice to sink the boats - keeps its result here when it finishes."), 12, Dim)];
 	if (!Games.Num())
 	{
 		V->AddSlot().AutoHeight()[Para(PlayerName.IsEmpty() ? TEXT("No games yet: start one from the Practice page.") : TEXT("No games for this player yet."), 13)];
@@ -671,7 +671,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 		for (const TPair<FString, int32>& W : N) if (W.Value > Wins) { Wins = W.Value; Best = W.Key; }
 		return Best;
 	};
-	const TCHAR* Kinds[] = { TEXT("targets"), TEXT("closest"), TEXT("long"), TEXT("bocce"), TEXT("knock") };
+	const TCHAR* Kinds[] = { TEXT("targets"), TEXT("closest"), TEXT("long"), TEXT("bocce"), TEXT("knock"), TEXT("balloons"), TEXT("hoops"), TEXT("boats"), TEXT("twentyone") };
 	for (const TCHAR* K : Kinds)
 	{
 		TArray<const FOTGGameRecord*> Of;
@@ -681,7 +681,8 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 		auto Add = [&Tiles](const FString& L, const FString& Val, const FString& Sub = FString(), const FLinearColor& C = Ink) { Tiles->AddSlot()[HTile(L, Val, Sub, C)]; };
 		Add(TEXT("Games"), FString::FromInt(Of.Num()), When(Of[0]->When).LeftChop(7));
 		const FString Kind = K;
-		if (Kind == TEXT("targets") || Kind == TEXT("knock"))
+		const bool bPoints = Kind == TEXT("targets") || Kind == TEXT("knock") || Kind == TEXT("balloons") || Kind == TEXT("hoops") || Kind == TEXT("boats");
+		if (bPoints)
 		{
 			int32 Best = 0, Sum = 0, Extra = 0, Extra2 = 0;
 			for (const FOTGGameRecord* G : Of)
@@ -698,7 +699,13 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 				Add(TEXT("Blocks down"), FString::FromInt(Extra), FString::Printf(TEXT("%.1f a game"), double(Extra) / Of.Num()));
 				Add(TEXT("Knocked down"), FString::FromInt(Extra2), TEXT("whole structures"));
 			}
-			else Add(TEXT("Bullseyes"), FString::FromInt(Extra), FString::Printf(TEXT("%.1f a game"), double(Extra) / Of.Num()));
+			else if (Kind == TEXT("targets")) Add(TEXT("Bullseyes"), FString::FromInt(Extra), FString::Printf(TEXT("%.1f a game"), double(Extra) / Of.Num()));
+			else
+			{
+				int32 Met = 0;
+				for (const FOTGGameRecord* G : Of) Met += G->Blocks;
+				Add(Kind == TEXT("balloons") ? TEXT("Popped") : Kind == TEXT("hoops") ? TEXT("Through") : TEXT("Sunk"), FString::FromInt(Met), FString::Printf(TEXT("%.1f a game"), double(Met) / Of.Num()));
+			}
 		}
 		else if (Kind == TEXT("closest") || Kind == TEXT("long"))
 		{
@@ -716,13 +723,19 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
 			Add(bLong ? TEXT("Longest") : TEXT("Closest"), Far(Best, bLong), TEXT("ever"), Gold);
 			Add(TEXT("Average"), N ? Far(Sum / N, bLong) : FString(TEXT("-")), bLong ? TEXT("best ball a game") : TEXT("closest ball a game"));
 		}
+		else if (Kind == TEXT("twentyone"))
+		{
+			int32 Made = 0;
+			for (const FOTGGameRecord* G : Of) for (const FOTGGameRecord::FPlayer& P : G->Players) if (P.Score == 21) { Made++; break; }
+			Add(TEXT("Made 21"), FString::FromInt(Made), FString::Printf(TEXT("of %d game%s"), Of.Num(), Of.Num() == 1 ? TEXT("") : TEXT("s")));
+		}
 		else
 		{
 			int32 Ends = 0;
 			for (const FOTGGameRecord* G : Of) Ends += G->Ends;
 			Add(TEXT("Ends"), FString::Printf(TEXT("%.1f"), double(Ends) / Of.Num()), TEXT("a game"));
 		}
-		if (Kind != TEXT("targets") && Kind != TEXT("knock"))
+		if (!bPoints)
 		{
 			int32 Wins = 0;
 			const FString Who = MostWins(Of, Wins);

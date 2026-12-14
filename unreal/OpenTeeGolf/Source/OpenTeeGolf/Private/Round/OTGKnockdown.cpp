@@ -24,14 +24,14 @@ AOTGKnockdown::AOTGKnockdown()
 
 const TArray<FString>& AOTGKnockdown::Kinds()
 {
-	static const TArray<FString> K = { TEXT("tower"), TEXT("wall"), TEXT("pyramid"), TEXT("castle") };
+	static const TArray<FString> K = { TEXT("tower"), TEXT("wall"), TEXT("pyramid"), TEXT("castle"), TEXT("city") };
 	return K;
 }
 
 FString AOTGKnockdown::KindName(const FString& Kind)
 {
 	return Kind == TEXT("tower") ? TEXT("Tower") : Kind == TEXT("wall") ? TEXT("Wall") : Kind == TEXT("pyramid") ? TEXT("Pyramid")
-		: Kind == TEXT("castle") ? TEXT("Castle") : TEXT("A different one each time");
+		: Kind == TEXT("castle") ? TEXT("Castle") : Kind == TEXT("city") ? TEXT("City block") : TEXT("A different one each time");
 }
 
 void AOTGKnockdown::Clear()
@@ -84,6 +84,22 @@ void AOTGKnockdown::Build(const UOTGCourseData* D, const FString& InKind, double
 		for (int32 r = 0; r < 6; r++)
 			for (int32 i = 0; i < 6 - r; i++)
 				Stack((i - (5 - r) / 2.0) * (Crate.X + 0.01), 0, r, Crate, Vary(FMath::Lerp(FLinearColor(0.064f, 0.024f, 0.0033f), FLinearColor(0.085f, 0.05f, 0.01f), r / 5.f), 0.05f));
+	}
+	else if (Kind == TEXT("city"))
+	{
+		// (city block: four buildings side by side, two crates wide, 3 to 6 storeys, every other one set back;
+		// each its own colour, its storeys light and dark by turns like rows of windows, a dark roof)
+		const int32 Storeys[] = { 4, 6, 3, 5 };
+		const FLinearColor Walls[] = { FLinearColor(0.055f, 0.05f, 0.042f), FLinearColor(0.018f, 0.03f, 0.045f), FLinearColor(0.05f, 0.012f, 0.008f), FLinearColor(0.03f, 0.04f, 0.03f) };
+		const FLinearColor Roof(0.008f, 0.008f, 0.009f);
+		for (int32 b = 0; b < 4; b++)
+		{
+			const double Mid = (b - 1.5) * (2 * Crate.X + 0.5);
+			const double Back = b % 2 ? -Crate.Y * 0.8 : 0.0;
+			for (int32 r = 0; r < Storeys[b]; r++)
+				for (int32 i = 0; i < 2; i++)
+					Stack(Mid + (i - 0.5) * (Crate.X + 0.01), Back, r, Crate, Vary(r == Storeys[b] - 1 ? Roof : r % 2 ? Walls[b] * 0.6f : Walls[b], 0.05f));
+		}
 	}
 	else
 	{

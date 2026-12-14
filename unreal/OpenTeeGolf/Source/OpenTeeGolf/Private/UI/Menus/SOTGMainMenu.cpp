@@ -431,6 +431,10 @@ void SOTGMainMenu::Construct(const FArguments&)
 		{ TEXT("Closest to the pin"), TEXT("Everyone picked on the Play page takes turns at one of the range's pins. Every ball is marked where it stops, and the closest wins."), nullptr },
 		{ TEXT("Long drive"), TEXT("Everyone picked on the Play page takes turns with the driver down a grid on the range. Only balls that finish in the grid count, and the longest wins."), nullptr },
 		{ TEXT("Knock-down"), TEXT("A structure of blocks stands on a target green: knock it down. 10 points for each block that falls, double if the ball hits it before it lands."), nullptr },
+		{ TEXT("Balloon pop"), TEXT("Balloons bob in the air down the range: fly the ball through them. Further and higher ones score more, gold ones double."), nullptr },
+		{ TEXT("Hoops"), TEXT("Hoops stand in the air down the range: fly the ball through them. The smaller and further the hoop, the more it's worth."), nullptr },
+		{ TEXT("Sink the boats"), TEXT("Boats sail to and fro across a pond on the range: hit them to sink them. The small, quick ones score most."), nullptr },
+		{ TEXT("Exactly 21"), TEXT("Everyone picked on the Play page takes turns at the rings round every green: 10, 5, 3 and 1. Make exactly 21 to win - go over and it's back to 11."), nullptr },
 		{ TEXT("Golf bocce"), TEXT("A par 3 played in ends: everyone hits their balls in turn, and the closest on the green scores a point for each of theirs closer than everyone else's. First to 11 wins."), nullptr },
 		{ TEXT("Putt-putt"), TEXT("A short course of fun putting holes, for a few minutes or a whole evening."), nullptr },
 		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
@@ -455,6 +459,40 @@ void SOTGMainMenu::Construct(const FArguments&)
 		}
 		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&TargetGame);
 	});
+	// (balloon pop, hoops, sink the boats: just how many shots; exactly 21: shots each, and the players
+	// picked on the Play page)
+	{
+		struct FGameCard { FOTGTargetGame* G; const TCHAR* Kind; const TCHAR* Name; const TCHAR* Key; int32 Shots; };
+		const FGameCard Cards[] = {
+			{ &BalloonGame, TEXT("balloons"), TEXT("Balloon pop"), TEXT("BalloonShots"), 10 },
+			{ &HoopGame, TEXT("hoops"), TEXT("Hoops"), TEXT("HoopShots"), 10 },
+			{ &BoatGame, TEXT("boats"), TEXT("Sink the boats"), TEXT("BoatShots"), 10 },
+			{ &TwentyOneGame, TEXT("twentyone"), TEXT("Exactly 21"), TEXT("TwentyOneShots"), 10 },
+		};
+		for (const FGameCard& C : Cards)
+		{
+			C.G->Kind = C.Kind;
+			C.G->Shots = C.Shots;
+			if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), C.Key, C.G->Shots, GGameUserSettingsIni);
+			C.G->Shots = FMath::Clamp(C.G->Shots, 1, 50);
+			FOTGTargetGame* G = C.G;
+			const FString Key = C.Key;
+			SetPracticeMode(C.Name, [this, G, Key]() {
+				if (GConfig)
+				{
+					GConfig->SetInt(TEXT("OpenTeeGolf"), *Key, G->Shots, GGameUserSettingsIni);
+					GConfig->Flush(false, GGameUserSettingsIni);
+				}
+				FOTGTargetGame Play = *G;
+				Play.Players.Reset();
+				if (Play.TakesTurns())
+					for (const FString& Id : Setup.Picked)
+						if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
+							Play.Players.Add({ P->Name, P->Colour });
+				if (UOTGCourseSubsystem* Cs = Courses()) Cs->PlayRange(&Play);
+			});
+		}
+	}
 	// (knock-down: the same way)
 	KnockGame.Kind = TEXT("knock");
 	if (GConfig)

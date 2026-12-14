@@ -95,6 +95,7 @@ private:
 	FOTGTargetGame ClosestGame;  // (Practice > Closest to the pin: the same, kept the same way)
 	FOTGTargetGame LongGame;     // (Practice > Long drive: the same)
 	FOTGTargetGame KnockGame;    // (Practice > Knock-down: the same)
+	FOTGTargetGame BalloonGame, HoopGame, BoatGame, TwentyOneGame;   // (Practice > Balloon pop, Hoops, Sink the boats, Exactly 21)
 	FOTGTargetGame BocceGame;    // (Practice > Golf bocce: the same, and where - "range" or a course id - and which par 3)
 	FString BocceWhere = TEXT("range");
 	int32 BocceHole = 0;

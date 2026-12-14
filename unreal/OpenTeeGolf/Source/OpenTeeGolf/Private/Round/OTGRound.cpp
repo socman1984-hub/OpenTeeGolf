@@ -7,6 +7,7 @@
 
 #include "Round/OTGRound.h"
 #include "Round/OTGKnockdown.h"
+#include "Round/OTGRangeTargets.h"
 #include "Tracer/OTGShotTracerComponent.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
@@ -159,7 +160,7 @@ void FOTGRoundRain::AddReferencedObjects(FReferenceCollector& Collector) { Colle
 void FOTGRoundWaterFx::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RainRingMat); Collector.AddReferencedObject(RippleMesh); Collector.AddReferencedObject(RippleMat); }
 void FOTGRoundFlag::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(FlagCloth); Collector.AddReferencedObject(OtherCloth); }
 void FOTGRoundSlopeGrid::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(GridMesh); Collector.AddReferencedObject(GridDots); Collector.AddReferencedObjects(GridMats); }
-void FOTGRoundRangeMode::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RangeProps); Collector.AddReferencedObject(Knock); Collector.AddReferencedObject(RangeDots); Collector.AddReferencedObject(RangeDotMat); }
+void FOTGRoundRangeMode::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RangeProps); Collector.AddReferencedObject(Knock); Collector.AddReferencedObject(Targets); Collector.AddReferencedObject(RangeDots); Collector.AddReferencedObject(RangeDotMat); }
 
 // ------------------------------------------------------------------ setting up
 
@@ -1030,7 +1031,7 @@ void AOTGRound::Tick(float Dt)
 		}
 		PlaceBall(P);
 		// (knock-down: the ball going into the structure's blocks knocks them)
-		if (RangeMode.Knock && !Replay.bOn) RangeMode.FlyBy(P);
+		if ((RangeMode.Knock || RangeMode.Targets) && !Replay.bOn) RangeMode.FlyBy(P);   // (and balloons, hoops, boats)
 		// (auto-putt: the circle green the moment the ball rolls inside it, white again if it rolls out -
 		// on the ground only, not a ball flying over it)
 		if (AutoPutting() && !Replay.bOn && PuttCircle && PuttCircle->IsVisible())

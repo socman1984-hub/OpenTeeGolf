@@ -301,14 +301,16 @@ void FOTGRoundHud::UpdateHudInfo()
 					: RM.Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  ball %d of %d"), *RM.Game->PlayerName(Hitter), (Ball - 1) / RM.Game->NumPlayers() + 1, RM.Game->Shots)
 					: FString::Printf(TEXT("Ball %d of %d"), Ball, RM.Game->Shots);
 				if (RM.Game->IsBocce() && !S.bOver) L2 += FString::Printf(TEXT("  ·  end %d"), S.End);
-				Round->Hud->SetInfo(RM.Game->Title(), L2, RM.Game->IsLong()
+				if (RM.Game->IsTwentyOne() && !S.bOver && S.Totals.IsValidIndex(Hitter)) L2 += FString::Printf(TEXT("  ·  on %d"), S.Totals[Hitter]);
+				Round->Hud->SetInfo(RM.Game->Title(), L2, RM.Game->IsTwentyOne() ? FString::Printf(TEXT("%s  ·  first to exactly 21"), RC.Name) : RM.Game->IsLong()
 					? FString::Printf(TEXT("%s  ·  %s"), RC.Name, RM.Game->GridYd > 0 ? *FString::Printf(TEXT("grid %s wide"), *otg::units::Distance(RM.Game->GridYd / M_TO_YD)) : TEXT("no grid"))
 					: FString::Printf(TEXT("%s  ·  pin %s"), RC.Name, *Target));
 				return;
 			}
 			const FString Line2 = S.bOver ? FString::Printf(TEXT("Game over  ·  %d points"), S.Points)
 				: FString::Printf(TEXT("Shot %d of %d  ·  %d point%s"), FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->Shots), RM.Game->Shots, S.Points, S.Points == 1 ? TEXT("") : TEXT("s"));
-			Round->Hud->SetInfo(RM.Game->Title(), Line2, FString::Printf(TEXT("%s  ·  %s %s"), RC.Name, RM.Game->IsKnock() ? TEXT("at") : TEXT("target"), *Target));
+			Round->Hud->SetInfo(RM.Game->Title(), Line2, RM.Game->UsesTargets() ? FString::Printf(TEXT("%s  ·  %d %s"), RC.Name, S.Down, *S.CountLabel().ToLower())
+				: FString::Printf(TEXT("%s  ·  %s %s"), RC.Name, RM.Game->IsKnock() ? TEXT("at") : TEXT("target"), *Target));
 			return;
 		}
 		const FString R2 = Round->Phase == AOTGRound::EPhase::Flying ? FString::Printf(TEXT("Ball %d  ·  on its way"), Round->RangeMode.RangeBalls + 1)

@@ -8,7 +8,7 @@
 struct FOTGGameRecord
 {
 	FDateTime When;
-	FString Kind;            // (FOTGTargetGame::Kind: targets, closest, long, bocce, knock)
+	FString Kind;            // (FOTGTargetGame::Kind: targets, closest, long, bocce, knock, balloons, hoops, boats, twentyone)
 	FString Title, Describe; // ("Long drive", "3 balls each, a 50 yd grid")
 	FString Where;           // (the course's name for golf bocce on a course; empty on the range)
 	struct FPlayer
@@ -23,7 +23,7 @@ struct FOTGGameRecord
 	int32 Winner = -1;       // (an index into Players; -1 none, or a game on your own)
 	int32 Shots = 0;         // (shots each)
 	// the game's own numbers: target practice's bullseyes, knock-down's blocks down, hits on the full and
-	// structures knocked down, golf bocce's ends
+	// structures knocked down (balloons popped, hoops gone through, boats sunk: in Blocks too), golf bocce's ends
 	int32 Bullseyes = 0, Blocks = 0, OnTheFull = 0, Cleared = 0, Ends = 0;
 	bool bNewBest = false;
 	// (how it finished, in a line: "43 points", "Sam wins  ·  13 ft", "Sam 11  ·  Alex 7")

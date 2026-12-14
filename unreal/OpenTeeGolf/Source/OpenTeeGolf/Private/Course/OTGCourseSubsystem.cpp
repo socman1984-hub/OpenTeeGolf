@@ -109,8 +109,10 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	// (-range: straight onto the driving range; -targetpractice [-targetshots=N] [-targets=random|ladder|150]
 	// [-targetstops]: target practice on it)
-	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")) || FParse::Param(FCommandLine::Get(), TEXT("bocce")) || FParse::Param(FCommandLine::Get(), TEXT("knockdown")))
+	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")) || FParse::Param(FCommandLine::Get(), TEXT("bocce")) || FParse::Param(FCommandLine::Get(), TEXT("knockdown"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("balloons")) || FParse::Param(FCommandLine::Get(), TEXT("hoops")) || FParse::Param(FCommandLine::Get(), TEXT("boats")) || FParse::Param(FCommandLine::Get(), TEXT("twentyone")))
 	{
+		// (-balloons, -hoops, -boats, -twentyone: those games, -targetshots for the shots - each, for exactly 21 - and -closestplayers its players)
 		// (-knockdown: knock-down [-structure=tower|wall|pyramid|castle], -targetshots and -targets as target practice's)
 		// (-closest: closest to the pin instead [-closestanywhere] [-closestplayers=Sam,Alex], the same
 		// -targetshots for balls each and -targets for the pin)
@@ -124,6 +126,19 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			G.Kind = TEXT("bocce");
 			G.Shots = 3;
 			FParse::Value(FCommandLine::Get(), TEXT("playto="), G.PlayTo);
+		}
+		for (const TCHAR* K : { TEXT("balloons"), TEXT("hoops"), TEXT("boats"), TEXT("twentyone") })
+			if (FParse::Param(FCommandLine::Get(), K)) G.Kind = K;
+		if (G.IsTwentyOne())
+		{
+			FString Names;
+			if (FParse::Value(FCommandLine::Get(), TEXT("closestplayers="), Names, false))
+			{
+				TArray<FString> Parts;
+				Names.ParseIntoArray(Parts, TEXT(","));
+				const TArray<FLinearColor> Colours = FOTGPlayers::Colours();
+				for (int32 i = 0; i < Parts.Num(); i++) G.Players.Add({ Parts[i], Colours.Num() ? Colours[i % Colours.Num()] : FLinearColor::Red });
+			}
 		}
 		if (FParse::Param(FCommandLine::Get(), TEXT("knockdown")))
 		{

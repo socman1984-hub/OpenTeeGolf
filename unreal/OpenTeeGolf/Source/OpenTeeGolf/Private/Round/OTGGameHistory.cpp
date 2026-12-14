@@ -41,9 +41,9 @@ namespace
 FString FOTGGameRecord::Result() const
 {
 	auto Far = [this](double M) { return M < 0 ? FString(TEXT("-")) : M < 20 && Kind != TEXT("long") ? otg::units::Short(M) : otg::units::Distance(M); };
-	if (Kind == TEXT("targets") || Kind == TEXT("knock"))
+	if (Kind == TEXT("targets") || Kind == TEXT("knock") || Kind == TEXT("balloons") || Kind == TEXT("hoops") || Kind == TEXT("boats"))
 		return Players.Num() ? FString::Printf(TEXT("%d points"), Players[0].Score) : FString();
-	if (Kind == TEXT("bocce"))
+	if (Kind == TEXT("bocce") || Kind == TEXT("twentyone"))
 	{
 		FString S;
 		TArray<int32> Order;

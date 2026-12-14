@@ -54,6 +54,7 @@ class UAudioComponent;
 class SOTGRangePanel;
 class AOTGRangeProps;
 class AOTGKnockdown;
+class AOTGRangeTargets;
 class FJsonObject;
 class UOTGShotTracerComponent;
 
@@ -350,6 +351,11 @@ struct FOTGRoundRangeMode
 	void FlyBy(const otg::V3& P);
 	FString ScoreKnock();
 	void CountKnock(bool bNow = false);
+	// balloon pop, hoops, sink the boats: the targets, and this shot's points from them so far; exactly 21's scoring
+	TObjectPtr<AOTGRangeTargets> Targets;
+	int32 ShotPts = 0;
+	FString ScoreTargets();
+	FString ScoreTwentyOne();
 	void RecordGame();   // (the game just over, kept in History: OTGGameHistory.h)
 	int32 KnockClearAt() const { return FMath::Max(1, FMath::CeilToInt32(Score.Blocks * 0.85)); }   // (as good as all down: a few left standing don't hold it up)
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)

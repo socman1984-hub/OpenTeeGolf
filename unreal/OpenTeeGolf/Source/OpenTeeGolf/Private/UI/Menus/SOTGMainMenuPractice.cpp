@@ -181,6 +181,95 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					[this](const FString& V) { TargetGame.bWhereStops = V == TEXT("stops"); Rebuild(); }, 14))
 			];
 	}
+	// (balloon pop, hoops, sink the boats, exactly 21: little pictures on a canvas)
+	auto Dot = [](TSharedRef<SCanvas>& Cv, float X, float Y, float W, float H, const FLinearColor& C, bool bRound = true) {
+		Cv->AddSlot().Position(FVector2D(X, Y)).Size(FVector2D(W, H))
+		[
+			SNew(SBorder).BorderImage(bRound ? PillBrush() : FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(C).Padding(0)
+		];
+	};
+	auto Framed = [](const TSharedRef<SCanvas>& Cv) { return StaticCastSharedRef<SWidget>(SNew(SBox).WidthOverride(300).HeightOverride(150)[Cv]); };
+	auto BalloonArt = [&Dot, &Framed]() {
+		TSharedRef<SCanvas> Cv = SNew(SCanvas);
+		const FLinearColor Cs[] = { FLinearColor(0.9f, 0.15f, 0.12f), FLinearColor(0.15f, 0.4f, 0.95f), FLinearColor(0.95f, 0.75f, 0.1f), FLinearColor(0.2f, 0.75f, 0.3f), FLinearColor(0.75f, 0.25f, 0.85f) };
+		const FVector2D At[] = { { 60, 40 }, { 115, 20 }, { 165, 50 }, { 210, 25 }, { 245, 60 } };
+		for (int32 i = 0; i < 5; i++)
+		{
+			Dot(Cv, At[i].X + 10, At[i].Y + 34, 1.5f, 40, FLinearColor(1, 1, 1, 0.7f), false);
+			Dot(Cv, At[i].X, At[i].Y, 22, 28, Cs[i]);
+		}
+		Dot(Cv, 30, 136, 240, 4, FLinearColor(0.25f, 0.5f, 0.25f), false);
+		return Framed(Cv);
+	};
+	auto HoopArt = [&Dot, &Framed]() {
+		TSharedRef<SCanvas> Cv = SNew(SCanvas);
+		const FLinearColor Bg(0.36f, 0.6f, 0.6f);
+		const float Hs[][3] = { { 50, 40, 56 }, { 135, 55, 40 }, { 205, 30, 64 } };
+		const FLinearColor Cs[] = { FLinearColor(0.9f, 0.15f, 0.12f), FLinearColor(0.95f, 0.75f, 0.1f), FLinearColor(0.15f, 0.4f, 0.95f) };
+		for (int32 i = 0; i < 3; i++)
+		{
+			const float X = Hs[i][0], Y = Hs[i][1], D = Hs[i][2];
+			Dot(Cv, X + D / 2 - 1.5f, Y + D, 3, 136 - Y - D, FLinearColor(0.9f, 0.9f, 0.9f), false);
+			Dot(Cv, X, Y, D, D, Cs[i]);
+			Dot(Cv, X + 6, Y + 6, D - 12, D - 12, Bg);
+		}
+		Dot(Cv, 30, 136, 240, 4, FLinearColor(0.25f, 0.5f, 0.25f), false);
+		return Framed(Cv);
+	};
+	auto BoatArt = [&Dot, &Framed]() {
+		TSharedRef<SCanvas> Cv = SNew(SCanvas);
+		Dot(Cv, 25, 35, 250, 95, FLinearColor(0.75f, 0.65f, 0.45f));
+		Dot(Cv, 30, 40, 240, 85, FLinearColor(0.1f, 0.35f, 0.5f));
+		const FVector2D At[] = { { 70, 60 }, { 150, 85 }, { 205, 55 } };
+		const FLinearColor Cs[] = { FLinearColor(0.9f, 0.15f, 0.12f), FLinearColor(0.95f, 0.75f, 0.1f), FLinearColor(0.2f, 0.75f, 0.3f) };
+		for (int32 i = 0; i < 3; i++)
+		{
+			Dot(Cv, At[i].X + 14, At[i].Y - 22, 2, 24, FLinearColor(0.9f, 0.9f, 0.9f), false);
+			Dot(Cv, At[i].X + 16, At[i].Y - 20, 10, 16, FLinearColor(0.95f, 0.95f, 0.95f), false);
+			Dot(Cv, At[i].X, At[i].Y, 36, 9, FLinearColor(0.95f, 0.95f, 0.95f));
+			Dot(Cv, At[i].X + 6, At[i].Y - 6, 12, 7, Cs[i], false);
+		}
+		return Framed(Cv);
+	};
+	auto TwentyOneArt = [&Dot, &Framed]() {
+		TSharedRef<SCanvas> Cv = SNew(SCanvas);
+		const FLinearColor Rings[] = { FLinearColor(0.88f, 0.88f, 0.85f), FLinearColor(0.04f, 0.22f, 0.8f), FLinearColor(0.85f, 0.06f, 0.04f), FLinearColor(1.f, 0.72f, 0.04f) };
+		for (int32 g = 0; g < 3; g++)
+			for (int32 r = 0; r < 4; r++)
+			{
+				const float D = (g == 1 ? 76 : 50) * (1 - r * 0.22f), Cx = 60 + g * 90, Cy = g == 1 ? 70 : 85;
+				Dot(Cv, Cx - D / 2, Cy - D / 2, D, D, Rings[r]);
+			}
+		Cv->AddSlot().Position(FVector2D(18, 6)).Size(FVector2D(60, 40))[Text(TEXT("21"), 26, FLinearColor(1, 1, 1), "Bold")];
+		return Framed(Cv);
+	};
+	// (the shots for these four, and exactly 21's players)
+	auto ShotsPick = [this](FOTGTargetGame& G, bool bPlayers) {
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> Choices = { TEXT("5"), TEXT("10"), TEXT("15"), TEXT("20") };
+		const FString Shots = FString::FromInt(G.Shots);
+		Choices.AddUnique(Shots);
+		FOTGTargetGame* Gp = &G;
+		TSharedRef<SVerticalBox> V = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Shots"), Dropdown(Choices, Shots, [bPlayers](const FString& X) { return X + (bPlayers ? TEXT(" shots each, at most") : TEXT(" shots")); },
+					[this, Gp](const FString& X) { Gp->Shots = FCString::Atoi(*X); Rebuild(); }, 14))
+			];
+		if (bPlayers)
+		{
+			TArray<FString> Names;
+			for (const FString& Id : Setup.Picked)
+				if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; })) Names.Add(P->Name);
+			V->AddSlot().AutoHeight()[Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))];
+		}
+		return StaticCastSharedRef<SWidget>(V);
+	};
+	const TSharedRef<SWidget> BalloonPick = ShotsPick(BalloonGame, false), HoopPick = ShotsPick(HoopGame, false), BoatPick = ShotsPick(BoatGame, false), TwentyOnePick = ShotsPick(TwentyOneGame, true);
 	// (knock-down: a little castle of blocks, two knocked off)
 	auto KnockArt = []() {
 		TSharedRef<SCanvas> Cv = SNew(SCanvas);
@@ -455,7 +544,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						SNew(SBox).HeightOverride(180)
 						[
 							SNew(SBorder).BorderImage(&ArtBrush).BorderBackgroundColor(Tint).Padding(FMargin(20, 14))
-							[M.Name == TEXT("On a course") ? CourseArt() : M.Name == TEXT("Putt-putt") ? PuttArt() : M.Name == TEXT("Target practice") ? TargetArt() : M.Name == TEXT("Closest to the pin") ? ClosestArt() : M.Name == TEXT("Long drive") ? LongArt() : M.Name == TEXT("Golf bocce") ? BocceArt() : M.Name == TEXT("Knock-down") ? KnockArt() : RangeArt()]
+							[M.Name == TEXT("On a course") ? CourseArt() : M.Name == TEXT("Putt-putt") ? PuttArt() : M.Name == TEXT("Target practice") ? TargetArt() : M.Name == TEXT("Closest to the pin") ? ClosestArt() : M.Name == TEXT("Long drive") ? LongArt() : M.Name == TEXT("Golf bocce") ? BocceArt() : M.Name == TEXT("Knock-down") ? KnockArt() : M.Name == TEXT("Balloon pop") ? BalloonArt() : M.Name == TEXT("Hoops") ? HoopArt() : M.Name == TEXT("Sink the boats") ? BoatArt() : M.Name == TEXT("Exactly 21") ? TwentyOneArt() : RangeArt()]
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
@@ -466,7 +555,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
 					// (on a course: which one)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : SNullWidget::NullWidget]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)

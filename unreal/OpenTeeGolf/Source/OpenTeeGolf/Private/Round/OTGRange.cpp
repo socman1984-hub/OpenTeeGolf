@@ -563,6 +563,7 @@ void AOTGRangeProps::SetWind(const FVector& Down, double S)
 FString FOTGTargetGame::BestKey(int32 Yards) const
 {
 	if (IsClosest()) return FString::Printf(TEXT("ClosestBest_%d_%s"), Yards, bGreenOnly ? TEXT("green") : TEXT("any"));
+	if (UsesTargets()) return FString::Printf(TEXT("%sBest_%d"), *Kind, Shots);
 	if (IsKnock()) return FString::Printf(TEXT("KnockBest_%d_%s_%s"), Shots, *Targets, *Structure);
 	if (IsLong()) return FString::Printf(TEXT("LongBest_%d_%s"), FMath::RoundToInt32(GridYd), bLessOffline ? TEXT("less") : TEXT("total"));
 	return FString::Printf(TEXT("TargetBest_%d_%s_%s"), Shots, *Targets, bWhereStops ? TEXT("stops") : TEXT("lands"));
@@ -576,6 +577,8 @@ FString FOTGTargetGame::Describe() const
 			: FString::Printf(TEXT("at %s"), *otg::units::Distance(FCString::Atoi(*Targets) / 1.0936133));
 		return FString::Printf(TEXT("%d shots, %s %s"), Shots, *(Structure == TEXT("random") ? FString(TEXT("structures")) : Structure.ToLower() + TEXT("s")), *Where);
 	}
+	if (UsesTargets()) return FString::Printf(TEXT("%d shots"), Shots);
+	if (IsTwentyOne()) return FString::Printf(TEXT("first to exactly 21 (over goes back to 11), up to %d shots each"), Shots);
 	if (IsBocce()) return FString::Printf(TEXT("%d ball%s each, first to %d"), Shots, Shots == 1 ? TEXT("") : TEXT("s"), PlayTo);
 	if (IsLong())
 	{
@@ -627,7 +630,7 @@ int32 otg::range::RingScore(const FTarget& T, double X, double Z)
 
 // The rings as paint on the grass: an annulus each (gold, red, blue, white from the middle out, a thin
 // dark line between), every vertex on the ground a few centimetres up, so they follow the green's slopes
-void AOTGRangeProps::ShowRings(const UOTGCourseData* D, const otg::range::FTarget* T)
+void AOTGRangeProps::ShowRingsOn(const UOTGCourseData* D, const TArray<const otg::range::FTarget*>& Ts)
 {
 	if (!Rings)
 	{
@@ -639,14 +642,16 @@ void AOTGRangeProps::ShowRings(const UOTGCourseData* D, const otg::range::FTarge
 		Rings->RegisterComponent();
 	}
 	Rings->ClearAllMeshSections();
-	if (!D || !T) return;
+	if (!D || !Ts.Num()) return;
+	int32 Section = 0;
+	for (const otg::range::FTarget* T : Ts)
+	{
 	double R[otg::range::NumRings];
 	otg::range::RingRadii(*T, R);
 	const FLinearColor Colours[otg::range::NumRings] = { FLinearColor(1.f, 0.72f, 0.04f), FLinearColor(0.85f, 0.06f, 0.04f), FLinearColor(0.04f, 0.22f, 0.80f), FLinearColor(0.88f, 0.88f, 0.85f) };
 	const FLinearColor Line(0.02f, 0.02f, 0.02f);
 	auto At = [D](double X, double Z) { return D->CourseToWorld(FVector(X, D->GroundAt(X, Z), Z)) + FVector(0, 0, 4); };
 	constexpr int32 Around = 120;
-	int32 Section = 0;
 	auto Annulus = [&](double R0, double R1, const FLinearColor& Colour) {
 		TArray<FVector> V, N;
 		TArray<int32> Tr;
@@ -690,6 +695,7 @@ void AOTGRangeProps::ShowRings(const UOTGCourseData* D, const otg::range::FTarge
 		Annulus(R[i] - LineM / 2, R[i] + LineM / 2, Line);
 	}
 	UE_LOG(LogOTGRange, Display, TEXT("Target practice: rings round the %d yd target, %.1f m across"), T->Yards, R[otg::range::NumRings - 1] * 2);
+	}
 }
 
 UInstancedStaticMeshComponent* AOTGRangeProps::MarkIsm(const FLinearColor& Colour)
