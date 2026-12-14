@@ -250,7 +250,7 @@ void AOTGRound::RefineShot(const otg::Shot& Play, int32 Seed)
 
 void AOTGRound::FinishShot()
 {
-	if (bRange) return RangeMode.RangeShotDone();
+	if (bRange || RangeMode.Game) return RangeMode.RangeShotDone();   // (a game on a course's par 3 too)
 	// (online: this computer's shot - where it finished, to the others; another's - their word on it)
 	const bool bRemote = Online.bRemoteShot;
 	FinishShotHere();

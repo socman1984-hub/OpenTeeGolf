@@ -109,13 +109,21 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	// (-range: straight onto the driving range; -targetpractice [-targetshots=N] [-targets=random|ladder|150]
 	// [-targetstops]: target practice on it)
-	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")))
+	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")) || FParse::Param(FCommandLine::Get(), TEXT("bocce")))
 	{
 		// (-closest: closest to the pin instead [-closestanywhere] [-closestplayers=Sam,Alex], the same
 		// -targetshots for balls each and -targets for the pin)
 		// (-longdrive: long drive [-longgrid=yards, 0 none] [-longlessoffline], the players and balls the same way)
 		FOTGTargetGame G;
 		const bool bLong = FParse::Param(FCommandLine::Get(), TEXT("longdrive"));
+		// (-bocce: golf bocce [-playto=N] [-bocceat=<course id> -boccenumber=<hole>: on that par 3, not the range])
+		const bool bBocce = FParse::Param(FCommandLine::Get(), TEXT("bocce"));
+		if (bBocce)
+		{
+			G.Kind = TEXT("bocce");
+			G.Shots = 3;
+			FParse::Value(FCommandLine::Get(), TEXT("playto="), G.PlayTo);
+		}
 		if (bLong)
 		{
 			G.Kind = TEXT("long");
@@ -123,9 +131,9 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			FParse::Value(FCommandLine::Get(), TEXT("longgrid="), G.GridYd);
 			G.bLessOffline = FParse::Param(FCommandLine::Get(), TEXT("longlessoffline"));
 		}
-		if (bLong || FParse::Param(FCommandLine::Get(), TEXT("closest")))
+		if (bLong || bBocce || FParse::Param(FCommandLine::Get(), TEXT("closest")))
 		{
-			if (!bLong)
+			if (!bLong && !bBocce)
 			{
 				G.Kind = TEXT("closest");
 				G.Shots = 3;
@@ -145,7 +153,12 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		FParse::Value(FCommandLine::Get(), TEXT("targets="), G.Targets);
 		G.bWhereStops = FParse::Param(FCommandLine::Get(), TEXT("targetstops"));
 		G.Shots = FMath::Clamp(G.Shots, 1, 50);
-		GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, G]() { PlayRange(&G); }));
+		FString OnCourse;
+		int32 OnHole = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("boccenumber="), OnHole);
+		if (bBocce && FParse::Value(FCommandLine::Get(), TEXT("bocceat="), OnCourse))
+			GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, G, OnCourse, OnHole]() { PlayGameOn(OnCourse, OnHole, G, FOTGRoundSetup()); }));
+		else GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, G]() { PlayRange(&G); }));
 	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("range")))
 		GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { PlayRange(); }));
@@ -326,6 +339,7 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 {
 	const double T0 = FPlatformTime::Seconds();
+	RangeGame.Reset();   // (a round, not a game: PlayGameOn sets it again)
 	UOTGCourseData* D = LoadCourse(Id);
 	if (!D || D->Level.IsNull())
 	{
@@ -335,6 +349,19 @@ bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 	Current = D;
 	UE_LOG(LogOTGCourses, Display, TEXT("Opening %s (%s; its data read in %.2f s)"), *D->CourseName, *D->Level.ToSoftObjectPath().ToString(), FPlatformTime::Seconds() - T0);
 	UGameplayStatics::OpenLevelBySoftObjectPtr(GetGameInstance(), D->Level);
+	return true;
+}
+
+bool UOTGCourseSubsystem::PlayGameOn(const FString& Id, int32 Hole, const FOTGTargetGame& Game, const FOTGRoundSetup& Base)
+{
+	PendingSetup = Base;
+	PendingSetup.CourseId = Id;
+	PendingSetup.StartHole = FMath::Max(1, Hole);
+	PendingSetup.bPractice = true;
+	bHasPendingSetup = true;
+	if (!PlayCourse(Id)) return false;
+	RangeGame = Game;
+	UE_LOG(LogOTGCourses, Display, TEXT("%s on %s, hole %d"), *Game.Title(), *Id, Hole);
 	return true;
 }
 

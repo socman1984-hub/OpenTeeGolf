@@ -185,6 +185,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		Setup_.Format = TEXT("stroke");
 		Setup_.Holes = 18;
 		Setup_.bAutoPutt = false;
+		// (golf bocce on this course's par 3, if it was opened for that: played as the range's games are)
+		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && CS->RangeGame && CS->RangeGame->IsBocce()) RangeMode.Game = CS->RangeGame;
 	}
 	if (bMini)
 	{
@@ -333,8 +335,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			if (!Self.IsValid()) return;
 			if (UOTGLaunchMonitorSubsystem* LM = Self->GetGameInstance()->GetSubsystem<UOTGLaunchMonitorSubsystem>()) LM->InjectShot(Mph, Vla, Hla, Spin, Axis);
 		};
-		// (the driving range: its panel where the minimap is, and its keys)
-		if (bRange)
+		// (the driving range, or a game on a course: its panel where the minimap is, and its keys)
+		if (bRange || RangeMode.Game)
 		{
 			RangeMode.RangePanel = SNew(SOTGRangePanel);
 			Hud->SetPractice(RangeMode.RangePanel.ToSharedRef(), otg::keys::RangeLine());
@@ -458,6 +460,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	}
 	// the driving range's mats, flags and distance boards, and a mark where each of the club's last
 	// shots stopped
+	// (a game on a course: the same props actor, built with nothing, for the balls' marks)
+	if (!bRange && RangeMode.Game) RangeMode.RangeProps = GetWorld()->SpawnActor<AOTGRangeProps>();
 	if (bRange)
 	{
 		RangeMode.RangeProps = GetWorld()->SpawnActor<AOTGRangeProps>();
@@ -822,7 +826,7 @@ void AOTGRound::StartHole(int32 Index)
 		LenM = 0;
 		for (int32 i = 1; i < H.Path.Num(); i++) LenM += FVector2D::Distance(FVector2D(H.Path[i - 1].X, H.Path[i - 1].Z), FVector2D(H.Path[i].X, H.Path[i].Z));
 	}
-	if (bRange && RangeMode.Game) RangeMode.StartGame();
+	if (RangeMode.Game) RangeMode.StartGame();
 	else if (bRange)
 	{
 		HudView.Banner(TEXT("Driving range"), otg::units::Metric() ? TEXT("Targets at 46, 91, 137, 183 and 229 metres (50 to 250 yards)") : TEXT("Targets at 50, 100, 150, 200 and 250 yards"), 3.f);
@@ -1133,7 +1137,7 @@ void AOTGRound::Tick(float Dt)
 	else if (Phase == EPhase::Resting)
 	{
 		PhaseTimer -= Dt;
-		if (PhaseTimer <= 0) { if (bAutoPuttDue) AutoPutt(); else if (bRange) RangeMode.NewBall(); else if (!Turns.RoundAfterShot()) NextShot(); }
+		if (PhaseTimer <= 0) { if (bAutoPuttDue) AutoPutt(); else if (bRange || RangeMode.Game) RangeMode.NewBall(); else if (!Turns.RoundAfterShot()) NextShot(); }
 	}
 	else if (Phase == EPhase::Between)
 	{

@@ -45,9 +45,13 @@ struct FOTGRangeShot
 //  - Long drive: everyone takes turns with the driver down a grid painted on the range; a ball counts
 //    if it finishes inside the grid, by how far it went down the range (or, picked, less how far it
 //    finished off the middle line), and the longest wins. The longest ever is kept.
+//  - Golf bocce: a par 3 - the range's 150, or one on a course, played as practice on it - in ends:
+//    everyone hits so many balls each, taking turns, and a ball counts only on the green. The player
+//    with the closest ball scores a point for each of their balls closer than everyone else's closest.
+//    Ends go on, the first to hit taking turns, until someone reaches 11, 15 or 21.
 struct FOTGTargetGame
 {
-	FString Kind = TEXT("targets");     // "targets", "closest" or "long"
+	FString Kind = TEXT("targets");     // "targets", "closest", "long" or "bocce"
 	int32 Shots = 10;                    // (closest: balls each)
 	FString Targets = TEXT("random");   // "random" (a different green each shot - closest: one for the game), "ladder" (50 up to 250 and back), or one green's yards ("150")
 	bool bWhereStops = false;            // (target practice: scored where the ball stops, not where it lands)
@@ -56,11 +60,13 @@ struct FOTGTargetGame
 	TArray<FPlayer> Players;             // (closest, long drive: who takes turns - none, just you)
 	double GridYd = 50;                  // (long drive: the grid's width, yards - 0, no grid: anywhere on the range counts)
 	bool bLessOffline = false;           // (long drive: the distance less how far off the middle line it finished)
+	int32 PlayTo = 11;                   // (golf bocce: the points that win)
 	bool IsClosest() const { return Kind == TEXT("closest"); }
 	bool IsLong() const { return Kind == TEXT("long"); }
-	bool TakesTurns() const { return IsClosest() || IsLong(); }
+	bool IsBocce() const { return Kind == TEXT("bocce"); }
+	bool TakesTurns() const { return IsClosest() || IsLong() || IsBocce(); }
 	int32 NumPlayers() const { return TakesTurns() ? FMath::Max(1, Players.Num()) : 1; }
-	FString Title() const { return IsClosest() ? TEXT("Closest to the pin") : IsLong() ? TEXT("Long drive") : TEXT("Target practice"); }
+	FString Title() const { return IsClosest() ? TEXT("Closest to the pin") : IsLong() ? TEXT("Long drive") : IsBocce() ? TEXT("Golf bocce") : TEXT("Target practice"); }
 	int32 TotalShots() const { return Shots * NumPlayers(); }
 	FString PlayerName(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Name : FString(TEXT("You")); }
 	FLinearColor PlayerColour(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Colour : FPlayer().Colour; }
@@ -82,7 +88,12 @@ struct FOTGTargetScore
 	struct FBall { int32 Player = 0; double X = 0, Z = 0, DistM = 0, OffM = 0; bool bCounts = true; };
 	TArray<FBall> Balls;
 	double BestM = -1;
-	int32 Turn() const { return Shot % Game.NumPlayers(); }
+	// golf bocce: the end being played (from 1), who hit first in it, each player's points, and the
+	// end just finished waiting for the next ball to start a new one
+	int32 End = 1, EndStarter = 0;
+	TArray<int32> Totals;
+	bool bEndDone = false;
+	int32 Turn() const { return (EndStarter + Shot) % Game.NumPlayers(); }
 	// (the best ball that counts - the closest, or the longest - an index into Balls, -1 none; and a player's)
 	int32 Leader() const;
 	int32 BestOf(int32 Player) const;

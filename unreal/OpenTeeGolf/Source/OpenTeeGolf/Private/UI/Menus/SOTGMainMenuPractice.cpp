@@ -46,6 +46,17 @@ using namespace otg::ui;
 
 // ------------------------------------------------------------------ Practice
 
+// (a course's par 3s - hole numbers - read from its data the first time it's asked for)
+const TArray<int32>& SOTGMainMenu::Par3sOf(const FString& Id)
+{
+	if (const TArray<int32>* Have = Par3s.Find(Id)) return *Have;
+	TArray<int32> Out;
+	if (UOTGCourseSubsystem* C = Courses())
+		if (const UOTGCourseData* D = C->LoadCourse(Id))
+			for (const FOTGHole& H : D->Holes) if (H.Par == 3) Out.Add(H.Number);
+	return Par3s.Add(Id, MoveTemp(Out));
+}
+
 void SOTGMainMenu::SetPracticeMode(const FString& Name, TFunction<void()> Open)
 {
 	if (FPracticeMode* M = PracticeModes.FindByPredicate([&](const FPracticeMode& X) { return X.Name == Name; })) M->Open = MoveTemp(Open);
@@ -287,6 +298,87 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 				Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))
 			];
 	}
+	// (golf bocce: a green with balls in two colours bunched round the cup)
+	auto BocceArt = []() {
+		TSharedRef<SOverlay> O = SNew(SOverlay);
+		O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(170).HeightOverride(120)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.38f, 0.74f, 0.36f, 1.f))]
+		];
+		const FLinearColor A(0.9f, 0.2f, 0.15f, 1.f), B(0.15f, 0.45f, 0.95f, 1.f);
+		const TPair<FMargin, FLinearColor> Balls[] = { { FMargin(30, 0, 0, 14), A }, { FMargin(0, 22, 26, 0), A }, { FMargin(0, 0, 44, 30), A },
+			{ FMargin(0, 0, 18, 26), B }, { FMargin(50, 26, 0, 0), B }, { FMargin(64, 0, 0, 40), B } };
+		for (const TPair<FMargin, FLinearColor>& Ball : Balls)
+			O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(Ball.Key)
+			[
+				SNew(SBox).WidthOverride(12).HeightOverride(12)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(Ball.Value).Padding(0)]
+			];
+		O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.02f, 0.03f, 0.02f, 1.f))]
+		];
+		return StaticCastSharedRef<SWidget>(O);
+	};
+	// (golf bocce: balls each, the points to win, where, and who's playing)
+	TSharedRef<SWidget> BoccePick = SNullWidget::NullWidget;
+	{
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> BallChoices = { TEXT("2"), TEXT("3"), TEXT("4") };
+		const FString Balls = FString::FromInt(BocceGame.Shots);
+		BallChoices.AddUnique(Balls);
+		TArray<FString> To = { TEXT("11"), TEXT("15"), TEXT("21") };
+		const FString PlayTo = FString::FromInt(BocceGame.PlayTo);
+		To.AddUnique(PlayTo);
+		// (where: the range, then every course by name)
+		TArray<FString> Where = { TEXT("range") };
+		TMap<FString, FString> NameOf;
+		NameOf.Add(TEXT("range"), TEXT("The range's 150"));
+		TArray<FString> Ids;
+		for (const FOTGCourseInfo& I : CourseList) { Ids.Add(I.Id); NameOf.Add(I.Id, I.Name.IsEmpty() ? I.Id : I.Name); }
+		Ids.Sort([&NameOf](const FString& A, const FString& B) { return NameOf[A] < NameOf[B]; });
+		Where.Append(Ids);
+		if (!Where.Contains(BocceWhere)) BocceWhere = TEXT("range");
+		TArray<FString> Holes;
+		if (BocceWhere != TEXT("range"))
+			for (int32 H : Par3sOf(BocceWhere)) Holes.Add(FString::FromInt(H));
+		if (Holes.Num() && !Holes.Contains(FString::FromInt(BocceHole))) BocceHole = FCString::Atoi(*Holes[0]);
+		TArray<FString> Names;
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; })) Names.Add(P->Name);
+		TSharedRef<SVerticalBox> V = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Balls"), Dropdown(BallChoices, Balls, [](const FString& X) { return X + TEXT(" balls each"); },
+					[this](const FString& X) { BocceGame.Shots = FCString::Atoi(*X); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Play to"), Dropdown(To, PlayTo, [](const FString& X) { return X + TEXT(" points"); },
+					[this](const FString& X) { BocceGame.PlayTo = FCString::Atoi(*X); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Where"), Dropdown(Where, BocceWhere, [NameOf](const FString& X) { const FString* N = NameOf.Find(X); return N ? *N : X; },
+					[this](const FString& X) { BocceWhere = X; Rebuild(); }, 14))
+			];
+		if (BocceWhere != TEXT("range"))
+			V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Hole"), Holes.Num()
+					? Dropdown(Holes, FString::FromInt(BocceHole), [](const FString& X) { return FString::Printf(TEXT("Hole %s  ·  par 3"), *X); },
+						[this](const FString& X) { BocceHole = FCString::Atoi(*X); Rebuild(); }, 14)
+					: StaticCastSharedRef<SWidget>(Text(TEXT("No par 3s: played on the range"), 14, Soft)))
+			];
+		V->AddSlot().AutoHeight()
+		[
+			Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))
+		];
+		BoccePick = V;
+	}
 	TSharedRef<SWrapBox> Cards = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(20, 20));
 	for (int32 i = 0; i < PracticeModes.Num(); i++)
 	{
@@ -305,7 +397,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						SNew(SBox).HeightOverride(180)
 						[
 							SNew(SBorder).BorderImage(&ArtBrush).BorderBackgroundColor(Tint).Padding(FMargin(20, 14))
-							[M.Name == TEXT("On a course") ? CourseArt() : M.Name == TEXT("Putt-putt") ? PuttArt() : M.Name == TEXT("Target practice") ? TargetArt() : M.Name == TEXT("Closest to the pin") ? ClosestArt() : M.Name == TEXT("Long drive") ? LongArt() : RangeArt()]
+							[M.Name == TEXT("On a course") ? CourseArt() : M.Name == TEXT("Putt-putt") ? PuttArt() : M.Name == TEXT("Target practice") ? TargetArt() : M.Name == TEXT("Closest to the pin") ? ClosestArt() : M.Name == TEXT("Long drive") ? LongArt() : M.Name == TEXT("Golf bocce") ? BocceArt() : RangeArt()]
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
@@ -316,7 +408,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
 					// (on a course: which one)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : SNullWidget::NullWidget]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)

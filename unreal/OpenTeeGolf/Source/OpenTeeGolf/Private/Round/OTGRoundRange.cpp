@@ -100,14 +100,14 @@ void FOTGRoundRangeMode::RangeShotDone()
 	Round->HudView.ShowShotData(true);
 	UpdateRange();
 	Round->Phase = AOTGRound::EPhase::Resting;
-	Round->PhaseTimer = Round->PendingShot ? 0.0 : Game && Score.bOver ? 8.0 : 3.5;   // (target practice over: a while to see the score)
+	Round->PhaseTimer = Round->PendingShot ? 0.0 : Game && Score.bOver ? 8.0 : Game && Score.bEndDone ? 6.0 : 3.5;   // (target practice over: a while to see the score)
 	Round->HudView.UpdateHudInfo();
 }
 
 // A new ball on the middle mat: ready for the next shot (the aim and club as they were)
 void FOTGRoundRangeMode::NewBall()
 {
-	if (!Round->bRange || !Round->Data) return;
+	if ((!Round->bRange && !Game) || !Round->Data) return;   // (a game on a course's par 3 too: golf bocce)
 	if (Round->Phase == AOTGRound::EPhase::Flying) { Round->AnimT = 1e9; return; }   // (the flight skipped first: its numbers kept)
 	Round->Ball = Round->TeeOf(Round->Hole(), Round->TeeName);
 	Round->Lie = otg::Surface::Tee;
@@ -175,6 +175,13 @@ void FOTGRoundRangeMode::StartGame()
 		if (GConfig && T.IsValidIndex(TargetIdx)) GConfig->GetInt(TEXT("OpenTeeGolf"), *Game->BestKey(T[TargetIdx].Yards), Cm, GGameUserSettingsIni);
 		Score.BestM = Cm > 0 ? Cm / 100.0 : -1;
 	}
+	else if (Game->IsBocce())
+	{
+		// (golf bocce: no points yet, the first end; on the range at the 150 - the round's own pin)
+		Score.Totals.Init(0, Game->NumPlayers());
+		const TArray<otg::range::FTarget>& T = otg::range::Targets();
+		if (Round->bRange) for (int32 k = 0; k < T.Num(); k++) if (T[k].Yards == 150) TargetIdx = k;
+	}
 	else if (Game->IsLong())
 	{
 		// (long drive: the longest ever, for this grid and way of scoring)
@@ -197,7 +204,7 @@ void FOTGRoundRangeMode::StartGame()
 		TWeakObjectPtr<AOTGRound> Weak(Round);
 		TSharedRef<double> Next = MakeShared<double>(FPlatformTime::Seconds() + 25);   // (past the loading screen)
 		TSharedRef<int32> Step = MakeShared<int32>(0);
-		const FString Kind = Game->IsClosest() ? TEXT("closest") : Game->IsLong() ? TEXT("long") : TEXT("target");
+		const FString Kind = Game->IsClosest() ? TEXT("closest") : Game->IsLong() ? TEXT("long") : Game->IsBocce() ? TEXT("bocce") : TEXT("target");
 		const double GiveUp = FPlatformTime::Seconds() + 600;   // (never left running: ten minutes at most)
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Next, Step, Kind, GiveUp](float) {
 			AOTGRound* X = Weak.Get();
@@ -254,6 +261,42 @@ void FOTGRoundRangeMode::NextTarget()
 	bTargetDue = false;
 	const TArray<otg::range::FTarget>& T = otg::range::Targets();
 	if (!Game || !T.Num()) return;
+	// (golf bocce: a new end if the last is done, then at the pin - the round's own, on the range or the
+	// course - with the club whose carry is nearest it, the balls of this end marked, and whose turn)
+	if (Game->IsBocce())
+	{
+		if (Score.bEndDone)
+		{
+			Score.bEndDone = false;
+			Score.Balls.Reset();
+			Score.Shot = 0;
+			Score.End++;
+			Score.EndStarter = (Score.EndStarter + 1) % Game->NumPlayers();
+		}
+		const otg::V3 P = Round->Pin();
+		const double D = FMath::Sqrt(FMath::Square(P.x - Round->Ball.x) + FMath::Square(P.z - Round->Ball.z));
+		Score.TargetYards = FMath::RoundToInt32(D * M_TO_YD);
+		int32 Best = 0;
+		for (int32 c = 0; c < NumClubs - 1; c++)
+			if (FMath::Abs(Clubs[c].CarryYd - Score.TargetYards) < FMath::Abs(Clubs[Best].CarryYd - Score.TargetYards)) Best = c;
+		Round->SetClub(Clubs[Best].Code);
+		Round->Heading = HeadingTo(Round->Ball, P.x, P.z);
+		Round->AimDist = D;
+		Round->ShowAim();
+		Round->TellLaunchMonitor(Round->Phase == AOTGRound::EPhase::Ready);
+		if (RangeProps && Round->Data)
+		{
+			RangeProps->ShowRings(Round->Data, nullptr);
+			RangeProps->ShowMarks(Round->Data, Score);
+		}
+		if (Game->NumPlayers() > 1)
+		{
+			if (Score.Shot == 0 && Score.End > 1) Round->HudView.Toast(FString::Printf(TEXT("End %d  ·  %s first"), Score.End, *Game->PlayerName(Score.Turn())), 2.5f);
+			else if (Score.Shot > 0) Round->HudView.Toast(FString::Printf(TEXT("%s to hit"), *Game->PlayerName(Score.Turn())), 2.f);
+		}
+		UpdateRange();
+		return;
+	}
 	// (long drive: the driver, aimed straight down the middle line, the grid painted and the balls so far marked)
 	if (Game->IsLong())
 	{
@@ -309,6 +352,7 @@ FString FOTGRoundRangeMode::ScoreShot()
 {
 	const TArray<otg::range::FTarget>& Ts = otg::range::Targets();
 	if (Game && Game->IsLong()) return ScoreLong();
+	if (Game && Game->IsBocce()) return ScoreBocce();
 	if (!Game || !Ts.IsValidIndex(TargetIdx)) return FString();
 	if (Game->IsClosest()) return ScoreClosest();
 	const otg::range::FTarget& T = Ts[TargetIdx];
@@ -474,5 +518,68 @@ FString FOTGRoundRangeMode::ScoreLong()
 		Round->HudView.Banner(Title, Sub + TEXT("  ·  another game in a moment (Enter: now)"), 7.f);
 		UE_LOG(LogOTGRound, Display, TEXT("Long drive over: %s (%s)"), *Title, *Sub);
 	}
+	return Say;
+}
+
+// Golf bocce: the ball that's just stopped - how far from the pin, whether it counts (on the pin's
+// green; holed is as close as can be), its mark left there. The end's last ball scores the end: the
+// player with the closest ball gets a point for each of their balls closer than everyone else's
+// closest. Reaching the points to win ends the game
+FString FOTGRoundRangeMode::ScoreBocce()
+{
+	const auto& Res = Round->Res;
+	const otg::V3 P = Round->Pin();
+	const bool bHoled = Res.result == "holed", bOff = Res.result == "oob" || Res.result == "water";
+	const double D = bHoled ? 0.0 : FMath::Sqrt(FMath::Square(Res.rest.x - P.x) + FMath::Square(Res.rest.z - P.z));
+	const bool bOnGreen = bHoled || (Round->Course.SurfaceAt(Res.rest.x, Res.rest.z) == otg::Surface::Green && D < 35);
+	const bool bCounts = !bOff && bOnGreen;
+	const int32 N = Game->NumPlayers();
+	FOTGTargetScore::FBall B;
+	B.Player = Score.Turn();
+	B.X = Res.rest.x; B.Z = Res.rest.z; B.DistM = D; B.bCounts = bCounts;
+	Score.Balls.Add(B);
+	Score.Shot++;
+	bTargetDue = true;
+	if (RangeProps && Round->Data) RangeProps->ShowMarks(Round->Data, Score);
+	const bool bLeads = bCounts && Score.Leader() == Score.Balls.Num() - 1;
+	const FString Who = N > 1 ? Game->PlayerName(B.Player) + TEXT(": ") : FString();
+	const FString Away = D < 20 ? Round->Putt(D) : Round->Len(D);
+	FString Say = bHoled ? Who + TEXT("In the hole!")
+		: bOff ? Who + TEXT("Off the course  ·  doesn't count")
+		: !bCounts ? FString::Printf(TEXT("%sOff the green, %s from the pin  ·  doesn't count"), *Who, *Away)
+		: FString::Printf(TEXT("%s%s from the pin%s"), *Who, *Away, bLeads && Score.Balls.Num() > 1 ? TEXT("  ·  closest!") : TEXT(""));
+	UE_LOG(LogOTGRound, Display, TEXT("Golf bocce, end %d, ball %d of %d (%s): %.2f m%s"), Score.End, Score.Shot, Game->TotalShots(), *Game->PlayerName(B.Player), D, bCounts ? TEXT("") : TEXT(", doesn't count"));
+	if (Score.Shot < Game->TotalShots()) return Say;
+
+	// the end's done: who scores, and how many
+	Score.bEndDone = true;
+	const int32 Lead = Score.Leader();
+	FString Title, Sub;
+	int32 Won = 0, Winner = -1;
+	if (Lead >= 0)
+	{
+		Winner = Score.Balls[Lead].Player;
+		double Others = 1e9;   // (everyone else's closest ball that counts)
+		for (int32 p = 0; p < N; p++)
+			if (p != Winner) { const int32 b = Score.BestOf(p); if (b >= 0) Others = FMath::Min(Others, Score.Balls[b].DistM); }
+		for (const FOTGTargetScore::FBall& X : Score.Balls) if (X.Player == Winner && X.bCounts && X.DistM < Others) Won++;
+		Score.Totals[Winner] += Won;
+	}
+	FString Standing;
+	for (int32 p = 0; p < N; p++) Standing += FString::Printf(TEXT("%s%s %d"), p ? TEXT("  ·  ") : TEXT(""), *Game->PlayerName(p), Score.Totals[p]);
+	if (Winner >= 0 && Score.Totals[Winner] >= Game->PlayTo)
+	{
+		Score.bOver = true;
+		Title = N > 1 ? FString::Printf(TEXT("%s wins!"), *Game->PlayerName(Winner)) : FString::Printf(TEXT("%d points in %d ends"), Score.Totals[Winner], Score.End);
+		Sub = Standing + TEXT("  ·  another game in a moment (Enter: now)");
+	}
+	else
+	{
+		Title = Winner < 0 ? FString::Printf(TEXT("End %d: nobody on the green"), Score.End)
+			: FString::Printf(TEXT("End %d: %s scores %d"), Score.End, *(N > 1 ? Game->PlayerName(Winner) : FString(TEXT("you"))), Won);
+		Sub = Standing + FString::Printf(TEXT("  ·  first to %d"), Game->PlayTo);
+	}
+	Round->HudView.Banner(Title, Sub, Score.bOver ? 7.f : 5.f);
+	UE_LOG(LogOTGRound, Display, TEXT("Golf bocce: %s (%s)"), *Title, *Standing);
 	return Say;
 }

@@ -330,6 +330,7 @@ struct FOTGRoundRangeMode
 	FString ScoreShot();     // (the shot just stopped scored: what to say about it)
 	FString ScoreClosest();  // (closest to the pin's)
 	FString ScoreLong();     // (long drive's)
+	FString ScoreBocce();    // (golf bocce's)
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
 };
 

@@ -60,6 +60,8 @@ public:
 	// Open the driving range (otg::range, OTGRange.h: written by the game the first time, then built
 	// in the template level as an exported course is); with a game, target practice on it
 	bool PlayRange(const FOTGTargetGame* Game = nullptr);
+	// Golf bocce on a course's par 3 (hole number): practice on that hole, played as the range's games are
+	bool PlayGameOn(const FString& Id, int32 Hole, const FOTGTargetGame& Game, const FOTGRoundSetup& Base);
 
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf")
 	TObjectPtr<UOTGCourseData> Current;

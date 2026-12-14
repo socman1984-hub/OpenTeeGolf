@@ -569,6 +569,7 @@ FString FOTGTargetGame::BestKey(int32 Yards) const
 
 FString FOTGTargetGame::Describe() const
 {
+	if (IsBocce()) return FString::Printf(TEXT("%d ball%s each, first to %d"), Shots, Shots == 1 ? TEXT("") : TEXT("s"), PlayTo);
 	if (IsLong())
 	{
 		const FString Grid = GridYd > 0 ? FString::Printf(TEXT("a %s grid"), *otg::units::Distance(GridYd / 1.0936133)) : FString(TEXT("no grid"));
@@ -711,9 +712,10 @@ void AOTGRangeProps::ShowMarks(const UOTGCourseData* D, const FOTGTargetScore& S
 	for (int32 i = 0; i < S.Balls.Num(); i++)
 	{
 		const FOTGTargetScore::FBall& B = S.Balls[i];
-		const FLinearColor C = S.Game.PlayerColour(B.Player) * (B.bCounts ? 1.f : 0.35f);
+		// (a ball that doesn't count: greyed and smaller)
+		const FLinearColor C = B.bCounts ? S.Game.PlayerColour(B.Player) : FMath::Lerp(S.Game.PlayerColour(B.Player), FLinearColor(0.12f, 0.12f, 0.12f), 0.75f);
 		UInstancedStaticMeshComponent* Ism1 = MarkIsm(C);
-		const double Cm = i == Lead ? 80 : 50;
+		const double Cm = i == Lead ? 80 : B.bCounts ? 50 : 35;
 		const FVector At = D->CourseToWorld(FVector(B.X, D->GroundAt(B.X, B.Z), B.Z)) + FVector(0, 0, 2.5);
 		Ism1->AddInstance(FTransform(FRotator::ZeroRotator, At, FVector(Cm, Cm, 3) / 100.0), true);
 		// (the leader's ringed in white)

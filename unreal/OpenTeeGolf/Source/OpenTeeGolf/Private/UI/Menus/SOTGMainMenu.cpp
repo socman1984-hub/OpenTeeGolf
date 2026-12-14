@@ -430,6 +430,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		{ TEXT("Target practice"), TEXT("Rings round the range's greens: 10 points for the bullseye, then 5, 3 and 1. Pick how many shots, and beat your best."), nullptr },
 		{ TEXT("Closest to the pin"), TEXT("Everyone picked on the Play page takes turns at one of the range's pins. Every ball is marked where it stops, and the closest wins."), nullptr },
 		{ TEXT("Long drive"), TEXT("Everyone picked on the Play page takes turns with the driver down a grid on the range. Only balls that finish in the grid count, and the longest wins."), nullptr },
+		{ TEXT("Golf bocce"), TEXT("A par 3 played in ends: everyone hits their balls in turn, and the closest on the green scores a point for each of theirs closer than everyone else's. First to 11 wins."), nullptr },
 		{ TEXT("Putt-putt"), TEXT("A short course of fun putting holes, for a few minutes or a whole evening."), nullptr },
 		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
 	};
@@ -478,6 +479,38 @@ void SOTGMainMenu::Construct(const FArguments&)
 			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
 				G.Players.Add({ P->Name, P->Colour });
 		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&G);
+	});
+	BocceGame.Kind = TEXT("bocce");
+	BocceGame.Shots = 3;
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("BocceBalls"), BocceGame.Shots, GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("BoccePlayTo"), BocceGame.PlayTo, GGameUserSettingsIni);
+		GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("BocceWhere"), BocceWhere, GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("BocceHole"), BocceHole, GGameUserSettingsIni);
+		BocceGame.Shots = FMath::Clamp(BocceGame.Shots, 1, 6);
+	}
+	// (golf bocce: the players picked on the Play page, on the range's 150 or a course's par 3)
+	SetPracticeMode(TEXT("Golf bocce"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BocceBalls"), BocceGame.Shots, GGameUserSettingsIni);
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BoccePlayTo"), BocceGame.PlayTo, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("BocceWhere"), *BocceWhere, GGameUserSettingsIni);
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BocceHole"), BocceHole, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		FOTGTargetGame G = BocceGame;
+		G.Players.Reset();
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
+				G.Players.Add({ P->Name, P->Colour });
+		UOTGCourseSubsystem* C = Courses();
+		if (!C) return;
+		const TArray<int32>& Holes = BocceWhere == TEXT("range") ? TArray<int32>() : Par3sOf(BocceWhere);
+		if (BocceWhere == TEXT("range") || !Holes.Num()) { C->PlayRange(&G); return; }
+		Remember();
+		C->PlayGameOn(BocceWhere, Holes.Contains(BocceHole) ? BocceHole : Holes[0], G, Setup);
 	});
 	LongGame.Kind = TEXT("long");
 	LongGame.Shots = 3;

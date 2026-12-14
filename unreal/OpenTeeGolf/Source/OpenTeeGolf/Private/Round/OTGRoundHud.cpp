@@ -283,7 +283,7 @@ void FOTGRoundHud::UpdateHudInfo()
 {
 	UnitsShown = otg::units::Metric() ? 1 : 0;
 	if (!Round->Hud || !Round->Data) return;
-	if (Round->bRange)
+	if (Round->bRange || Round->RangeMode.Game)
 	{
 		UpdateWindBox();
 		const FClub& RC = Clubs[ClubIndex(Round->Club)];
@@ -297,9 +297,10 @@ void FOTGRoundHud::UpdateHudInfo()
 			{
 				const int32 Ball = FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->TotalShots());
 				const int32 Hitter = Round->Phase == AOTGRound::EPhase::Resting && S.Shot > 0 ? (S.Shot - 1) % RM.Game->NumPlayers() : S.Turn();
-				const FString L2 = S.bOver ? FString(TEXT("Game over"))
+				FString L2 = S.bOver ? FString(TEXT("Game over"))
 					: RM.Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  ball %d of %d"), *RM.Game->PlayerName(Hitter), (Ball - 1) / RM.Game->NumPlayers() + 1, RM.Game->Shots)
 					: FString::Printf(TEXT("Ball %d of %d"), Ball, RM.Game->Shots);
+				if (RM.Game->IsBocce() && !S.bOver) L2 += FString::Printf(TEXT("  ·  end %d"), S.End);
 				Round->Hud->SetInfo(RM.Game->Title(), L2, RM.Game->IsLong()
 					? FString::Printf(TEXT("%s  ·  %s"), RC.Name, RM.Game->GridYd > 0 ? *FString::Printf(TEXT("grid %s wide"), *otg::units::Distance(RM.Game->GridYd / M_TO_YD)) : TEXT("no grid"))
 					: FString::Printf(TEXT("%s  ·  pin %s"), RC.Name, *Target));

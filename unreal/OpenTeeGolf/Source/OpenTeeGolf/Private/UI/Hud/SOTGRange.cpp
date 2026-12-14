@@ -61,6 +61,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		TArray<int32> Order;
 		for (int32 p = 0; p < R.NumPlayers(); p++) Order.Add(p);
 		Order.Sort([&G](int32 A, int32 B) {
+			if (G.Game.IsBocce() && G.Totals.IsValidIndex(A) && G.Totals.IsValidIndex(B) && G.Totals[A] != G.Totals[B]) return G.Totals[A] > G.Totals[B];
 			const int32 a = G.BestOf(A), b = G.BestOf(B);
 			if ((a < 0) != (b < 0)) return a >= 0;
 			return a >= 0 && b >= 0 ? G.Beats(G.Balls[a].DistM, G.Balls[b].DistM) : A < B;
@@ -80,13 +81,23 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 				SNew(SBox).WidthOverride(12).HeightOverride(12)[SNew(SBorder).BorderImage(&Dot).BorderBackgroundColor(R.PlayerColour(p)).Padding(0)]
 			];
 			Table->AddSlot(1, r).Padding(0, 3, 10, 3)[Text(R.PlayerName(p), 15, bLeads ? Gold : Ink, "Bold")];
-			Table->AddSlot(2, r).Padding(0, 3, 10, 3)[Text(Best < 0 ? FString(TEXT("-")) : G.Balls[Best].DistM <= 0 ? FString(TEXT("Holed")) : Far(G.Balls[Best].DistM), 15, bLeads ? Gold : Ink, "Bold")];
+			const FString Ball = Best < 0 ? FString(TEXT("-")) : G.Balls[Best].DistM <= 0 ? FString(TEXT("Holed")) : Far(G.Balls[Best].DistM);
+			if (R.IsBocce())
+			{
+				// (golf bocce: the points, big; this end's closest ball and balls hit, small)
+				Table->AddSlot(2, r).Padding(0, 3, 10, 3).VAlign(VAlign_Center)[Text(FString::Printf(TEXT("%s  %d/%d"), *Ball, Hit, R.Shots), 12, bLeads ? Gold : Soft)];
+				Table->AddSlot(3, r).Padding(0, 3, 0, 3)[Text(FString::FromInt(G.Totals.IsValidIndex(p) ? G.Totals[p] : 0), 17, Gold, "Bold")];
+				continue;
+			}
+			Table->AddSlot(2, r).Padding(0, 3, 10, 3)[Text(Ball, 15, bLeads ? Gold : Ink, "Bold")];
 			Table->AddSlot(3, r).Padding(0, 3, 0, 3)[Text(FString::Printf(TEXT("%d/%d"), Hit, R.Shots), 12, Soft)];
 		}
 		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 4)[Table];
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
 		[
-			SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(R.IsLong()
+			SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(R.IsBocce()
+				? FString::Printf(TEXT("End %d  ·  pin %s  ·  %s  ·  on the green to count"), G.End, *Pin, *R.Describe())
+				: R.IsLong()
 				? FString::Printf(TEXT("%s%s"), *R.Describe(), G.BestM >= 0 ? *FString::Printf(TEXT("  ·  longest yet %s"), *Far(G.BestM)) : TEXT(""))
 				: FString::Printf(TEXT("Pin %s  ·  %s%s"), *Pin, R.bGreenOnly ? TEXT("on the green to count") : TEXT("anywhere counts"),
 				G.BestM >= 0 ? *FString::Printf(TEXT("  ·  closest yet %s"), *Far(G.BestM)) : TEXT(""))))
