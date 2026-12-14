@@ -85,6 +85,10 @@ struct FOTGRoundCamera
 	void UpdateCamera(float Dt);
 	void ToggleFreeView();
 	void FreeFly(float Dt, const FVector& Move, const FVector2D& Look, bool bFast);
+	// The overhead view (the course designer's Ground tab): the free view straight down over where it
+	// looked, W A S D sliding it level across the course, Q / E lower and higher, the right mouse
+	// button turning it round; off, it tilts back up where it is. Leaving the free view ends it.
+	void SetOverhead(bool bOn);
 	void FreeLookAt(const FVector& Target, double Dist, double Height, double YawDeg);
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	// Where the view really is: the free view's own place while flown (CamPos stays with the ball)
@@ -106,6 +110,7 @@ struct FOTGRoundCamera
 	float CamSpeed = 3.f;
 	FVector OrbitCentre = FVector::ZeroVector, OrbitGoal = FVector(1e30);   // (the address view: AddressView, UpdateCamera)
 	bool bFreeView = false;
+	bool bOverhead = false;
 	FVector FreePos = FVector::ZeroVector;
 	FRotator FreeRot = FRotator::ZeroRotator;
 };

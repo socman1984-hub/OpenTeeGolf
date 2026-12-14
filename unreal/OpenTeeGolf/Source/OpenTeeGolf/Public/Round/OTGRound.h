@@ -78,6 +78,9 @@ public:
 	// The slope grid on the green (the G key): on unless turned off
 	void ToggleSlopeGrid() { SlopeGrid.ToggleSlopeGrid(); }
 	bool IsFreeView() const { return Camera.bFreeView; }
+	// the overhead view (the Ground tab): the free view looking straight down
+	void SetOverhead(bool bOn) { Camera.SetOverhead(bOn); }
+	bool IsOverhead() const { return Camera.bFreeView && Camera.bOverhead; }
 	// Behind the loading screen: set up and looking at the first hole's top view (so the grass, trees and
 	// textures there load), but standing still - no clock, no keys - until Reveal starts the top view
 	void Hold() { bHeld = true; }
