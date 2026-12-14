@@ -19,6 +19,48 @@ Each part is a class of its own (`Public/World/OTGCourseParts.h`):
 Each part reaches the course through its `Course` pointer. The parts are plain structs; the course
 reports their objects to the garbage collector (`AddReferencedObjects`).
 
+## Distant hills and woods
+
+Courses with `farland.json` use their existing elevations and up to three satellite photos.
+`M_FarLand` projects the photos in world metres. The mesh's first UV channel carries valley
+shelter and a shoreline mask. `LandCover` measures green dominance, brightness and local
+contrast in the original sRGB pixels. Each layer gets a linear RGB map up to 1024²
+with weights for woodland, open vegetation and bare ground. Water, possible snow and
+deep shadow reduce confidence. These are estimates, especially in overexposed imagery.
+`M_FarLand` crossfades the maps with their photos, using slope to separate exposed rock
+from flatter bare areas. Farcrest's tiled detail map adds grain and normal variation at
+three scales. Tilted seams and sheltered soil patches break up the exposed faces.
+The extra haze starts beyond 420 m and leaves the game's weather fog in place.
+
+Beyond the course square the drawn mesh varies by up to 9 m, with up to 19 m of
+additional relief on steep, bare slopes. The variation fades out near sea level.
+On wooded hills beyond the drawn ground tiles, the closest cover map guides placement.
+`BuildWoodland` thins the crowns as the slope steepens and woodland confidence falls.
+It scatters overlapping patches with a fixed random seed. `StandCover` shapes
+clearings at three scales. Trees thin out and get shorter around the edges. Each patch
+draws two layers of crowns in `M_FarWoods`, with up to 64,000 patches in one mesh.
+The retained patches shade the ground through a 1024² `Canopy` mask covering 12 km.
+On closer hills, `PlanHills` samples the course photo before turf recolouring. It
+excludes every 12 m cell containing a playable surface, path or water, plus two cells
+around each. `BuildHillWoods` fits individual trees to drawn ground tiles, skipping
+existing dense woods. It uses up to 18,000 instances of the course's mature tree models
+with the same materials and culling distances. These scenery trees stay out of the
+tree editor and ball simulation.
+
+`BuildHillRock` uses the same exclusion area and the drawn heights. Steep, open
+slopes expose tilted ledges with broken edges that sink into the grass. Pockets of
+loose earth can extend up to five metres downslope from the stone samples.
+`M_HillRock` uses UV0 for cavity light and the soil blend. It combines the rock
+photo with ridged normals and partly faceted lighting. Older asset builds fall
+back to `M_Boulder` without the earth patches. The mesh has no collision. The driving range
+skips the extra trees and ledges. Simple quality skips the additional relief,
+woodland and surface effects.
+
+Set `OTG.FarLand.Detail 0` before opening the course to compare the photos alone. Set it to
+`1` and reload for the default look. `unreal/make_assets.ps1` generates all three materials.
+For a focused rebuild, run `build_course.py` in Unreal's Python commandlet with
+`OTG_RUNTIME=1` and `OTG_ONLY=farland`. Use `OTG_ONLY=hillrock` for the ledges alone.
+
 ## Ground texture resolution
 
 The detailed ground uses 4K colour and normal maps for raked sand and the OpenTeeGolf tee,

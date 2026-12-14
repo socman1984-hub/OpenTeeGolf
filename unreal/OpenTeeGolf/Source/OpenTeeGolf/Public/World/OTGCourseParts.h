@@ -265,6 +265,12 @@ struct FOTGCourseFarLand
 {
 	AOTGRuntimeCourse* Course = nullptr;
 
+	// Out-of-bounds hills. Tree sites are in land metres (east, south, cover).
+	void PlanHills(const otg::FPicture& Photo);
+	void BuildHillWoods();
+	void BuildHillRock();
+	TArray<FVector3f> HillSites;
+	TArray<FIntPoint> RockCells;
 	void BuildFarLand();
 	bool BuildRealFarLand();   // (the export's farland.json: real heights and photos; false if it hasn't one)
 	// Distant mountains past it all, Farcrest backdrop arcs (OTGCourseMountains.cpp), only where the real

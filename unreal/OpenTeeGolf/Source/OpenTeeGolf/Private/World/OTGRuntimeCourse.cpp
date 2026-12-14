@@ -875,6 +875,8 @@ void AOTGRuntimeCourse::LoadPictures()
 	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (bCollars || bSeams || bPads))
 		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(TEXT("Mask_fringe"), T);
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
+	// Use the sharper aerial photo's original vegetation before applying the turf palette.
+	FarLand.PlanHills(PhotoPix);
 	// (the photo in each surface's summer colour, once its masks are final: made into the texture again)
 	if (RecolourPhoto(PhotoPix, MaskPixels))
 		if (UTexture2D* T = otg::MakeTexture(PhotoPix, otg::ETexKind::Photo, this)) Textures.Add(TEXT("Photo"), T);

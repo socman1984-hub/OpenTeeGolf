@@ -193,10 +193,12 @@ UTexture2D* otg::LoadTexture(const FString& File, ETexKind Kind, int32 MaxSize, 
 		ColourPhoto(Top, W, H, File);
 		if (!FParse::Param(FCommandLine::Get(), TEXT("rawphoto"))) WarmGreens(Top, W, H, File);
 	}
-	if (OutPixels) { OutPixels->W = W; OutPixels->H = H; OutPixels->Channels = Ch; OutPixels->Pixels = Top; }
 	FPicture Pic;
 	Pic.W = W; Pic.H = H; Pic.Channels = Ch; Pic.Pixels = MoveTemp(Top);
 	UTexture2D* T = MakeTexture(Pic, Kind, Outer);
+	// MakeTexture only borrows the pixels. Keep the decoded buffer itself for
+	// CPU sampling (a second copy of the nearby landscape would cost 64 MiB).
+	if (OutPixels) *OutPixels = MoveTemp(Pic);
 	if (T) UE_LOG(LogOTGTextures, Display, TEXT("%s: %d x %d, %d mips"), *FPaths::GetCleanFilename(File), W, H, T->GetPlatformData()->Mips.Num());
 	return T;
 }
