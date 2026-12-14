@@ -541,11 +541,12 @@ void UOTGLaunchMonitorSubsystem::MakeTestSwingClip()
 				for (int32 x = FMath::Max(0, int32(Cx - R)); x < FMath::Min(W, int32(Cx + R) + 1); x++)
 					if (FMath::Square(x - Cx) + FMath::Square(y - Cy) <= R * R) Px[y * W + x] = Col;
 		};
-		// (impact at 3.0 s: the club round an arc, the ball away after it)
-		const double A = FMath::Clamp((T - 1.5) / 1.5, 0.0, 1.6);
-		const double Ang = -2.4 + A * 2.4 * (A < 1 ? A : 1.0);
-		const double Swing = T < 1.5 ? -0.3 : T < 2.4 ? -0.3 - 2.0 * (T - 1.5) / 0.9 : -2.3 + 3.9 * FMath::Min(1.0, (T - 2.4) / 0.6);
-		(void)Ang;
+		// (impact at 3.0 s: the club round an arc as a swing goes - away smoothly for 0.9 s, still at the
+		// top, down in 0.3 s gathering speed, through to the finish - and the ball away after it: a 3 to 1
+		// tempo for the swing coach's reading of it, OTGCoach.h)
+		auto Smooth = [](double U) { U = FMath::Clamp(U, 0.0, 1.0); return U * U * (3 - 2 * U); };
+		const double Swing = T < 1.8 ? -0.3 : T < 2.7 ? -0.3 - 2.0 * Smooth((T - 1.8) / 0.9)
+			: T < 3.0 ? -2.3 + 2.3 * FMath::Square((T - 2.7) / 0.3) : 1.6 * Smooth((T - 3.0) / 0.5);
 		Disc(160 + 90 * FMath::Sin(Swing), 168 - 90 * (1 - FMath::Cos(Swing)), 9, FColor(200, 200, 210));
 		if (T < 3.0) Disc(160, 165, 6, FColor::White);
 		else Disc(160 + (T - 3.0) * 600, 165 - (T - 3.0) * 260, 6, FColor::White);

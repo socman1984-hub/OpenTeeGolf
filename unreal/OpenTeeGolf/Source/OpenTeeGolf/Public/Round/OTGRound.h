@@ -243,6 +243,8 @@ private:
 	FOTGRoundFlag Flag;
 	FOTGRoundSlopeGrid SlopeGrid;
 	FOTGRoundRangeMode RangeMode;
+	friend struct FOTGRoundCoach;
+	FOTGRoundCoach Coach;          // (the swing coach on the range: OTGRoundCoach.cpp)
 	FOTGRoundNet Online;
 	FOTGRoundReplay Replay;
 	FOTGRoundHistory History;   // (the round kept to look back at: OTGHistory.h)

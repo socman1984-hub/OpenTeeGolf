@@ -15,6 +15,7 @@
 //  - FOTGRoundFlag: the flag's cloth in the wind (OTGRoundExtras.cpp)
 //  - FOTGRoundSlopeGrid: the slope grid on the green (OTGRoundSlopeGrid.cpp)
 //  - FOTGRoundRangeMode: the driving range (OTGRoundRange.cpp)
+//  - FOTGRoundCoach: the swing coach on the driving range (OTGRoundCoach.cpp; OTGCoach.h)
 //  - FOTGRoundNet: an online game's other players (OTGRoundNet.cpp; UOTGNetSubsystem)
 //  - FOTGRoundReplay: the last shot watched again, saved, and a saved shot watched from the menu
 //    (OTGRoundReplay.cpp; OTGShotRecord.h)
@@ -34,6 +35,7 @@
 #include "Round/OTGRange.h"
 #include "Round/OTGShotRecord.h"
 #include "Round/OTGCaddie.h"
+#include "Round/OTGCoach.h"
 
 class AOTGRound;
 class FReferenceCollector;
@@ -351,6 +353,89 @@ struct FOTGRoundRangeMode
 	void RecordGame();   // (the game just over, kept in History: OTGGameHistory.h)
 	int32 KnockClearAt() const { return FMath::Max(1, FMath::CeilToInt32(Score.Blocks * 0.85)); }   // (as good as all down: a few left standing don't hold it up)
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
+};
+
+// The swing coach on the driving range (OTGRoundCoach.cpp; its numbers OTGCoach.h, its part of the
+// range panel SOTGCoach.h): a bar at the top picks what it does -
+//  - Coach: every shot read (face, path, strike), the club's shots looked at together, and the one
+//    fault costing most shown with what's seen, why, and a cue to feel
+//  - Drill: a drill for that fault (or any), ten balls a set each graded in or out of its window,
+//    seven in moving the level up; the numbers every shot, fading as the level goes up, or held back
+//    till the set's done
+//  - Skills test: twelve balls, the club and target changed for each, scored out of 100 and kept
+// - and asks Claude (the caddie's helper, lib/caddie.js as the coach) to explain the priority and give a
+// drill, or to look at the swing: the camera's clip (OTGWebcam, the Mevo+'s) read for its tempo and
+// its four pictures (address, top, impact, finish) sent along. The talk key on the range asks the
+// coach. Progress (each session, drill levels, tests) is kept in Saved/Coach per player.
+struct FOTGRoundCoach
+{
+	AOTGRound* Round = nullptr;
+	enum class EMode : uint8 { Off, Coach, Drill, Test };
+	enum class EFeedback : uint8 { Every, Fading, EndOfSet };
+
+	bool On() const { return Mode != EMode::Off; }
+	void Start();                        // (the range opened: the player's progress read, the bar up)
+	void OnShot();                       // (a range shot just finished: RangeShotDone)
+	void Tick(float Dt);
+	void Stop();                         // (the range left: the session kept)
+	void UpdateBar();
+	TSharedPtr<class SWidget> Panel();   // (its part of the range panel: null when off)
+	bool HideNumbers() const;            // (the last shot's numbers held back for the set)
+	TSharedRef<class FJsonObject> Situation();   // (what Claude is told: the coach's numbers)
+	void Explain();                      // (the bar's Ask the coach)
+	void LookAtSwing();                  // (the bar's Look at my swing)
+	void Heard(const FString& Answer) { Answer_ = Answer; Refresh(); }
+	void SetMode(EMode M);
+	void SetDrill(const FString& Id);
+	void AddReferencedObjects(FReferenceCollector& Collector);
+
+	EMode Mode = EMode::Off;
+	EFeedback Feedback = EFeedback::Fading;
+	TArray<otg::coach::FSwing> Swings;   // (this session's, every club)
+
+private:
+	void Refresh();                      // (the panel drawn again)
+	void Load();
+	FString Key() const;
+	bool Lefty() const;
+	TArray<otg::coach::FSwing> ClubSwings(const FString& Club) const;
+	double BestMph(const FString& Club) const;
+	double StockYd(const FString& Club) const;
+	FString DefaultDrill() const;
+	void DrillShot(const otg::coach::FSwing& S);
+	void TestShot(const otg::coach::FSwing& S);
+	void NextTestBall();
+	void ReadClip();                     // (a new swing on camera: its tempo, worked out off the game thread)
+	void Ask(const FString& Question, const TArray<FString>& Frames = TArray<FString>());
+
+	bool bLoaded = false;
+	otg::coach::FProgress Progress;
+	otg::coach::FOnCourse Course;
+	otg::caddie::FBag Bag;
+	FString DrillId;
+	TArray<int8> Marks;                  // (this set's balls)
+	FString DrillNote, Answer_;
+	TArray<FString> TestClubs;
+	TArray<int32> TestPts;
+	FString TestLine;
+	// the camera
+	int32 ClipSerial = 0;
+	bool bReading = false;
+	struct FLook
+	{
+		otg::coach::FTempo Tempo;
+		TArray<TArray<uint8>> Jpegs;     // (address, top, impact, finish)
+		TArray<TSharedPtr<struct FSlateBrush>> Brushes;
+		TArray<TObjectPtr<class UTexture2D>> Textures;
+		int32 Points = -1;               // (how good the shot was: the best today's kept)
+		FString Club;
+	};
+	TSharedPtr<FLook> Look, Best;
+	TArray<FString> LookFiles;           // (the last look's pictures on disk, for Claude)
+	bool bAskLook = false;               // (Look at my swing pressed before the clip was read)
+	TArray<FString> SendFrames;          // (pictures for the next question: Situation takes them)
+	double ClipCheck = 0;
+	void MakeBrushes(FLook& L);
 };
 
 // An online game (UOTGNetSubsystem, OTGNetSubsystem.h): the players at the other computers, a side

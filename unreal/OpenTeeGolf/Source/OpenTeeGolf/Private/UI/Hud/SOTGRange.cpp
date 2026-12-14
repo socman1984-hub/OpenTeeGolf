@@ -41,7 +41,8 @@ void SOTGRangePanel::Construct(const FArguments&)
 	Show({}, FString(), FString());
 }
 
-void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Club, const FString& ClubName, const FOTGTargetScore* Game)
+void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Club, const FString& ClubName, const FOTGTargetScore* Game,
+	const TSharedPtr<SWidget>& Coach, bool bHideNumbers)
 {
 	Body->ClearChildren();
 	// closest to the pin, long drive: who's to hit, then everyone's best ball, the leader first
@@ -137,7 +138,12 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		}
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Text(G.Game.Describe(), 12, Soft)];
 	}
-	// the last shot
+	// the last shot (the coach holding the numbers back for the set: its part only)
+	if (Coach && !Game && bHideNumbers && Shots.Num())
+	{
+		Body->AddSlot().AutoHeight()[Coach.ToSharedRef()];
+		return;
+	}
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(Shots.Num() ? FString::Printf(TEXT("Last shot  ·  %s"), *Shots.Last().ClubName) : FString(Game ? TEXT("Your shots") : TEXT("Driving range")), 15, Soft, "Bold")];
 	if (!Shots.Num())
 	{
@@ -149,6 +155,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 			? TEXT("Hit a ball at the target with your launch monitor, or press T for the test shot panel (Space for a quick one). The club and aim are set for each target: change them as you like.")
 			: TEXT("Hit a ball with your launch monitor, or press T for the test shot panel (Space for a quick one). Each shot's numbers show here, with your recent shots and averages for the club in hand.")))
 			.Font(Font(13)).ColorAndOpacity(Ink).AutoWrapText(true)];
+		if (Coach && !Game) Body->AddSlot().AutoHeight()[Coach.ToSharedRef()];
 		return;
 	}
 	const FOTGRangeShot& L = Shots.Last();
@@ -169,6 +176,12 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 	}
 	Body->AddSlot().AutoHeight()[Grid];
 
+	// the coach's part, in place of the club's shots
+	if (Coach && !Game)
+	{
+		Body->AddSlot().AutoHeight()[Coach.ToSharedRef()];
+		return;
+	}
 	// the club in hand's shots
 	TArray<const FOTGRangeShot*> Mine;
 	for (int32 i = Shots.Num() - 1; i >= 0; i--) if (Shots[i].Club == Club) Mine.Add(&Shots[i]);

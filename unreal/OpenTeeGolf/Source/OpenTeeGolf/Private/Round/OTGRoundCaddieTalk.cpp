@@ -1,6 +1,7 @@
 // The caddie spoken to (FOTGRoundCaddieTalk, OTGRoundParts.h): the question - typed, said with the talk
 // key held, or said after "Hey Caddie" - sent with the shot's situation to the course helper
-// (lib/caddie.js: /api/helper/caddie/ask, /hear, /say), the answer shown and spoken. The microphone
+// (lib/caddie.js: /api/helper/caddie/ask, /hear, /say), the answer shown and spoken. On the driving
+// range with the swing coach on, the coach is asked instead (its numbers: FOTGRoundCoach::Situation). The microphone
 // is the engine's (AudioCaptureCore), brought down to 16 kHz mono here and handed to the helper as a
 // WAV file in Saved/Caddie; the helper's spoken answer comes back as a WAV file too.
 
@@ -283,9 +284,13 @@ void FOTGRoundCaddieTalk::Ask(const FString& Question)
 	if (Q.IsEmpty() || !R || !R->Data || !R->Turns.Game || !HS) return;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("question"), Q);
-	const TSharedRef<FJsonObject> Sit = R->Caddie.Situation();
+	// (on the range with the swing coach on, it's the coach that's asked: its numbers, and lib/caddie.js
+	// answering as a coach - OTGRoundCoach.cpp)
+	const bool bCoach = R->bRange && !R->RangeMode.Game && R->Coach.On();
+	const TSharedRef<FJsonObject> Sit = bCoach ? R->Coach.Situation() : R->Caddie.Situation();
 	const FString Plain = Sit->GetStringField(TEXT("plain"));
 	Body->SetObjectField(TEXT("situation"), Sit);
+	if (bCoach) Body->SetStringField(TEXT("role"), TEXT("coach"));
 	const FString Brain = otg::prefs::CaddieBrain();
 	Body->SetStringField(TEXT("brain"), Brain);
 	Heard = Q;
@@ -300,6 +305,7 @@ void FOTGRoundCaddieTalk::Ask(const FString& Question)
 		Said = Plain;
 		ShowUntil = FPlatformTime::Seconds() + 12;
 		Show();
+		if (bCoach) R->Coach.Heard(Plain);
 		UE_LOG(LogOTGRound, Display, TEXT("Caddie says (numbers): %s"), *Plain);
 		Speak(Plain);
 		return;
@@ -322,6 +328,7 @@ void FOTGRoundCaddieTalk::Ask(const FString& Question)
 		T.Said = Text;
 		T.ShowUntil = FPlatformTime::Seconds() + FMath::Clamp(6.0 + Text.Len() * 0.07, 9.0, 30.0);
 		T.Show();
+		if (R->bRange && !R->RangeMode.Game && R->Coach.On()) R->Coach.Heard(Text);   // (the coach's words kept in its panel)
 		UE_LOG(LogOTGRound, Display, TEXT("Caddie says (%s%s%s): %s"), *Source, Why.IsEmpty() ? TEXT("") : TEXT(" - "), *Why, *Text);
 		T.Speak(Text);
 	});

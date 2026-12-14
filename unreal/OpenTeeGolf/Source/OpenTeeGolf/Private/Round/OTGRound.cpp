@@ -66,7 +66,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Caddie.Round = CaddieTalk.Round = Flyover.Round = HoleVote.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Caddie.Round = CaddieTalk.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -150,6 +150,7 @@ void AOTGRound::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 	R->RangeMode.AddReferencedObjects(Collector);
 	R->Online.AddReferencedObjects(Collector);
 	R->CaddieTalk.AddReferencedObjects(Collector);
+	R->Coach.AddReferencedObjects(Collector);
 }
 
 void FOTGRoundTurns::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObjects(OtherBalls); }
@@ -530,6 +531,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	UE_LOG(LogOTGRound, Display, TEXT("Round on %s: %d holes, %d trunks and buildings to hit; %s, %d side(s), %s tees, %s pins"), *Data->CourseName, Data->Holes.Num(), int32(Collider.Count()),
 		*Turns.Game->F.Name, Turns.Game->Sides.Num(), *TeeName, *PinName);
 	StartHole(First);
+	if (bRange && !RangeMode.Game) Coach.Start();   // (the swing coach: the player's progress read)
 	UpdatePracticeBar();
 	// (a saved shot to watch, from the menu's Saved shots: this round plays only that)
 	if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && !CS->PendingReplay.IsEmpty())
@@ -546,6 +548,7 @@ void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 		if (AOTGRuntimeCourse* RC = CourseOf(GetWorld())) RC->SetCupOpening(FVector::ZeroVector, 0);
 	History.Save();   // (a round left part way: the holes finished kept)
 	CaddieTalk.Stop();
+	Coach.Stop();
 	Scene.ReleaseWeatherSound();
 	if (UGameInstance* GI = GetGameInstance())
 		if (UOTGLaunchMonitorSubsystem* LM = GI->GetSubsystem<UOTGLaunchMonitorSubsystem>())
@@ -941,6 +944,7 @@ void AOTGRound::TellLaunchMonitor(bool bTurn)
 void AOTGRound::Tick(float Dt)
 {
 	CaddieTalk.Tick(Dt);
+	Coach.Tick(Dt);
 	SlopeGrid.UpdateSlopeGrid(Dt);
 	// (the units changed - Settings, mid-round: the hole box and wind box drawn again in them at once)
 	if (HudView.UnitsShown >= 0 && HudView.UnitsShown != (otg::units::Metric() ? 1 : 0)) HudView.UpdateHudInfo();

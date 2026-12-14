@@ -81,6 +81,7 @@ void FOTGRoundRangeMode::RangeShotDone()
 	S.RestX = Round->Res.rest.x;
 	S.RestZ = Round->Res.rest.z;
 	RangeShots.Add(S);
+	if (!Game) Round->Coach.OnShot();   // (the swing coach: the shot read)
 	// where it went: on a target green, near one, or off the range
 	const otg::Surface Rest = Round->Course.SurfaceAt(Round->Res.rest.x, Round->Res.rest.z);
 	const otg::range::FTarget* Near = nullptr;
@@ -137,7 +138,8 @@ void FOTGRoundRangeMode::NewBall()
 // The range panel, and a gold mark where each of the last ten shots with this club stopped
 void FOTGRoundRangeMode::UpdateRange()
 {
-	if (RangePanel) RangePanel->Show(RangeShots, Round->Club, Clubs[ClubIndex(Round->Club)].Name, Game ? &Score : nullptr);
+	if (RangePanel) RangePanel->Show(RangeShots, Round->Club, Clubs[ClubIndex(Round->Club)].Name, Game ? &Score : nullptr,
+		Game ? nullptr : Round->Coach.Panel(), !Game && Round->Coach.HideNumbers());
 	if (!RangeDots) return;
 	RangeDots->ClearInstances();
 	if (Game) return;   // (a game: its rings or marks instead)
