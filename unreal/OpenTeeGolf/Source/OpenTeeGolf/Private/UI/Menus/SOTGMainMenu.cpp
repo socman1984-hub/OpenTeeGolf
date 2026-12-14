@@ -429,6 +429,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		{ TEXT("Driving range"), TEXT("Hit any club as often as you like, with the ball's flight and every number from the launch monitor."), nullptr },
 		{ TEXT("Target practice"), TEXT("Rings round the range's greens: 10 points for the bullseye, then 5, 3 and 1. Pick how many shots, and beat your best."), nullptr },
 		{ TEXT("Closest to the pin"), TEXT("Everyone picked on the Play page takes turns at one of the range's pins. Every ball is marked where it stops, and the closest wins."), nullptr },
+		{ TEXT("Long drive"), TEXT("Everyone picked on the Play page takes turns with the driver down a grid on the range. Only balls that finish in the grid count, and the longest wins."), nullptr },
 		{ TEXT("Putt-putt"), TEXT("A short course of fun putting holes, for a few minutes or a whole evening."), nullptr },
 		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
 	};
@@ -472,6 +473,31 @@ void SOTGMainMenu::Construct(const FArguments&)
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
 		FOTGTargetGame G = ClosestGame;
+		G.Players.Reset();
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
+				G.Players.Add({ P->Name, P->Colour });
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&G);
+	});
+	LongGame.Kind = TEXT("long");
+	LongGame.Shots = 3;
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("LongBalls"), LongGame.Shots, GGameUserSettingsIni);
+		GConfig->GetDouble(TEXT("OpenTeeGolf"), TEXT("LongGrid"), LongGame.GridYd, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("LongLessOffline"), LongGame.bLessOffline, GGameUserSettingsIni);
+		LongGame.Shots = FMath::Clamp(LongGame.Shots, 1, 20);
+	}
+	// (long drive: the players picked on the Play page, as closest to the pin)
+	SetPracticeMode(TEXT("Long drive"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("LongBalls"), LongGame.Shots, GGameUserSettingsIni);
+			GConfig->SetDouble(TEXT("OpenTeeGolf"), TEXT("LongGrid"), LongGame.GridYd, GGameUserSettingsIni);
+			GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("LongLessOffline"), LongGame.bLessOffline, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		FOTGTargetGame G = LongGame;
 		G.Players.Reset();
 		for (const FString& Id : Setup.Picked)
 			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))

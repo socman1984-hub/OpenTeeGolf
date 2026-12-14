@@ -109,16 +109,28 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	// (-range: straight onto the driving range; -targetpractice [-targetshots=N] [-targets=random|ladder|150]
 	// [-targetstops]: target practice on it)
-	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")))
+	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")))
 	{
 		// (-closest: closest to the pin instead [-closestanywhere] [-closestplayers=Sam,Alex], the same
 		// -targetshots for balls each and -targets for the pin)
+		// (-longdrive: long drive [-longgrid=yards, 0 none] [-longlessoffline], the players and balls the same way)
 		FOTGTargetGame G;
-		if (FParse::Param(FCommandLine::Get(), TEXT("closest")))
+		const bool bLong = FParse::Param(FCommandLine::Get(), TEXT("longdrive"));
+		if (bLong)
 		{
-			G.Kind = TEXT("closest");
+			G.Kind = TEXT("long");
 			G.Shots = 3;
-			G.Targets = TEXT("150");
+			FParse::Value(FCommandLine::Get(), TEXT("longgrid="), G.GridYd);
+			G.bLessOffline = FParse::Param(FCommandLine::Get(), TEXT("longlessoffline"));
+		}
+		if (bLong || FParse::Param(FCommandLine::Get(), TEXT("closest")))
+		{
+			if (!bLong)
+			{
+				G.Kind = TEXT("closest");
+				G.Shots = 3;
+				G.Targets = TEXT("150");
+			}
 			G.bGreenOnly = !FParse::Param(FCommandLine::Get(), TEXT("closestanywhere"));
 			FString Names;
 			if (FParse::Value(FCommandLine::Get(), TEXT("closestplayers="), Names, false))

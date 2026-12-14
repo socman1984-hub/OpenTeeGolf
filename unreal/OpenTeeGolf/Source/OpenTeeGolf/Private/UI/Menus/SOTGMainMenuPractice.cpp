@@ -227,6 +227,66 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 				Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))
 			];
 	}
+	// (long drive: a grid down a fairway, a ball far along it)
+	auto LongArt = []() {
+		TSharedRef<SOverlay> O = SNew(SOverlay);
+		O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(240).HeightOverride(90)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.30f, 0.62f, 0.30f, 1.f))]
+		];
+		TSharedRef<SHorizontalBox> Lines = SNew(SHorizontalBox);
+		for (int32 k = 0; k < 5; k++)
+			Lines->AddSlot().AutoWidth().Padding(k ? 36 : 0, 0, 0, 0)
+			[
+				SNew(SBox).WidthOverride(2).HeightOverride(70)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.6f)).Padding(0)]
+			];
+		O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center)[Lines];
+		O->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(170, 10, 0, 0))
+		[
+			SNew(SBox).WidthOverride(11).HeightOverride(11)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.95f, 0.95f, 0.95f, 1.f)).Padding(0)]
+		];
+		return StaticCastSharedRef<SWidget>(O);
+	};
+	// (long drive: balls each, the grid, how it's scored, and who's playing)
+	TSharedRef<SWidget> LongPick = SNullWidget::NullWidget;
+	{
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> BallChoices = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("5"), TEXT("6") };
+		const FString Balls = FString::FromInt(LongGame.Shots);
+		BallChoices.AddUnique(Balls);
+		TArray<FString> Grids = { TEXT("30"), TEXT("50"), TEXT("70"), TEXT("0") };
+		const FString Grid = FString::FromInt(FMath::RoundToInt32(LongGame.GridYd));
+		Grids.AddUnique(Grid);
+		TArray<FString> Names;
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; })) Names.Add(P->Name);
+		LongPick = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Balls"), Dropdown(BallChoices, Balls, [](const FString& V) { return V == TEXT("1") ? FString(TEXT("1 ball each")) : V + TEXT(" balls each"); },
+					[this](const FString& V) { LongGame.Shots = FCString::Atoi(*V); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Grid"), Dropdown(Grids, Grid,
+					[](const FString& V) { return V == TEXT("0") ? FString(TEXT("No grid: anywhere counts")) : FString::Printf(TEXT("%s wide"), *otg::units::Distance(FCString::Atof(*V) / 1.0936133)); },
+					[this](const FString& V) { LongGame.GridYd = FCString::Atof(*V); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Scored"), Dropdown(TArray<FString>{ TEXT("total"), TEXT("less") }, LongGame.bLessOffline ? TEXT("less") : TEXT("total"),
+					[](const FString& V) { return V == TEXT("less") ? FString(TEXT("Distance less how far off line")) : FString(TEXT("Distance down the range")); },
+					[this](const FString& V) { LongGame.bLessOffline = V == TEXT("less"); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))
+			];
+	}
 	TSharedRef<SWrapBox> Cards = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(20, 20));
 	for (int32 i = 0; i < PracticeModes.Num(); i++)
 	{
@@ -245,7 +305,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						SNew(SBox).HeightOverride(180)
 						[
 							SNew(SBorder).BorderImage(&ArtBrush).BorderBackgroundColor(Tint).Padding(FMargin(20, 14))
-							[M.Name == TEXT("On a course") ? CourseArt() : M.Name == TEXT("Putt-putt") ? PuttArt() : M.Name == TEXT("Target practice") ? TargetArt() : M.Name == TEXT("Closest to the pin") ? ClosestArt() : RangeArt()]
+							[M.Name == TEXT("On a course") ? CourseArt() : M.Name == TEXT("Putt-putt") ? PuttArt() : M.Name == TEXT("Target practice") ? TargetArt() : M.Name == TEXT("Closest to the pin") ? ClosestArt() : M.Name == TEXT("Long drive") ? LongArt() : RangeArt()]
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
@@ -256,7 +316,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
 					// (on a course: which one)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : SNullWidget::NullWidget]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)

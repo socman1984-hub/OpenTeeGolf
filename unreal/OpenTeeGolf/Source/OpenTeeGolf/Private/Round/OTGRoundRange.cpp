@@ -175,12 +175,19 @@ void FOTGRoundRangeMode::StartGame()
 		if (GConfig && T.IsValidIndex(TargetIdx)) GConfig->GetInt(TEXT("OpenTeeGolf"), *Game->BestKey(T[TargetIdx].Yards), Cm, GGameUserSettingsIni);
 		Score.BestM = Cm > 0 ? Cm / 100.0 : -1;
 	}
+	else if (Game->IsLong())
+	{
+		// (long drive: the longest ever, for this grid and way of scoring)
+		int32 Cm = 0;
+		if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), *Game->BestKey(), Cm, GGameUserSettingsIni);
+		Score.BestM = Cm > 0 ? Cm / 100.0 : -1;
+	}
 	else Score.Best = BestOf(*Game);
 	NextTarget();
-	if (Game->IsClosest())
-		Round->HudView.Banner(TEXT("Closest to the pin"), Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  %s first"), *Game->Describe(), *Game->PlayerName(0)) : Game->Describe(), 3.5f);
+	if (Game->TakesTurns())
+		Round->HudView.Banner(Game->Title(), Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  %s first"), *Game->Describe(), *Game->PlayerName(0)) : Game->Describe(), 3.5f);
 	else Round->HudView.Banner(TEXT("Target practice"), FString::Printf(TEXT("%s  ·  10 points for the bullseye, then 5, 3 and 1"), *Game->Describe()), 3.5f);
-	UE_LOG(LogOTGRound, Display, TEXT("%s: %s, %d player(s) (best %d, closest %.2f m)"), Game->IsClosest() ? TEXT("Closest to the pin") : TEXT("Target practice"), *Game->Describe(), Game->NumPlayers(), Score.Best, Score.BestM);
+	UE_LOG(LogOTGRound, Display, TEXT("%s: %s, %d player(s) (best %d, closest %.2f m)"), *Game->Title(), *Game->Describe(), Game->NumPlayers(), Score.Best, Score.BestM);
 	// (testing, -targettest: test shots until the game's over - Saved/Screenshots/target_tee (or closest_tee)
 	// at the start, _first after the first has stopped, _over at the end - then the game closed)
 	static bool bTesting = false;
@@ -190,7 +197,7 @@ void FOTGRoundRangeMode::StartGame()
 		TWeakObjectPtr<AOTGRound> Weak(Round);
 		TSharedRef<double> Next = MakeShared<double>(FPlatformTime::Seconds() + 25);   // (past the loading screen)
 		TSharedRef<int32> Step = MakeShared<int32>(0);
-		const FString Kind = Game->IsClosest() ? TEXT("closest") : TEXT("target");
+		const FString Kind = Game->IsClosest() ? TEXT("closest") : Game->IsLong() ? TEXT("long") : TEXT("target");
 		const double GiveUp = FPlatformTime::Seconds() + 600;   // (never left running: ten minutes at most)
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Next, Step, Kind, GiveUp](float) {
 			AOTGRound* X = Weak.Get();
@@ -247,6 +254,25 @@ void FOTGRoundRangeMode::NextTarget()
 	bTargetDue = false;
 	const TArray<otg::range::FTarget>& T = otg::range::Targets();
 	if (!Game || !T.Num()) return;
+	// (long drive: the driver, aimed straight down the middle line, the grid painted and the balls so far marked)
+	if (Game->IsLong())
+	{
+		TargetIdx = -1;
+		Round->SetClub(TEXT("DR"));
+		const otg::V3 Tee = Round->TeeOf(Round->Hole(), Round->TeeName);
+		Round->Heading = HeadingTo(Tee, Tee.x, Tee.z + 100);
+		Round->AimDist = ClubCarryM();
+		Round->ShowAim();
+		Round->TellLaunchMonitor(Round->Phase == AOTGRound::EPhase::Ready);
+		if (RangeProps && Round->Data)
+		{
+			RangeProps->ShowGrid(Round->Data, Game->GridYd / 2 / M_TO_YD, Tee.z + 150 / M_TO_YD);
+			RangeProps->ShowMarks(Round->Data, Score);
+		}
+		if (Game->NumPlayers() > 1 && Score.Shot > 0) Round->HudView.Toast(FString::Printf(TEXT("%s to hit"), *Game->PlayerName(Score.Turn())), 2.f);
+		UpdateRange();
+		return;
+	}
 	const int32 I = Game->IsClosest() && T.IsValidIndex(TargetIdx) ? TargetIdx : PickTarget();
 	if (!T.IsValidIndex(I)) return;
 	TargetIdx = I;
@@ -282,6 +308,7 @@ void FOTGRoundRangeMode::AimAtTarget()
 FString FOTGRoundRangeMode::ScoreShot()
 {
 	const TArray<otg::range::FTarget>& Ts = otg::range::Targets();
+	if (Game && Game->IsLong()) return ScoreLong();
 	if (!Game || !Ts.IsValidIndex(TargetIdx)) return FString();
 	if (Game->IsClosest()) return ScoreClosest();
 	const otg::range::FTarget& T = Ts[TargetIdx];
@@ -383,6 +410,69 @@ FString FOTGRoundRangeMode::ScoreClosest()
 		}
 		Round->HudView.Banner(Title, Sub + TEXT("  ·  another game in a moment (Enter: now)"), 7.f);
 		UE_LOG(LogOTGRound, Display, TEXT("Closest to the pin over: %s (%s)"), *Title, *Sub);
+	}
+	return Say;
+}
+
+// Long drive: the ball that's just stopped - how far down the range from the tee and how far off the
+// middle line, whether it finished in the grid (off the range never counts), its mark left there.
+// The last ball ends the game: the longest wins, and the longest ever is kept
+FString FOTGRoundRangeMode::ScoreLong()
+{
+	const auto& Res = Round->Res;
+	const otg::V3 Tee = Round->TeeOf(Round->Hole(), Round->TeeName);
+	const double Down = Res.rest.z - Tee.z, Off = Res.rest.x - Tee.x;
+	const bool bOff = Res.result == "oob" || Res.result == "water";
+	const bool bInGrid = Game->GridYd <= 0 || FMath::Abs(Off) <= Game->GridYd / 2 / M_TO_YD;
+	const bool bCounts = !bOff && bInGrid && Down > 0;
+	FOTGTargetScore::FBall B;
+	B.Player = Score.Turn();
+	B.X = Res.rest.x; B.Z = Res.rest.z;
+	B.DistM = Game->bLessOffline ? Down - FMath::Abs(Off) : Down;
+	B.OffM = Off;
+	B.bCounts = bCounts;
+	Score.Balls.Add(B);
+	Score.Shot++;
+	bTargetDue = true;
+	if (RangeProps && Round->Data) RangeProps->ShowMarks(Round->Data, Score);
+	const bool bLeads = bCounts && Score.Leader() == Score.Balls.Num() - 1 && Score.Balls.Num() > 1;
+	const FString Who = Game->NumPlayers() > 1 ? Game->PlayerName(B.Player) + TEXT(": ") : FString();
+	const FString Line = FMath::Abs(Off) < 0.5 ? FString(TEXT("down the middle")) : FString::Printf(TEXT("%s %s"), *Round->Len(FMath::Abs(Off)), Off > 0 ? TEXT("right") : TEXT("left"));
+	const FString Say = bOff ? Who + TEXT("Off the range  ·  doesn't count")
+		: !bCounts ? FString::Printf(TEXT("%sOut of the grid, %s  ·  doesn't count"), *Who, *Line)
+		: Game->bLessOffline ? FString::Printf(TEXT("%s%s, %s  ·  counts %s%s"), *Who, *Round->Len(Down), *Line, *Round->Len(B.DistM), bLeads ? TEXT("  ·  longest so far!") : TEXT(""))
+		: FString::Printf(TEXT("%s%s, %s%s"), *Who, *Round->Len(Down), *Line, bLeads ? TEXT("  ·  longest so far!") : TEXT(""));
+	UE_LOG(LogOTGRound, Display, TEXT("Long drive, ball %d of %d (%s): %.1f m down the range, %.1f m off line, scores %.1f m%s%s"), Score.Shot, Game->TotalShots(), *Game->PlayerName(B.Player), Down, Off, B.DistM,
+		bCounts ? TEXT("") : TEXT(", doesn't count"), bLeads ? TEXT(", leads") : TEXT(""));
+	if (Score.Shot >= Game->TotalShots())
+	{
+		Score.bOver = true;
+		const int32 Lead = Score.Leader();
+		FString Title, Sub;
+		if (Lead < 0)
+		{
+			Title = TEXT("Nobody in the grid");
+			Sub = TEXT("No winner this time");
+		}
+		else
+		{
+			const FOTGTargetScore::FBall& W = Score.Balls[Lead];
+			if (Score.BestM < 0 || W.DistM > Score.BestM)
+			{
+				Score.bNewBest = true;
+				Score.BestM = W.DistM;
+				if (GConfig)
+				{
+					GConfig->SetInt(TEXT("OpenTeeGolf"), *Game->BestKey(), FMath::Max(1, FMath::RoundToInt32(W.DistM * 100)), GGameUserSettingsIni);
+					GConfig->Flush(false, GGameUserSettingsIni);
+				}
+			}
+			Title = Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s wins"), *Game->PlayerName(W.Player)) : FString::Printf(TEXT("Longest: %s"), *Round->Len(W.DistM));
+			const FString Best = Score.bNewBest ? FString(TEXT("the longest yet")) : FString::Printf(TEXT("longest yet: %s"), *Round->Len(Score.BestM));
+			Sub = Game->NumPlayers() > 1 ? Round->Len(W.DistM) + TEXT("  ·  ") + Best : Best;
+		}
+		Round->HudView.Banner(Title, Sub + TEXT("  ·  another game in a moment (Enter: now)"), 7.f);
+		UE_LOG(LogOTGRound, Display, TEXT("Long drive over: %s (%s)"), *Title, *Sub);
 	}
 	return Say;
 }

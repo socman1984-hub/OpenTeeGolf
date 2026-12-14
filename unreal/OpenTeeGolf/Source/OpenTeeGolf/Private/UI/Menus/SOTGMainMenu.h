@@ -91,7 +91,8 @@ private:
 	TArray<FPracticeMode> PracticeModes;
 	FString PracticeCourse;   // (Practice > On a course: the course picked - empty, the Play page's)
 	FOTGTargetGame TargetGame;
-	FOTGTargetGame ClosestGame;  // (Practice > Closest to the pin: the same, kept the same way)   // (Practice > Target practice: how it's played - kept between games, GameUserSettings.ini)
+	FOTGTargetGame ClosestGame;  // (Practice > Closest to the pin: the same, kept the same way)
+	FOTGTargetGame LongGame;     // (Practice > Long drive: the same)   // (Practice > Target practice: how it's played - kept between games, GameUserSettings.ini)
 	// the Play page's course list: what's typed in the search, the order, and the rows shown
 	enum class ESort : uint8 { Name, Recent, Added };
 	ESort Sort = ESort::Name;

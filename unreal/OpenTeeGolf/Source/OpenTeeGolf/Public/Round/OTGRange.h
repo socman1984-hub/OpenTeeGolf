@@ -42,17 +42,25 @@ struct FOTGRangeShot
 //    mark stays where it stopped, in its player's colour, and the closest ball wins - only balls on
 //    the green count, unless picked otherwise. A holed ball can't be beaten. The closest ball ever at
 //    each pin is kept.
+//  - Long drive: everyone takes turns with the driver down a grid painted on the range; a ball counts
+//    if it finishes inside the grid, by how far it went down the range (or, picked, less how far it
+//    finished off the middle line), and the longest wins. The longest ever is kept.
 struct FOTGTargetGame
 {
-	FString Kind = TEXT("targets");     // "targets" or "closest"
+	FString Kind = TEXT("targets");     // "targets", "closest" or "long"
 	int32 Shots = 10;                    // (closest: balls each)
 	FString Targets = TEXT("random");   // "random" (a different green each shot - closest: one for the game), "ladder" (50 up to 250 and back), or one green's yards ("150")
 	bool bWhereStops = false;            // (target practice: scored where the ball stops, not where it lands)
 	bool bGreenOnly = true;              // (closest: only balls on the green count)
 	struct FPlayer { FString Name; FLinearColor Colour = FLinearColor(0.95f, 0.75f, 0.1f); };
-	TArray<FPlayer> Players;             // (closest: who takes turns - none, just you)
+	TArray<FPlayer> Players;             // (closest, long drive: who takes turns - none, just you)
+	double GridYd = 50;                  // (long drive: the grid's width, yards - 0, no grid: anywhere on the range counts)
+	bool bLessOffline = false;           // (long drive: the distance less how far off the middle line it finished)
 	bool IsClosest() const { return Kind == TEXT("closest"); }
-	int32 NumPlayers() const { return IsClosest() ? FMath::Max(1, Players.Num()) : 1; }
+	bool IsLong() const { return Kind == TEXT("long"); }
+	bool TakesTurns() const { return IsClosest() || IsLong(); }
+	int32 NumPlayers() const { return TakesTurns() ? FMath::Max(1, Players.Num()) : 1; }
+	FString Title() const { return IsClosest() ? TEXT("Closest to the pin") : IsLong() ? TEXT("Long drive") : TEXT("Target practice"); }
 	int32 TotalShots() const { return Shots * NumPlayers(); }
 	FString PlayerName(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Name : FString(TEXT("You")); }
 	FLinearColor PlayerColour(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Colour : FPlayer().Colour; }
@@ -68,15 +76,17 @@ struct FOTGTargetScore
 	int32 Shot = 0, Points = 0, Best = 0, TargetYards = 0;
 	TArray<int32> Each;          // (target practice: each shot's points so far)
 	bool bOver = false, bNewBest = false;
-	// closest to the pin: every ball hit - whose, where it stopped (course metres), how far from the
-	// pin, whether it counts - and the closest ever at this pin (metres; -1 none)
-	struct FBall { int32 Player = 0; double X = 0, Z = 0, DistM = 0; bool bCounts = true; };
+	// closest to the pin, long drive: every ball hit - whose, where it stopped (course metres), how far
+	// from the pin or how far it scores down the range, how far off the middle line (long drive: + right),
+	// whether it counts - and the best ever (metres; -1 none)
+	struct FBall { int32 Player = 0; double X = 0, Z = 0, DistM = 0, OffM = 0; bool bCounts = true; };
 	TArray<FBall> Balls;
 	double BestM = -1;
 	int32 Turn() const { return Shot % Game.NumPlayers(); }
-	// (the closest ball that counts: an index into Balls, -1 none; and a player's)
+	// (the best ball that counts - the closest, or the longest - an index into Balls, -1 none; and a player's)
 	int32 Leader() const;
-	int32 ClosestOf(int32 Player) const;
+	int32 BestOf(int32 Player) const;
+	bool Beats(double A, double B) const { return Game.IsLong() ? A > B : A < B; }
 };
 
 class UOTGCourseData;
@@ -120,6 +130,9 @@ public:
 	void SetWind(const FVector& Down, double S);
 	// Target practice: the rings painted round this target green (null: none), following the ground
 	void ShowRings(const UOTGCourseData* D, const otg::range::FTarget* T);
+	// Long drive: the grid painted down the range - its sides HalfM either side of the middle line, a
+	// line across every 25 yards - from FromM to the bank (course metres down the range; HalfM 0: none)
+	void ShowGrid(const UOTGCourseData* D, double HalfM, double FromM);
 	// Closest to the pin: a disc in its player's colour where each ball stopped (the leader's bigger)
 	void ShowMarks(const UOTGCourseData* D, const FOTGTargetScore& S);
 

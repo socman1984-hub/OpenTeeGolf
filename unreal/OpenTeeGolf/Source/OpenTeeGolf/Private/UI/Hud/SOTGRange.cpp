@@ -44,26 +44,26 @@ void SOTGRangePanel::Construct(const FArguments&)
 void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Club, const FString& ClubName, const FOTGTargetScore* Game)
 {
 	Body->ClearChildren();
-	// closest to the pin: who's to hit, then everyone's closest ball, the leader first
-	if (Game && Game->Game.IsClosest())
+	// closest to the pin, long drive: who's to hit, then everyone's best ball, the leader first
+	if (Game && Game->Game.TakesTurns())
 	{
 		const FOTGTargetScore& G = *Game;
 		const FOTGTargetGame& R = G.Game;
 		const FString Pin = otg::units::Metric() ? otg::units::Distance(G.TargetYards / YdPerM) : FString::Printf(TEXT("%d yd"), G.TargetYards);
-		auto Far = [](double M) { return M < 20 ? otg::units::Short(M) : otg::units::Distance(M); };
+		auto Far = [&R](double M) { return M < 20 && !R.IsLong() ? otg::units::Short(M) : otg::units::Distance(M); };
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
 		[
-			Text(G.bOver ? FString(TEXT("Closest to the pin  ·  game over"))
-				: R.NumPlayers() > 1 ? FString::Printf(TEXT("Closest to the pin  ·  %s to hit"), *R.PlayerName(G.Turn()))
-				: FString::Printf(TEXT("Closest to the pin  ·  ball %d of %d"), FMath::Min(G.Shot + 1, R.Shots), R.Shots), 15, Soft, "Bold")
+			Text(G.bOver ? R.Title() + TEXT("  ·  game over")
+				: R.NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  %s to hit"), *R.Title(), *R.PlayerName(G.Turn()))
+				: FString::Printf(TEXT("%s  ·  ball %d of %d"), *R.Title(), FMath::Min(G.Shot + 1, R.Shots), R.Shots), 15, Soft, "Bold")
 		];
 		// (each player: their colour, name, closest ball that counts and balls hit)
 		TArray<int32> Order;
 		for (int32 p = 0; p < R.NumPlayers(); p++) Order.Add(p);
 		Order.Sort([&G](int32 A, int32 B) {
-			const int32 a = G.ClosestOf(A), b = G.ClosestOf(B);
+			const int32 a = G.BestOf(A), b = G.BestOf(B);
 			if ((a < 0) != (b < 0)) return a >= 0;
-			return a >= 0 && b >= 0 ? G.Balls[a].DistM < G.Balls[b].DistM : A < B;
+			return a >= 0 && b >= 0 ? G.Beats(G.Balls[a].DistM, G.Balls[b].DistM) : A < B;
 		});
 		TSharedRef<SGridPanel> Table = SNew(SGridPanel).FillColumn(1, 1.f);
 		static const FSlateRoundedBoxBrush Dot(FLinearColor::White, 6.f);
@@ -71,7 +71,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		for (int32 r = 0; r < Order.Num(); r++)
 		{
 			const int32 p = Order[r];
-			const int32 Best = G.ClosestOf(p);
+			const int32 Best = G.BestOf(p);
 			int32 Hit = 0;
 			for (const FOTGTargetScore::FBall& B : G.Balls) if (B.Player == p) Hit++;
 			const bool bLeads = Best >= 0 && Best == Lead;
@@ -86,8 +86,10 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		Body->AddSlot().AutoHeight().Padding(0, 2, 0, 4)[Table];
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
 		[
-			Text(FString::Printf(TEXT("Pin %s  ·  %s%s"), *Pin, R.bGreenOnly ? TEXT("on the green to count") : TEXT("anywhere counts"),
-				G.BestM >= 0 ? *FString::Printf(TEXT("  ·  closest yet %s"), *Far(G.BestM)) : TEXT("")), 12, Soft)
+			SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(R.IsLong()
+				? FString::Printf(TEXT("%s%s"), *R.Describe(), G.BestM >= 0 ? *FString::Printf(TEXT("  ·  longest yet %s"), *Far(G.BestM)) : TEXT(""))
+				: FString::Printf(TEXT("Pin %s  ·  %s%s"), *Pin, R.bGreenOnly ? TEXT("on the green to count") : TEXT("anywhere counts"),
+				G.BestM >= 0 ? *FString::Printf(TEXT("  ·  closest yet %s"), *Far(G.BestM)) : TEXT(""))))
 		];
 	}
 	// target practice: the game so far
@@ -126,7 +128,9 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Text(Shots.Num() ? FString::Printf(TEXT("Last shot  ·  %s"), *Shots.Last().ClubName) : FString(Game ? TEXT("Your shots") : TEXT("Driving range")), 15, Soft, "Bold")];
 	if (!Shots.Num())
 	{
-		Body->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Game
+		Body->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Game && Game->Game.IsLong()
+			? TEXT("Hit a drive down the grid with your launch monitor, or press T for the test shot panel (Space for a quick one). It must finish between the grid's side lines to count.")
+			: Game
 			? TEXT("Hit a ball at the target with your launch monitor, or press T for the test shot panel (Space for a quick one). The club and aim are set for each target: change them as you like.")
 			: TEXT("Hit a ball with your launch monitor, or press T for the test shot panel (Space for a quick one). Each shot's numbers show here, with your recent shots and averages for the club in hand.")))
 			.Font(Font(13)).ColorAndOpacity(Ink).AutoWrapText(true)];
