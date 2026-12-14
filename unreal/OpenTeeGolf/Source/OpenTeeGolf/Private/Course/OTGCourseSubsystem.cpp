@@ -109,8 +109,9 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	// (-range: straight onto the driving range; -targetpractice [-targetshots=N] [-targets=random|ladder|150]
 	// [-targetstops]: target practice on it)
-	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")) || FParse::Param(FCommandLine::Get(), TEXT("bocce")))
+	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")) || FParse::Param(FCommandLine::Get(), TEXT("bocce")) || FParse::Param(FCommandLine::Get(), TEXT("knockdown")))
 	{
+		// (-knockdown: knock-down [-structure=tower|wall|pyramid|castle], -targetshots and -targets as target practice's)
 		// (-closest: closest to the pin instead [-closestanywhere] [-closestplayers=Sam,Alex], the same
 		// -targetshots for balls each and -targets for the pin)
 		// (-longdrive: long drive [-longgrid=yards, 0 none] [-longlessoffline], the players and balls the same way)
@@ -123,6 +124,11 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			G.Kind = TEXT("bocce");
 			G.Shots = 3;
 			FParse::Value(FCommandLine::Get(), TEXT("playto="), G.PlayTo);
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("knockdown")))
+		{
+			G.Kind = TEXT("knock");
+			FParse::Value(FCommandLine::Get(), TEXT("structure="), G.Structure);
 		}
 		if (bLong)
 		{

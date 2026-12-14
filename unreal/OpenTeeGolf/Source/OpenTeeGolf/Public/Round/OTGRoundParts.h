@@ -51,6 +51,7 @@ class UOTGWeatherSound;
 class UAudioComponent;
 class SOTGRangePanel;
 class AOTGRangeProps;
+class AOTGKnockdown;
 class FJsonObject;
 class UOTGShotTracerComponent;
 
@@ -331,6 +332,17 @@ struct FOTGRoundRangeMode
 	FString ScoreClosest();  // (closest to the pin's)
 	FString ScoreLong();     // (long drive's)
 	FString ScoreBocce();    // (golf bocce's)
+	// knock-down: the structure, the ball flying past it (P: where it is now), whether and how it hit
+	// this shot, and the blocks counted once they've settled (bNow: without waiting)
+	TObjectPtr<AOTGKnockdown> Knock;
+	bool bKnockPrev = false, bKnockHit = false, bKnockAir = false;
+	FVector KnockPrev = FVector::ZeroVector;
+	FVector2D KnockAt = FVector2D::ZeroVector;   // (the structure's middle, course metres)
+	double KnockHitSpeed = 0, CountBy = 0, KnockPrevT = 0;
+	FTimerHandle CountTimer;
+	void FlyBy(const otg::V3& P);
+	FString ScoreKnock();
+	void CountKnock(bool bNow = false);
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
 };
 

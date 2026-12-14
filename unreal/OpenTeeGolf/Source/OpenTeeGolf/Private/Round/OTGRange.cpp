@@ -563,12 +563,19 @@ void AOTGRangeProps::SetWind(const FVector& Down, double S)
 FString FOTGTargetGame::BestKey(int32 Yards) const
 {
 	if (IsClosest()) return FString::Printf(TEXT("ClosestBest_%d_%s"), Yards, bGreenOnly ? TEXT("green") : TEXT("any"));
+	if (IsKnock()) return FString::Printf(TEXT("KnockBest_%d_%s_%s"), Shots, *Targets, *Structure);
 	if (IsLong()) return FString::Printf(TEXT("LongBest_%d_%s"), FMath::RoundToInt32(GridYd), bLessOffline ? TEXT("less") : TEXT("total"));
 	return FString::Printf(TEXT("TargetBest_%d_%s_%s"), Shots, *Targets, bWhereStops ? TEXT("stops") : TEXT("lands"));
 }
 
 FString FOTGTargetGame::Describe() const
 {
+	if (IsKnock())
+	{
+		const FString Where = Targets == TEXT("random") ? FString(TEXT("on a green picked at random")) : Targets == TEXT("ladder") ? FString(TEXT("up and down the range"))
+			: FString::Printf(TEXT("at %s"), *otg::units::Distance(FCString::Atoi(*Targets) / 1.0936133));
+		return FString::Printf(TEXT("%d shots, %s %s"), Shots, *(Structure == TEXT("random") ? FString(TEXT("structures")) : Structure.ToLower() + TEXT("s")), *Where);
+	}
 	if (IsBocce()) return FString::Printf(TEXT("%d ball%s each, first to %d"), Shots, Shots == 1 ? TEXT("") : TEXT("s"), PlayTo);
 	if (IsLong())
 	{

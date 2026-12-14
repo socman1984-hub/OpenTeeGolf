@@ -308,7 +308,7 @@ void FOTGRoundHud::UpdateHudInfo()
 			}
 			const FString Line2 = S.bOver ? FString::Printf(TEXT("Game over  ·  %d points"), S.Points)
 				: FString::Printf(TEXT("Shot %d of %d  ·  %d point%s"), FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->Shots), RM.Game->Shots, S.Points, S.Points == 1 ? TEXT("") : TEXT("s"));
-			Round->Hud->SetInfo(TEXT("Target practice"), Line2, FString::Printf(TEXT("%s  ·  target %s"), RC.Name, *Target));
+			Round->Hud->SetInfo(RM.Game->Title(), Line2, FString::Printf(TEXT("%s  ·  %s %s"), RC.Name, RM.Game->IsKnock() ? TEXT("at") : TEXT("target"), *Target));
 			return;
 		}
 		const FString R2 = Round->Phase == AOTGRound::EPhase::Flying ? FString::Printf(TEXT("Ball %d  ·  on its way"), Round->RangeMode.RangeBalls + 1)

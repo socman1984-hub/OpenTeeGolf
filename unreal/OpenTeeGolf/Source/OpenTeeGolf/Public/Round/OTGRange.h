@@ -51,7 +51,7 @@ struct FOTGRangeShot
 //    Ends go on, the first to hit taking turns, until someone reaches 11, 15 or 21.
 struct FOTGTargetGame
 {
-	FString Kind = TEXT("targets");     // "targets", "closest", "long" or "bocce"
+	FString Kind = TEXT("targets");     // "targets", "closest", "long", "bocce" or "knock"
 	int32 Shots = 10;                    // (closest: balls each)
 	FString Targets = TEXT("random");   // "random" (a different green each shot - closest: one for the game), "ladder" (50 up to 250 and back), or one green's yards ("150")
 	bool bWhereStops = false;            // (target practice: scored where the ball stops, not where it lands)
@@ -61,12 +61,14 @@ struct FOTGTargetGame
 	double GridYd = 50;                  // (long drive: the grid's width, yards - 0, no grid: anywhere on the range counts)
 	bool bLessOffline = false;           // (long drive: the distance less how far off the middle line it finished)
 	int32 PlayTo = 11;                   // (golf bocce: the points that win)
+	FString Structure = TEXT("random");  // (knock-down: what's built - AOTGKnockdown::Kinds - or "random")
 	bool IsClosest() const { return Kind == TEXT("closest"); }
 	bool IsLong() const { return Kind == TEXT("long"); }
 	bool IsBocce() const { return Kind == TEXT("bocce"); }
+	bool IsKnock() const { return Kind == TEXT("knock"); }
 	bool TakesTurns() const { return IsClosest() || IsLong() || IsBocce(); }
 	int32 NumPlayers() const { return TakesTurns() ? FMath::Max(1, Players.Num()) : 1; }
-	FString Title() const { return IsClosest() ? TEXT("Closest to the pin") : IsLong() ? TEXT("Long drive") : IsBocce() ? TEXT("Golf bocce") : TEXT("Target practice"); }
+	FString Title() const { return IsClosest() ? TEXT("Closest to the pin") : IsLong() ? TEXT("Long drive") : IsBocce() ? TEXT("Golf bocce") : IsKnock() ? TEXT("Knock-down") : TEXT("Target practice"); }
 	int32 TotalShots() const { return Shots * NumPlayers(); }
 	FString PlayerName(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Name : FString(TEXT("You")); }
 	FLinearColor PlayerColour(int32 I) const { return Players.IsValidIndex(I) ? Players[I].Colour : FPlayer().Colour; }
@@ -93,6 +95,9 @@ struct FOTGTargetScore
 	int32 End = 1, EndStarter = 0;
 	TArray<int32> Totals;
 	bool bEndDone = false;
+	// knock-down: the structure's blocks and how many are down, and the shot just hit still to be counted
+	int32 Blocks = 0, Down = 0;
+	bool bCounting = false;
 	int32 Turn() const { return (EndStarter + Shot) % Game.NumPlayers(); }
 	// (the best ball that counts - the closest, or the longest - an index into Balls, -1 none; and a player's)
 	int32 Leader() const;

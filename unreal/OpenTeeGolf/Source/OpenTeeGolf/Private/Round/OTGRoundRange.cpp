@@ -2,6 +2,7 @@
 // shots stopped, and a new ball on the mat.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGKnockdown.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
@@ -100,7 +101,7 @@ void FOTGRoundRangeMode::RangeShotDone()
 	Round->HudView.ShowShotData(true);
 	UpdateRange();
 	Round->Phase = AOTGRound::EPhase::Resting;
-	Round->PhaseTimer = Round->PendingShot ? 0.0 : Game && Score.bOver ? 8.0 : Game && Score.bEndDone ? 6.0 : 3.5;   // (target practice over: a while to see the score)
+	Round->PhaseTimer = Round->PendingShot ? 0.0 : Game && Score.bOver ? 8.0 : Game && (Score.bEndDone || Score.bCounting) ? 5.5 : 3.5;   // (target practice over: a while to see the score)
 	Round->HudView.UpdateHudInfo();
 }
 
@@ -115,7 +116,9 @@ void FOTGRoundRangeMode::NewBall()
 	Round->ClearTracer();
 	Round->Phase = AOTGRound::EPhase::Ready;
 	Round->PlaceBall(Round->Ball);
-	// (target practice: on to the next target, or once it's over another game)
+	// (target practice: on to the next target, or once it's over another game - knock-down's last
+	// shot counted first, if the blocks were still falling)
+	if (Score.bCounting) CountKnock(true);
 	if (Game && Score.bOver) StartGame();
 	else if (Game && bTargetDue) NextTarget();
 	Round->ShowAim();
@@ -190,9 +193,11 @@ void FOTGRoundRangeMode::StartGame()
 		Score.BestM = Cm > 0 ? Cm / 100.0 : -1;
 	}
 	else Score.Best = BestOf(*Game);
+	if (Knock) Knock->Clear();   // (knock-down: a new structure for a new game)
 	NextTarget();
 	if (Game->TakesTurns())
 		Round->HudView.Banner(Game->Title(), Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  %s first"), *Game->Describe(), *Game->PlayerName(0)) : Game->Describe(), 3.5f);
+	else if (Game->IsKnock()) Round->HudView.Banner(TEXT("Knock-down"), FString::Printf(TEXT("%s  ·  10 points a block knocked down, double for a hit on the full"), *Game->Describe()), 3.5f);
 	else Round->HudView.Banner(TEXT("Target practice"), FString::Printf(TEXT("%s  ·  10 points for the bullseye, then 5, 3 and 1"), *Game->Describe()), 3.5f);
 	UE_LOG(LogOTGRound, Display, TEXT("%s: %s, %d player(s) (best %d, closest %.2f m)"), *Game->Title(), *Game->Describe(), Game->NumPlayers(), Score.Best, Score.BestM);
 	// (testing, -targettest: test shots until the game's over - Saved/Screenshots/target_tee (or closest_tee)
@@ -204,7 +209,7 @@ void FOTGRoundRangeMode::StartGame()
 		TWeakObjectPtr<AOTGRound> Weak(Round);
 		TSharedRef<double> Next = MakeShared<double>(FPlatformTime::Seconds() + 25);   // (past the loading screen)
 		TSharedRef<int32> Step = MakeShared<int32>(0);
-		const FString Kind = Game->IsClosest() ? TEXT("closest") : Game->IsLong() ? TEXT("long") : Game->IsBocce() ? TEXT("bocce") : TEXT("target");
+		const FString Kind = Game->IsKnock() ? TEXT("knock") : Game->IsClosest() ? TEXT("closest") : Game->IsLong() ? TEXT("long") : Game->IsBocce() ? TEXT("bocce") : TEXT("target");
 		const double GiveUp = FPlatformTime::Seconds() + 600;   // (never left running: ten minutes at most)
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Next, Step, Kind, GiveUp](float) {
 			AOTGRound* X = Weak.Get();
@@ -261,6 +266,53 @@ void FOTGRoundRangeMode::NextTarget()
 	bTargetDue = false;
 	const TArray<otg::range::FTarget>& T = otg::range::Targets();
 	if (!Game || !T.Num()) return;
+	// (knock-down: a structure on a target green - a new one when the last is all down - the club whose
+	// carry is nearest it, the aim on it, and the ball's collider told where its blocks are now)
+	if (Game->IsKnock())
+	{
+		if (!Knock && Round->GetWorld()) Knock = Round->GetWorld()->SpawnActor<AOTGKnockdown>();
+		if (!Knock || !Round->Data) return;
+		if (!Knock->Num() || Score.Down >= Score.Blocks)
+		{
+			const int32 I = PickTarget();
+			if (!T.IsValidIndex(I)) return;
+			TargetIdx = I;
+			FString Kind = Game->Structure;
+			if (!AOTGKnockdown::Kinds().Contains(Kind))
+			{
+				static FRandomStream Pick{ int32(FPlatformTime::Cycles()) };
+				const TArray<FString>& K = AOTGKnockdown::Kinds();
+				Kind = K[Pick.RandRange(0, K.Num() - 1)];
+				if (Kind == Knock->Kind) Kind = K[(K.IndexOfByKey(Kind) + 1) % K.Num()];
+			}
+			// (stood just in front of the flag, square to the tee)
+			const otg::V3 Tee = Round->TeeOf(Round->Hole(), Round->TeeName);
+			const FVector2D ToTee = FVector2D(Tee.x - T[I].X, Tee.z - T[I].Z).GetSafeNormal();
+			KnockAt = FVector2D(T[I].X, T[I].Z) + ToTee * 1.6;
+			Knock->Build(Round->Data, Kind, KnockAt.X, KnockAt.Y, Tee.x, Tee.z, 1.0 + FMath::Max(0, T[I].Yards - 50) / 200.0);
+			Score.Blocks = Knock->Num();
+			Score.Down = 0;
+			if (Score.Shot > 0 && !Score.bOver)
+				Round->HudView.Toast(FString::Printf(TEXT("A new %s at %s"), *AOTGKnockdown::KindName(Kind).ToLower(), *RangeFlag(T[I].Yards)), 2.5f);
+		}
+		Score.TargetYards = T[TargetIdx].Yards;
+		if (RangeProps) RangeProps->ShowRings(Round->Data, nullptr);
+		int32 Best = 0;
+		for (int32 c = 0; c < NumClubs - 1; c++)
+			if (FMath::Abs(Clubs[c].CarryYd - Score.TargetYards) < FMath::Abs(Clubs[Best].CarryYd - Score.TargetYards)) Best = c;
+		Round->SetClub(Clubs[Best].Code);
+		// (aimed at the structure itself)
+		Round->Heading = HeadingTo(Round->Ball, KnockAt.X, KnockAt.Y);
+		Round->AimDist = FVector2D::Distance(KnockAt, FVector2D(Round->Ball.x, Round->Ball.z));
+		Round->ShowAim();
+		Round->TellLaunchMonitor(Round->Phase == AOTGRound::EPhase::Ready);
+		Round->BuildCollider();
+		Knock->NewShot();
+		bKnockPrev = bKnockHit = bKnockAir = false;
+		KnockHitSpeed = 0;
+		UpdateRange();
+		return;
+	}
 	// (golf bocce: a new end if the last is done, then at the pin - the round's own, on the range or the
 	// course - with the club whose carry is nearest it, the balls of this end marked, and whose turn)
 	if (Game->IsBocce())
@@ -353,6 +405,7 @@ FString FOTGRoundRangeMode::ScoreShot()
 	const TArray<otg::range::FTarget>& Ts = otg::range::Targets();
 	if (Game && Game->IsLong()) return ScoreLong();
 	if (Game && Game->IsBocce()) return ScoreBocce();
+	if (Game && Game->IsKnock()) return ScoreKnock();
 	if (!Game || !Ts.IsValidIndex(TargetIdx)) return FString();
 	if (Game->IsClosest()) return ScoreClosest();
 	const otg::range::FTarget& T = Ts[TargetIdx];
@@ -582,4 +635,97 @@ FString FOTGRoundRangeMode::ScoreBocce()
 	Round->HudView.Banner(Title, Sub, Score.bOver ? 7.f : 5.f);
 	UE_LOG(LogOTGRound, Display, TEXT("Golf bocce: %s (%s)"), *Title, *Standing);
 	return Say;
+}
+
+// ------------------------------------------------------------------ knock-down
+
+// The ball, flying or rolling, now at P: going into a block of the structure since the last frame, it
+// knocks it (once a block a shot) - the first hit remembered, and whether the ball was still in the air
+void FOTGRoundRangeMode::FlyBy(const otg::V3& P)
+{
+	if (!Knock || !Game || !Game->IsKnock()) return;
+	const FVector Cur(P.x, P.y, P.z);
+	if (bKnockPrev && Cur != KnockPrev)
+	{
+		// (its speed coming in: from the flight's own points either side of the last frame - before any bounce off the block)
+		const std::vector<otg::PathPoint>& Pts = Round->Res.points;
+		FVector Vel = FVector::ZeroVector;
+		for (size_t n = 1; n < Pts.size(); n++)
+			if (Pts[n].t > KnockPrevT || n + 1 == Pts.size())
+			{
+				const double Dt = FMath::Max(1e-4, Pts[n].t - Pts[n - 1].t);
+				Vel = FVector(Pts[n].x - Pts[n - 1].x, Pts[n].y - Pts[n - 1].y, Pts[n].z - Pts[n - 1].z) / Dt;
+				break;
+			}
+		if (Knock->FlyBy(KnockPrev, Cur, Vel) && !bKnockHit)
+		{
+			bKnockHit = true;
+			bKnockAir = !Round->Res.hasCarryPoint || Round->AnimT < Round->Res.carryPoint.t;
+			KnockHitSpeed = Vel.Size();
+			UE_LOG(LogOTGRound, Display, TEXT("Knock-down: hit %s at %.0f mph"), bKnockAir ? TEXT("on the full") : TEXT("rolling"), KnockHitSpeed * 2.23694);
+		}
+	}
+	KnockPrev = Cur;
+	KnockPrevT = Round->AnimT;
+	bKnockPrev = true;
+}
+
+// The shot that's just stopped: counted once the blocks it knocked have settled (straight away if it
+// missed); the last shot ends the game
+FString FOTGRoundRangeMode::ScoreKnock()
+{
+	Score.Shot++;
+	Score.Each.Add(0);
+	bTargetDue = true;
+	if (Score.Shot >= Game->Shots) Score.bOver = true;
+	Score.bCounting = true;
+	CountBy = FPlatformTime::Seconds() + 5.0;
+	if (!bKnockHit) { CountKnock(true); return Round->Res.result == "oob" ? FString(TEXT("Off the range  ·  no points")) : FString(TEXT("Missed  ·  no points")); }
+	if (Round->GetWorld())
+		Round->GetWorld()->GetTimerManager().SetTimer(CountTimer, FTimerDelegate::CreateWeakLambda(Round, [this]() { CountKnock(); }), 0.25f, true);
+	return bKnockAir ? FString::Printf(TEXT("Hit it on the full at %s!"), *otg::units::Speed(KnockHitSpeed * 2.23694)) : FString(TEXT("Rolled into it"));
+}
+
+void FOTGRoundRangeMode::CountKnock(bool bNow)
+{
+	if (!Score.bCounting) return;
+	if (!bNow && Knock && Knock->Moving() && FPlatformTime::Seconds() < CountBy) return;   // (still falling)
+	if (Round->GetWorld()) Round->GetWorld()->GetTimerManager().ClearTimer(CountTimer);
+	Score.bCounting = false;
+	const int32 Down = Knock ? Knock->Down() : 0;
+	const int32 New = FMath::Max(0, Down - Score.Down);
+	Score.Down = Down;
+	// 10 a block, double on the full; everything down, 50 more (and a new structure for the next shot)
+	const bool bCleared = Score.Blocks > 0 && Down >= Score.Blocks;
+	const int32 Pts = New * 10 * (bKnockAir ? 2 : 1) + (bCleared && New ? 50 : 0);
+	if (Score.Each.Num()) Score.Each.Last() = Pts;
+	Score.Points += Pts;
+	UE_LOG(LogOTGRound, Display, TEXT("Knock-down shot %d of %d: %s, %d block(s) down (%d of %d), %d points (%d in all)"), Score.Shot, Game->Shots,
+		!bKnockHit ? TEXT("missed") : bKnockAir ? TEXT("on the full") : TEXT("rolling"), New, Down, Score.Blocks, Pts, Score.Points);
+	if (bKnockHit)
+	{
+		const FString Blocks = FString::Printf(TEXT("%d block%s down"), New, New == 1 ? TEXT("") : TEXT("s"));
+		Round->HudView.Toast(bCleared && New ? FString::Printf(TEXT("All down! %s  ·  %d points"), *Blocks, Pts)
+			: New ? FString::Printf(TEXT("%s%s  ·  %d points"), bKnockAir ? TEXT("Solid hit! ") : TEXT(""), *Blocks, Pts)
+			: FString(TEXT("Hit it, but nothing fell")), 3.f);
+	}
+	if (Score.bOver)
+	{
+		if (Score.Points > Score.Best)
+		{
+			Score.bNewBest = Score.Best > 0 || Score.Points > 0;
+			Score.Best = Score.Points;
+			if (GConfig)
+			{
+				GConfig->SetInt(TEXT("OpenTeeGolf"), *Game->BestKey(), Score.Points, GGameUserSettingsIni);
+				GConfig->Flush(false, GGameUserSettingsIni);
+			}
+		}
+		Round->HudView.Banner(FString::Printf(TEXT("%d points"), Score.Points),
+			Score.bNewBest ? FString(TEXT("A new best  ·  another game in a moment (Enter: now)"))
+			: FString::Printf(TEXT("Your best: %d  ·  another game in a moment (Enter: now)"), Score.Best), 7.f);
+		UE_LOG(LogOTGRound, Display, TEXT("Knock-down over: %d points (best %d%s)"), Score.Points, Score.Best, Score.bNewBest ? TEXT(", new") : TEXT(""));
+	}
+	UpdateRange();
+	Round->HudView.UpdateHudInfo();
 }

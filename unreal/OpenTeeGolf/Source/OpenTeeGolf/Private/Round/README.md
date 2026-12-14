@@ -18,7 +18,7 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | `FOTGRoundWaterFx` | `OTGRoundExtras.cpp` | Rings on the water from a ball going in, and from the rain. |
 | `FOTGRoundFlag` | `OTGRoundExtras.cpp` | The flag's cloth in the wind. |
 | `FOTGRoundSlopeGrid` | `OTGRoundSlopeGrid.cpp` | The slope grid on the green (G). |
-| `FOTGRoundRangeMode` | `OTGRoundRange.cpp` | The driving range, and target practice on it (rings, points, the best kept). |
+| `FOTGRoundRangeMode` | `OTGRoundRange.cpp` | The driving range, and its games: target practice, closest to the pin, long drive, golf bocce (on a course's par 3 too) and knock-down. |
 | `FOTGRoundNet` | `OTGRoundNet.cpp` | An online game's other players: their shots flown here (taking turns: on the round's own ball; everyone at once: their own balls and tracers), where they finished, the hole gate, the host's weather. |
 | `FOTGRoundReplay` | `OTGRoundReplay.cpp` | Shots watched again: the last (V) or any of this round's or the course's saved ones (the H list), paused, slowed, saved (K); online, shown to everyone - asked first, played only if all say yes, the asker controlling it and the others kept in step (`rp_*` messages); and a saved shot watched from the menu's Saved shots. |
 | `FOTGRoundHistory` | `OTGHistoryRecord.cpp` | The round kept to look back at: every shot, each player's hole (putts, penalties, fairway, green), written to `Saved/History` (`.otground`, about 12 KB a round; `OTGHistory.h`) after every hole and when the round is left. The menu's History tab reads them. |
@@ -40,4 +40,5 @@ hole, the ball dropped anywhere, every shot from that spot or on from where it f
 | `OTGWeather.h` | `FOTGWeather`: presets, custom weather and live weather (Open-Meteo); the physics plays in it. |
 | `OTGShotRecord.h` | `FOTGShotRecord`: a shot kept to watch again - its path thinned to the points the ball needs (within 1.5 cm), delta-coded and zlib-packed, about 1 KB a drive - and the Saved/Shots files. |
 | `OTGRange.h` | The driving range's level and props, and target practice's rings and scoring. |
+| `OTGKnockdown.h` | Knock-down's structures: physics blocks asleep till the ball hits one, handed to the ball's collider as prisms before each shot. |
 | `OTGMiniGolf.h` and `OTGMiniGolf*.cpp` | The putt-putt: nine holes it makes itself (the layout in `OTGMiniGolfLayout.h`). |

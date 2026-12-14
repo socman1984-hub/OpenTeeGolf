@@ -6,6 +6,7 @@
 // OTGRoundExtras.cpp, OTGSky.cpp, and the console commands: OTGRoundCommands.cpp.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGKnockdown.h"
 #include "Tracer/OTGShotTracerComponent.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
@@ -157,7 +158,7 @@ void FOTGRoundRain::AddReferencedObjects(FReferenceCollector& Collector) { Colle
 void FOTGRoundWaterFx::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RainRingMat); Collector.AddReferencedObject(RippleMesh); Collector.AddReferencedObject(RippleMat); }
 void FOTGRoundFlag::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(FlagCloth); Collector.AddReferencedObject(OtherCloth); }
 void FOTGRoundSlopeGrid::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(GridMesh); Collector.AddReferencedObject(GridDots); Collector.AddReferencedObjects(GridMats); }
-void FOTGRoundRangeMode::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RangeProps); Collector.AddReferencedObject(RangeDots); Collector.AddReferencedObject(RangeDotMat); }
+void FOTGRoundRangeMode::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RangeProps); Collector.AddReferencedObject(Knock); Collector.AddReferencedObject(RangeDots); Collector.AddReferencedObject(RangeDotMat); }
 
 // ------------------------------------------------------------------ setting up
 
@@ -1024,6 +1025,8 @@ void AOTGRound::Tick(float Dt)
 			else BlendT0 = -1;
 		}
 		PlaceBall(P);
+		// (knock-down: the ball going into the structure's blocks knocks them)
+		if (RangeMode.Knock && !Replay.bOn) RangeMode.FlyBy(P);
 		// (auto-putt: the circle green the moment the ball rolls inside it, white again if it rolls out -
 		// on the ground only, not a ball flying over it)
 		if (AutoPutting() && !Replay.bOn && PuttCircle && PuttCircle->IsVisible())
@@ -1116,6 +1119,8 @@ void AOTGRound::Tick(float Dt)
 				const FVector Right = FVector::CrossProduct(FVector::UpVector, Camera.ChaseDir);
 				Camera.CamGoal = B - Camera.ChaseDir * 1400 + Right * Camera.ChaseSide + FVector(0, 0, FMath::Max(B.Z, Camera.ShotFrom.Z) - B.Z + 450);
 				Camera.CamSpeed = FMath::Min(3.f, Camera.CamSpeed + float(Dt) * 0.8f);   // (closing in, then keeping up)
+				// (knock-down: in front of the structure, off to the side, not chasing the ball into it)
+				if (RangeMode.Knock && RangeMode.Knock->Num()) Camera.CamGoal = RangeMode.Knock->ViewFrom;
 			}
 			// (the turn toward the pin eased in over about a second: the camera itself stays locked on the ball)
 			const double Want = 0.5 * FMath::SmoothStep(0.0, 1.0, FMath::Min(1.0, Descent * 2.5));
@@ -1403,6 +1408,8 @@ void AOTGRound::BuildCollider()
 				for (const FVector2D& Q : Quad) O.pts.emplace_back(Q.X, Q.Y);
 				Solids.push_back(O);
 			}
+	// (knock-down: the structure's blocks as they stand now)
+	if (RangeMode.Knock) RangeMode.Knock->Solids(Solids);
 	Collider.Build(Course, Trees.all, Solids);
 }
 

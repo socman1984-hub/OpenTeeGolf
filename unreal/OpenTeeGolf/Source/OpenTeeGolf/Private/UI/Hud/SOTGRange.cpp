@@ -110,11 +110,13 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		const FString Target = otg::units::Metric() ? otg::units::Distance(G.TargetYards / YdPerM) : FString::Printf(TEXT("%d yd"), G.TargetYards);
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
 		[
-			Text(G.bOver ? FString(TEXT("Target practice  ·  game over")) : FString::Printf(TEXT("Target practice  ·  shot %d of %d"), FMath::Min(G.Shot + 1, G.Game.Shots), G.Game.Shots), 15, Soft, "Bold")
+			Text(G.bOver ? G.Game.Title() + TEXT("  ·  game over") : FString::Printf(TEXT("%s  ·  shot %d of %d"), *G.Game.Title(), FMath::Min(G.Shot + 1, G.Game.Shots), G.Game.Shots), 15, Soft, "Bold")
 		];
 		TSharedRef<SGridPanel> Top = SNew(SGridPanel);
 		const TPair<FString, FString> Cells[] = {
-			{ TEXT("Points"), FString::FromInt(G.Points) }, { G.bOver ? TEXT("Out of") : TEXT("Target"), G.bOver ? FString::FromInt(G.Game.Shots * 10) : Target },
+			{ TEXT("Points"), FString::FromInt(G.Points) },
+			G.Game.IsKnock() ? TPair<FString, FString>(TEXT("Down"), FString::Printf(TEXT("%d/%d"), G.Down, G.Blocks))
+			: TPair<FString, FString>(G.bOver ? TEXT("Out of") : TEXT("Target"), G.bOver ? FString::FromInt(G.Game.Shots * 10) : Target),
 			{ G.bNewBest ? TEXT("New best!") : TEXT("Best"), G.Best > 0 ? FString::FromInt(G.Best) : FString(TEXT("-")) },
 		};
 		for (int32 i = 0; i < UE_ARRAY_COUNT(Cells); i++)
@@ -141,6 +143,8 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 	{
 		Body->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Game && Game->Game.IsLong()
 			? TEXT("Hit a drive down the grid with your launch monitor, or press T for the test shot panel (Space for a quick one). It must finish between the grid's side lines to count.")
+			: Game && Game->Game.IsKnock()
+			? TEXT("Knock the structure down with your launch monitor, or press T for the test shot panel (Space for a quick one). 10 points for each block that falls, double if the ball hits it before it lands, and 50 more for knocking it all down.")
 			: Game
 			? TEXT("Hit a ball at the target with your launch monitor, or press T for the test shot panel (Space for a quick one). The club and aim are set for each target: change them as you like.")
 			: TEXT("Hit a ball with your launch monitor, or press T for the test shot panel (Space for a quick one). Each shot's numbers show here, with your recent shots and averages for the club in hand.")))
