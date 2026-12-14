@@ -343,6 +343,8 @@ struct FOTGRoundRangeMode
 	void FlyBy(const otg::V3& P);
 	FString ScoreKnock();
 	void CountKnock(bool bNow = false);
+	void RecordGame();   // (the game just over, kept in History: OTGGameHistory.h)
+	int32 KnockClearAt() const { return FMath::Max(1, FMath::CeilToInt32(Score.Blocks * 0.85)); }   // (as good as all down: a few left standing don't hold it up)
 	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
 };
 

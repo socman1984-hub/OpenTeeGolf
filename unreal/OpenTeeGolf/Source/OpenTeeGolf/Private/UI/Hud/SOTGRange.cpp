@@ -144,7 +144,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		Body->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Game && Game->Game.IsLong()
 			? TEXT("Hit a drive down the grid with your launch monitor, or press T for the test shot panel (Space for a quick one). It must finish between the grid's side lines to count.")
 			: Game && Game->Game.IsKnock()
-			? TEXT("Knock the structure down with your launch monitor, or press T for the test shot panel (Space for a quick one). 10 points for each block that falls, double if the ball hits it before it lands, and 50 more for knocking it all down.")
+			? TEXT("Knock the structure down with your launch monitor, or press T for the test shot panel (Space for a quick one). Fly it a little past the front: a ball landing short stops in front of it. 10 points for each block that falls, double if the ball hits it before it lands, and 50 more for knocking it down.")
 			: Game
 			? TEXT("Hit a ball at the target with your launch monitor, or press T for the test shot panel (Space for a quick one). The club and aim are set for each target: change them as you like.")
 			: TEXT("Hit a ball with your launch monitor, or press T for the test shot panel (Space for a quick one). Each shot's numbers show here, with your recent shots and averages for the club in hand.")))

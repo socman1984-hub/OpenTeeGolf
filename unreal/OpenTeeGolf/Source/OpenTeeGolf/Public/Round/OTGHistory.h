@@ -10,7 +10,9 @@
 // Written small (plain numbers, then squeezed with zlib, as OTGShotRecord.h's): an 18-hole round of
 // one player is about 8-15 KB.
 //
-// Not kept: the driving range, putt-putt, and a saved shot watched from the menu.
+// Not kept: the driving range, putt-putt, and a saved shot watched from the menu. The range's games
+// (target practice, closest to the pin, long drive, golf bocce, knock-down) keep their results apart:
+// OTGGameHistory.h.
 //
 // otg::history::Stats works out a player's numbers for a round (fairways, greens, putts, scrambling,
 // sand saves, driving, proximity, scoring by par, strokes gained against a tour player's average); the

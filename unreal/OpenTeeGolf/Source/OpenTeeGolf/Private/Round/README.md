@@ -40,5 +40,6 @@ hole, the ball dropped anywhere, every shot from that spot or on from where it f
 | `OTGWeather.h` | `FOTGWeather`: presets, custom weather and live weather (Open-Meteo); the physics plays in it. |
 | `OTGShotRecord.h` | `FOTGShotRecord`: a shot kept to watch again - its path thinned to the points the ball needs (within 1.5 cm), delta-coded and zlib-packed, about 1 KB a drive - and the Saved/Shots files. |
 | `OTGRange.h` | The driving range's level and props, and target practice's rings and scoring. |
+| `OTGGameHistory.h` | The range games' results (games.json in the History folder) for History's Range games view. |
 | `OTGKnockdown.h` | Knock-down's structures: physics blocks asleep till the ball hits one, handed to the ball's collider as prisms before each shot. |
 | `OTGMiniGolf.h` and `OTGMiniGolf*.cpp` | The putt-putt: nine holes it makes itself (the layout in `OTGMiniGolfLayout.h`). |

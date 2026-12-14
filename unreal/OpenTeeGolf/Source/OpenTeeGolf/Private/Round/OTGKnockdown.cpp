@@ -8,8 +8,9 @@
 namespace
 {
 	// (how hard the ball's push is: the block's speed from it, as a share of the ball's)
-	constexpr double PushShare = 0.5;
-	constexpr double BallR = 0.05;   // (the ball's radius and a little: what counts as touching a block)
+	constexpr double PushShare = 0.8;
+	constexpr double BallR = 0.3;    // (how near the ball must pass to knock a block: a ball that just clips it counts)
+	constexpr double ShakeShare = 0.4;   // (the blocks next to the one hit: this much of its push, so a hit brings more down)
 }
 
 AOTGKnockdown::AOTGKnockdown()
@@ -51,6 +52,7 @@ void AOTGKnockdown::Build(const UOTGCourseData* D, const FString& InKind, double
 	Kind = InKind;
 	if (!D || !CubeMesh || !BaseMat) return;
 	struct FLay { double U, F, H; FVector S; FLinearColor Colour; };
+	// (colours: what's wanted on screen, about an eighth of it - the basic material comes out that much brighter in the sun)
 	TArray<FLay> Lay;
 	FRandomStream Rng{ int32(FPlatformTime::Cycles()) };
 	auto Vary = [&Rng](FLinearColor C, float By = 0.12f) { const float K = 1.f + Rng.FRandRange(-By, By); return FLinearColor(C.R * K, C.G * K, C.B * K, 1.f); };
@@ -64,7 +66,7 @@ void AOTGKnockdown::Build(const UOTGCourseData* D, const FString& InKind, double
 		for (int32 r = 0; r < 6; r++)
 			for (int32 i = 0; i < 3; i++)
 				for (int32 j = 0; j < 2; j++)
-					Stack((i - 1.0) * (Crate.X + 0.01), (j - 0.5) * (Crate.Y + 0.01), r, Crate, Vary((r + i + j) % 2 ? FLinearColor(0.42f, 0.41f, 0.38f) : FLinearColor(0.22f, 0.008f, 0.006f), 0.06f));
+					Stack((i - 1.0) * (Crate.X + 0.01), (j - 0.5) * (Crate.Y + 0.01), r, Crate, Vary((r + i + j) % 2 ? FLinearColor(0.094f, 0.094f, 0.089f) : FLinearColor(0.057f, 0.0012f, 0.0009f), 0.06f));
 	}
 	else if (Kind == TEXT("wall"))
 	{
@@ -73,7 +75,7 @@ void AOTGKnockdown::Build(const UOTGCourseData* D, const FString& InKind, double
 		for (int32 r = 0; r < 6; r++)
 		{
 			const int32 N = r % 2 ? 5 : 6;
-			for (int32 i = 0; i < N; i++) Stack((i - (N - 1) / 2.0) * (Brick.X + 0.01), 0, r, Brick, Vary(FLinearColor(0.16f, 0.025f, 0.012f)));
+			for (int32 i = 0; i < N; i++) Stack((i - (N - 1) / 2.0) * (Brick.X + 0.01), 0, r, Brick, Vary(FLinearColor(0.044f, 0.0033f, 0.0016f)));
 		}
 	}
 	else if (Kind == TEXT("pyramid"))
@@ -81,17 +83,17 @@ void AOTGKnockdown::Build(const UOTGCourseData* D, const FString& InKind, double
 		// (crates in rows of 6, 5 .. 1, gold to orange)
 		for (int32 r = 0; r < 6; r++)
 			for (int32 i = 0; i < 6 - r; i++)
-				Stack((i - (5 - r) / 2.0) * (Crate.X + 0.01), 0, r, Crate, Vary(FMath::Lerp(FLinearColor(0.35f, 0.12f, 0.005f), FLinearColor(0.45f, 0.3f, 0.02f), r / 5.f), 0.05f));
+				Stack((i - (5 - r) / 2.0) * (Crate.X + 0.01), 0, r, Crate, Vary(FMath::Lerp(FLinearColor(0.064f, 0.024f, 0.0033f), FLinearColor(0.085f, 0.05f, 0.01f), r / 5.f), 0.05f));
 	}
 	else
 	{
 		// (castle: grey stone, a tower each side 6 high, the wall between 4 high, flags of blue on top)
-		const FLinearColor Stone(0.11f, 0.105f, 0.095f);
+		const FLinearColor Stone(0.022f, 0.024f, 0.026f);
 		for (int32 r = 0; r < 6; r++)
-			for (const double U : { -2.25, 2.25 }) Stack(U, 0, r, Crate, Vary(r == 5 ? FLinearColor(0.01f, 0.04f, 0.3f) : Stone, 0.08f));
+			for (const double U : { -2.25, 2.25 }) Stack(U, 0, r, Crate, Vary(r == 5 ? FLinearColor(0.0015f, 0.008f, 0.06f) : Stone, 0.08f));
 		for (int32 r = 0; r < 4; r++)
 			for (int32 i = 0; i < 4; i++) Stack((i - 1.5) * (Crate.X + 0.01), 0, r, Crate, Vary(Stone, 0.08f));
-		for (const double U : { -1.36, 1.36 }) Stack(U, 0, 4, Crate, Vary(FLinearColor(0.01f, 0.04f, 0.3f), 0.05f));
+		for (const double U : { -1.36, 1.36 }) Stack(U, 0, 4, Crate, Vary(FLinearColor(0.0015f, 0.008f, 0.06f), 0.05f));
 	}
 
 	// across and towards the tee, as the level has them
@@ -231,9 +233,17 @@ bool AOTGKnockdown::FlyBy(const FVector& A, const FVector& B, const FVector& Vel
 	const FVector Way = FVector(Vel.X, FMath::Max(Vel.Y * 0.25, 0.0), Vel.Z).GetSafeNormal();
 	const FVector W0 = Data->CourseToWorld(At), W1 = Data->CourseToWorld(At + Way);
 	const double Speed = FMath::Min(Vel.Size(), 80.0);
-	const FVector Push = (W1 - W0).GetSafeNormal() * FMath::Clamp(Speed * PushShare, 2.0, 25.0) * 100.0 * C->GetMass();
+	const FVector Push = (W1 - W0).GetSafeNormal() * FMath::Clamp(Speed * PushShare, 3.0, 30.0) * 100.0 * C->GetMass();
 	C->WakeRigidBody();
 	C->AddImpulseAtLocation(Push, W0);
+	// (and its neighbours - within about a block of where it was hit - a share of it)
+	const double Reach = FMath::Max3(Blocks[Best].Size.X, Blocks[Best].Size.Y, Blocks[Best].Size.Z) * 1.3 * 100.0;
+	for (int32 i = 0; i < Blocks.Num(); i++)
+		if (i != Best && Blocks[i].C && FVector::Dist(Blocks[i].C->GetComponentLocation(), W0) < Reach)
+		{
+			Blocks[i].C->WakeRigidBody();
+			Blocks[i].C->AddImpulse(Push / C->GetMass() * Blocks[i].C->GetMass() * ShakeShare);
+		}
 	UE_LOG(LogTemp, Display, TEXT("Knock-down: the ball hit block %d at %.1f m/s"), Best, Speed);
 	return true;
 }

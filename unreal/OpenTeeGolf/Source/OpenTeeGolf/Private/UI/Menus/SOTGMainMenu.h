@@ -56,6 +56,7 @@ private:
 	TSharedRef<SWidget> HistoryPage();
 	TSharedRef<SWidget> HistoryRound(TSharedPtr<const struct FOTGHistoryRound> R, const FString& Path, int64 Bytes);
 	TSharedRef<SWidget> HistoryTrends(const TArray<otg::history::FSaved>& Shown);
+	TSharedRef<SWidget> HistoryGames(const FString& PlayerName);   // (the range's games: OTGGameHistory.h)
 	void HistoryTest();          // (-historytest: made-up rounds, each view photographed)
 	// (the rounds shown exported: SOTGMainMenuHistoryExport.cpp - shots or scorecards as CSV, or everything as JSON)
 	static const TArray<FString>& HistoryExportKinds();
@@ -64,9 +65,9 @@ private:
 	FString HistoryExportKind = TEXT("shots");
 	FString HistoryExportNote;
 	FString HistoryPath, HistoryPlayerKey, HistoryCourse;   // (the round picked; the filters: "" all)
-	int32 HistoryView = 0;       // (0 a round, 1 trends and stats)
+	int32 HistoryView = 0;       // (0 a round, 1 trends and stats, 2 the range's games)
 	int32 HistoryRoundPlayer = 0, HistoryHole = 0, HistoryShot = -1;
-	int32 HistoryConfirm = 0;    // (asking: 1 delete this round, 2 delete the ticked)
+	int32 HistoryConfirm = 0;    // (asking: 1 delete this round, 2 delete the ticked, 3 clear the range games)
 	bool bHistoryFullSwings = true;   // (Trends' launch monitor averages: full swings only)
 	TSet<FString> HistoryTicked;
 	TSharedPtr<class SScrollBox> HistoryScroll;

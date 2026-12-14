@@ -3,6 +3,7 @@
 
 #include "Round/OTGRound.h"
 #include "Round/OTGKnockdown.h"
+#include "Round/OTGGameHistory.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
@@ -90,7 +91,7 @@ void FOTGRoundRangeMode::RangeShotDone()
 		if (D < NearM) { NearM = D; Near = &T; }
 	}
 	FString Say;
-	if (Game && !Score.bOver) Say = ScoreShot();
+	if (Game && !Score.bOver) { Say = ScoreShot(); if (Score.bOver && !Score.bCounting) RecordGame(); }
 	else if (Round->Res.result == "holed") Say = TEXT("In the hole at the 150!");
 	else if (Round->Res.result == "oob" || Rest == otg::Surface::None || Rest == otg::Surface::Oob) Say = TEXT("Off the range");
 	else if (Near && Rest == otg::Surface::Green && NearM < Near->R * 1.4) Say = FString::Printf(TEXT("On the %s green, %s from the flag"), *RangeFlag(Near->Yards), *Round->Putt(NearM));
@@ -272,7 +273,7 @@ void FOTGRoundRangeMode::NextTarget()
 	{
 		if (!Knock && Round->GetWorld()) Knock = Round->GetWorld()->SpawnActor<AOTGKnockdown>();
 		if (!Knock || !Round->Data) return;
-		if (!Knock->Num() || Score.Down >= Score.Blocks)
+		if (!Knock->Num() || Score.Down >= KnockClearAt())
 		{
 			const int32 I = PickTarget();
 			if (!T.IsValidIndex(I)) return;
@@ -289,7 +290,7 @@ void FOTGRoundRangeMode::NextTarget()
 			const otg::V3 Tee = Round->TeeOf(Round->Hole(), Round->TeeName);
 			const FVector2D ToTee = FVector2D(Tee.x - T[I].X, Tee.z - T[I].Z).GetSafeNormal();
 			KnockAt = FVector2D(T[I].X, T[I].Z) + ToTee * 1.6;
-			Knock->Build(Round->Data, Kind, KnockAt.X, KnockAt.Y, Tee.x, Tee.z, 1.0 + FMath::Max(0, T[I].Yards - 50) / 200.0);
+			Knock->Build(Round->Data, Kind, KnockAt.X, KnockAt.Y, Tee.x, Tee.z, 1.3 + FMath::Max(0, T[I].Yards - 50) / 150.0);
 			Score.Blocks = Knock->Num();
 			Score.Down = 0;
 			if (Score.Shot > 0 && !Score.bOver)
@@ -297,9 +298,12 @@ void FOTGRoundRangeMode::NextTarget()
 		}
 		Score.TargetYards = T[TargetIdx].Yards;
 		if (RangeProps) RangeProps->ShowRings(Round->Data, nullptr);
+		// (the club for a few yards past it: a ball coming down just behind its front still hits it - it's
+		// tall - where one landing short stops in front)
+		const double WantYd = Score.TargetYards + 4;
 		int32 Best = 0;
 		for (int32 c = 0; c < NumClubs - 1; c++)
-			if (FMath::Abs(Clubs[c].CarryYd - Score.TargetYards) < FMath::Abs(Clubs[Best].CarryYd - Score.TargetYards)) Best = c;
+			if (FMath::Abs(Clubs[c].CarryYd - WantYd) < FMath::Abs(Clubs[Best].CarryYd - WantYd)) Best = c;
 		Round->SetClub(Clubs[Best].Code);
 		// (aimed at the structure itself)
 		Round->Heading = HeadingTo(Round->Ball, KnockAt.X, KnockAt.Y);
@@ -695,8 +699,11 @@ void FOTGRoundRangeMode::CountKnock(bool bNow)
 	const int32 Down = Knock ? Knock->Down() : 0;
 	const int32 New = FMath::Max(0, Down - Score.Down);
 	Score.Down = Down;
-	// 10 a block, double on the full; everything down, 50 more (and a new structure for the next shot)
-	const bool bCleared = Score.Blocks > 0 && Down >= Score.Blocks;
+	// 10 a block, double on the full; nearly everything down (KnockClearAt), 50 more and a new structure for the next shot
+	const bool bCleared = Score.Blocks > 0 && Down >= KnockClearAt();
+	Score.DownAll += New;
+	if (bKnockHit) { Score.Hits++; if (bKnockAir) Score.OnFull++; }
+	if (bCleared && New) Score.Cleared++;
 	const int32 Pts = New * 10 * (bKnockAir ? 2 : 1) + (bCleared && New ? 50 : 0);
 	if (Score.Each.Num()) Score.Each.Last() = Pts;
 	Score.Points += Pts;
@@ -705,7 +712,7 @@ void FOTGRoundRangeMode::CountKnock(bool bNow)
 	if (bKnockHit)
 	{
 		const FString Blocks = FString::Printf(TEXT("%d block%s down"), New, New == 1 ? TEXT("") : TEXT("s"));
-		Round->HudView.Toast(bCleared && New ? FString::Printf(TEXT("All down! %s  ·  %d points"), *Blocks, Pts)
+		Round->HudView.Toast(bCleared && New ? FString::Printf(TEXT("Knocked it down! %s  ·  %d points"), *Blocks, Pts)
 			: New ? FString::Printf(TEXT("%s%s  ·  %d points"), bKnockAir ? TEXT("Solid hit! ") : TEXT(""), *Blocks, Pts)
 			: FString(TEXT("Hit it, but nothing fell")), 3.f);
 	}
@@ -725,7 +732,58 @@ void FOTGRoundRangeMode::CountKnock(bool bNow)
 			Score.bNewBest ? FString(TEXT("A new best  ·  another game in a moment (Enter: now)"))
 			: FString::Printf(TEXT("Your best: %d  ·  another game in a moment (Enter: now)"), Score.Best), 7.f);
 		UE_LOG(LogOTGRound, Display, TEXT("Knock-down over: %d points (best %d%s)"), Score.Points, Score.Best, Score.bNewBest ? TEXT(", new") : TEXT(""));
+		RecordGame();
 	}
 	UpdateRange();
 	Round->HudView.UpdateHudInfo();
+}
+
+// ------------------------------------------------------------------ kept in History
+
+// The game just over: each player's score and best ball, who won, and the game's own numbers
+void FOTGRoundRangeMode::RecordGame()
+{
+	if (!Game || Score.bRecorded) return;
+	Score.bRecorded = true;
+	FOTGGameRecord R;
+	R.When = FDateTime::Now();
+	R.Kind = Game->Kind;
+	R.Title = Game->Title();
+	R.Describe = Game->Describe();
+	R.Shots = Game->Shots;
+	R.bNewBest = Score.bNewBest;
+	if (!Round->bRange && Round->Data)
+		R.Where = FString::Printf(TEXT("%s, hole %d"), *(Round->Data->CourseName.IsEmpty() ? Round->Data->CourseId.Replace(TEXT("_"), TEXT(" ")) : Round->Data->CourseName), Round->Hole().Number);
+	for (int32 p = 0; p < Game->NumPlayers(); p++)
+	{
+		FOTGGameRecord::FPlayer P;
+		P.Name = Game->PlayerName(p);
+		P.Colour = Game->PlayerColour(p);
+		for (const FOTGTargetScore::FBall& B : Score.Balls) if (B.Player == p) { P.Balls++; if (B.bCounts) P.Counted++; }
+		const int32 Best = Score.BestOf(p);
+		if (Best >= 0) P.BestM = Score.Balls[Best].DistM;
+		if (Game->IsBocce()) { P.Score = Score.Totals.IsValidIndex(p) ? Score.Totals[p] : 0; P.BestM = -1; P.Balls = P.Counted = 0; }
+		R.Players.Add(P);
+	}
+	if (Game->IsBocce())
+	{
+		R.Ends = Score.End;
+		for (int32 p = 0; p < R.Players.Num(); p++) if (R.Winner < 0 || R.Players[p].Score > R.Players[R.Winner].Score) R.Winner = p;
+	}
+	else if (Game->TakesTurns())
+	{
+		const int32 Lead = Score.Leader();
+		if (Lead >= 0) R.Winner = Score.Balls[Lead].Player;
+	}
+	else
+	{
+		// (on your own: the points, and how many shots scored)
+		FOTGGameRecord::FPlayer& P = R.Players[0];
+		P.Score = Score.Points;
+		P.Balls = Score.Shot;
+		if (Game->IsKnock()) { P.Counted = Score.Hits; R.Blocks = Score.DownAll; R.OnTheFull = Score.OnFull; R.Cleared = Score.Cleared; }
+		else for (int32 E : Score.Each) { if (E > 0) P.Counted++; if (E >= otg::range::RingPoints[0]) R.Bullseyes++; }
+	}
+	if (R.Players.Num() < 2) R.Winner = -1;
+	otg::gamehistory::Add(R);
 }

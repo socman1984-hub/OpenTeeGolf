@@ -98,6 +98,9 @@ struct FOTGTargetScore
 	// knock-down: the structure's blocks and how many are down, and the shot just hit still to be counted
 	int32 Blocks = 0, Down = 0;
 	bool bCounting = false;
+	// (knock-down, the whole game: blocks down, shots that hit, on the full, structures knocked down)
+	int32 DownAll = 0, Hits = 0, OnFull = 0, Cleared = 0;
+	bool bRecorded = false;   // (kept in History)
 	int32 Turn() const { return (EndStarter + Shot) % Game.NumPlayers(); }
 	// (the best ball that counts - the closest, or the longest - an index into Balls, -1 none; and a player's)
 	int32 Leader() const;
