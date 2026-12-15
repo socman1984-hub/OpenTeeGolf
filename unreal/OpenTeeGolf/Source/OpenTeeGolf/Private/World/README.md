@@ -80,12 +80,20 @@ surface shadow strength. Set `OTG.FarLand.Clouds 0` before load to compare,
 or launch with `-fixedclouds` to start Ultra Dynamic Sky with the same formation.
 The wind still moves clouds during captures.
 
-On wooded hills beyond the drawn ground tiles, the closest cover map guides placement.
-`BuildWoodland` thins the crowns as the slope steepens and woodland confidence falls.
-It scatters overlapping patches with a fixed random seed. `StandCover` shapes
-clearings at three scales. Trees thin out and get shorter around the edges. Each patch
-draws two layers of crowns in `M_FarWoods`, with up to 64,000 patches in one mesh.
-The retained patches shade the ground through a 1024² `Canopy` mask covering 12 km.
+Beyond the drawn ground tiles, `BuildWoodland` takes the finest available
+satellite layer at each site, out to 9.6 km from the course centre. The central
+sample must show woodland. A 3×3 neighbourhood then identifies continuous
+stands, including forest on flat valley floors. Where the evidence is mixed,
+slope and `StandCover` still shape clearings. Checks along each strip reduce
+overhang onto open ground. The steep-slope and alpine limits still apply.
+
+Sampling density falls with distance. Wider strips hold more crowns as the
+sample spacing increases. Keep the spread curve in `M_FarWoods` in sync with
+`BuildWoodland`. A fixed seed and reservoir sampling cap the mesh at 112,000
+strips, each with two layers of crowns. A 1024² `Canopy` mask shades the inner
+12 km square. The terrain material gradually takes over the shade of distant
+forest using the same satellite cover maps.
+
 On closer hills, `PlanHills` samples the course photo before turf recolouring. It
 excludes every 12 m cell containing a playable surface, path or water, plus two cells
 around each. `BuildHillWoods` fits individual trees to drawn ground tiles, skipping

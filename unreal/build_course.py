@@ -4605,7 +4605,7 @@ mist += smoothstep(4000,37000,d)*lerp(.43,.66,low);
 float warm = daylight*(1-smoothstep(.10,.59,Sun.z));
 return Scale > 0 ? float4(light,glint,mist*(1+.28*Over),warm) : float4(1,0,0,0);
 """, unreal.CustomMaterialOutputType.CMOT_FLOAT4, args, -1150, -1690)
-    return lighting, scale
+    return lighting, scale, centre
 
 
 def far_land_material():
@@ -4707,7 +4707,7 @@ return lerp(c, C0, 1 - smoothstep(0.41, 0.5, e0));
     haze_col = E(unreal.MaterialExpressionVectorParameter, -700, 2100)
     haze_col.set_editor_property("parameter_name", "Haze")
     haze_col.set_editor_property("default_value", unreal.LinearColor(0.32, 0.38, 0.46, 1))
-    light, horizon_scale = mountain_light(mat, wp, cam)
+    light, horizon_scale, _ = mountain_light(mat, wp, cam)
     # Use the ungraded photograph for all terrain and snow decisions.
     masks = custom("""
 float d = length(WP - CP) * .01;
@@ -4793,10 +4793,13 @@ float alpine = Forest.z > 0 ? smoothstep(Forest.z-325,Forest.z+35,WP.z*.01+86*pa
 float3 tint = lerp(float3(.63,.80,1.09),float3(1.29,1.13,.76),grove*(1-.55*alpine));
 canopy *= lerp(1,tint,Forest.x);
 float3 scrub = lerp(float3(.041,.045,.028),float3(.078,.073,.052),saturate(.48+broken));
-float3 wood = lerp(lerp(c,canopy,.74),scrub,.74*alpine);
+// At long range the photo carries the unbroken parts of the canopy.
+// Follow its woodland confidence even on a level valley floor.
+float distant = smoothstep(2650,6600,d) * smoothstep(.42,.93,M.x) * (1-alpine);
+float3 wood = lerp(lerp(c,canopy,.74+.20*distant),scrub,.74*alpine);
 float3 field = lerp(meadow,wood,M.x);
 // Close the gaps below overlapping crowns. Open meadows retain the aerial colour.
-float shade = saturate(Cover * (1.12 + .6*grain)) * M.x;
+float shade = max(saturate(Cover * (1.12 + .6*grain)) * M.x, distant * (.61+.22*broken));
 field = lerp(field, canopy * .60, shade);
 // At a distance only the broad masses of litter, shade and moss resolve.
 // Keep the same crown footprint as the strips above, leaving meadows open.
@@ -4902,7 +4905,7 @@ def far_woods_material():
     scale.set_editor_property("const_b", .46)
     mel.connect_material_expressions(uv, "", scale, "A")
     noise = far_detail_sample(mat, scale, -950, 0)
-    light, _ = mountain_light(mat, wp, cam)
+    light, _, centre = mountain_light(mat, wp, cam)
     crowns = E(unreal.MaterialExpressionCustom, -600, 0)
     crowns.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT4)
     crowns.set_editor_property("code", """
@@ -4915,14 +4918,17 @@ float varied = step(.5,abs(Stand.x));
 float deciduous = step(Stand.x,-.5);
 float warmth = saturate(abs(Stand.x)-1);
 float d = length(WP-CP)*.01;
-float fade = smoothstep(110,250,d) * (1-smoothstep(3200+700*seed,5600,d));
+float fade = smoothstep(110,250,d) * (1-smoothstep(7100+900*seed,10500,d));
+// Wider strips get more individual trees. Match the world-space spacing
+// in BuildWoodland so the crown pattern stays put as the camera moves.
+float spread = 1 + 1.9*smoothstep(1800,7600,length(WP.xy*.01-Origin.xy));
 // Taper each end into its neighbours. Two different scales of overlapping
 // crowns, with independent centres and roots, break up the silhouette.
 float rim = smoothstep(0,.16, min(u,1-u));
 float4 result = 0;
 [unroll] for (int layer=0; layer<2; ++layer)
 {
-    float p = u * (4.7 + 2.1*seed + 2.35*layer) + seed + .43*layer;
+    float p = u * (4.7 + 2.1*seed + 2.35*layer) * spread + seed + .43*layer;
     float3 r = frac((floor(p) + 13*id + 7*layer + 1) * float3(.1031,.1030,.0973));
     r += dot(r, r.yzx + 33.33);
     r = frac((r.xxy + r.yzz) * r.zyx);
@@ -4955,7 +4961,8 @@ float4 result = 0;
 result.rgb = lerp(result.rgb * Light.x, lerp(float3(.32,.38,.46),float3(.51,.385,.29),Light.w),.75*Light.z);
 return result;
 """)
-    args = [("UV", uv, ""), ("Grain", noise, "B"), ("WP", wp, ""), ("CP", cam, ""), ("Light", light, ""), ("Stand", stand, "")]
+    args = [("UV", uv, ""), ("Grain", noise, "B"), ("WP", wp, ""), ("CP", cam, ""),
+            ("Light", light, ""), ("Stand", stand, ""), ("Origin", centre, "")]
     inputs = []
     for name, _, _ in args:
         ci = unreal.CustomInput()
