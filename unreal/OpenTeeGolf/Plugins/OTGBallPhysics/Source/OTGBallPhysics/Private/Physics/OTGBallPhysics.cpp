@@ -927,6 +927,51 @@ namespace otg
 		return fx;
 	}
 
+	namespace
+	{
+		// A putt off the putter's face is sliding, not rolling: the face sends the ball away with only a few
+		// tens of rpm of roll (a twentieth of what it rolls with), and the green's grip takes the first tenth
+		// or so of the putt to turn it over - which costs it over a quarter of its pace. A launch monitor
+		// measures the pace off the face, so a putt with no spin measured starts like that; played as a ball
+		// already rolling it ran nearly twice as far as the same strike does on a real green. A putt whose
+		// spin was measured starts with that spin
+		const double PUTT_LAUNCH_ROLL = 0.05;
+		V3 PuttStartSpin(const V3& v, const V3& measured, const V3& n)
+		{
+			if (dot(measured, measured) > 0) return measured;
+			return scale(of::LaunchSpin(v, measured, n), PUTT_LAUNCH_ROLL);
+		}
+	}
+
+	// (bisection over a putt on a flat green, stepped as SimulateShot steps it: the skid has no closed form
+	// worth keeping in step with StepGround)
+	double PuttLaunchSpeed(double distanceM, double stimpFt)
+	{
+		of::SurfaceParams green = SurfaceFor(Surface::Green);
+		green.rollingFriction = of::GreenRollingFriction(stimpFt);
+		const of::Env env;
+		const V3 n = vec(0, 1, 0);
+		auto rolls = [&](double speed) {
+			V3 v = vec(0, 0, speed), spin = PuttStartSpin(v, vec(0, 0, 0), n);
+			const double rpm = of::RolloutSpinRpm(spin, n);
+			double d = 0;
+			for (int i = 0; i < 120 * 60 && d <= distanceM; i++)
+			{
+				of::StepGround(v, spin, n, green, rpm, of::DT, env);
+				if (of::CanRest(v, spin, n, green)) break;
+				d += v.z * of::DT;
+			}
+			return d;
+		};
+		double lo = 0, hi = 30;
+		for (int i = 0; i < 40; i++)
+		{
+			const double mid = 0.5 * (lo + hi);
+			if (rolls(mid) > distanceM) hi = mid; else lo = mid;
+		}
+		return 0.5 * (lo + hi);
+	}
+
 	ShotResult SimulateShot(const Course& course, const V3& origin, const Shot& shot, const ShotOptions& opts)
 	{
 		const double DT = of::DT, RPM = of::RAD_PER_RPM;
@@ -987,7 +1032,7 @@ namespace otg
 			const V3 n = course.NormalAt(origin.x, origin.z);
 			const double vn = v.x * n.x + v.y * n.y + v.z * n.z;
 			v.x -= vn * n.x; v.y -= vn * n.y; v.z -= vn * n.z;
-			spin = of::LaunchSpin(v, spin, n);
+			spin = PuttStartSpin(v, spin, n);
 			impactRpm = of::RolloutSpinRpm(spin, n);
 		}
 		// (a full shot struck into or along the ground - a topped shot - rolls with the turf's struck grass drag

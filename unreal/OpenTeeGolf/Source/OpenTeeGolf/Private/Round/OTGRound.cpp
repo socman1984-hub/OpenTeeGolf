@@ -248,8 +248,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	TracerMat = Mat(nullptr, FLinearColor(1.f, 0.72f, 0.2f));
 	Mat(AimStick, FLinearColor(0.92f, 0.92f, 0.9f));
 	Mat(AimStickTop, FLinearColor(1.f, 0.78f, 0.1f));
-	// (the slope grid's colours: flat white, then yellow, orange and red at 3% and over - as the web
-	// version's; and its dots white)
+	// (the slope grid's colours: flat white, then yellow, orange and red at 4% and over - the web
+	// version's colours, with wider bands: OTGRoundSlopeGrid.cpp; and its dots white)
 	for (const FLinearColor& C : { FLinearColor(0.95f, 0.95f, 0.92f), FLinearColor(1.f, 0.9f, 0.2f), FLinearColor(1.f, 0.55f, 0.12f), FLinearColor(0.95f, 0.18f, 0.1f) })
 		SlopeGrid.GridMats.Add(Mat(nullptr, C));
 	SlopeGrid.GridDots->SetMaterial(0, Mat(nullptr, FLinearColor(1.f, 1.f, 1.f)));
@@ -498,7 +498,7 @@ int32 AOTGRound::MaxStrokes() const { return bMini ? 6 : Hole().Par + 5; }   // 
 double AOTGRound::PuttMps(double Extra) const
 {
 	double D = DistToPin();
-	if (!bMini) return otg::of::PuttSpeed(D + Extra, Stimp());
+	if (!bMini) return otg::PuttLaunchSpeed(D + Extra, Stimp());
 	// (the putt-putt: round the turn on the first putt, and enough more to climb a ramp or a volcano)
 	const otg::V3 P = Pin();
 	const FOTGHole& H = Hole();
@@ -515,8 +515,10 @@ double AOTGRound::PuttMps(double Extra) const
 		}
 		D += Dist(From, P);
 	}
-	const double V = otg::of::PuttSpeed(D + Extra, Stimp());
-	return FMath::Sqrt(V * V + 2 * 9.81 * FMath::Max(0.0, P.y - Ball.y) * 1.15);
+	// (the pace off the face, more than the pace it rolls with: the climb's share grown by as much)
+	const double V = otg::PuttLaunchSpeed(D + Extra, Stimp()), Rolling = otg::of::PuttSpeed(D + Extra, Stimp());
+	const double Skid = Rolling > 1e-6 ? V / Rolling : 1.0;
+	return FMath::Sqrt(V * V + Skid * Skid * 2 * 9.81 * FMath::Max(0.0, P.y - Ball.y) * 1.15);
 }
 otg::V3 AOTGRound::AimPoint() const { return OnGround(Ball.x + FMath::Sin(Heading) * AimDist, Ball.z + FMath::Cos(Heading) * AimDist); }
 
