@@ -261,13 +261,15 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		}
 		PolyFill(Out, L, G, Sh.Pts, Fill);
 		// (a shape traced from the aerial photo or generated - not the map's - dashed: bold until it's
-		// looked over, amber or red when the tracing wasn't sure; the map's and the player's solid)
+		// looked over, amber or red when the tracing wasn't sure; the map's, the player's and the ones
+		// looked over and kept solid - a kept one's thin dashes in its own colour vanished into its fill
+		// over the photo, so after Accept all the outlines seemed to be gone)
 		const FString From = Sh.Source();
-		if (From == TEXT("photo") || From == TEXT("gen"))
+		if ((From == TEXT("photo") || From == TEXT("gen")) && !Sh.bOk)
 		{
 			const bool bDoubt = From == TEXT("gen") || Sh.Conf < 0.5;
-			const FLinearColor Dc = Sh.bOk ? FLinearColor(Line.R, Line.G, Line.B, 0.9f) : bDoubt ? FLinearColor(1.f, 0.35f, 0.25f, 1.f) : FLinearColor(1.f, 0.8f, 0.25f, 1.f);
-			Dashed(Out, L + 1, G, Sh.Pts, Dc, Sh.bOk ? 1.f : 2.f);
+			const FLinearColor Dc = bDoubt ? FLinearColor(1.f, 0.35f, 0.25f, 1.f) : FLinearColor(1.f, 0.8f, 0.25f, 1.f);
+			Dashed(Out, L + 1, G, Sh.Pts, Dc, 2.f);
 		}
 		else PolyLine(Out, L + 1, G, Sh.Pts, Line, Sh.Kind == TEXT("oob") ? 2.f : 1.f, true);
 	}

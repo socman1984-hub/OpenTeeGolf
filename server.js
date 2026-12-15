@@ -775,11 +775,11 @@ async function finishLostCourse(osmType, osmId, dataFile, cg, log) {
 
 // A lost course's tree heights and buildings in play taken out, whenever they've been downloaded.
 // True for a lost course.
-function lostTidy(f, sat, geo) {
+async function lostTidy(f, sat, geo) {
   const cd = readCourseData(f), b = cd?.GolfSimBuilder;
   if (b?.osmType !== 'lost') return false;
   const p = readProject(String(b.osmId));
-  if (p) try { tidyLost(p, cd, sat, geo, (msg) => console.log(`[lost] ${msg}`)); } catch (err) { console.log(`[lost] ${err.message}`); }
+  if (p) try { await tidyLost(p, cd, sat, geo, realFile(f), (msg) => console.log(`[lost] ${msg}`)); } catch (err) { console.log(`[lost] ${err.message}`); }
   return true;
 }
 
@@ -1076,7 +1076,7 @@ const httpServer = http.createServer(async (req, res) => {
       if (!geo) return json(res, []);
       const list = await withTask(m[1], 'buildings', () => ensureBuildings(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, reporter(m[1], 'buildings')));
       // (a lost course: the buildings in play taken out - see tidyLost)
-      if (lostTidy(f, rf.replace(/\.real\.json$/i, '.sat'), geo)) { try { return json(res, JSON.parse(fs.readFileSync(path.join(rf.replace(/\.real\.json$/i, '.sat'), 'buildings.json'), 'utf8'))); } catch { /* as downloaded */ } }
+      if (await lostTidy(f, rf.replace(/\.real\.json$/i, '.sat'), geo)) { try { return json(res, JSON.parse(fs.readFileSync(path.join(rf.replace(/\.real\.json$/i, '.sat'), 'buildings.json'), 'utf8'))); } catch { /* as downloaded */ } }
       return json(res, list);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/pools$/))) {
@@ -1098,7 +1098,7 @@ const httpServer = http.createServer(async (req, res) => {
       const geo = geoFor(readCourseData(f), real);
       if (!geo) return json(res, { available: false });
       const canopy = await withTask(m[1], 'canopy', () => ensureCanopy(satDir(f), geo, real.grid, reporter(m[1], 'canopy')));
-      lostTidy(f, satDir(f), geo);
+      await lostTidy(f, satDir(f), geo);
       return json(res, canopy);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/farland$/))) {
