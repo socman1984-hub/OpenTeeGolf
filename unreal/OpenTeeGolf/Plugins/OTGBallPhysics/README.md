@@ -27,7 +27,10 @@ calls `SimulateShot` for each shot and animates the path it returns.
 
 `node unreal/tests/physics/carry_check.mjs` flies OpenFairway's reference launches (its
 `Docs/Accuracy.md`) through this code and prints carry, apex and roll beside the references; the
-carries and apexes match OpenFairway's own to 0.1 yd and 0.1 ft. `parity.mjs` (86 shots through this and
+carries and apexes match OpenFairway's own to 0.1 yd and 0.1 ft. `elevation_check.mjs` flies nine
+shots at sea level and at 1,000 to 7,500 ft and holds each carry's gain to Titleist's published rule
+(0.116% per 100 ft): full shots with ordinary spin within a fifth of it, low-spin drives and short
+wedges under it; it exits 1 when one's out of its band. `parity.mjs` (86 shots through this and
 the web version's JavaScript) compared the two while they were the same physics; since the newer
 OpenFairway they differ by design.
 
