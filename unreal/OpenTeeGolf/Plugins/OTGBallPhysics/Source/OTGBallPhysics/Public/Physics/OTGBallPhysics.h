@@ -224,4 +224,9 @@ namespace otg
 	};
 
 	OTGBALLPHYSICS_API ShotResult SimulateShot(const Course& course, const V3& origin, const Shot& shot, const ShotOptions& opts);
+
+	// The ball speed off the putter's face (m/s, as a launch monitor measures it) that sends a putt distanceM
+	// on a level green of this stimp: more than of::PuttSpeed's, a ball already rolling - a struck putt
+	// slides before it rolls, and loses pace doing it (PuttStartSpin in OTGBallPhysics.cpp)
+	OTGBALLPHYSICS_API double PuttLaunchSpeed(double distanceM, double stimpFt);
 }

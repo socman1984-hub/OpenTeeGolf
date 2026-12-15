@@ -49,7 +49,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 // On the green, ready to putt (and not turned off): a grid of lines draped over the green, square to
 // the putt about a metre apart, each coloured by the slope under it (white flat, under 1%; yellow
-// about 2%; orange; red 3% and more), and at every crossing two dots - one on each line - sliding
+// to 2.5%; orange to 4%; red 4% and more), and at every crossing two dots - one on each line - sliding
 // downhill along it, faster the steeper that way is, still where it's flat
 void FOTGRoundSlopeGrid::UpdateSlopeGrid(float Dt)
 {
@@ -62,7 +62,9 @@ void FOTGRoundSlopeGrid::UpdateSlopeGrid(float Dt)
 	T.Reserve(Dots.Num());
 	for (FOTGRoundSlopeGrid::FGridDot& D : Dots)
 	{
-		if (D.Pct > 0) D.Phase = FMath::Fmod(D.Phase + Dt * (0.08 + D.Pct * 0.5), 1.0);
+		// (a grid square in 5 s on a 1% slope, in 2 s on 3%, no quicker than one in 1.1 s from 6%: real greens
+		// are mostly 2 to 4%, and at half a square a second for each 1% nearly every dot raced)
+		if (D.Pct > 0) D.Phase = FMath::Fmod(D.Phase + Dt * FMath::Min(0.9, 0.06 + D.Pct * 0.14), 1.0);
 		const double Travel = D.Pct > 0 ? D.Phase * GridSpacing : 0;
 		const double X = D.X + D.Dx * Travel, Z = D.Z + D.Dz * Travel;
 		T.Add(FTransform(FQuat::Identity, Round->World(otg::V3{ X, Round->Course.HeightAt(X, Z) + 0.02, Z }), FVector(0.028)));
@@ -100,7 +102,8 @@ void FOTGRoundSlopeGrid::BuildSlopeGrid()
 		Gz = -(Round->Course.HeightAt(X, Z + e) - Round->Course.HeightAt(X, Z - e)) / (2 * e);
 		return FMath::Sqrt(Gx * Gx + Gz * Gz) * 100.0;
 	};
-	auto Band = [](double Pct) { const double t = FMath::Min(1.0, Pct / 3.0); return t < 0.33 ? 0 : t < 0.6 ? 1 : t < 0.85 ? 2 : 3; };
+	// (white under 1%, yellow to 2.5%, orange to 4%, red from there: red from 2.5% had half of a real green red)
+	auto Band = [](double Pct) { return Pct < 1.0 ? 0 : Pct < 2.5 ? 1 : Pct < 4.0 ? 2 : 3; };
 	struct FSec { TArray<FVector> V; TArray<int32> Tri; TArray<FVector> N; };
 	FSec Secs[4];
 	const int32 Steps = FMath::CeilToInt(Half / Sp);
