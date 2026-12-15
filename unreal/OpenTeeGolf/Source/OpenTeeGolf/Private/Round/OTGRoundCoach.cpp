@@ -370,8 +370,10 @@ void FOTGRoundCoach::NextTestBall()
 		if (!Near || FMath::Abs(T.Yards - Stock) < FMath::Abs(Near->Yards - Stock)) Near = &T;
 	if (Near)
 	{
-		R->Heading = HeadingTo(R->Ball, Near->X, Near->Z);
-		R->AimDist = FMath::Min(Stock / M_TO_YD, FMath::Sqrt(FMath::Square(Near->X - R->Ball.x) + FMath::Square(Near->Z - R->Ball.z)) + 40);
+		// (from the mat: after a test ball is read, R->Ball is still where that ball came down)
+		const otg::V3 Mat = R->TeeOf(R->Hole(), R->TeeName);
+		R->Heading = HeadingTo(Mat, Near->X, Near->Z);
+		R->AimDist = FMath::Min(Stock / M_TO_YD, FMath::Sqrt(FMath::Square(Near->X - Mat.x) + FMath::Square(Near->Z - Mat.z)) + 40);
 		R->ShowAim();
 	}
 	R->TellLaunchMonitor(R->Phase == AOTGRound::EPhase::Ready);

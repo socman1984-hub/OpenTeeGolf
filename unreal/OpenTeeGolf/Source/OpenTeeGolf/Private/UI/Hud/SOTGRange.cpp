@@ -6,6 +6,8 @@
 #include "UI/OTGUnits.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SScrollBar.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/SBoxPanel.h"
@@ -31,12 +33,24 @@ namespace
 
 void SOTGRangePanel::Construct(const FArguments&)
 {
+	// (scrolled when taller than the room the HUD gives it, its bar outside the panel so the text
+	// keeps its width; the empty room under it lets clicks through to the ground)
+	TSharedRef<SScrollBar> Bar = SNew(SScrollBar).Thickness(FVector2D(6, 6));
 	ChildSlot
 	[
-		SNew(SBox).WidthOverride(360)
+		SNew(SHorizontalBox).Visibility(EVisibility::SelfHitTestInvisible)
+		+ SHorizontalBox::Slot().AutoWidth()
 		[
-			Box(SAssignNew(Body, SVerticalBox), FMargin(16, 12))
+			SNew(SBox).WidthOverride(360)
+			[
+				SNew(SScrollBox).Visibility(EVisibility::SelfHitTestInvisible).ExternalScrollbar(Bar)
+				+ SScrollBox::Slot()
+				[
+					Box(SAssignNew(Body, SVerticalBox), FMargin(16, 12))
+				]
+			]
 		]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0, 0, 0)[Bar]
 	];
 	Show({}, FString(), FString());
 }

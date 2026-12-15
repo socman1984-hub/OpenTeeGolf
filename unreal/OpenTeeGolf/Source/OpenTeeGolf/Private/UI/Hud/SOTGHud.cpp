@@ -674,7 +674,10 @@ void SOTGHud::LayoutHud()
 		// (hidden: kept, out of every stack - the round still sets it; the same for one shown only on
 		// the second screen, or on neither)
 		if (I < 0 || !otg::prefs::OnMainScreen(P.Id)) continue;
-		Stacks[I]->AddSlot().AutoHeight().HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
+		// (the range's panel in the minimap's place: given the room that's left, down to the keys, and
+		// it scrolls in it - the coach's part can run taller than a 900-line screen)
+		if (bPractice && FString(P.Id) == TEXT("map")) Stacks[I]->AddSlot().FillHeight(1).HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
+		else Stacks[I]->AddSlot().AutoHeight().HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
 	}
 	for (int32 i = 0; i < 6; i++)
 	{
@@ -1147,7 +1150,7 @@ void SOTGHud::SetPractice(const TSharedRef<SWidget>& Content, const FString& Key
 	MapBox->SetContent(Content);
 	Keys->SetText(FText::FromString(KeysText));
 	bPractice = true;   // (the range's panel is the course screen's alone: no minimap on the second)
-	SyncSecond();
+	LayoutHud();   // (its slot fills the column: LayoutHud; SyncSecond with it)
 }
 
 void SOTGHud::SetInfo(const FString& Line1, const FString& Line2, const FString& ClubLine)
