@@ -90,7 +90,12 @@ private:
 	int32 ShotPick = 0;
 	bool bConfirmShotDelete = false;
 	TArray<FPracticeMode> PracticeModes;
-	FString PracticeCourse;   // (Practice > On a course: the course picked - empty, the Play page's)
+	// (each mode's card picture: a screenshot of it in the game - make_game_assets.py makes the textures
+	// from unreal/practice_cards/<name>.png, practice_cards.ps1's - drawn with rounded corners)
+	const FSlateBrush* PracticePicture(const FString& Name);
+	TMap<FString, TSharedPtr<FSlateBrush>> PracticePictures;
+	TArray<TStrongObjectPtr<class UTexture2D>> PracticePictureTextures;
+	FString PracticeCourse;  // (Practice > On a course: the course picked - empty, the Play page's)
 	FOTGTargetGame TargetGame;
 	FOTGTargetGame ClosestGame;  // (Practice > Closest to the pin: the same, kept the same way)
 	FOTGTargetGame LongGame;     // (Practice > Long drive: the same)

@@ -8,7 +8,8 @@
 //   the small ones worth most. A ball that comes down in the pond splashes in and is gone. A sunk one
 //   comes back for the next shot.
 //
-// They're drawn from the engine's basic shapes and don't change the ball's flight (otg physics, worked
+// The balloons and hoops are drawn from the engine's basic shapes, the boats and the pond's edge made
+// here (OTGPropMesh.h); none of them changes the ball's flight (otg physics, worked
 // out before it flies): FlyBy, called each frame of the flight with where the ball's gone since the
 // last, finds what it's met. Positions are course metres.
 #pragma once
@@ -32,6 +33,7 @@ class OPENTEEGOLF_API AOTGRangeTargets : public AActor
 public:
 	AOTGRangeTargets();
 	virtual void Tick(float Dt) override;
+	virtual void Destroyed() override;   // (the pond's water, an actor of its own, goes with it)
 	// The targets for the game Kind ("balloons", "hoops", "boats"), down the range from the tee
 	void Build(const UOTGCourseData* D, const FString& Kind, double TeeX, double TeeZ);
 	void Clear();
@@ -61,6 +63,7 @@ private:
 		FLinearColor Colour = FLinearColor::White;
 		FVector Now = FVector::ZeroVector;    // (where it is this frame, course metres)
 		double Dir = 1;                       // (boat: which way it's sailing)
+		int32 Size = 0;                       // (boat: 0 a dinghy, 1 a sloop, 2 a cruiser - OTGRangeTargets.cpp MakeBoat)
 		TArray<TObjectPtr<UStaticMeshComponent>> Parts;
 		TObjectPtr<UInstancedStaticMeshComponent> Ring;
 		TObjectPtr<UMaterialInstanceDynamic> Mat;
@@ -80,6 +83,9 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Splash;
 	double SplashT = -1;
 	UStaticMeshComponent* Part(UStaticMesh* Mesh, const FLinearColor& Colour, TObjectPtr<UMaterialInstanceDynamic>* OutMat = nullptr);
+	UStaticMeshComponent* MeshPart(UStaticMesh* Mesh, UMaterialInterface* Mat);   // (a mesh made here, with its own material)
+	void BuildPond(double Lo, double Hi);   // (the pond as the course's ponds are: Tidewright's water, a dark bed, a stone edge)
+	UPROPERTY() TObjectPtr<AActor> PondWater;
 	void Place(int32 i);
 	void Respawn(int32 i);
 	FVector W(const FVector& C) const;   // (course metres to the level)

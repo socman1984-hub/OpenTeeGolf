@@ -20,6 +20,9 @@ Copy-Item (Join-Path $Here 'make_game_assets.py'), (Join-Path $Here 'make_sky.py
 # (and the grass biome studio's pictures, grass_icons.ps1's)
 if (Test-Path (Join-Path $scripts 'grass_icons')) { Remove-Item -Recurse -Force (Join-Path $scripts 'grass_icons') }
 if (Test-Path (Join-Path $Here 'grass_icons')) { Copy-Item -Recurse (Join-Path $Here 'grass_icons') (Join-Path $scripts 'grass_icons') }
+# (and the Practice cards' pictures, practice_cards.ps1's)
+if (Test-Path (Join-Path $scripts 'practice_cards')) { Remove-Item -Recurse -Force (Join-Path $scripts 'practice_cards') }
+if (Test-Path (Join-Path $Here 'practice_cards')) { Copy-Item -Recurse (Join-Path $Here 'practice_cards') (Join-Path $scripts 'practice_cards') }
 $env:OTG_SCRIPT_DIR = $scripts
 Remove-Item (Join-Path $scripts 'assets_done.txt') -ErrorAction SilentlyContinue
 $log = Join-Path $Here 'OpenTeeGolf\Saved\game_assets.log'
