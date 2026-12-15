@@ -205,6 +205,9 @@ public:
 	// they're wanted; none: the outlines gone)
 	void MarkPonds(const TArray<int32>& Ponds);
 	UOTGCourseData* CourseData() const { return Data; }
+	// Recommended cloud base in world kilometres above the level origin.
+	// Zero keeps the sky's default for courses without surrounding mountains.
+	static float MountainCloudBaseKm(UWorld* World);
 	double DrawnGroundCmAt(double X, double Z) const;   // (the drawn ground's height, cm over the course's base, at course metres)
 	bool SetCupOpening(const FVector& Centre, double RadiusCm);
 	double CupSurfaceZ(const FVector& World) const;
@@ -247,6 +250,7 @@ private:
 	FOTGCourseWater Water;
 	FOTGCourseTrees Trees;
 	FOTGCourseFarLand FarLand;
+	float MountainCloudKm = 0.f;
 	FOTGCourseProps Props;
 	FOTGCourseTurf Turf;
 	FOTGCoursePools Pools;

@@ -50,6 +50,18 @@ static TAutoConsoleVariable<int32> CVarUndergrowth(TEXT("OTG.FarLand.Undergrowth
 	TEXT("Forest soil and hillside understory on detailed courses (read on course load)"));
 static TAutoConsoleVariable<int32> CVarTreeVariation(TEXT("OTG.FarLand.TreeVariation"), 1,
 	TEXT("Vary woodland species, foliage and tree size in stands (read on course load)"));
+static TAutoConsoleVariable<int32> CVarPeakDetail(TEXT("OTG.FarLand.Peaks"), 1,
+	TEXT("Refine exposed mountain ridges beyond the course (read on course load)"));
+static TAutoConsoleVariable<int32> CVarMountainClouds(TEXT("OTG.FarLand.Clouds"), 1,
+	TEXT("Fit the cloud layer and its shadows to the nearby mountains (read on course load)"));
+
+float AOTGRuntimeCourse::MountainCloudBaseKm(UWorld* World)
+{
+	if (World && CVarMountainClouds.GetValueOnGameThread())
+		for (TActorIterator<AOTGRuntimeCourse> It(World); It; ++It)
+			if (It->MountainCloudKm > 0.f) return It->MountainCloudKm;
+	return 0.f;
+}
 
 // A course's existing models supply three crown shapes. Keep at most three
 // meshes of each shape, favouring different sizes over copies of one adult.
@@ -324,11 +336,114 @@ namespace
 		return Limit > Data.AltitudeM+375. ? Limit-Data.AltitudeM-Data.HeightBase : 0.;
 	}
 
+	// Refine only the long edges of exposed ridges. Both cells sharing an
+	// edge use the same midpoint, including the boundary with coarse land.
+	struct FPeakDetail
+	{
+		TArray<float> Exposure;
+		TArray<int32> Start;
+
+		static float Relief(FVector2D P)
+		{
+			// Fold the noise about its zero contours for narrow rock ribs.
+			// A second, warped set cuts branching channels between them.
+			const float Drift = FMath::PerlinNoise2D(P/342.);
+			const FVector2D Q = P + FVector2D(83.,-57.)*Drift;
+			const float Rib = FMath::Abs(FMath::PerlinNoise2D(Q/184.));
+			const float Cut = FMath::Abs(FMath::PerlinNoise2D(Q/107. + FVector2D(17,39)));
+			return FMath::Clamp(66.f*(.24f-Rib) + 13.f*Drift
+				- 14.f*(1.f-FMath::SmoothStep(.01f,.14f,Cut)) + 3.f, -25.f, 24.f);
+		}
+
+		void Triangulate(otg::FGlbMesh& G, int32 Side)
+		{
+			const int32 Count = Side*Side;
+			if (!Exposure.IsEmpty()) Start.Init(INDEX_NONE,Count);
+			TMap<FIntPoint,int32> Shared;
+			auto Mid = [&](int32 A, int32 B, float Strength)
+			{
+				FVector3f P = (G.Positions[A]+G.Positions[B])*.5f;
+				const FVector2f UV = (G.UVs[A]+G.UVs[B])*.5f;
+				P.Y += Strength*Relief(FVector2D(P.X,P.Z));
+				G.UVs.Add(UV);
+				if (!G.Colors.IsEmpty())
+				{
+					const FLinearColor C = (G.Colors[A]+G.Colors[B])*.5f;
+					G.Colors.Add(C);
+				}
+				return G.Positions.Add(P);
+			};
+			for (int32 j=0; j<Side-1; ++j)
+				for (int32 i=0; i<Side-1; ++i)
+				{
+					const int32 A=j*Side+i, B=A+1, C=A+Side, D=C+1;
+					const int32 Corners[] = {A,C,D,B,A};
+					int32 Ring[8], N=0;
+					if (!Exposure.IsEmpty())
+						for (int32 K=0; K<4; ++K)
+						{
+							const int32 U=Corners[K], V=Corners[K+1];
+							Ring[N++] = U;
+							const float W = (Exposure[U]+Exposure[V])*.5f;
+							if (W < .10f) continue;
+							const FVector3f Delta = G.Positions[U]-G.Positions[V];
+							if (FMath::Max(FMath::Abs(Delta.X),FMath::Abs(Delta.Z)) < 42.f) continue;
+							const FIntPoint Key(FMath::Min(U,V),FMath::Max(U,V));
+							int32& M = Shared.FindOrAdd(Key,INDEX_NONE);
+							if (M == INDEX_NONE) M = Mid(U,V,W);
+							Ring[N++] = M;
+						}
+					if (N <= 4)
+					{
+						G.Indices.Append({A,C,B,B,C,D});
+						continue;
+					}
+					// The original B-C diagonal supplies height, snow and shelter.
+					const int32 Centre = Mid(B,C,(Exposure[A]+Exposure[B]+Exposure[C]+Exposure[D])*.25f);
+					Start[A] = G.Indices.Num();
+					for (int32 K=0; K<N; ++K)
+						G.Indices.Append({Centre,Ring[K],Ring[(K+1)%N]});
+				}
+			if (!Exposure.IsEmpty())
+			{
+				// Apply the same field to survey vertices after interpolation so
+				// midpoints receive a single displacement, never a double dose.
+				for (int32 K=0; K<Count; ++K)
+				{
+					FVector3f& P=G.Positions[K];
+					if (Exposure[K]>0.f) P.Y += Exposure[K]*Relief(FVector2D(P.X,P.Z));
+				}
+				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Mountain relief: %d extra vertices"), G.Positions.Num()-Count);
+			}
+		}
+
+		// A crown on a refined cell must follow the drawn triangles, including
+		// their slope. The original grid still locates the cell in constant time.
+		void FitRoot(const otg::FGlbMesh& G, int32 A, FVector3f& Root, FVector2D& Grade) const
+		{
+			if (Start.IsEmpty() || Start[A] == INDEX_NONE) return;
+			const int32 Begin = Start[A];
+			const FVector3f& P = G.Positions[G.Indices[Begin]];
+			for (int32 T=Begin; T<G.Indices.Num() && G.Indices[T]==G.Indices[Begin]; T+=3)
+			{
+				const FVector3f U=G.Positions[G.Indices[T+1]]-P, V=G.Positions[G.Indices[T+2]]-P;
+				const FVector3f D=Root-P;
+				const float Det=U.X*V.Z-U.Z*V.X;
+				if (FMath::Abs(Det)<.001f) continue;
+				const float X=(D.X*V.Z-D.Z*V.X)/Det, Z=(U.X*D.Z-U.Z*D.X)/Det;
+				if (X<-.001f || Z<-.001f || X+Z>1.001f) continue;
+				Root.Y=P.Y+X*U.Y+Z*V.Y;
+				Grade=FVector2D((U.Y*V.Z-U.Z*V.Y)/Det,(U.X*V.Y-U.Y*V.X)/Det);
+				break;
+			}
+		}
+	};
+
 	// Use the original heights for both gradients. A low spot with rising ground on
 	// either side gets less skylight. A planar slope has zero curvature even on
 	// the export's unevenly spaced grid.
 	void ShapeHills(otg::FGlbMesh& G, const float* H, int32 Side, double LandM, bool bSea, double SeaM,
-		const TArray<FLandLayer>& Photos, FVector2D Centre)
+		const TArray<FLandLayer>& Photos, FVector2D Centre, FPeakDetail& Peaks)
 	{
 		for (int32 j = 1; j < Side - 1; ++j)
 			for (int32 i = 1; i < Side - 1; ++i)
@@ -344,6 +459,26 @@ namespace
 				const double Outside = FMath::Max(FMath::Abs(P.X - LandM * .5), FMath::Abs(P.Z - LandM * .5)) - LandM * .5;
 				const double Dry = bSea ? FMath::SmoothStep(2.0, 22.0, H[K] - SeaM) : 1.0;
 				G.UVs[K] = FVector2f(Shelter, Dry);
+				if (!Peaks.Exposure.IsEmpty() && Outside>100. && H[K]>240.f && Dry>0.)
+				{
+					const FVector2D Q = FVector2D(P.X,P.Z)-Centre;
+					const double Distance = Q.Size();
+					// A crest can have a level tangent and two steep flanks.
+					const float Crest = FMath::Max(West-East,North-South);
+					const float Grade = FMath::Max(Slope,.95f*Crest);
+					const double W = Dry*FMath::SmoothStep(100.,600.,Outside)
+						* FMath::SmoothStep(240.f,710.f,H[K]) * FMath::SmoothStep(.14f,.50f,Grade)
+						* (1.-FMath::SmoothStep(9000.,16500.,Distance));
+					if (W>0.)
+						for (const FLandLayer& Layer : Photos)
+							if (const uint8* C = Layer.At(Q))
+							{
+								const float Bare = FMath::Max(C[0],C[3])/255.f;
+								const float Open = 1.f-FMath::SmoothStep(28.f,164.f,float(C[2]));
+								Peaks.Exposure[K] = W*Open*(.24f+.76f*Bare);
+								break;
+							}
+				}
 				// Leave the whole course and shore alone. Break up steep faces
 				// with two scales of ridges, at most a few metres off the survey.
 				const double Weight = Dry * FMath::SmoothStep(80.0, 600.0, Outside) * FMath::SmoothStep(.055f, .55f, Slope);
@@ -403,7 +538,7 @@ namespace
 	// freely within each stand, with fewer and shorter trees towards a clearing.
 	UStaticMeshComponent* BuildWoodland(AOTGRuntimeCourse* Owner, const otg::FGlbMesh& Ground, int32 Grid,
 		FVector2D Centre, double Half, const FLandLayer& Photo, TFunctionRef<bool(double, double)> IsCourse,
-		otg::FPicture& Canopy, const FOTGForestMix& Forest)
+		otg::FPicture& Canopy, const FOTGForestMix& Forest, const FPeakDetail& Peaks)
 	{
 		if (!Photo.Cover.W) return nullptr;
 		UMaterialInterface* Mat = Load<UMaterialInterface>(TEXT("M_FarWoods"));
@@ -433,9 +568,10 @@ namespace
 			const FVector3f& P = Ground.Positions[Corner];
 			const FVector3f Dx = Ground.Positions[First ? B : C] - P, Dz = Ground.Positions[First ? C : B] - P;
 			const float Wx = First ? Fx : 1-Fx, Wz = First ? Fz : 1-Fz;
-			const FVector3f Root = P + Dx * Wx + Dz * Wz;
+			FVector3f Root = P + Dx * Wx + Dz * Wz;
 			if (Ground.UVs[Corner].Y < .95f || FMath::Abs(Dx.X) < .01f || FMath::Abs(Dz.Z) < .01f) continue;
-			const FVector2D Grade(Dx.Y / Dx.X, Dz.Y / Dz.Z);
+			FVector2D Grade(Dx.Y / Dx.X, Dz.Y / Dz.Z);
+			Peaks.FitRoot(Ground,A,Root,Grade);
 			const double Slope = Grade.Size();
 			if (Slope > 1.26 || Slope < .025) continue;
 			const float Stand = StandCover(At);
@@ -988,22 +1124,25 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 			G.Positions.Add(FVector3f(X, H, Z));   // (the export's frame: x east, y up, z south)
 			G.UVs.Add(bWorldUV ? FVector2f(0, 1) : FVector2f(.5 + (X - Cx) / (2 * Widest.Half), .5 + (Z - Cz) / (2 * Widest.Half)));
 		}
+	FPeakDetail PeakDetail;
+	if (bWoods && CVarPeakDetail.GetValueOnGameThread()) PeakDetail.Exposure.SetNumZeroed(Side*Side);
 	if (bDetail) ShapeHills(G, Hts, Side, Course->LandCm / 100., Course->Water.bSea, Course->Water.SeaLevelM,
-		Photos, FVector2D(Cx, Cz));
+		Photos, FVector2D(Cx, Cz), PeakDetail);
 	const double TreeLimit = bWoods ? SummitSnow(G, Hts, Photos, FVector2D(Cx, Cz), *Course->Data) : 0.;
 	G.Indices.Reserve(Grid * Grid * 6);
-	for (int32 j = 0; j < Grid; j++)
-		for (int32 i = 0; i < Grid; i++)
-		{
-			const int32 A = j * Side + i, B = A + 1, C = A + Side, D = C + 1;
-			for (const FIntVector& T : { FIntVector(A, B, C), FIntVector(B, D, C) })
-			{
-				// (facing up, as the made-up land's are)
-				const FVector3f& Pa = G.Positions[T.X];
-				if (FVector3f::CrossProduct(G.Positions[T.Y] - Pa, G.Positions[T.Z] - Pa).Y >= 0) G.Indices.Append({ T.X, T.Y, T.Z });
-				else G.Indices.Append({ T.X, T.Z, T.Y });
-			}
-		}
+	PeakDetail.Triangulate(G,Side);
+	if (bWoods)
+	{
+		// The sky is in level space. Ignore the artificial rim and distant
+		// ranges. Leave room for wisps below the main cloud deck.
+		const double Reach = FMath::Min(12000., .8*Half);
+		double Peak = 0.;
+		for (const FVector3f& P : G.Positions)
+			if (FMath::Square(P.X-Cx)+FMath::Square(P.Z-Cz) < Reach*Reach)
+				Peak = FMath::Max(Peak,double(P.Y));
+		if (Peak+Course->Data->HeightBase > 400.)
+			Course->MountainCloudKm = FMath::Clamp((Peak+Course->Data->LevelOrigin.Z*.01+225.)*.001,0.,5.);
+	}
 	G.Normals.SetNumZeroed(G.Positions.Num());
 	for (int32 t = 0; t + 2 < G.Indices.Num(); t += 3)
 	{
@@ -1052,7 +1191,7 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 				TreeLimit > 0. ? Centre.Z+TreeLimit : 0.));
 		if (Forest.bVary && TreeLimit > 0.)
 			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Estimated treeline: %.0f m above sea level"), TreeLimit + Course->Data->HeightBase + Course->Data->AltitudeM);
-		if (UStaticMeshComponent* Trees = BuildWoodland(Course, G, Grid, FVector2D(Cx, Cz), Half, Photos[0], IsCourse, Canopy, Forest))
+		if (UStaticMeshComponent* Trees = BuildWoodland(Course, G, Grid, FVector2D(Cx, Cz), Half, Photos[0], IsCourse, Canopy, Forest, PeakDetail))
 		{
 			if (Horizons[0] && Horizons[1])
 				if (UMaterialInstanceDynamic* Woods = Trees->CreateDynamicMaterialInstance(0)) SetHorizons(Woods);
@@ -1141,6 +1280,7 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 
 void FOTGCourseFarLand::BuildFarLand()
 {
+	Course->MountainCloudKm = 0.f;
 	const bool bReal = BuildRealFarLand();
 	HillSites.Empty();
 	RockCells.Empty();

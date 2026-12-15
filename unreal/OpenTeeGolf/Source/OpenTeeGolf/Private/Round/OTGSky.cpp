@@ -37,6 +37,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Course/OTGCourseData.h"
+#include "World/OTGRuntimeCourse.h"
 #include "WeatherSound/OTGWeatherSound.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGSky, Log, All);
@@ -152,6 +153,7 @@ bool FOTGRoundScene::EnsureSky()
 	// (what it costs, kept to what the level's sky cost: no moonlight - the game has no night, and a
 	// second atmosphere light is lit through every cloud; no cloud shadows on the air; our clouds'
 	// layer, 1.5 km up and 3 km thick, not 6)
+	const float CloudBaseKm = AOTGRuntimeCourse::MountainCloudBaseKm(W);
 	if (UDirectionalLightComponent* Moon = Part<UDirectionalLightComponent>(Sky, TEXT("MoonLight")))
 	{
 		Moon->bCastCloudShadows = false;
@@ -164,7 +166,7 @@ bool FOTGRoundScene::EnsureSky()
 		Sun->bCastShadowsOnAtmosphere = false;
 		// (the clouds' shadows 30 km round the camera, as ours were - not 150)
 		Sun->CloudShadowExtent = 30.f;
-		Sun->CloudShadowOnSurfaceStrength = 0.85f;
+		Sun->CloudShadowOnSurfaceStrength = CloudBaseKm > 0.f ? .62f : .85f;
 		Sun->CloudShadowMapResolutionScale = 0.5f;   // (soft shadows anyway: a quarter of the cost)
 		Sun->bUseRayTracedDistanceFieldShadows = bDfShadows;
 		// (contact shadows: the grass's blades shading each other and the ground at their roots - it casts
@@ -184,7 +186,7 @@ bool FOTGRoundScene::EnsureSky()
 		}
 	if (UVolumetricCloudComponent* VC = Part<UVolumetricCloudComponent>(Sky, TEXT("VolumetricCloud")))
 	{
-		VC->SetLayerBottomAltitude(1.5f);
+		VC->SetLayerBottomAltitude(FMath::Max(1.5f, CloudBaseKm));
 		VC->SetLayerHeight(3.f);
 		// (the Simple (cartoon) quality: none - the clouds are most of what a sky costs; a clear blue sky)
 		if (bCartoon) VC->SetVisibility(false);

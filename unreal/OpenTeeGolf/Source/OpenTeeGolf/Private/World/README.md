@@ -60,8 +60,26 @@ UV1.x carries the gradual elevation transition. The material checks the local
 photo again, favours sheltered ledges and leaves steep rock and vegetation exposed.
 This estimates snow from the imagery, independent of live weather.
 
-Beyond the course square the drawn mesh varies by up to 9 m, with up to 19 m of
+Beyond the course square the base relief varies by up to 9 m, with up to 19 m of
 additional relief on steep, bare slopes. The variation fades out near sea level.
+On detailed courses, `FPeakDetail` adds up to 25 m of smaller ribs and channels
+on exposed mountain terrain. Slope, opposing slopes at a crest and the original
+rock, snow and forest estimates control the strength. The effect fades from 9 to
+16.5 km. Long edges split once with shared midpoints and a fan per affected cell.
+The original grid still locates trees, then `FitRoot` follows the refined triangles.
+The survey still drives the broad horizon shadows and snow line. Set
+`OTG.FarLand.Peaks 0` before loading to see the previous mesh.
+
+The highest drawn terrain within 12 km (limited to the inner 80% of the
+export radius) sets a suggested cloud base 225 m higher, capped at 5 km in
+level space. This only applies when the terrain rises over 400 m above the
+course reference. Both Ultra Dynamic Sky and Meridian keep their existing
+base if higher. Ultra Dynamic Sky uses lighter cloud edges and softer native
+cloud shadows driven by the existing wind and sun. Meridian reduces the
+surface shadow strength. Set `OTG.FarLand.Clouds 0` before load to compare,
+or launch with `-fixedclouds` to start Ultra Dynamic Sky with the same formation.
+The wind still moves clouds during captures.
+
 On wooded hills beyond the drawn ground tiles, the closest cover map guides placement.
 `BuildWoodland` thins the crowns as the slope steepens and woodland confidence falls.
 It scatters overlapping patches with a fixed random seed. `StandCover` shapes

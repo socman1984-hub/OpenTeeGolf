@@ -28,6 +28,9 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Course/OTGCourseData.h"
+#include "World/OTGRuntimeCourse.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "EngineUtils.h"
 #include "Engine/PostProcessVolume.h"
 #include "HAL/IConsoleManager.h"
@@ -194,6 +197,20 @@ bool FOTGRoundScene::EnsureUds()
 	SetNum(S, TEXT("Day"), 21);                // (midsummer, as Meridian has it)
 	SetNum(S, TEXT("MoonLightIntensity"), 0.0); // (no night: no second light lit through the clouds)
 	SetNum(S, TEXT("TimeOfDay"), 1500.0);
+	// Use the blueprint's own layer and moving light function. This keeps
+	// the shadow tied to the formation as the sun and UDW wind change.
+	const float BaseKm = AOTGRuntimeCourse::MountainCloudBaseKm(W);
+	if (BaseKm > GetNum(S,TEXT("BottomAltitude")))
+	{
+		SetNum(S,TEXT("BottomAltitude"),BaseKm);
+		SetNum(S,TEXT("ExtinctionScale"),GetNum(S,TEXT("ExtinctionScale"))*.84);
+		SetNum(S,TEXT("CloudShadowsSoftness"),.27);
+		SetNum(S,TEXT("CloudShadowsIntensityWhenSunny"),.50);
+		SetNum(S,TEXT("CloudShadowsIntensityWhenOvercast"),.78);
+	}
+	// Repeatable formation for matching camera captures. Wind still moves it.
+	if (FParse::Param(FCommandLine::Get(),TEXT("fixedclouds")))
+		SetBool(S,TEXT("RandomizeCloudFormationOnRun"),false);
 	S->FinishSpawning(FTransform::Identity);
 	Uds = S;
 
@@ -311,6 +328,8 @@ void FOTGRoundScene::ApplyUds()
 	Call(S, TEXT("Update Static Variables"));
 	if (GetBool(S, TEXT("DaylightSavingsTime")) != bDst) SetClock();   // (its summer time worked out again: the clock with it)
 	Call(S, TEXT("Update Active Variables"));
+	UE_LOG(LogOTGUds, Verbose, TEXT("Cloud deck: %.2f km, shadow softness %.2f, speed %.2f, wind %.1f m/s"),
+		GetNum(S,TEXT("BottomAltitude")),GetNum(S,TEXT("CloudShadowsSoftness")),GetNum(S,TEXT("CloudSpeed")),Mps);
 	// (a new hour or a new heading - the next hole, "sun behind you" turning the sky down it: UDS would
 	// ease its sun and sky round to it over the next seconds from its cache, the shadows sweeping
 	// across the new hole as it comes up. Its cache rebuilt now, the sun is there at once.)
