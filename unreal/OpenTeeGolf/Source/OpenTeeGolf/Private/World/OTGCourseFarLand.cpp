@@ -46,14 +46,165 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 static TAutoConsoleVariable<int32> CVarFarDetail(TEXT("OTG.FarLand.Detail"), 1,
 	TEXT("Detail on the real land beyond the course: 0 photos only, 1 relief, materials and woodland (read on course load)"));
+static TAutoConsoleVariable<int32> CVarUndergrowth(TEXT("OTG.FarLand.Undergrowth"), 1,
+	TEXT("Forest soil and hillside understory on detailed courses (read on course load)"));
+static TAutoConsoleVariable<int32> CVarTreeVariation(TEXT("OTG.FarLand.TreeVariation"), 1,
+	TEXT("Vary woodland species, foliage and tree size in stands (read on course load)"));
+
+// A course's existing models supply three crown shapes. Keep at most three
+// meshes of each shape, favouring different sizes over copies of one adult.
+struct FOTGForestMix
+{
+	enum EShape { Spruce, Pine, Broad, NumShapes };
+	struct FModel { UStaticMesh* Mesh; double HeightM; bool bTint; };
+	TArray<FModel> Models[NumShapes];
+	double BroadFraction = .2, PineFraction = .5;
+	double LimitM = 0; // local terrain height, zero when there's no evidence of a treeline
+	bool bVary = CVarTreeVariation.GetValueOnGameThread() != 0;
+
+	explicit FOTGForestMix(const FOTGCourseTrees& Trees)
+	{
+		if (!bVary)
+		{
+			for (bool ConesOnly : {true,false})
+			{
+				for (const auto& T : Trees.DrawnTrees)
+				{
+					if (!T.Mesh || !Trees.MeshComps.Contains(T.Mesh) || T.H < 900.) continue;
+					if (ConesOnly && !FOTGTreeDesign::IsConifer(T.Kind)) continue;
+					if (Models[Spruce].ContainsByPredicate([&](const FModel& M) { return M.Mesh == T.Mesh; })) continue;
+					Models[Spruce].Add({T.Mesh,T.Mesh->GetBoundingBox().GetSize().Z*.01,false});
+					if (Models[Spruce].Num() == 6) break;
+				}
+				if (Models[Spruce].Num()) break;
+			}
+			return;
+		}
+		int32 Count[NumShapes] = {};
+		TSet<UStaticMesh*> Seen;
+		for (const auto& T : Trees.DrawnTrees)
+		{
+			if (!T.Mesh || !Trees.MeshComps.Contains(T.Mesh) || T.H < 700.) continue;
+			const EShape Shape = !FOTGTreeDesign::IsConifer(T.Kind) ? Broad : (Pines.Contains(T.Kind) ? Pine : Spruce);
+			++Count[Shape];
+			if (Seen.Contains(T.Mesh)) continue;
+			Seen.Add(T.Mesh);
+			const double Height = T.Mesh->GetBoundingBox().GetSize().Z * .01;
+			if (Height > 3.) Models[Shape].Add({T.Mesh,Height,T.bColourable});
+		}
+		const int32 Cones = Count[Pine]+Count[Spruce];
+		if (Cones+Count[Broad]) BroadFraction = double(Count[Broad]) / (Cones+Count[Broad]);
+		if (Cones) PineFraction = double(Count[Pine]) / Cones;
+		for (auto& Pool : Models)
+		{
+			if (Pool.Num() <= 3) continue;
+			TArray<FModel> Sizes;
+			for (double Target : {10., 15., 21.})
+			{
+				int32 Best = 0;
+				for (int32 I = 1; I < Pool.Num(); ++I)
+					if (FMath::Abs(Pool[I].HeightM-Target) < FMath::Abs(Pool[Best].HeightM-Target)) Best = I;
+				Sizes.Add(Pool[Best]);
+				Pool.RemoveAtSwap(Best);
+			}
+			Pool = MoveTemp(Sizes);
+		}
+	}
+
+	struct FStand
+	{
+		EShape Shape = Spruce;
+		float Warmth = .5f, Size = 1.f, Alpine = 0.f;
+	};
+
+	FStand At(FVector2D P, double H) const
+	{
+		FStand S;
+		if (!bVary) return S;
+		// A common field for near and distant trees. Species, age and foliage
+		// use different scales so their boundaries don't trace one another.
+		const float Grove = FMath::PerlinNoise2D(P/163.) + .48f*FMath::PerlinNoise2D(P/49.);
+		const float Age = FMath::PerlinNoise2D(P/72. + FVector2D(21,57));
+		const float Tone = FMath::PerlinNoise2D(P/117. + FVector2D(31,17));
+		const float Scatter = Hash01(P.X,P.Y,17.3) - .5f;
+		if (LimitM > 0.)
+			S.Alpine = FMath::SmoothStep(LimitM-325., LimitM+35., H + 115.*Age + 65.*Grove);
+		const double BroadChance = BroadFraction * (1. - (1.-BroadFraction)*FMath::SmoothStep(60.,590.,H));
+		const double Mix = FMath::Clamp(.5 + .76*Grove + .39*Scatter, .001, .999);
+		if (Mix < BroadChance) S.Shape = Broad;
+		else if (FMath::Clamp(.5 - .87*Tone + .44*Scatter, .001, .999) < PineFraction) S.Shape = Pine;
+		S.Warmth = FMath::Clamp(.46f + .58f*Tone + .34f*Scatter +
+			(S.Shape == Broad ? .21f : S.Shape == Pine ? .13f : -.18f) - .21f*S.Alpine, 0.f, 1.f);
+		S.Size = FMath::Clamp(1.f + .43f*Age + .13f*Scatter, .66f, 1.18f) * (1.f-.53f*S.Alpine);
+		return S;
+	}
+};
 
 namespace
 {
 	constexpr double HillCellM = 12.;
 
+	// Eight skyline slopes per survey point, clockwise from east. The grid is
+	// quadratic, so march in metres and cache the inverse projection per axis.
+	// Each lookup spans the same ground in X and Z, even near the centre.
+	void BakeHorizons(const otg::FGlbMesh& G, const float* Hts, int32 Side, double Half, otg::FPicture (&Maps)[2])
+	{
+		constexpr int32 Radii[] = {100, 180, 300, 480, 750, 1150, 1750, 2600, 3900, 5800, 8500};
+		struct FStep { int32 Minus, Plus; };
+		TArray<FStep> Steps;
+		Steps.Reserve(Side * UE_ARRAY_COUNT(Radii));
+		for (int32 R : Radii)
+			for (int32 I = 0; I < Side; ++I)
+			{
+				const double U = 2. * I / (Side-1) - 1.;
+				auto Index = [=](double X)
+				{
+					const double T = FMath::Sign(X) * FMath::Sqrt(FMath::Min(1., FMath::Abs(X)));
+					return FMath::RoundToInt32((1. + T) * .5 * (Side-1));
+				};
+				const double X = U * FMath::Abs(U);
+				Steps.Add({Index(X - R/Half), Index(X + R/Half)});
+			}
+		for (otg::FPicture& Map : Maps)
+		{
+			Map.W = Map.H = Side;
+			Map.Channels = 4;
+			Map.Pixels.SetNumUninitialized(Side * Side * 4);
+		}
+		ParallelFor(Side, [&](int32 J)
+		{
+			for (int32 I = 0; I < Side; ++I)
+			{
+				const int32 K = J*Side + I;
+				const FVector3f& P = G.Positions[K];
+				float MaxSlope[8] = {};
+				for (int32 L = 0; L < Steps.Num(); L += Side)
+				{
+					const FStep X = Steps[L+I], Z = Steps[L+J];
+					const int32 E = X.Plus, W = X.Minus, N = Z.Minus*Side, S = Z.Plus*Side;
+					const int32 Neighbours[] = {J*Side+E, S+E, S+I, S+W, J*Side+W, N+W, N+I, N+E};
+					for (int32 D = 0; D < 8; ++D)
+					{
+						const int32 Q = Neighbours[D];
+						const float Rise = Hts[Q] - Hts[K] - 6.f; // ignore survey noise and small folds
+						if (Rise <= 0) continue;
+						const FVector3f& B = G.Positions[Q];
+						const float Run = FMath::Sqrt(FMath::Square(B.X-P.X) + FMath::Square(B.Z-P.Z));
+						MaxSlope[D] = FMath::Max(MaxSlope[D], Rise / FMath::Max(80.f, Run));
+					}
+				}
+				// Linear BGRA storage. Each pair of adjacent directions interpolates
+				// in the material as the sun moves. A value of 1 represents a 2:1 slope.
+				constexpr int32 Channel[] = {2, 1, 0, 3};
+				for (int32 D = 0; D < 8; ++D)
+					Maps[D%2].Pixels[4*K+Channel[D/2]] = uint8(FMath::RoundToInt(255.f * FMath::Min(1.f, .5f*MaxSlope[D])));
+			}
+		});
+	}
+
 	// Classify neighbourhoods in the original sRGB photo, before terrain
 	// shading. RGB stores woodland, open vegetation and bare ground weights.
-	// Leave uncertain features (water, snow and deep shadow) to the photo.
+	// Alpha keeps the evidence for snow so it can be checked against height.
 	otg::FPicture LandCover(const otg::FPicture& Pic)
 	{
 		otg::FPicture Map;
@@ -92,7 +243,7 @@ namespace
 				P[2] = FMath::RoundToInt(255*Land*Green*Wood);
 				P[1] = FMath::RoundToInt(255*Land*Green*(1.f-Wood));
 				P[0] = FMath::RoundToInt(255*Land*(1.f-Green));
-				P[3] = 255;
+				P[3] = FMath::RoundToInt(255*Snow);
 			}
 		});
 		return Map;
@@ -112,6 +263,66 @@ namespace
 			return Cover.Pixels.GetData() + 4*(Y*Cover.W+X);
 		}
 	};
+
+	// Estimate a snow line separately for each export. Require a band of
+	// high ground with widespread cool whites, so a lone roof or pale
+	// cliff cannot switch snow on across the range.
+	double SummitSnow(otg::FGlbMesh& G, const float* Hts, const TArray<FLandLayer>& Photos,
+		FVector2D Centre, const UOTGCourseData& Data)
+	{
+		constexpr int32 NumBands = 100;
+		constexpr double BandM = 100.;
+		struct FBand { int32 Samples = 0; double White = 0, Wood = 0; };
+		FBand Bands[NumBands];
+		TArray<float> Elevations;
+		Elevations.Reserve(G.Positions.Num());
+		for (int32 I = 0; I < G.Positions.Num(); ++I)
+		{
+			const FVector3f& P = G.Positions[I];
+			const FVector2D Q = FVector2D(P.X,P.Z) - Centre;
+			// Undo the exporter’s curvature correction (scene.js). Sample the
+			// surveyed heights before the horizon rim and added rock relief.
+			const double Rise = Hts[I] + Data.HeightBase + .87 * Q.SizeSquared() / (2. * 6371000.);
+			Elevations.Add(float(Data.AltitudeM + Rise));
+			if (Rise < 500.) continue;
+			for (const FLandLayer& Photo : Photos)
+				if (const uint8* Cover = Photo.At(Q))
+				{
+					FBand& Band = Bands[FMath::Clamp(FMath::FloorToInt(Elevations.Last()/BandM), 0, NumBands-1)];
+					++Band.Samples;
+					Band.White += Cover[3]/255.;
+					Band.Wood += Cover[2]/255.;
+					break;
+				}
+		}
+		// A fall in forest cover over two surveyed bands above the highest
+		// wooded one can mark a treeline even on a mountain without snow.
+		int32 LastWood = INDEX_NONE;
+		for (int32 I = 0; I < NumBands; ++I)
+			if (Bands[I].Samples >= 48 && Bands[I].Wood > .12*Bands[I].Samples) LastWood = I;
+		double Limit = 0.;
+		if (LastWood >= 0 && LastWood+2 < NumBands && Bands[LastWood+1].Samples >= 48 && Bands[LastWood+2].Samples >= 48)
+			Limit = (LastWood+2)*BandM;
+		for (int32 I = 0; I < NumBands; ++I)
+		{
+			const FBand& Band = Bands[I];
+			if (Band.Samples < 16 || Band.White < .15*Band.Samples) continue;
+			const double Line = I * BandM;
+			const double Start = FMath::Max(Data.AltitudeM + 400., Line-190.);
+			// MeshFromGlb packs RG into UV0 and B into UV1.x. Preserve
+			// shelter and shoreline exactly, and interpolate height suitability.
+			G.Colors.Reserve(G.Positions.Num());
+			for (int32 K = 0; K < G.Positions.Num(); ++K)
+			{
+				const float High = FMath::SmoothStep(Start, Line+220., double(Elevations[K]));
+				G.Colors.Emplace(G.UVs[K].X, G.UVs[K].Y, High, 1.f);
+			}
+			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Summit snow: %.0f m band, %.1f%% white over %d samples"), Line, 100.*Band.White/Band.Samples, Band.Samples);
+			Limit = Limit > 0. ? FMath::Min(Limit,Line-90.) : Line-90.;
+			break;
+		}
+		return Limit > Data.AltitudeM+375. ? Limit-Data.AltitudeM-Data.HeightBase : 0.;
+	}
 
 	// Use the original heights for both gradients. A low spot with rising ground on
 	// either side gets less skylight. A planar slope has zero curvature even on
@@ -166,14 +377,14 @@ namespace
 	}
 
 	void CrownStrip(otg::FGlbMesh& Woods, int32 Index, const FVector3f& Root, const FVector2D& Grade,
-		const FVector3f& LightNormal, float Height, const FVector2D& Span, float Seed)
+		const FVector3f& LightNormal, float Height, const FVector2D& Span, float Seed, float Foliage)
 	{
 		const int32 Start = Index * 4;
 		if (Start == Woods.Positions.Num())
 		{
 			Woods.Positions.AddUninitialized(4);
 			Woods.Normals.AddUninitialized(4);
-			Woods.UVs.AddUninitialized(4);
+			Woods.Colors.AddUninitialized(4);
 			Woods.Indices.Append({Start, Start+1, Start+2, Start+1, Start+3, Start+2});
 		}
 		const FVector3f End(Span.X, FVector2D::DotProduct(Span, Grade), Span.Y);
@@ -183,7 +394,8 @@ namespace
 			Woods.Positions[Start+K] = Root + ((K & 1) ? End : -End) + (K < 2 ? Foot : Top);
 			Woods.Normals[Start+K] = LightNormal;
 			// Even UV.x identifies the patch, the following unit spans its width.
-			Woods.UVs[Start+K] = FVector2f(Seed + (K & 1), K < 2 ? -.42f : 1.f);
+			// UV1.x carries the stand's warmth and crown type, constant across the strip.
+			Woods.Colors[Start+K] = FLinearColor(Seed + (K & 1), K < 2 ? -.42f : 1.f, Foliage, 1.f);
 		}
 	}
 
@@ -191,7 +403,7 @@ namespace
 	// freely within each stand, with fewer and shorter trees towards a clearing.
 	UStaticMeshComponent* BuildWoodland(AOTGRuntimeCourse* Owner, const otg::FGlbMesh& Ground, int32 Grid,
 		FVector2D Centre, double Half, const FLandLayer& Photo, TFunctionRef<bool(double, double)> IsCourse,
-		otg::FPicture& Canopy)
+		otg::FPicture& Canopy, const FOTGForestMix& Forest)
 	{
 		if (!Photo.Cover.W) return nullptr;
 		UMaterialInterface* Mat = Load<UMaterialInterface>(TEXT("M_FarWoods"));
@@ -235,7 +447,10 @@ namespace
 			// cards caught full sun even on the shaded side of a ridge.
 			const FVector3f LightNormal = (Ground.Normals[Corner] * (1 - Wx - Wz)
 				+ Ground.Normals[First ? B : C] * Wx + Ground.Normals[First ? C : B] * Wz).GetSafeNormal();
-			const float Height = Rand.FRandRange(13.f, 22.f) * (.57f + .43f * Stand);
+			const auto Grove = Forest.At(At,Root.Y);
+			if (Grove.Alpine > 0 && Hash01(At.X,At.Y,74.) < Grove.Alpine) continue;
+			const float Height = Rand.FRandRange(13.f, 22.f) * (.57f + .43f * Stand) * Grove.Size;
+			const float Foliage = Forest.bVary ? (Grove.Shape == FOTGForestMix::Broad ? -1.f : 1.f) * (1.f+Grove.Warmth) : 0.f;
 			auto Card = [&](const FVector2D& Axis)
 			{
 				const float Seed = 2.f * Rand.RandRange(0, 990);
@@ -244,7 +459,7 @@ namespace
 				const int32 Index = ++Seen <= MaxCards ? Seen - 1 : Trim.RandRange(0, Seen - 1);
 				if (Index >= MaxCards) return;
 				const FVector2D Span = Axis * FMath::Min(22.f, Height * Rand.FRandRange(.76f, 1.18f));
-				CrownStrip(Woods, Index, Root, Grade, LightNormal, Height, Span, Seed);
+				CrownStrip(Woods, Index, Root, Grade, LightNormal, Height, Span, Seed, Foliage);
 			};
 			const FVector2D Facing = (Q / D).GetRotated(Rand.FRandRange(-63.f, 63.f));
 			Card(FVector2D(-Facing.Y, Facing.X));
@@ -273,7 +488,7 @@ namespace
 					Pixel = uint8(FMath::Min(255, int32(Pixel) + Shade));
 				}
 		}
-		UStaticMeshComponent* Comp = MeshFromGlb(Owner, Woods, Owner->CourseData()->LevelOrigin, 0, false, Mat);
+		UStaticMeshComponent* Comp = MeshFromGlb(Owner, Woods, Owner->CourseData()->LevelOrigin, 0, true, Mat);
 		Comp->SetCastShadow(false);
 		Comp->bUseAsOccluder = false;
 		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Distant woodland: %d groups of crowns"), Woods.Positions.Num() / 4);
@@ -496,29 +711,56 @@ void FOTGCourseFarLand::BuildHillRock()
 		G.Indices.Num()/3, RockCells.Num(), SoilCount);
 }
 
-void FOTGCourseFarLand::BuildHillWoods()
+// Keep the scenery out of the editable woods mask (also used for ball obstacles).
+// MakeWoods rebuilds the second layer whenever the designer moves a tree.
+void FOTGCourseFarLand::UpdateForestFloor()
 {
-	if (HillSites.IsEmpty()) return;
-	// Individual models preserve the outline of each tree on steep slopes.
-	// Use a small selection of the same mature trees and materials as the course.
-	const auto& Trees = Course->Trees;
-	TArray<UStaticMesh*> Models;
-	for (bool ConifersOnly : {true, false})
+	if (!Course->GroundMat) return;
+	const otg::FPicture* Hills = Course->MaskPixels.Find(TEXT("HillFloor"));
+	if (!Hills) return;
+	otg::FPicture Floor = *Hills;
+	const UOTGCourseData& Data = *Course->Data;
+	const double CellM = Course->LandCm / (100. * Floor.W);
+	if (const otg::FPicture* Woods = Course->MaskPixels.Find(TEXT("woods")))
+		if (Woods->W == Floor.W && Woods->H == Floor.H && Data.SurfaceRes > 0)
+			for (int32 I = 0; I < Floor.Pixels.Num(); ++I)
+			{
+				if (Woods->Pixels[I] <= Floor.Pixels[I]) continue;
+				// The visual rough layer also covers unmaintained countryside.
+				// Use the actual lie map to keep all playable rough intact.
+				const double X = Data.HeightX0 + (I % Floor.W + .5)*CellM;
+				const double Z = Data.HeightZ1 - (I / Floor.W + .5)*CellM;
+				const otg::Surface Lie = otg::Surface(Data.SurfaceCodeAt(X, Z));
+				if (Lie == otg::Surface::None || Lie == otg::Surface::Oob) Floor.Pixels[I] = Woods->Pixels[I];
+			}
+	if (UTexture2D* Map = otg::MakeTexture(Floor, otg::ETexKind::Mask, Course))
 	{
-		for (const auto& T : Trees.DrawnTrees)
-		{
-			if (!T.Mesh || !Trees.MeshComps.Contains(T.Mesh) || T.H < 900.) continue;
-			if (ConifersOnly && !FOTGTreeDesign::IsConifer(T.Kind)) continue;
-			Models.AddUnique(T.Mesh);
-			if (Models.Num() == 6) break;
-		}
-		if (!Models.IsEmpty()) break;
+		Course->Textures.Add(TEXT("ForestFloor"), Map);
+		Course->GroundMat->SetTextureParameterValue(TEXT("ForestFloor"), Map);
 	}
-	if (Models.IsEmpty()) return;
+}
 
+void FOTGCourseFarLand::BuildHillWoods(const FOTGForestMix& Forest)
+{
+	const bool bFloor = CVarUndergrowth.GetValueOnGameThread() != 0;
+	otg::FPicture* Floor = nullptr;
+	if (bFloor)
+	{
+		// Same dimensions and pixel centres as MakeWoods.
+		Floor = &Course->MaskPixels.FindOrAdd(TEXT("HillFloor"));
+		Floor->W = Floor->H = FMath::Clamp(FMath::CeilToInt32(Course->LandCm / 200.), 16, 4096);
+		Floor->Channels = 1;
+		Floor->Pixels.Init(0, Floor->W * Floor->H);
+	}
+	if (HillSites.IsEmpty()) return;
+	const auto& Trees = Course->Trees;
 	const otg::FPicture* Existing = Course->MaskPixels.Find(TEXT("woods"));
 	const double LandM = Course->LandCm / 100.;
-	TMap<UStaticMesh*, TArray<FTransform>> Instances;
+	struct FBatch { TArray<FTransform> Xfs; TArray<float> Tints; };
+	TMap<UStaticMesh*, FBatch> Instances;
+	int32 Shapes[FOTGForestMix::NumShapes] = {};
+	int32 Tinted = 0;
+	TArray<FVector2D> Roots;
 	FRandomStream Rand(31891);
 	int32 Count = 0;
 	// Sites are in random order, so the cap doesn't favour one end of the course.
@@ -533,21 +775,128 @@ void FOTGCourseFarLand::BuildHillWoods()
 		}
 		const double H = Course->Ground.GroundAt(X * 100., Z * 100.) * .01;
 		if (Course->Water.bSea && H < Course->Water.SeaLevelM + 3.) continue;
-		UStaticMesh* Mesh = Models[Rand.RandRange(0, Models.Num()-1)];
-		const double Height = Rand.FRandRange(13.f, 22.f) * (.58 + .42 * Site.Z);
-		const double Scale = FMath::Clamp(Height * 100. / FMath::Max(1., Mesh->GetBoundingBox().GetSize().Z), .55, 1.55);
+		const auto Grove = Forest.At(FVector2D(X,Z),H);
+		if (Grove.Alpine > 0 && Hash01(X,Z,74.) < Grove.Alpine) continue;
+		int32 Shape = Grove.Shape;
+		for (int32 K = 0; K < FOTGForestMix::NumShapes && Forest.Models[Shape].IsEmpty(); ++K)
+			Shape = (Shape + 1) % FOTGForestMix::NumShapes;
+		const auto& Pool = Forest.Models[Shape];
+		if (Pool.IsEmpty()) return;
+		++Shapes[Shape];
+		const int32 Pick = Rand.RandRange(0,Pool.Num()-1);
+		const double Height = Rand.FRandRange(13.f, 22.f) * (.58 + .42 * Site.Z) * Grove.Size;
+		// Favour a model with a natural height close to this one, with some
+		// overlap so an age group doesn't become a row of identical silhouettes.
+		int32 Best = Pick;
+		if (Forest.bVary)
+			for (int32 K = 0; K < Pool.Num(); ++K)
+				if (FMath::Abs(Pool[K].HeightM-Height)+3. < FMath::Abs(Pool[Best].HeightM-Height)) Best = K;
+		const auto& Model = Pool[Best];
+		const double Scale = FMath::Clamp(Height / FMath::Max(.01,Model.HeightM), Forest.bVary ? .32 : .55, 1.55);
+		const double Width = Forest.bVary ? Scale * (.83 + .31*Hash01(X,Z,12.)) : Scale;
 		const FVector Base = Course->Data->LevelOrigin + FVector(X, Z, H - .35) * 100.;
-		Instances.FindOrAdd(Mesh).Emplace(FRotator(0., Rand.FRand() * 360., 0.), Base, FVector(Scale));
+		FBatch& Batch = Instances.FindOrAdd(Model.Mesh);
+		Batch.Xfs.Emplace(FRotator(0., Rand.FRand() * 360., 0.), Base, FVector(Width,Width,Scale));
+		if (Model.bTint)
+		{
+			// M_TreeLeaves reads RGB multipliers minus one. Slot 3 remains
+			// reserved for fading; bark and the original course are untouched.
+			const float T = Grove.Warmth;
+			const float Light = .89f + .20f*Hash01(X,Z,82.);
+			Batch.Tints.Append({(.62f+.58f*T)*Light-1.f, (.83f+.29f*T)*Light-1.f, (1.16f-.38f*T)*Light-1.f, 0.f});
+			++Tinted;
+		}
+		if (Floor)
+		{
+			Roots.Emplace(X, Z);
+			// Overlapping crowns build up shade. Leave the fringes thin so
+			// grass shows through around individual trees and in clearings.
+			const double Px = LandM / Floor->W;
+			const double Radius = FMath::Clamp((Forest.bVary ? Width*Model.HeightM : Height) * .37, Forest.bVary ? 2.5 : 4., 8.);
+			const int32 Reach = FMath::CeilToInt32(Radius / Px);
+			const int32 U = int32(X / Px), V = int32(Z / Px);
+			for (int32 J = FMath::Max(0,V-Reach); J <= FMath::Min(Floor->H-1,V+Reach); ++J)
+				for (int32 I = FMath::Max(0,U-Reach); I <= FMath::Min(Floor->W-1,U+Reach); ++I)
+				{
+					const double D2 = FMath::Square((I+.5)*Px-X) + FMath::Square((J+.5)*Px-Z);
+					const double W = 1. - FMath::SmoothStep(.015, 1., D2 / (Radius*Radius));
+					uint8& A = Floor->Pixels[J*Floor->W+I];
+					A += uint8((255-A)*W*.83);
+				}
+		}
 		if (++Count >= 18000) break;
 	}
 	// Separate components keep scenery out of the tree editor and ball simulation.
 	for (const auto& Group : Instances)
 	{
 		const UHierarchicalInstancedStaticMeshComponent* Source = Trees.MeshComps.FindRef(Group.Key);
-		UHierarchicalInstancedStaticMeshComponent* Set = Course->Instances(Group.Key, Group.Value, TreeCull[0], TreeCull[1], 4);
+		UHierarchicalInstancedStaticMeshComponent* Set = Course->Instances(Group.Key, Group.Value.Xfs, TreeCull[0], TreeCull[1], 4);
 		for (int32 I = 0; I < Source->GetNumMaterials(); ++I) Set->SetMaterial(I, Source->GetMaterial(I));
+		if (!Group.Value.Tints.IsEmpty())
+		{
+			for (int32 I = 0; I < Group.Value.Xfs.Num(); ++I)
+				Set->SetCustomData(I,MakeArrayView(Group.Value.Tints.GetData()+4*I,4),false);
+			Set->MarkRenderStateDirty();
+		}
 	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Nearby hillside woodland: %d trees from %d models"), Count, Instances.Num());
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Hillside forms: %d spruce, %d pine, %d broadleaf, %d leaf tints"), Shapes[0], Shapes[1], Shapes[2], Tinted);
+	if (Roots.IsEmpty()) return;
+
+	// Only off-course roots from PlanHills can grow scenery. Separate seed
+	// keeps the tree positions unchanged if the understory budget changes.
+	TArray<UStaticMesh*> Shrubs, Stones;
+	if (const otgkite::FPlant* Plants = otgkite::Plant(TEXT("gv_shrubs")))
+		for (const TCHAR* Path : Plants->Meshes)
+			if (UStaticMesh* Model = LoadObject<UStaticMesh>(nullptr, Path)) Shrubs.Add(Model);
+	for (int32 K = 0; K < 3; ++K)
+		if (UStaticMesh* Model = Find<UStaticMesh>(FString::Printf(TEXT("SM_Boulder_%d"), K))) Stones.Add(Model);
+	TMap<UStaticMesh*, TArray<FTransform>> Groups;
+	FRandomStream Scatter(12391);
+	int32 BushCount = 0, StoneCount = 0;
+	for (const FVector2D& Root : Roots)
+	{
+		const float Patch = FMath::PerlinNoise2D(Root/17.) + .45f*FMath::PerlinNoise2D(Root/5.);
+		const bool bStone = Patch < -.21f;
+		if (!bStone && Patch < .055f) continue;
+		const auto& Pool = bStone ? Stones : Shrubs;
+		if (Pool.IsEmpty()) continue;
+		const double Angle = Scatter.FRand() * UE_TWO_PI;
+		const FVector2D Anchor = Root + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Scatter.FRandRange(1.6f,4.5f);
+		const int32 Cluster = Scatter.RandRange(2, 5);
+		for (int32 I = 0; I < Cluster; ++I)
+		{
+			if (bStone ? StoneCount >= 6000 : BushCount >= 11500) break;
+			const FVector2D P = Anchor + FVector2D(Scatter.FRandRange(-1.3f,1.3f), Scatter.FRandRange(-1.3f,1.3f));
+			const FVector2D Cm = P * 100.;
+			if (!Course->Ground.GroundDrawnAt(Cm.X, Cm.Y)) continue;
+			const int32 U = int32(P.X / LandM * Floor->W), V = int32(P.Y / LandM * Floor->H);
+			const uint8 Shade = Floor->Pixels[V*Floor->W + U];
+			if (Shade < 52 || (!bStone && Shade > 228)) continue;
+			const double H = Course->Ground.GroundAt(Cm.X,Cm.Y);
+			if (Course->Water.bSea && H < Course->Water.SeaLevelM*100. + 260.) continue;
+			UStaticMesh* Model = Pool[Scatter.RandRange(0,Pool.Num()-1)];
+			const FVector Size = Model->GetBoundingBox().GetSize();
+			const double Scale = bStone ? Scatter.FRandRange(12.f,52.f) / FMath::Max3(1.,Size.X,Size.Y)
+				: Scatter.FRandRange(44.f,134.f) / FMath::Max(1.,Size.Z);
+			const FVector Foot = Course->Data->LevelOrigin + FVector(Cm.X, Cm.Y, H - (bStone ? 3. : 8.));
+			const double Aspect = bStone ? .57 + .43*Hash01(P.X,P.Y,47.) : 1.;
+			Groups.FindOrAdd(Model).Emplace(FRotator(0., Scatter.FRand()*360., 0.), Foot,
+				FVector(Scale, Scale * Aspect, Scale * (bStone ? .32+.39*Aspect : 1.)));
+			if (bStone) ++StoneCount; else ++BushCount;
+		}
+	}
+	// Boulder UVs carry cavity light and variation, which the ledge
+	// material interprets as cavity light and the earth/moss blend.
+	UMaterialInterface* Rock = Load<UMaterialInterface>(TEXT("M_HillRock"));
+	for (const auto& Group : Groups)
+	{
+		const bool bStone = Stones.Contains(Group.Key);
+		auto* Set = Course->Instances(Group.Key, Group.Value, bStone ? 6500 : 16500, bStone ? 9500 : 23000, bStone ? 0 : 4);
+		if (bStone && Rock) Set->SetMaterial(0, Rock);
+		Set->SetEvaluateWorldPositionOffset(false);
+	}
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Hillside understory: %d shrubs and %d stones"), BushCount, StoneCount);
 }
 
 // The land beyond the course, out to the horizon: the course is a square a couple of km across,
@@ -641,6 +990,7 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 		}
 	if (bDetail) ShapeHills(G, Hts, Side, Course->LandCm / 100., Course->Water.bSea, Course->Water.SeaLevelM,
 		Photos, FVector2D(Cx, Cz));
+	const double TreeLimit = bWoods ? SummitSnow(G, Hts, Photos, FVector2D(Cx, Cz), *Course->Data) : 0.;
 	G.Indices.Reserve(Grid * Grid * 6);
 	for (int32 j = 0; j < Grid; j++)
 		for (int32 i = 0; i < Grid; i++)
@@ -663,6 +1013,25 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 		for (int32 k = 0; k < 3; k++) G.Normals[G.Indices[t + k]] += Nn;
 	}
 	for (FVector3f& Nn : G.Normals) Nn = Nn.GetSafeNormal();
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, Course);
+	UTexture2D* Horizons[2] = {};
+	if (bWoods && Base->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("HorizonScale")), OldValue))
+	{
+		otg::FPicture Maps[2];
+		BakeHorizons(G, Hts, Side, Half, Maps);
+		for (int32 K = 0; K < 2; ++K)
+			Horizons[K] = otg::MakeTexture(Maps[K], otg::ETexKind::Data, Course);
+	}
+	const FVector Centre = Course->Data->LevelOrigin / 100.0 + FVector(Cx, Cz, 0);
+	auto SetHorizons = [&](UMaterialInstanceDynamic* Mat)
+	{
+		if (!Horizons[0] || !Horizons[1]) return;
+		Mat->SetTextureParameterValue(TEXT("HorizonAxes"), Horizons[0]);
+		Mat->SetTextureParameterValue(TEXT("HorizonDiagonals"), Horizons[1]);
+		Mat->SetVectorParameterValue(TEXT("TerrainOriginM"), FLinearColor(Centre.X, Centre.Y, Centre.Z));
+		Mat->SetScalarParameterValue(TEXT("HorizonScale"), float(Grid) / Side / FMath::Sqrt(Half));
+	};
+	SetHorizons(M);
 	otg::FPicture Canopy;
 	if (bWoods)
 	{
@@ -676,13 +1045,24 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 				}
 			return false;
 		};
-		if (UStaticMeshComponent* Trees = BuildWoodland(Course, G, Grid, FVector2D(Cx, Cz), Half, Photos[0], IsCourse, Canopy))
+		FOTGForestMix Forest(Course->Trees);
+		Forest.LimitM = TreeLimit;
+		if (Forest.bVary)
+			M->SetVectorParameterValue(TEXT("ForestMix"), FLinearColor(1.f, Forest.BroadFraction,
+				TreeLimit > 0. ? Centre.Z+TreeLimit : 0.));
+		if (Forest.bVary && TreeLimit > 0.)
+			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Estimated treeline: %.0f m above sea level"), TreeLimit + Course->Data->HeightBase + Course->Data->AltitudeM);
+		if (UStaticMeshComponent* Trees = BuildWoodland(Course, G, Grid, FVector2D(Cx, Cz), Half, Photos[0], IsCourse, Canopy, Forest))
+		{
+			if (Horizons[0] && Horizons[1])
+				if (UMaterialInstanceDynamic* Woods = Trees->CreateDynamicMaterialInstance(0)) SetHorizons(Woods);
 			Course->Parts.Add(Trees);
+		}
 		BuildHillRock();
-		BuildHillWoods();
+		BuildHillWoods(Forest);
+		UpdateForestFloor();
 	}
 	// The three photos (fewer: the widest stands in) and their zoom relative to the widest.
-	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, Course);
 	const int32 NL = Photos.Num();
 	const FLandLayer& L0 = Photos[0];
 	const FLandLayer& L1 = NL >= 3 ? Photos[1] : Widest;
@@ -693,7 +1073,6 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 	M->SetScalarParameterValue(TEXT("Zoom1"), float(Widest.Half / L1.Half));
 	if (bWorldUV)
 	{
-		const FVector Centre = Course->Data->LevelOrigin / 100.0 + FVector(Cx, Cz, 0);
 		M->SetScalarParameterValue(TEXT("PhotoWidthM"), float(2 * Widest.Half));
 		M->SetVectorParameterValue(TEXT("PhotoCentreM"), FLinearColor(Centre.X, Centre.Y, 0));
 		M->SetScalarParameterValue(TEXT("Detail"), bDetail ? 1.f : 0.f);
@@ -720,9 +1099,10 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 			{
 				Course->Textures.Add(TEXT("Canopy"), Cover);
 				M->SetTextureParameterValue(TEXT("Canopy"), Cover);
+				M->SetScalarParameterValue(TEXT("Understory"), CVarUndergrowth.GetValueOnGameThread() ? 1.f : 0.f);
 			}
 	}
-	UStaticMeshComponent* C = MeshFromGlb(Course, G, Course->Data->LevelOrigin, 0, false, M);
+	UStaticMeshComponent* C = MeshFromGlb(Course, G, Course->Data->LevelOrigin, 0, !G.Colors.IsEmpty(), M);
 	C->SetCastShadow(false);
 	C->bUseAsOccluder = false;
 	C->SetCullDistance(0);

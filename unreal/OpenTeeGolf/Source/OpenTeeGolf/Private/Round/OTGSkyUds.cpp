@@ -41,6 +41,7 @@ static TAutoConsoleVariable<float> CVarUdsSun(TEXT("OTG.Uds.Sun"), 1.f, TEXT("Ul
 static TAutoConsoleVariable<float> CVarUdsSky(TEXT("OTG.Uds.Sky"), 1.f, TEXT("Ultra Dynamic Sky's sky light (x)"));
 static TAutoConsoleVariable<float> CVarUdsCloud(TEXT("OTG.Uds.Cloud"), 10.f, TEXT("Ultra Dynamic Sky's cloud coverage at full cloud (its scale is 0-10)"));
 static TAutoConsoleVariable<float> CVarUdsFog(TEXT("OTG.Uds.Fog"), 7.f, TEXT("Ultra Dynamic Weather's fog at full fog (its scale is 0-10)"));
+static TAutoConsoleVariable<float> CVarUdsClearFog(TEXT("OTG.Uds.ClearFog"), .72f, TEXT("Clear-weather base fog relative to Ultra Dynamic Sky's default"));
 static TAutoConsoleVariable<bool> CVarUdsInstant(TEXT("OTG.Uds.InstantSun"), true, TEXT("A new hour or heading (the next hole) puts Ultra Dynamic Sky's sun there at once, instead of easing it round"));
 static TAutoConsoleVariable<float> CVarUdsCloudSky(TEXT("OTG.Uds.CloudSky"), 2.5f, TEXT("Ultra Dynamic Sky's sky light under full cloud (x; it goes dim and blue there, and the turf read navy in a storm)"));
 static TAutoConsoleVariable<float> CVarUdsCloudWarm(TEXT("OTG.Uds.CloudWarm"), 1400.f, TEXT("White balance warmer under full cloud (K added to OTG.Look.Temp: the storm light's blue taken out, as a camera would)"));
@@ -271,6 +272,12 @@ void FOTGRoundScene::ApplyUds()
 	const float Dim = float(FMath::SmoothStep(0.3, 0.95, Cloudy));
 	const double RainHaze = Round->Weather.RainMist();
 	const double Foggy = FMath::Sqrt(Round->Weather.Haze());
+	// Let the middle distance keep its colour in fair weather. Always start
+	// from the blueprint default so changing holes cannot compound the gain.
+	const double DefaultUdsDensity = GetNum(S->GetClass()->GetDefaultObject(), TEXT("BaseFogDensity"));
+	const double WeatherFog = FMath::Clamp(FMath::Max3(Foggy, double(Over), Mm > .05 ? 1. : 0.), 0., 1.);
+	if (DefaultUdsDensity > 0.)
+		SetNum(S, TEXT("BaseFogDensity"), DefaultUdsDensity * FMath::Lerp(double(CVarUdsClearFog.GetValueOnGameThread()), 1., WeatherFog));
 	double Mps = 0, FromDeg = 0;
 	Round->HoleWind(Mps, FromDeg);
 	const double F = FMath::DegreesToRadians(FromDeg);

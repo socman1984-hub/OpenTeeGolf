@@ -320,6 +320,12 @@ void FOTGRoundRain::UpdateWet(float Dt)
 		if (!Round->GsMPC) Round->GsMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Greensward/Materials/MPC_Greensward.MPC_Greensward"));
 		if (Round->GsMPC) UKismetMaterialLibrary::SetVectorParameterValue(Round, Round->GsMPC, TEXT("Environment"), FLinearColor(0.f, 0.f, 0.f, WetLook));
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Rain"), Round->Weather.RainMm > 0.05 ? float(FMath::Clamp(0.25 + Round->Weather.RainMm / 6.0, 0.0, 1.0)) : 0.f);
+		// Older material builds only have Wet and Rain.
+		if (Round->WeatherMPC->GetScalarParameterByName(TEXT("Overcast")))
+		{
+			const double Cover = Round->Weather.RainMm > .05 ? 1. : Round->Weather.Cloud;
+			UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Overcast"), float(FMath::SmoothStep(.45, .95, Cover)));
+		}
 	}
 }
 

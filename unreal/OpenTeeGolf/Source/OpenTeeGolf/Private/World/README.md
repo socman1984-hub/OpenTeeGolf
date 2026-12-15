@@ -30,7 +30,35 @@ deep shadow reduce confidence. These are estimates, especially in overexposed im
 `M_FarLand` crossfades the maps with their photos, using slope to separate exposed rock
 from flatter bare areas. Farcrest's tiled detail map adds grain and normal variation at
 three scales. Tilted seams and sheltered soil patches break up the exposed faces.
-The extra haze starts beyond 420 m and leaves the game's weather fog in place.
+
+The shader reads a coarse mip of each photo for local exposure, using the same
+crossfade as the sharp samples. A soft brightness curve lifts baked shadows and
+compresses bright, yellowish patches on dry ground. Water and rock receive less
+correction. Snow and land cover are determined from the original pixels.
+
+`BakeHorizons` samples the elevation grid along eight compass bearings on course
+load, storing maximum uphill slopes in two linear RGBA textures. `M_FarLand`
+and `M_FarWoods` share them. The sky light direction selects the two nearest
+bearings for soft ridge shadows. Opposing slopes estimate how much sky reaches
+a hollow. This approximates distant terrain shadows and misses small occluders.
+It leaves the playable terrain's own shadows alone. Overcast skies and rain
+reduce directional shading through `MPC_Weather.Overcast`.
+
+The extra haze increases with distance, is strongest low in valleys and warms
+at low sun angles. `OTG.Uds.ClearFog` scales Ultra Dynamic Sky's base fog in
+fair weather (default 0.72, 1 for the original density). It returns to the
+sky's normal fog density in rain or full cloud. This setting affects the whole
+scene, independently of the distant terrain material.
+
+For distant summits, the alpha channel of each cover map records how white and
+neutral the satellite pixels are. `SummitSnow` checks the original height samples
+at least 500 m above the course. It restores the course altitude, height offset
+and curvature correction, excluding the raised horizon and added rock relief.
+The first 100 m elevation band with at least 16 samples and a mean snow score of
+15% sets the transition. With no qualifying band there is no added snow.
+UV1.x carries the gradual elevation transition. The material checks the local
+photo again, favours sheltered ledges and leaves steep rock and vegetation exposed.
+This estimates snow from the imagery, independent of live weather.
 
 Beyond the course square the drawn mesh varies by up to 9 m, with up to 19 m of
 additional relief on steep, bare slopes. The variation fades out near sea level.
@@ -43,9 +71,27 @@ The retained patches shade the ground through a 1024² `Canopy` mask covering 12
 On closer hills, `PlanHills` samples the course photo before turf recolouring. It
 excludes every 12 m cell containing a playable surface, path or water, plus two cells
 around each. `BuildHillWoods` fits individual trees to drawn ground tiles, skipping
-existing dense woods. It uses up to 18,000 instances of the course's mature tree models
+existing dense woods. It uses up to 18,000 instances of the course's tree models
 with the same materials and culling distances. These scenery trees stay out of the
 tree editor and ball simulation.
+
+`FOTGForestMix` reads the course's modelled trees at load time and samples
+up to three sizes each of pine, spruce and broadleaf forms. These are visual
+groups based on the course species, not a botanical survey. Position-based
+variation groups similar crowns and ages together. The scenery instances use
+the leaf tint channels where supported. The same stand pattern drives the
+distant strips through UV1.x (positive for conifers, negative for broadleaf,
+magnitude 1 to 2 from cool to warm). The background material carries the
+colour variation past the final strips using its existing texture samples.
+
+Above 500 m of rise, `SummitSnow` also checks the forest cover in each
+100 m elevation band. Two well-sampled bands above the last wooded band
+indicate a possible treeline. Where snow was detected, its starting band
+minus 90 m provides an upper bound or fallback. Trees thin and shorten
+over a roughly 360 m transition with local variation. With neither signal,
+there is no altitude cutoff. Set `OTG.FarLand.TreeVariation 0` before load
+to compare the previous model selection and colours. To rebuild just the
+two woodland materials, use `OTG_RUNTIME=1` and `OTG_ONLY=woodland`.
 
 `BuildHillRock` uses the same exclusion area and the drawn heights. Steep, open
 slopes expose tilted ledges with broken edges that sink into the grass. Pockets of
@@ -55,6 +101,23 @@ photo with ridged normals and partly faceted lighting. Older asset builds fall
 back to `M_Boulder` without the earth patches. The mesh has no collision. The driving range
 skips the extra trees and ledges. Simple quality skips the additional relief,
 woodland and surface effects.
+
+The forest floor uses the trees that were actually placed. `BuildHillWoods`
+records overlapping crowns in a separate mask with the same spacing as
+`MakeWoods`. `UpdateForestFloor` combines it with off-course stands when
+loading or editing the trees. The lie map protects playable rough because
+the visual rough texture also covers undeveloped land. The material masks
+keep the forest floor away from paths, water, bunkers and maintained grass.
+The ground reuses its thatch, gravel and soil textures. Close up it adds
+scattered leaves and needles, fading them as they become smaller than a
+pixel. The far land carries only broad soil and moss patches under crowns.
+
+Low shrub and stone clusters are scenery around the buffered hillside roots.
+They have no collision and never enter the ball or designer lists. Stones
+cull at 95 m and shrubs at 230 m. Use `OTG.FarLand.Undergrowth 0` before
+loading to compare without the floor or clusters. `OTG_RUNTIME=1` with
+`OTG_ONLY=forest` rebuilds the runtime ground and far land materials from
+existing textures.
 
 Set `OTG.FarLand.Detail 0` before opening the course to compare the photos alone. Set it to
 `1` and reload for the default look. `unreal/make_assets.ps1` generates all three materials.

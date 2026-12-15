@@ -267,7 +267,8 @@ struct FOTGCourseFarLand
 
 	// Out-of-bounds hills. Tree sites are in land metres (east, south, cover).
 	void PlanHills(const otg::FPicture& Photo);
-	void BuildHillWoods();
+	void BuildHillWoods(const struct FOTGForestMix& Forest);
+	void UpdateForestFloor();
 	void BuildHillRock();
 	TArray<FVector3f> HillSites;
 	TArray<FIntPoint> RockCells;

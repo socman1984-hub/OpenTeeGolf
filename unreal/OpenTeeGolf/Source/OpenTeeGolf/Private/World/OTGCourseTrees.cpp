@@ -586,6 +586,7 @@ void FOTGCourseTrees::SetTreeDesign(const FOTGTreeDesign& Design)
 	if (!Course->Data) return;
 	Course->Data->TreeDesign = Design;
 	BuildTrees();
+	Course->FarLand.UpdateForestFloor();
 	BuildBoulders();
 }
 
