@@ -419,7 +419,8 @@ async function exportCourse({ course, scene, id, solids, status, withModels, loa
     await put('photo.jpg', await blobOf(photoCanvas, 'image/jpeg', 0.9), 'image/jpeg');
     const [psx, psz] = course.photoShift || [0, 0];   // (what this photo.jpg has: the quick update moves it from there)
     await put('photo_shift.json', new Blob([JSON.stringify({ x: psx, z: psz })]), 'application/json');
-    try {
+    // (not for a lost course's old photo: today's Sentinel-2 sees the fields that replaced it)
+    if (scene.imagery?.provider !== 'lost') try {
       const pc = await photoColour(photoCanvas, scene, x0, z1, span);
       if (pc) await put('photo_colour.png', await pngRGB(pc, PHOTO_COLOUR_SIDE, PHOTO_COLOUR_SIDE), 'image/png');
     } catch (err) { console.warn('photo colour skipped', err); }
