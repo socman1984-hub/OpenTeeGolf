@@ -221,9 +221,10 @@ private:
 	TSharedPtr<SBorder> StandBox2;
 	TSharedPtr<SVerticalBox> StandList2, PlayerList2;
 	TSharedPtr<SBox> Tiles2, StatusBox;
-	TSharedPtr<SWidget> Hole2, Lm2;
+	TSharedPtr<SWidget> Hole2, Lm2, Caddie2Box;   // (Caddie2Box: the caddie's own part on the second screen)
 	FString LmDevice, LmText;
 	bool bLmConnected = false, bLmReady = false, bPractice = false, bGaveSecond = false;
+	bool bCaddieMain = true;   // (the caddie's words in the hole's box on the course screen: its part's screen, LayoutHud)
 	int32 LmBattery = -1;
 	TSharedPtr<FOTGSecondPanels> Panels2;          // (the second screen's own parts)
 	TSharedRef<SWidget> SecondPart(const FString& Id) const;

@@ -196,6 +196,7 @@ namespace
 	FVector2D DefaultPlace(const FString& Id)
 	{
 		if (Id == TEXT("hole")) return FVector2D(0.02, 0.03);
+		if (Id == TEXT("caddie")) return FVector2D(0.02, 0.27);
 		if (Id == TEXT("wind")) return FVector2D(0.36, 0.03);
 		if (Id == TEXT("standings")) return FVector2D(0.56, 0.03);
 		if (Id == TEXT("map")) return FVector2D(0.80, 0.05);

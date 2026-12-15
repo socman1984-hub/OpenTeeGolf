@@ -1,7 +1,7 @@
 // Course editor: a top-down map of a built course where holes (tees, aim points, green center,
 // pins) and shapes (greens, fairways, bunkers, tee boxes, water, penalty areas, OOB) can be edited.
 import { makeCourseData, TEE_ORDER, PIN_DAYS } from './coursefile.js';
-import { smoothPoly } from './course.js';
+import { turfOutline } from './course.js';
 import { fitBunkers, needsBunkerFit } from './bunkerfit.js';
 import { treesFromCanopy, treesFromPhoto, removeTrees, addMappedTrees, addTreeAreas, TREE_SIZES, TREE_SPECIES, TREE_MIXES, AREA_HEIGHTS, holeDistance, nearHoles, assignSpecies, swapSpecies, treeRegion } from './treeplace.js';
 import { MOW_PATTERNS, MOW_WIDTH, courseMowing, mowShade, GRASS_RANGE, grassCm, nearestGrass, courseGrass, SURFACE_PARTS, courseSurface } from './mowing.js';
@@ -600,8 +600,20 @@ function resize() {
 window.addEventListener('resize', resize);
 
 // Shapes are drawn with the same rounded curves the game uses; their points stay the handles
-function tracePoly(pts, smooth = true) {
-  if (smooth && pts.length > 2) pts = smoothPoly(pts);
+// (rounded by what the shape is, as the game does - turfOutline; kept until its points change, as
+// evening out a long fairway is too much to do every frame)
+const rounded = new WeakMap();
+function roundedPts(pts, kind) {
+  let sig = kind + pts.length;
+  for (const [x, z] of pts) sig += ',' + x.toFixed(3) + ',' + z.toFixed(3);
+  const have = rounded.get(pts);
+  if (have?.sig === sig) return have.out;
+  const out = turfOutline(pts, kind);
+  rounded.set(pts, { sig, out });
+  return out;
+}
+function tracePoly(pts, smooth = true, kind = '') {
+  if (smooth && pts.length > 2) pts = roundedPts(pts, kind);
   ctx.beginPath();
   pts.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
   ctx.closePath();
@@ -633,7 +645,7 @@ function draw() {
     shapes.forEach((s, i) => {
       if (s.kind !== kind) return;
       const st = SHAPES[kind];
-      tracePoly(s.pts, kind !== 'oob'); // the OOB line is used as drawn
+      tracePoly(s.pts, kind !== 'oob', kind); // the OOB line is used as drawn
       if (st.fill) { ctx.fillStyle = s.inner ? 'rgba(60,100,45,0.95)' : st.fill; ctx.fill(); }
       ctx.lineWidth = i === sel.shape ? 2.5 : kind === 'oob' || kind === 'penalty' ? 2 : 1;
       ctx.setLineDash(kind === 'oob' ? [8, 6] : []);

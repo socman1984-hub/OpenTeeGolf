@@ -175,6 +175,17 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 		FSlateDrawElement::MakeBox(Out, L + 3, G.ToPaintGeometry(Box, FSlateLayoutTransform(P - Box / 2)), &Dot, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.72f));
 		FSlateDrawElement::MakeText(Out, L + 4, G.ToPaintGeometry(T, FSlateLayoutTransform(P - T / 2)), Text, LabelFont, ESlateDrawEffect::None, C);
 	};
+	// (small numbers beside a mark on the map: off to the side of the ball's line, so they don't sit on it)
+	const FSlateFontInfo TinyFont = Font(9, "Bold");
+	auto Tiny = [&](const FString& Text, const FVector2D& At, const FVector2D& Side, const FLinearColor& C) {
+		const FVector2D T = Measure->Measure(Text, TinyFont);
+		const FVector2D Box(T.X + 6, T.Y + 2);
+		FVector2D Mid = At + Side * (9 + Box.X / 2);
+		Mid.X = FMath::Clamp(Mid.X, Box.X / 2 + 2, Size.X - Box.X / 2 - 2);
+		Mid.Y = FMath::Clamp(Mid.Y, Box.Y / 2 + 2, Size.Y - 34 - Box.Y / 2 - 2);
+		FSlateDrawElement::MakeBox(Out, L + 3, G.ToPaintGeometry(Box, FSlateLayoutTransform(Mid - Box / 2)), &Dot, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.6f));
+		FSlateDrawElement::MakeText(Out, L + 4, G.ToPaintGeometry(T, FSlateLayoutTransform(Mid - T / 2)), Text, TinyFont, ESlateDrawEffect::None, C);
+	};
 	const FVector2D B = ToLocal(F, State.Ball), A = ToLocal(F, State.Aim), P = ToLocal(F, State.Pin);
 	const FLinearColor Yellow(1.f, 0.88f, 0.3f), Sky(0.5f, 0.83f, 1.f);
 	// the aim line and point
@@ -192,6 +203,14 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 			Line(Q - N * 6, Q + N * 6, FLinearColor::Black, 3.5f);
 			Line(Q - N * 5, Q + N * 5, FLinearColor::White, 2.f);
 		}
+		// (front, pin and back as small numbers beside their marks, the same as the bar under the map)
+		const FVector2D Dir = (P - B).GetSafeNormal();
+		const FVector2D Side(-Dir.Y, Dir.X);
+		auto Num = [&](const FVector2D& X) { return FString::FromInt(FMath::RoundToInt(otg::units::DistanceValue((X - State.Ball).Size()))); };
+		const FLinearColor MarkInk(1, 1, 1, 0.9f);
+		Tiny(Num(State.GreenFront), ToLocal(F, State.GreenFront), Side, MarkInk);
+		Tiny(Num(State.Pin), P, Side, FLinearColor(1.f, 0.62f, 0.62f));
+		Tiny(Num(State.GreenBack), ToLocal(F, State.GreenBack), Side, MarkInk);
 	}
 	DotAt(P, 4, FLinearColor(0.91f, 0.16f, 0.17f));
 	for (const auto& O : State.Others) DotAt(ToLocal(F, O.Key), 3.5, O.Value);
@@ -238,7 +257,12 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 		if (!Surf.IsEmpty()) Bar += TEXT("  ·  ") + Surf;
 		BarInk = Sky;
 	}
-	FSlateDrawElement::MakeText(Out, L + 6, G.ToPaintGeometry(FVector2D(Size.X - 16, 20), FSlateLayoutTransform(FVector2D(8, Size.Y - 26))), Bar, Font(12), ESlateDrawEffect::None, BarInk);
+	// (a narrow map: the bar's words get smaller until they fit, rather than run off the edge)
+	FSlateFontInfo BarFont = Font(12);
+	for (int32 Pt = 11; Pt >= 9 && Measure->Measure(Bar, BarFont).X > Size.X - 16; --Pt) BarFont = Font(Pt);
+	if (bEdges && !Hover && Measure->Measure(Bar, BarFont).X > Size.X - 16) Bar.ReplaceInline(TEXT("  ·  "), TEXT(" · "));
+	const double BarH = Measure->Measure(Bar, BarFont).Y;
+	FSlateDrawElement::MakeText(Out, L + 6, G.ToPaintGeometry(FVector2D(Size.X - 16, BarH), FSlateLayoutTransform(FVector2D(8, Size.Y - 17 - BarH / 2))), Bar, BarFont, ESlateDrawEffect::None, BarInk);
 	return L + 6;
 }
 

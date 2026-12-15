@@ -65,19 +65,26 @@ void SOTGHud::Construct(const FArguments&)
 					]
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[SAssignNew(ClubText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Gold)]
-				// (the caddie: its club for the shot, and why - SetCaddie)
+				// (the caddie: its club for the shot, and why - SetCaddie; here only while its part is on the
+				// course screen - "caddie" in ScreenParts)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 				[
+					SNew(SBox).Visibility_Lambda([this]() { return bCaddieMain ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+					[
 					SAssignNew(CaddieBox, SVerticalBox).Visibility(EVisibility::Collapsed)
 					+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Caddie1, STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[SAssignNew(Caddie2, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380)]
+					]
 				]
 				// (the caddie spoken to: the question heard, and its answer - SetCaddieTalk)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 				[
+					SNew(SBox).Visibility_Lambda([this]() { return bCaddieMain ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+					[
 					SAssignNew(TalkBox, SVerticalBox).Visibility(EVisibility::Collapsed)
 					+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Talk1, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SAssignNew(Talk2, STextBlock).Font(Font(13)).ColorAndOpacity(Ink).WrapTextAt(380)]
+					]
 				]
 				// (players together: who's playing, whoever is up ringed - SetPlayers)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList, SVerticalBox).Visibility(EVisibility::Collapsed)]);
@@ -127,13 +134,29 @@ void SOTGHud::Construct(const FArguments&)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Same(LieFx, 12, Soft)]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Same(ClubText, 16, Gold, "Bold")]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList2, SVerticalBox).Visibility(EVisibility::Collapsed)],
+			FMargin(14, 8), Solid);
+		// (the caddie's own part: its club and why, and what it was asked and said - a dash until it speaks)
+		const TSharedPtr<SVerticalBox> CBox = CaddieBox, TBox = TalkBox;
+		Caddie2Box = Box(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("CADDIE"), 12, Soft, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
+			[
+				SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).Text(FText::FromString(TEXT("–")))
+				.Visibility_Lambda([CBox, TBox]() { return CBox->GetVisibility() == EVisibility::Collapsed && TBox->GetVisibility() == EVisibility::Collapsed ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
 			[
 				SNew(SVerticalBox).Visibility(Shown(CaddieBox))
-				+ SVerticalBox::Slot().AutoHeight()[Same(Caddie1, 14, Ink, "Bold")]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[Same(Caddie2, 12, Soft)]
+				+ SVerticalBox::Slot().AutoHeight()[Same(Caddie1, 16, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[Same(Caddie2, 13, Soft)]
 			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList2, SVerticalBox).Visibility(EVisibility::Collapsed)],
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				SNew(SVerticalBox).Visibility(Shown(TalkBox))
+				+ SVerticalBox::Slot().AutoHeight()[Same(Talk1, 13, Soft)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Same(Talk2, 14, Ink)]
+			],
 			FMargin(14, 8), Solid);
 	}
 	// (the launch monitor: its name, a dot - green ready, amber connected, grey not - how it is, its battery)
@@ -685,6 +708,7 @@ void SOTGHud::LayoutHud()
 		if (i == 2) Stacks[i]->AddSlot().FillHeight(1).HAlign(HAlign_Right)[SideSlot.ToSharedRef()];
 		Stacks[i]->AddSlot().AutoHeight().HAlign(Align[i])[StackTiles[i].ToSharedRef()];
 	}
+	bCaddieMain = otg::prefs::OnMainScreen(TEXT("caddie"));
 	// (the launch monitor's status, bottom right: the course screen's part "lm")
 	if (StatusBox) StatusBox->SetVisibility(otg::prefs::OnMainScreen(TEXT("lm")) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
 	SyncSecond();
@@ -698,6 +722,7 @@ const TArray<SOTGHud::FScreenPart>& SOTGHud::ScreenParts()
 		{ TEXT("shots"), TEXT("The shot data (ball speed, carry...)"), TEXT("Shot data") },
 		{ TEXT("map"), TEXT("The minimap"), TEXT("Minimap") },
 		{ TEXT("hole"), TEXT("The hole, the lie and the club"), TEXT("Hole") },
+		{ TEXT("caddie"), TEXT("The caddie (its club, and what you asked it)"), TEXT("Caddie") },
 		{ TEXT("wind"), TEXT("The wind and weather"), TEXT("Wind") },
 		{ TEXT("standings"), TEXT("Who's winning (players together)"), TEXT("Standings") },
 		{ TEXT("lm"), TEXT("The launch monitor (connection, ready, battery)"), TEXT("Launch monitor") },
@@ -744,6 +769,7 @@ TSharedRef<SWidget> SOTGHud::SecondPart(const FString& Id) const
 	if (Id == TEXT("shots")) return Tiles2.ToSharedRef();
 	if (Id == TEXT("map")) return SNew(SBox).WidthOverride(250).HeightOverride(360)[Map2.ToSharedRef()];
 	if (Id == TEXT("hole")) return Hole2.ToSharedRef();
+	if (Id == TEXT("caddie")) return Caddie2Box.ToSharedRef();
 	if (Id == TEXT("wind")) return Wind2.ToSharedRef();
 	if (Id == TEXT("standings")) return StandBox2.ToSharedRef();
 	if (Id == TEXT("lm")) return Lm2.ToSharedRef();

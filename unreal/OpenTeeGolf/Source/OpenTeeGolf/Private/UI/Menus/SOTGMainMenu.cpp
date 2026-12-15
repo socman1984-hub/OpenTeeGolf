@@ -1062,7 +1062,13 @@ void SOTGMainMenu::Rebuild()
 		if (CourseScroll) CourseScroll->SetScrollOffset(CourseAt);
 		if (OptionsScroll) OptionsScroll->SetScrollOffset(OptionsAt);
 	}
-	else if (Page == EPage::Practice) Body->SetContent(PracticePage());
+	else if (Page == EPage::Practice)
+	{
+		// (a game's dropdowns rebuild the page: it stays where it was scrolled to)
+		const float At = PracticeScroll ? PracticeScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(PracticePage());
+		if (PracticeScroll && At > 0.f) PracticeScroll->SetScrollOffset(At);
+	}
 	else if (Page == EPage::Shots) Body->SetContent(ShotsPage());
 	else if (Page == EPage::History)
 	{

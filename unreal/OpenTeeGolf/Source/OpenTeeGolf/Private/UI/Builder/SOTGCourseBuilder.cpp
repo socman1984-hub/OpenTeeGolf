@@ -139,7 +139,7 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
 				[
 					Box(SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[Text(TEXT("A course that's gone? Rebuild it from an old aerial photo"), 13, Soft)]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[Text(TEXT("A course that's gone? Rebuild it from an old photo"), 13, Soft)]
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							SNew(SHorizontalBox)

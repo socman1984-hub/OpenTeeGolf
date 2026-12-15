@@ -402,15 +402,14 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 		];
 	}
 	// (testing, -practicescroll=<px>: the page opened scrolled down that far, for a picture of the cards below)
-	TSharedPtr<SScrollBox> Scroll;
-	TSharedRef<SWidget> Out = SAssignNew(Scroll, SScrollBox) + SScrollBox::Slot()
+	TSharedRef<SWidget> Out = SAssignNew(PracticeScroll, SScrollBox) + SScrollBox::Slot()
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Practice"), 30, Ink, "Bold")]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 22)[Para(TEXT("Warm up before a round, or work on one part of your game."), 15)]
 			+ SVerticalBox::Slot().AutoHeight()[Cards]
 		];
-	if (float Down = 0; FParse::Value(FCommandLine::Get(), TEXT("practicescroll="), Down)) Scroll->SetScrollOffset(Down);
+	if (float Down = 0; FParse::Value(FCommandLine::Get(), TEXT("practicescroll="), Down)) PracticeScroll->SetScrollOffset(Down);
 	return Out;
 }
 
