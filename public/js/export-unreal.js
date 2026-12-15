@@ -363,6 +363,15 @@ async function exportCourse({ course, scene, id, solids, status, withModels, loa
   const F = {
     green: field(['green']), tee: field(['tee']), bunker: field(['sand']), water: field(['water']),
   };
+  // (tee grass on the tee's flat top only: a mapped tee outline is often a little bigger than the
+  // raised pad the ground scan has, and its edge ran down the bank - tee turf on a 15-40% slope,
+  // dark on the side away from the sun. Where it's steep the bank gets the grass round it, the
+  // rough, as a real tee's banks are mown; the play data's lie the same - teeFlat)
+  for (let q = 0; q < M * M; q++) {
+    if (F.tee[q] <= 0) continue;
+    const i = q % M, j = (q - i) / M;
+    F.tee[q] = Math.min(F.tee[q], teeFlat(course, x0 + (i + 0.5) * ms, z1 - (j + 0.5) * ms));
+  }
   // Fairways the map is missing, found by the game in the aerial photo (scene.imagery.overlay,
   // code 1, on a 1 m grid): that grid blurred (FAIRWAY_PHOTO_BLUR_M), and how far each pixel is
   // from the edge read back from the blur - for a straight edge a Gaussian blur gives
@@ -545,7 +554,9 @@ async function exportCourse({ course, scene, id, solids, status, withModels, loa
   for (let j = 0; j < sh; j++) {
     const z = maxZ - (j + 0.5) * PLAY_RES;
     for (let i = 0; i < sw; i++) {
-      const s = course.surfaceAt(minX + (i + 0.5) * PLAY_RES, z);
+      const x = minX + (i + 0.5) * PLAY_RES;
+      let s = course.surfaceAt(x, z);
+      if (s === 'tee' && teeFlat(course, x, z) < 0.5) s = 'rough';   // (a tee's bank: as painted, teeFlat)
       codes[j * sw + i] = s == null ? 0 : SURFACE_CODES.indexOf(s) > 0 ? SURFACE_CODES.indexOf(s) : SURFACE_CODES.indexOf('rough');
     }
     if ((j & 127) === 0) { status(`Exporting play data… ${Math.round((100 * j) / sh)}%`); await tick(); }
@@ -736,6 +747,18 @@ function bayLines(course, scene, x0, z1) {
     }
   });
   return lines.length ? { lines } : null;
+}
+
+// How flat the ground is for tee grass at x, z: 1 on a tee's top, 0 down its bank - 0.5 at a 12%
+// slope, read over 3 m (the ground scan's metre steps evened out), as a distance field's edge so
+// the outline it cuts comes out smooth
+const TEE_STEEP = 0.12, TEE_STEEP_BAND = 0.08;
+function teeFlat(course, x, z) {
+  const h = (a, b) => course.heightAt(a, b);
+  const e = h(x + 1.5, z), w = h(x - 1.5, z), n = h(x, z + 1.5), so = h(x, z - 1.5);
+  if (e == null || w == null || n == null || so == null) return 1;
+  const slope = Math.hypot(e - w, n - so) / 3;
+  return Math.max(0, Math.min(1, 0.5 + (TEE_STEEP - slope) / TEE_STEEP_BAND));
 }
 
 // The play data's surfaces, every PLAY_RES metres, as codes into this list (0: off the course);
@@ -1232,7 +1255,9 @@ function evenMownPhoto(c, F, M, surface) {
   sg.drawImage(c, 0, 0, S, S);
   const small = sg.getImageData(0, 0, S, S).data;
   for (const parts of groups) {
-    // the mask (M x M, the layers' square = the photo's), as alpha: a little inside the outline
+    // the mask (M x M, the layers' square = the photo's), as alpha: whole on the outline and fading out
+    // just under a metre past it. (It ended a metre and a half inside, and the photo kept in that band
+    // showed: the trees' shadows along hole 6's tees at Majestic Springs as a dark rim on the turf.)
     const mc = document.createElement('canvas');
     mc.width = mc.height = M;
     const mg = mc.getContext('2d');
@@ -1241,7 +1266,7 @@ function evenMownPhoto(c, F, M, surface) {
     for (let q = 0; q < M * M; q++) {
       let v = 0;
       for (const f of parts) v = Math.max(v, f[q]);
-      const a = Math.max(0, Math.min(1, (v - 0.5) * 4));
+      const a = Math.max(0, Math.min(1, (v - 0.35) / 0.15));
       if (a > 0) any = true;
       id.data[q * 4 + 3] = Math.round(a * 255);
     }
