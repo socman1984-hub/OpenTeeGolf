@@ -269,7 +269,7 @@ void FOTGRoundNet::SendRest()
 	N->SendGame(M);
 }
 
-void FOTGRoundNet::SendHoled(int32 Strokes, bool bPicked)
+void FOTGRoundNet::SendHoled(int32 Strokes, bool bPicked, const FString& FinNote)
 {
 	UOTGNetSubsystem* N = bOn ? UOTGNetSubsystem::Get(Round) : nullptr;
 	if (!N) return;
@@ -278,7 +278,27 @@ void FOTGRoundNet::SendHoled(int32 Strokes, bool bPicked)
 	M->SetNumberField(TEXT("hole"), Round->HoleIndex);
 	M->SetNumberField(TEXT("strokes"), Strokes);
 	M->SetBoolField(TEXT("picked"), bPicked);
+	if (!FinNote.IsEmpty()) { M->SetBoolField(TEXT("fin"), true); M->SetStringField(TEXT("note"), FinNote); }
 	N->SendGame(M);
+}
+
+void FOTGRoundNet::AskTurn(int32 Side)
+{
+	UOTGNetSubsystem* N = bOn ? UOTGNetSubsystem::Get(Round) : nullptr;
+	if (!N || !PlayerOfSide.IsValidIndex(Side)) return;
+	TSharedRef<FJsonObject> M = MakeShared<FJsonObject>();
+	M->SetNumberField(TEXT("hole"), Round->HoleIndex);
+	M->SetNumberField(TEXT("to"), PlayerOfSide[Side]);
+	if (Round->Turns.SideIdx == LocalSide)
+	{
+		Round->SwitchTurn(Side);
+		M->SetStringField(TEXT("k"), TEXT("turn"));
+		N->SendGame(M);
+		return;
+	}
+	M->SetStringField(TEXT("k"), TEXT("turn_req"));
+	N->SendGame(M);
+	Round->HudView.Toast(FString::Printf(TEXT("Handing the turn from %s to %s"), *SideName(Round->Turns.SideIdx), *SideName(Side)), 2.5f);
 }
 
 void FOTGRoundNet::SendWeather()
@@ -337,6 +357,17 @@ void FOTGRoundNet::Tick(float Dt)
 			M->TryGetStringField(TEXT("k"), K);
 			if (K == TEXT("wx")) { if (!bHost) ApplyWeather(M); }
 			else if (K.StartsWith(TEXT("rp_"))) Round->Replay.OnNet(M);   // (a replay shown to everyone: at once)
+			else if (K.StartsWith(TEXT("hv_"))) Round->HoleVote.OnNet(M);   // (going to another hole: asked, answered)
+			else if (K == TEXT("turn_req"))
+			{
+				// (someone clicked a name: handed over here if it's this computer's player who's up and
+				// hasn't hit - then everyone told, in step with this player's own messages)
+				const int32 ToSide = SideOf(NetInt(M, TEXT("to")));
+				if (!bTogether && Round->Turns.SideIdx == LocalSide && NetInt(M, TEXT("hole")) == Round->HoleIndex
+					&& Round->Phase == AOTGRound::EPhase::Ready && !Round->Replay.bOn && ToSide >= 0 && ToSide != LocalSide
+					&& !Round->Turns.Game->Sides[ToSide].bHoled)
+					AskTurn(ToSide);
+			}
 			else Waiting.Add(M);
 		}
 	}
@@ -495,6 +526,27 @@ bool FOTGRoundNet::TakeTurns(const TSharedPtr<FJsonObject>& M, int32 Side, const
 	if (K == TEXT("upd"))
 	{
 		if (bRemoteShot && bTheirs && Round->Phase == AOTGRound::EPhase::Flying) Round->RefineShot(NetPlay(M), NetInt(M, TEXT("seed")));
+		return true;
+	}
+	if (K == TEXT("turn"))
+	{
+		// (whoever was up handed the turn over: once their last shot's done with here)
+		if (!bTheirs || Round->Phase != AOTGRound::EPhase::Ready) return false;
+		const int32 ToSide = SideOf(NetInt(M, TEXT("to")));
+		if (ToSide >= 0 && !Round->Turns.Game->Sides[ToSide].bHoled) Round->SwitchTurn(ToSide);
+		return true;
+	}
+	if (K == TEXT("holed"))
+	{
+		// (finished from the menu: scored here as it was there, once it's their turn here)
+		bool bFin = false;
+		M->TryGetBoolField(TEXT("fin"), bFin);
+		if (!bFin || !Round->Turns.Game->Sides.IsValidIndex(Side) || Round->Turns.Game->Sides[Side].bHoled) return true;
+		if (!bTheirs || Round->Phase != AOTGRound::EPhase::Ready) return false;
+		FString Note;
+		M->TryGetStringField(TEXT("note"), Note);
+		Round->Strokes = NetInt(M, TEXT("strokes"));
+		Round->HoleOut(false, Note);
 		return true;
 	}
 	if (K == TEXT("rest"))

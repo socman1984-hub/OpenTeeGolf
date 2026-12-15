@@ -82,7 +82,11 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 			// (2026-12-10, against reference golf-sim screenshots of the rough from the ball: mostly the ground's texture - the golf turf pack's
 			// rough grass, OTGCourseGround.cpp - with half as many blades, thin (make_turf.py), over it. At 5000 the
 			// blades were a dense carpet of dark spikes over all of the ground)
-			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2500, 70, 100, 0.6f, 0.54f, 0.76f);
+			// (2026-12-12, the player's own pick, which every new course kept coming in too dark without: about 7 cm,
+			// height ±17%, 14° bluer, 157% bright - it was 0.54-0.76 (about 9.5 cm), as it grows, 100%)
+			FGrassKind& G = Add(TEXT("rough"), TEXT("Rough grass"), { TEXT("rough") }, 2500, 70, 100, 0.6f, 0.38f, 0.535f);
+			G.Hue = 14.f;
+			G.Bright = 1.57f;
 			G.bEven = true;
 			G.Spread = 1.0f;
 			G.BladeWidth = 1.f;   // (make_turf.py's blades are thin as made now, 1.5-3 mm)
@@ -221,8 +225,9 @@ const TArray<otg::FGrassKind>& otg::FGrass::DefaultKinds()
 		}
 		// the game's other tall grasses (TURF_GRASS: made, not grown unless the designer picks them)
 		// (both a dry tan-brown: in the deep rough's own colour - on a course drawn from an aerial photo its grey olive,
-		// OTG.Photo.Native - they read grey-white in the sun from the tee, 2026-12-11 at Majestic Springs 1st)
-		auto Tan = [](FGrassKind& G) -> FGrassKind& { G.Hue = -25; G.Sat = 1.6f; G.Bright = 0.7f; return G; };
+		// OTG.Photo.Native - they read grey-white in the sun from the tee, 2026-12-11 at Majestic Springs 1st; 25° golder
+		// read orange and fake there, 6° bluer at the same strength and brightness a natural straw, set by eye in the designer)
+		auto Tan = [](FGrassKind& G) -> FGrassKind& { G.Hue = 6; G.Sat = 1.6f; G.Bright = 0.7f; return G; };
 		Tan(Add(TEXT("native"), TEXT("Tall wild grass"), { TEXT("native") }, bNoGs ? 600 : 320, 140, 200, 1.0f, 0.7f, 1.3f, 16, 0.31f, 0.39f, false)).bOn = !bGsDeep;
 		Far(TEXT("native"));
 		Add(TEXT("fescue_gold"), TEXT("Golden fescue, gone over"), { TEXT("native") }, 280, 140, 200, 1.0f, 0.6f, 1.4f, 22, 0.34f, 0.39f, false).bOn = false;
@@ -454,6 +459,13 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 		Num(TEXT("hue"), K->Hue, -FGrassKind::HueMax, FGrassKind::HueMax);
 		Num(TEXT("saturation"), K->Sat, FGrassKind::SatLo, FGrassKind::SatHi);
 		Num(TEXT("brightness"), K->Bright, FGrassKind::BrightLo, FGrassKind::BrightHi);
+		// (the rough saved at its old defaults - 0.54-0.76 tall, as it grows - saved with the rest, not chosen:
+		// its new ones, about 7 cm, 14° bluer, 157% bright; it came in too dark otherwise)
+		if (Name == TEXT("rough"))
+		{
+			if (FMath::IsNearlyEqual(K->ScaleLo, 0.54f, 0.001f) && FMath::IsNearlyEqual(K->ScaleHi, 0.76f, 0.001f)) { K->ScaleLo = 0.38f; K->ScaleHi = 0.535f; }
+			if (K->Hue == 0.f && K->Sat == 1.f && K->Bright == 1.f) { K->Hue = 14.f; K->Bright = 1.57f; }
+		}
 		if (K->ScaleHi < K->ScaleLo) Swap(K->ScaleLo, K->ScaleHi);
 		if (K->PatchM > 0 && K->PatchHi < K->PatchLo + 0.01f) K->PatchHi = K->PatchLo + 0.01f;
 	}

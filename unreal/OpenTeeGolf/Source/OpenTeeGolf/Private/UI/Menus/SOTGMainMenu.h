@@ -56,6 +56,12 @@ private:
 	TSharedRef<SWidget> HistoryRound(TSharedPtr<const struct FOTGHistoryRound> R, const FString& Path, int64 Bytes);
 	TSharedRef<SWidget> HistoryTrends(const TArray<otg::history::FSaved>& Shown);
 	void HistoryTest();          // (-historytest: made-up rounds, each view photographed)
+	// (the rounds shown exported: SOTGMainMenuHistoryExport.cpp - shots or scorecards as CSV, or everything as JSON)
+	static const TArray<FString>& HistoryExportKinds();
+	static FString HistoryExportLabel(const FString& K);
+	bool ExportHistory(const TArray<otg::history::FSaved>& Rounds, const FString& Kind, FString& Note);
+	FString HistoryExportKind = TEXT("shots");
+	FString HistoryExportNote;
 	FString HistoryPath, HistoryPlayerKey, HistoryCourse;   // (the round picked; the filters: "" all)
 	int32 HistoryView = 0;       // (0 a round, 1 trends and stats)
 	int32 HistoryRoundPlayer = 0, HistoryHole = 0, HistoryShot = -1;
@@ -82,9 +88,14 @@ private:
 	int32 ShotPick = 0;
 	bool bConfirmShotDelete = false;
 	TArray<FPracticeMode> PracticeModes;
+	FString PracticeCourse;   // (Practice > On a course: the course picked - empty, the Play page's)
 	// the Play page's course list: what's typed in the search, the order, and the rows shown
 	enum class ESort : uint8 { Name, Recent, Added };
 	ESort Sort = ESort::Name;
+	// How the course list is drawn, like a file browser's views: "large" (photo, name, place), "compact"
+	// (a small photo, one line each), "list" (names only) - saved
+	FString CourseView() const;
+	void SetCourseView(const FString& V);
 	FString Search;
 	TArray<int32> ShownCourses() const;   // (indexes into CourseList: matching the search, in order)
 	void FillCourseList();
@@ -146,6 +157,12 @@ private:
 	int32 CaddieTestGrade = 0;               // (1 quick, 2 fair, 3 too slow or no model answered)
 	double CaddieNextPoll = 0;               // (a download going: asked again each second)
 	TSharedRef<SWidget> UpdateBar();
+	// The scenery (pakchunk1 on) missing from the installed game: every course would load bare, with
+	// no trees, turf or water. A bar on the menu says so (Download the scenery), and Start the round
+	// asks first: download it, or play the course bare (asked once a run)
+	TSharedRef<SWidget> SceneryBar();
+	TSharedRef<SWidget> NoSceneryWindow();
+	bool bNoSceneryAsking = false, bNoSceneryOk = false;
 	TSharedRef<SWidget> StartupWindow();   // (on start: an update offered, and downloaded, before the game)
 	TSharedRef<SWidget> DriverWindow();    // (on start: the graphics driver is out of date - App/OTGDriverCheck.h)
 	class UOTGUpdateSubsystem* Updater() const;
@@ -161,6 +178,22 @@ private:
 	void OpenStudio(bool bForests);
 	void OpenEditor(const FString& Id, bool bReviewFirst = false);
 	TSharedRef<SWidget> EditLink(const struct FOTGCourseInfo* Info);
+	// a course's files (SOTGMainMenuCourseFiles.cpp): deleted after an are-you-sure, shared as one small
+	// file, a shared one loaded (built again from the map by the course helper)
+	class UOTGHelperSubsystem* Helper() const;
+	FString WhyNoShare(const struct FOTGCourseInfo& Info) const;
+	bool ShareCourse(const struct FOTGCourseInfo& Info, FString& Where, FString& Why);
+	bool DeleteCourse(const struct FOTGCourseInfo& Info, FString& Why);
+	int64 CourseBytes(const struct FOTGCourseInfo& Info) const;
+	TSharedRef<SWidget> CourseFileRow(const struct FOTGCourseInfo* Info);
+	TArray<FString> SharedFilesFound() const;
+	bool LoadShared(const FString& File, FString& Note);
+	TSharedRef<SWidget> LoadSharedPanel();
+	FString ConfirmDelete;      // (the course whose Delete was pressed: the are-you-sure shown)
+	FString CourseFileNote;     // (what Share or Delete did)
+	bool bShowLoadShared = false;
+	FString LoadSharedNote;
+	void CourseFilesTest(const FString& Id);
 public:
 	void EditCourse(const FString& Id) { OpenEditor(Id); }
 	void OpenGuide(int32 Lesson, int32 Step);   // (How to, on that lesson's step)
@@ -176,6 +209,19 @@ private:
 	const FSlateBrush* PhotoOf(const FString& Id, EPhoto Kind);
 	TMap<FString, TSharedPtr<FSlateBrush>> Photos;
 	TMap<FString, TStrongObjectPtr<class UTexture2D>> FolderPhotos;   // (exported courses' photos, loaded from their folders)
+	// A course's picture from the web - a photo of it, or the club's logo - beside its folder as
+	// card.<png|jpg> + card.json, put there by the course helper (lib/coursephoto.js, server.js
+	// putCard). Bg: what a logo is shown on (light behind a dark logo, dark behind a light one)
+	struct FCard { FString File; bool bLogo = false; FString Credit; FLinearColor Bg = FLinearColor(0.06f, 0.1f, 0.07f, 1.f); };
+	const FCard* CardOf(const FString& Id);
+	TMap<FString, TOptional<FCard>> CourseCards;
+	// The course list's picture, W x H: the web's photo, or logo (whole, on its Bg), or else the aerial
+	TSharedRef<SWidget> CourseThumb(const FString& Id, float W, float H);
+	// (courses put in the game before there were pictures: the helper asked once a start, and their
+	// folders looked at again now and then until it has answered)
+	void AskForCards();
+	TSet<FString> CardsAsked;
+	double CardsAskedAt = 0, CardsNextLook = 0;
 	TSharedPtr<class SImage> Backdrop;
 	TSharedPtr<SBox> TabBar;
 	// The top bar's tabs are groups of pages (Play: a round, Online; Settings: the game, the launch

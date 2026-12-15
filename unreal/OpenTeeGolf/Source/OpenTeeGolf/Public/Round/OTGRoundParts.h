@@ -20,6 +20,9 @@
 //    (OTGRoundReplay.cpp; OTGShotRecord.h)
 //  - FOTGRoundCaddie: the club for the shot, from the player's own distances (OTGRoundCaddie.cpp;
 //    OTGCaddie.h)
+//  - FOTGRoundFlyover: the camera flown down the hole as it starts, and the course's own flyovers
+//    made in the course designer (OTGRoundFlyover.cpp)
+//  - FOTGRoundHoleVote: online, everyone asked before the game goes to another hole (OTGRoundMenu.cpp)
 // The tracer is a plugin of its own (Plugins/OTGShotTracer). They're plain structs; the objects they
 // hold are kept from the garbage collector by the round (AOTGRound::AddReferencedObjects).
 
@@ -117,11 +120,20 @@ struct FOTGRoundHud
 	void UpdatePinTag();               // (the pin's yardage and height over the flag, each frame)
 	void UpdateBallTag();              // (where the ball is, when it lies in grass long enough to hide it)
 	void UpdateMap();
+	// the green's front and back on the line from the ball to the pin (the minimap's "Front · Pin · Back"),
+	// worked out again when the ball or the pin moves
+	FVector2D GreenFor = FVector2D(1e30, 1e30), GreenPinFor = FVector2D(1e30, 1e30);
+	bool bGreenEdges = false;
+	FVector2D GreenFront = FVector2D::ZeroVector, GreenBack = FVector2D::ZeroVector;
+	TArray<FVector2D> GreenNearPin;    // (the green round the pin, sampled: the fallback when the line misses it)
+	void UpdateGreenEdges(const FVector2D& Ball, const FVector2D& Pin);
 	void UpdateWindBox();
 	void FollowViewForWind();          // (each frame: the wind box's arrow turned again when the view turns)
 	double ViewHeading() const;        // (the way the camera looks, as a course heading: radians, 0 north, + east)
 	double WindDrawnFor = 1e9;         // (the view heading the arrow was last turned for)
 	void ShowShotData(bool bWithResult);
+	void PushSecond();                  // (the second screen's own parts given the round as kept, when it's changed)
+	FString SecondStamp;
 	void Banner(const FString& Title, const FString& Small, float Seconds = 3.f);
 	void Toast(const FString& Text, float Seconds = 2.5f);
 	void ShowScorecard(bool bShow);
@@ -337,7 +349,12 @@ struct FOTGRoundNet
 	void SendShot(const struct FOTGShot& Shot, const otg::Shot& Play, const otg::ShotOptions& O, double FxSpeed, double FxSpin, int32 Seed);
 	void SendUpdate(const otg::Shot& Play, int32 Seed);
 	void SendRest();
-	void SendHoled(int32 Strokes, bool bPicked);
+	// (FinNote set: the hole finished from the menu - taking turns, the others score it as this game did)
+	void SendHoled(int32 Strokes, bool bPicked, const FString& FinNote = FString());
+	// (taking turns: a click on a player's name - this computer's player up: their turn now, the others
+	// told; else the game of whoever's up asked to hand it over, so it happens in step with their shots)
+	void AskTurn(int32 Side);
+	void ClearWaiting() { Waiting.Reset(); PendingRest.Reset(); bRemoteShot = false; }   // (going to another hole: what was waiting is done with)
 	void ApplyRest();                       // (taking turns: the hitter's word on where it finished)
 
 	bool bOn = false, bTogether = false, bHost = false;
@@ -580,4 +597,82 @@ private:
 	otg::V3 KeptBall;
 	double KeptHeading = 0;
 	uint8 KeptLie = 0;
+};
+
+// The flyover (OTGRoundFlyover.cpp): as a hole starts (Settings: otg::prefs::HoleIntro), the camera
+// flies from behind the tee down the hole - along the tee, its aim points and the green - to look at
+// the flag from in front of the green, then cuts to the ball. Enter skips it; a shot coming in ends it.
+// A course can have its own for any hole, made in the course designer's Flyover tab: views picked in
+// the free view, flown through in order in the seconds chosen - kept in the course's folder
+// (flyover.json, beside its other designer files; a course from a pack: Saved/Flyovers/<id>.json)
+struct FOTGFlyKey
+{
+	FVector At = FVector::ZeroVector, Look = FVector::ZeroVector;   // (course metres: x, height, z)
+};
+struct FOTGFlyPath
+{
+	TArray<FOTGFlyKey> Keys;
+	double Seconds = 8;
+};
+struct FOTGRoundFlyover
+{
+	AOTGRound* Round = nullptr;
+
+	bool Start();                       // (the hole's flyover from its start: false - none to fly)
+	void Stop(bool bToBall);            // (bToBall: the view behind the ball, at once)
+	bool Tick(float Dt);                // (the camera placed: true while it flies)
+	bool bOn = false;
+	double T = 0, Duration = 0;
+
+	// the course's own flyovers, by hole number
+	TMap<int32, FOTGFlyPath> Custom;
+	bool bLoaded = false;
+	void Load();
+	bool Save(FString& Where) const;
+	FString FilePath(bool bForSaving) const;
+	const FOTGFlyPath* CustomFor(int32 HoleNumber) const;
+
+	// the designer's Flyover tab (made here: the round knows the hole and the camera)
+	TSharedRef<class SWidget> DesignerPanel();
+	void RefreshDesigner();
+	void AddView();                     // (where the camera is now, looking where it looks)
+	bool bDirty = false;
+	FString Note;
+
+private:
+	void BuildAuto();
+	void BuildCustom(const FOTGFlyPath& P);
+	void Finish();                      // (the samples' distances along, after a build)
+	void Sample(double U, FVector& Pos, FVector& Look) const;   // (U 0..1 along: the level's cm)
+	TArray<FVector> Pos, LookAt;        // (the path's points: the level's cm)
+	TArray<double> Along;               // (each point's distance along, cm)
+	double HoldS = 1.4;                 // (at the end, looking at the flag, before the cut)
+	FVector EndLook = FVector::ZeroVector;
+	TSharedPtr<class SBox> PanelBox;
+};
+
+// Online, going to another hole - the next, skipping this one, or one picked - only once everyone says
+// yes (OTGRoundMenu.cpp; messages hv_ask, hv_ans, hv_go, hv_end): whoever asks waits for the others'
+// answers, then everyone goes together
+struct FOTGRoundHoleVote
+{
+	AOTGRound* Round = nullptr;
+
+	void Ask(int32 ToHole);             // (a hole index; offline: straight there)
+	void Answer(bool bYes);
+	void Cancel(const FString& Why);
+	void OnNet(const TSharedPtr<FJsonObject>& M);
+	void Tick(float Dt);
+	bool IsAsking() const { return State == EState::Asking; }
+	FString Waiting() const;
+
+	enum class EState : uint8 { None, Asking, Asked, Answered };
+	EState State = EState::None;
+	int32 VoteId = 0, To = -1, AskerId = -1;
+	double Left = 0;
+	TSet<int32> Wanted, Said;
+private:
+	void Send(const TCHAR* Kind, TFunction<void(FJsonObject&)> Fill = nullptr);
+	FString PlayerName(int32 Id) const;
+	void Show();
 };

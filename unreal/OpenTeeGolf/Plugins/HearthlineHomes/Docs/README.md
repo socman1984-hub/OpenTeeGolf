@@ -78,7 +78,11 @@ so leave it at 0 for daytime levels). Which windows are lit follows the Seed.
 
 - Door: which volume and side, Position along the wall, Style (Six Panel, Half Glass, Craftsman, Modern), colour, size, Sidelights.
   A door that is not under a porch gets a stoop and steps sized to the foundation height.
-- Garage: volume, side, position, 1 to 3 doors, door size, colour, window row.
+- **Garage** has volume, side, position, 1 to 3 doors, door size and colour.
+  **Garage Style** selects Long Panel (the original design), Short Panel, Shaker, Carriage,
+  Horizontal Slats or Flush. **Garage Windows** adds top lights or, for Flush, a vertical
+  stack of narrow windows on one side. **Built Garage Doors** counts the doors that fit
+  in the last generated shell, including manual openings.
 
 ### Openings (manual)
 

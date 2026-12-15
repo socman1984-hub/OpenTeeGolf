@@ -1,6 +1,7 @@
 // The round's shots (see OTGRound.h; the web version's main.js onShot, finishShot): a shot played on the
 // course's physics, where it finished, penalties and relief, holing out and the next hole.
 
+#include "App/OTGPrefs.h"
 #include "Round/OTGRound.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
@@ -146,6 +147,8 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 
 void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSpeed, double FxSpin, int32 Seed)
 {
+	// (the hole's flyover still going: behind the ball now, so the shot's watched from there)
+	if (Flyover.bOn) Flyover.Stop(true);
 	O.hasPin = true;
 	O.pin = Pin();
 	O.trees = &Trees;
@@ -361,6 +364,7 @@ void AOTGRound::OfferPenaltyChoice(const FString& Title, const TArray<FPenaltyOp
 {
 	Penalty = FPenaltyChoice();
 	if (bMini || bRange || Online.bOn || PendingShot || Options.Num() < 2) return;
+	if (bPractice && otg::prefs::PracticeSameSpot()) return;   // (practice from one spot: straight back to it)
 	Penalty.bOn = true;
 	Penalty.Options = Options;
 	Penalty.Picked = Default;
@@ -420,6 +424,8 @@ bool AOTGRound::OutDrop(otg::V3& Out) const
 
 void AOTGRound::NextShot()
 {
+	// (practice, the same spot every shot: back there)
+	if (bPractice && otg::prefs::PracticeSameSpot()) { PracticeAgain(); return; }
 	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
 	Phase = EPhase::Ready;
 	if (OnGreen()) ClearTracer();
@@ -505,6 +511,18 @@ void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 	PendingShot.Reset();
 	bAutoPuttDue = false;
 	const int32 Total = bPickedUp ? MaxStrokes() : Strokes;
+	// (practice: nothing scored - a word on it, then back to the spot for another go)
+	if (bPractice)
+	{
+		const FString T = bPickedUp ? FString(TEXT("Picked up")) : Strokes == 1 ? FString(TEXT("In with one!")) : FString::Printf(TEXT("Holed in %d"), Strokes);
+		HudView.Banner(T, PracticeSpot ? TEXT("Back to your spot") : TEXT("Back to the tee"), 2.4f);
+		AimMesh->SetVisibility(false);
+		Phase = EPhase::Between;
+		PhaseTimer = 2.4;
+		bPracticeReset = true;
+		TellLaunchMonitor(false);
+		return;
+	}
 	FOTGSide& Sd = Turns.Game->Sides[Turns.SideIdx];
 	Sd.Attempts.Reset();
 	Strokes = Total;
@@ -518,7 +536,7 @@ void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 	FString Small = FString::Printf(TEXT("Hole %d: %d (%s)%s"), H.Number, Total, *ToPar, Note.IsEmpty() ? TEXT("") : *(TEXT("  ·  ") + Note));
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d: %s%d (%s)"), H.Number, *Who, Total, *ToPar);
 	AimMesh->SetVisibility(false);
-	if (Online.IsLocalSide(Turns.SideIdx)) Online.SendHoled(Total, bPickedUp);
+	if (Online.IsLocalSide(Turns.SideIdx)) Online.SendHoled(Total, bPickedUp, bFinishingHole ? Note : FString());
 	// (everyone at once online: done here, the others perhaps still playing)
 	if (Online.bTogether && !Online.AllDone())
 	{
@@ -625,7 +643,13 @@ void AOTGRound::SetPuttCircleIn(bool bIn)
 void AOTGRound::NextHole()
 {
 	HudView.ShowScorecard(false);
-	if (HoleIndex + 1 < LastHole) return StartHole(HoleIndex + 1);
+	// (the next hole in the round not yet started - from this one on, then round from the first: a
+	// hole skipped stays skipped, and after going back to one the round carries on where it was)
+	for (int32 k = 1; k < LastHole - FirstHole + 1; k++)
+	{
+		const int32 I = FirstHole + (HoleIndex - FirstHole + k) % FMath::Max(1, LastHole - FirstHole);
+		if (I >= FirstHole && I < LastHole && !HolesStarted.Contains(I)) return StartHole(I);
+	}
 	Phase = EPhase::Done;
 	Turns.RecordRound();
 	History.OnRoundDone();

@@ -13,6 +13,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "HAL/PlatformTime.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGTextures, Log, All);
 
@@ -198,6 +199,36 @@ UTexture2D* otg::LoadTexture(const FString& File, ETexKind Kind, int32 MaxSize, 
 	UTexture2D* T = MakeTexture(Pic, Kind, Outer);
 	if (T) UE_LOG(LogOTGTextures, Display, TEXT("%s: %d x %d, %d mips"), *FPaths::GetCleanFilename(File), W, H, T->GetPlatformData()->Mips.Num());
 	return T;
+}
+
+UTexture2D* otg::LoadPhotoThumb(const FString& PhotoFile, const FString& CacheFile, int32 Size, UObject* Outer)
+{
+	if (FPaths::FileExists(CacheFile))
+		if (UTexture2D* T = LoadTexture(CacheFile, ETexKind::Photo, Size, Outer)) return T;
+	const double T0 = FPlatformTime::Seconds();
+	TArray<uint8> Top;
+	int32 W = 0, H = 0;
+	if (!Decode(PhotoFile, false, Top, W, H)) return nullptr;
+	while (W > Size || H > Size)
+	{
+		int32 NW, NH;
+		Top = Halve(Top, W, H, 4, NW, NH);
+		W = NW; H = NH;
+	}
+	ColourPhoto(Top, W, H, PhotoFile);
+	if (!FParse::Param(FCommandLine::Get(), TEXT("rawphoto"))) WarmGreens(Top, W, H, PhotoFile);
+	// (kept for next time: a small JPEG)
+	IImageWrapperModule& Images = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TSharedPtr<IImageWrapper> J = Images.CreateImageWrapper(EImageFormat::JPEG);
+	if (J.IsValid() && J->SetRaw(Top.GetData(), Top.Num(), W, H, ERGBFormat::BGRA, 8))
+	{
+		const TArray64<uint8>& Bytes = J->GetCompressed(90);
+		FFileHelper::SaveArrayToFile(TArrayView64<const uint8>(Bytes.GetData(), Bytes.Num()), *CacheFile);
+	}
+	FPicture Pic;
+	Pic.W = W; Pic.H = H; Pic.Channels = 4; Pic.Pixels = MoveTemp(Top);
+	UE_LOG(LogOTGTextures, Display, TEXT("Thumbnail made from %s (%d x %d, %.0f ms): %s"), *PhotoFile, W, H, (FPlatformTime::Seconds() - T0) * 1000, *FPaths::GetCleanFilename(CacheFile));
+	return MakeTexture(Pic, ETexKind::Photo, Outer);
 }
 
 UTexture2D* otg::MakeTexture(const FPicture& Pic, ETexKind Kind, UObject* Outer)

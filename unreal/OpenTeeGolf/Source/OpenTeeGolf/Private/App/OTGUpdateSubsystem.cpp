@@ -55,16 +55,44 @@ void UOTGUpdateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	bAuto = FParse::Param(FCommandLine::Get(), TEXT("updateauto"));
 	State = EOTGUpdateState::Idle;
 	StartedAt = FPlatformTime::Seconds();
+	LookForScenery();
 	UE_LOG(LogOTGUpdate, Display, TEXT("OpenTeeGolf %s, %d files (%s)"), *Installed.Version, Installed.Files.Num(), OverrideUrl.IsEmpty() ? *Installed.Repo : *OverrideUrl);
 	Check(false);
+}
+
+void UOTGUpdateSubsystem::LookForScenery()
+{
+	MissingScenery = 0;
+	MissingSceneryBytes = 0;
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("scenerytest"));
+	for (const FEntry& E : Installed.Files)
+	{
+		const FString Name = FPaths::GetCleanFilename(E.Path);
+		if (!Name.StartsWith(TEXT("pakchunk")) || Name.StartsWith(TEXT("pakchunk0-"))) continue;
+		const bool bTestOne = bTest && Name.StartsWith(TEXT("pakchunk1-"));
+		if (!bTestOne && IFileManager::Get().FileSize(*(Root() / E.Path)) == E.Size) continue;
+		MissingScenery++;
+		MissingSceneryBytes += E.Size;
+	}
+	if (MissingScenery) UE_LOG(LogOTGUpdate, Warning, TEXT("The scenery is missing: %d files (%s) not in %s"), MissingScenery, *Size(MissingSceneryBytes), *Root());
+}
+
+void UOTGUpdateSubsystem::GetScenery()
+{
+	bDeclined = false;
+	if ((State == EOTGUpdateState::Available || State == EOTGUpdateState::Failed) && Needed.Num()) { Download(true); return; }
+	if (State == EOTGUpdateState::Ready) { ApplyAndRestart(); return; }
+	if (State == EOTGUpdateState::Downloading) { bRestartWhenReady = true; return; }
+	bGetWhenFound = true;
+	if (State == EOTGUpdateState::Checking) return;   // (downloaded when GitHub answers)
+	Check(true);
 }
 
 void UOTGUpdateSubsystem::Deinitialize()
 {
 	if (Req.IsValid()) Req->CancelRequest();
 	Req.Reset();
-	if (Writer.IsValid()) Writer->Close();
-	Writer.Reset();
+	StopLanes();
 	Super::Deinitialize();
 }
 
@@ -133,9 +161,60 @@ void UOTGUpdateSubsystem::Fail(const FString& Why)
 	Message = Why;
 	State = EOTGUpdateState::Failed;
 	UE_LOG(LogOTGUpdate, Warning, TEXT("Update: %s"), *Why);
-	if (Writer.IsValid()) Writer->Close();
-	Writer.Reset();
+	StopLanes();
 	Req.Reset();
+}
+
+void UOTGUpdateSubsystem::StopLanes()
+{
+	Run++;   // (first: a cancelled request may answer straight away)
+	for (FLane& L : Lane)
+	{
+		if (L.Req.IsValid()) L.Req->CancelRequest();
+		L.Req.Reset();
+		if (L.Writer.IsValid()) L.Writer->Close();
+		L.Writer.Reset();
+		L.Item = INDEX_NONE;
+		L.Got = 0;
+	}
+}
+
+void UOTGUpdateSubsystem::CountDone()
+{
+	Done = FinishedBytes;
+	for (const FLane& L : Lane) if (L.Item != INDEX_NONE) Done += L.Got;
+}
+
+void UOTGUpdateSubsystem::Get(const FString& Url, TFunction<void(int32, const FString&)> Then)
+{
+	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
+	R->SetURL(Url);
+	R->SetVerb(TEXT("GET"));
+	R->SetHeader(TEXT("User-Agent"), Agent);
+	R->SetHeader(TEXT("Accept"), TEXT("application/vnd.github+json"));
+	R->SetTimeout(60);
+	R->OnProcessRequestComplete().BindLambda([Self, Then, Url](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
+		if (!Self.IsValid()) return;
+		const int32 Code = bOk && Res.IsValid() ? Res->GetResponseCode() : 0;
+		if (Code != 200) UE_LOG(LogOTGUpdate, Warning, TEXT("%s: %s"), *Url, Code ? *FString::Printf(TEXT("answered %d"), Code) : TEXT("no answer (no connection, or it timed out)"));
+		Then(Code, Code ? Res->GetContentAsString() : FString());
+	});
+	R->ProcessRequest();
+	Req = R;
+}
+
+void UOTGUpdateSubsystem::CheckFailed(const FString& Why)
+{
+	// (the scenery missing: its addresses are in this version's own file list - fetched from those,
+	// whatever GitHub's API says; the newer release is looked for again next time)
+	if (MissingScenery > 0)
+	{
+		UE_LOG(LogOTGUpdate, Warning, TEXT("Update: %s - getting the scenery from this version's file list"), *Why);
+		GotManifest(Installed.Text);
+		return;
+	}
+	Fail(Why);
 }
 
 void UOTGUpdateSubsystem::Check(bool bUserAsked)
@@ -145,20 +224,6 @@ void UOTGUpdateSubsystem::Check(bool bUserAsked)
 	State = EOTGUpdateState::Checking;
 	Message.Empty();
 	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
-	auto Get = [Self](const FString& Url, TFunction<void(int32, const FString&)> Then) {
-		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
-		R->SetURL(Url);
-		R->SetVerb(TEXT("GET"));
-		R->SetHeader(TEXT("User-Agent"), Agent);
-		R->SetHeader(TEXT("Accept"), TEXT("application/vnd.github+json"));
-		R->SetTimeout(30);
-		R->OnProcessRequestComplete().BindLambda([Self, Then](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
-			if (!Self.IsValid()) return;
-			Then(bOk && Res.IsValid() ? Res->GetResponseCode() : 0, bOk && Res.IsValid() ? Res->GetContentAsString() : FString());
-		});
-		R->ProcessRequest();
-		Self->Req = R;
-	};
 	if (!OverrideUrl.IsEmpty())
 	{
 		Get(OverrideUrl, [Self](int32 Code, const FString& Body) {
@@ -167,30 +232,40 @@ void UOTGUpdateSubsystem::Check(bool bUserAsked)
 		});
 		return;
 	}
-	if (Installed.Repo.IsEmpty()) { Fail(TEXT("this copy doesn't say where its releases are")); return; }
-	// the newest release of the game (the web version's releases share the repository: tags unreal-v*)
-	Get(FString::Printf(TEXT("https://api.github.com/repos/%s/releases?per_page=30"), *Installed.Repo), [Self, Get](int32 Code, const FString& Body) {
-		if (Code != 200) { Self->Fail(Code ? FString::Printf(TEXT("GitHub answered %d"), Code) : FString(TEXT("no connection to GitHub"))); return; }
+	if (Installed.Repo.IsEmpty()) { CheckFailed(TEXT("this copy doesn't say where its releases are")); return; }
+	// the newest release of the game: the highest tag unreal-v<x.y.z> (the web version's releases share
+	// the repository; unreal-v<x.y.z>-files<n> are extra files of a release). The tags, not the list of
+	// releases: each release lists its thousand files, and that list grew to 8 MB - past the time
+	// allowed on a slow line, so the check (and the scenery) failed as "no connection"
+	Get(FString::Printf(TEXT("https://api.github.com/repos/%s/git/matching-refs/tags/unreal-v"), *Installed.Repo), [Self](int32 Code, const FString& Body) {
+		if (Code != 200) { Self->CheckFailed(Code ? FString::Printf(TEXT("GitHub answered %d"), Code) : FString(TEXT("no connection to GitHub"))); return; }
 		TArray<TSharedPtr<FJsonValue>> List;
-		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), List)) { Self->Fail(TEXT("GitHub's answer didn't read")); return; }
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), List)) { Self->CheckFailed(TEXT("GitHub's answer didn't read")); return; }
+		TArray<FString> Versions;
 		for (const TSharedPtr<FJsonValue>& V : List)
 		{
-			const TSharedPtr<FJsonObject> R = V->AsObject();
-			if (!R.IsValid() || R->GetBoolField(TEXT("draft")) || R->GetBoolField(TEXT("prerelease")) || !R->GetStringField(TEXT("tag_name")).StartsWith(TEXT("unreal-v"))) continue;
-			const TArray<TSharedPtr<FJsonValue>>* Assets = nullptr;
-			if (!R->TryGetArrayField(TEXT("assets"), Assets)) continue;
-			for (const TSharedPtr<FJsonValue>& A : *Assets)
-				if (A->AsObject()->GetStringField(TEXT("name")) == TEXT("manifest.json"))
-				{
-					Get(A->AsObject()->GetStringField(TEXT("browser_download_url")), [Self](int32 C2, const FString& B2) {
-						if (C2 != 200) { Self->Fail(FString::Printf(TEXT("the release's file list didn't download (%d)"), C2)); return; }
-						Self->GotManifest(B2);
-					});
-					return;
-				}
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			FString Ref;
+			if (!O.IsValid() || !O->TryGetStringField(TEXT("ref"), Ref) || !Ref.RemoveFromStart(TEXT("refs/tags/unreal-v"))) continue;
+			bool bPlain = !Ref.IsEmpty();
+			for (TCHAR C : Ref) bPlain &= FChar::IsDigit(C) || C == TEXT('.');
+			if (bPlain) Versions.Add(Ref);
 		}
-		// (no release of the Unreal game yet: what's installed is all there is)
-		Self->GotManifest(Self->Installed.Text);
+		Versions.Sort([](const FString& A, const FString& B) { return Newer(A, B); });
+		Self->ReleaseManifest(Versions, 0);
+	});
+}
+
+void UOTGUpdateSubsystem::ReleaseManifest(TArray<FString> Versions, int32 i)
+{
+	// (none newer than this one: what's installed is all there is - only what's missing is fetched)
+	if (!Versions.IsValidIndex(i) || !Newer(Versions[i], Installed.Version)) { GotManifest(Installed.Text); return; }
+	// (a tag whose release isn't out yet - a draft - has no file list: the one before it)
+	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
+	Get(FString::Printf(TEXT("https://github.com/%s/releases/download/unreal-v%s/manifest.json"), *Installed.Repo, *Versions[i]), [Self, Versions, i](int32 Code, const FString& Body) {
+		if (Code == 404 && i < 3) { Self->ReleaseManifest(Versions, i + 1); return; }
+		if (Code != 200) { Self->CheckFailed(FString::Printf(TEXT("the release's file list didn't download (%d)"), Code)); return; }
+		Self->GotManifest(Body);
 	});
 }
 
@@ -223,6 +298,7 @@ void UOTGUpdateSubsystem::GotManifest(const FString& Json)
 	State = EOTGUpdateState::Available;
 	UE_LOG(LogOTGUpdate, Display, TEXT("Update: %s, %d files, %s%s"), *Remote.Version, Needed.Num(), *Size(Bytes), bInstalling ? TEXT(" (installing)") : TEXT(""));
 	// (installing: the game isn't whole yet - fetch it straight away)
+	if (bGetWhenFound) { bGetWhenFound = false; Download(true); return; }
 	if (bInstalling || bAuto) Download(bInstalling && !bWindowDone);
 }
 
@@ -231,44 +307,60 @@ void UOTGUpdateSubsystem::Download(bool bThenRestart)
 	if (State != EOTGUpdateState::Available && State != EOTGUpdateState::Failed) return;
 	if (!Needed.Num()) return;
 	bRestartWhenReady = bThenRestart;
+	StopLanes();
 	State = EOTGUpdateState::Downloading;
 	Message.Empty();
-	Index = 0;
-	FileBase = Done = 0;
-	NextFile();
+	NextItem = Finished = 0;
+	FinishedBytes = Done = 0;
+	for (int32 i = 0; i < Lanes; i++) NextFile(i);
 }
 
-void UOTGUpdateSubsystem::NextFile(bool bFresh)
+void UOTGUpdateSubsystem::NextFile(int32 L)
 {
-	if (Index >= Needed.Num())
+	if (State != EOTGUpdateState::Downloading) return;
+	Lane[L].Item = INDEX_NONE;
+	Lane[L].Got = 0;
+	if (NextItem < Needed.Num())
 	{
-		FFileHelper::SaveStringToFile(Remote.Text, *(Staging() / TEXT("manifest.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-		State = EOTGUpdateState::Ready;
-		UE_LOG(LogOTGUpdate, Display, TEXT("Update %s downloaded: restart to apply"), *Remote.Version);
-		if (bAuto || bRestartWhenReady) ApplyAndRestart();
+		Lane[L].Item = NextItem++;
+		StartFile(L, false);
 		return;
 	}
-	const FEntry& E = Needed[Index];
+	if (Finished < Needed.Num()) return;   // (the other lanes' last files still coming)
+	FFileHelper::SaveStringToFile(Remote.Text, *(Staging() / TEXT("manifest.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	State = EOTGUpdateState::Ready;
+	Done = Bytes;
+	UE_LOG(LogOTGUpdate, Display, TEXT("Update %s downloaded: restart to apply"), *Remote.Version);
+	if (bAuto || bRestartWhenReady) ApplyAndRestart();
+}
+
+void UOTGUpdateSubsystem::StartFile(int32 L, bool bFresh)
+{
+	FLane& Ln = Lane[L];
+	const FEntry& E = Needed[Ln.Item];
 	const FString Dest = Staging() / E.Path;
 	int64 Have = IFileManager::Get().FileSize(*Dest);
 	if (bFresh || Have > E.Size) { IFileManager::Get().Delete(*Dest, false, true, true); Have = -1; }
 	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
+	const uint32 MyRun = Run;
 	if (Have == E.Size)
 	{
 		// (there already, from a download cut short: just checked)
-		Done = FileBase + E.Size;
+		Ln.Got = E.Size;
+		CountDone();
 		const FString Want = E.Sha1;
-		Async(EAsyncExecution::ThreadPool, [Self, Dest, Want]() {
+		Async(EAsyncExecution::ThreadPool, [Self, Dest, Want, L, MyRun]() {
 			const bool bOk = Sha1Of(Dest) == Want;
-			AsyncTask(ENamedThreads::GameThread, [Self, bOk]() { if (Self.IsValid()) Self->Verified(bOk); });
+			AsyncTask(ENamedThreads::GameThread, [Self, bOk, L, MyRun]() { if (Self.IsValid() && Self->Run == MyRun) Self->Verified(L, bOk); });
 		});
 		return;
 	}
 	if (E.Url.IsEmpty()) { Fail(FString::Printf(TEXT("no address to download %s from"), *E.Path)); return; }
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Dest), true);
 	const int64 From = FMath::Max<int64>(Have, 0);
-	Writer = MakeShareable(IFileManager::Get().CreateFileWriter(*Dest, From > 0 ? FILEWRITE_Append : 0));
-	if (!Writer.IsValid()) { Fail(FString::Printf(TEXT("can't write in %s"), *Staging())); return; }
+	Ln.Writer = MakeShareable(IFileManager::Get().CreateFileWriter(*Dest, From > 0 ? FILEWRITE_Append : 0));
+	if (!Ln.Writer.IsValid()) { Fail(FString::Printf(TEXT("can't write in %s"), *Staging())); return; }
+	Ln.Got = From;
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
 	R->SetURL(E.Url);
 	R->SetVerb(TEXT("GET"));
@@ -276,14 +368,19 @@ void UOTGUpdateSubsystem::NextFile(bool bFresh)
 	if (From > 0) R->SetHeader(TEXT("Range"), FString::Printf(TEXT("bytes=%lld-"), From));
 	R->SetTimeout(0);              // (a big file takes as long as it takes...)
 	R->SetActivityTimeout(60);     // (...as long as it keeps coming)
-	R->SetResponseBodyReceiveStream(Writer.ToSharedRef());
-	const int64 Base = FileBase + From;
-	R->OnRequestProgress64().BindLambda([Self, Base](FHttpRequestPtr, uint64, uint64 Got) { if (Self.IsValid()) Self->Done = Base + int64(Got); });
-	R->OnProcessRequestComplete().BindLambda([Self, From](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
-		if (Self.IsValid()) Self->FileDone(bOk && Res.IsValid(), Res.IsValid() ? Res->GetResponseCode() : 0, From > 0);
+	R->SetResponseBodyReceiveStream(Ln.Writer.ToSharedRef());
+	R->OnRequestProgress64().BindLambda([Self, L, MyRun, From](FHttpRequestPtr, uint64, uint64 Got) {
+		if (!Self.IsValid() || Self->Run != MyRun) return;
+		Self->Lane[L].Got = From + int64(Got);
+		Self->CountDone();
 	});
-	Req = R;
-	UE_LOG(LogOTGUpdate, Display, TEXT("Downloading %s (%s%s)"), *E.Path, *Size(E.Size), From > 0 ? *FString::Printf(TEXT(", from %s"), *Size(From)) : TEXT(""));
+	R->OnProcessRequestComplete().BindLambda([Self, L, MyRun, From](FHttpRequestPtr, FHttpResponsePtr Res, bool bOk) {
+		if (Self.IsValid() && Self->Run == MyRun) Self->FileDone(L, bOk && Res.IsValid(), Res.IsValid() ? Res->GetResponseCode() : 0, From > 0);
+	});
+	Ln.Req = R;
+	// (each of thousands of small files would fill the log: only the big ones)
+	if (E.Size >= (16 << 20) || From > 0)
+		UE_LOG(LogOTGUpdate, Display, TEXT("Downloading %s (%s%s)"), *E.Path, *Size(E.Size), From > 0 ? *FString::Printf(TEXT(", from %s"), *Size(From)) : TEXT(""));
 	R->ProcessRequest();
 }
 
@@ -293,10 +390,7 @@ void UOTGUpdateSubsystem::Cancel()
 	UE_LOG(LogOTGUpdate, Display, TEXT("Download stopped at %lld of %lld bytes"), Done, Bytes);
 	State = EOTGUpdateState::Available;
 	bRestartWhenReady = false;
-	if (Req.IsValid()) Req->CancelRequest();
-	Req.Reset();
-	if (Writer.IsValid()) Writer->Close();
-	Writer.Reset();
+	StopLanes();
 }
 
 bool UOTGUpdateSubsystem::StartupWindowOpen()
@@ -318,15 +412,16 @@ bool UOTGUpdateSubsystem::StartupWindowOpen()
 	return false;
 }
 
-void UOTGUpdateSubsystem::FileDone(bool bOk, int32 Code, bool bResumed)
+void UOTGUpdateSubsystem::FileDone(int32 L, bool bOk, int32 Code, bool bResumed)
 {
-	if (Writer.IsValid()) Writer->Close();
-	Writer.Reset();
-	Req.Reset();
-	if (State != EOTGUpdateState::Downloading) return;
-	const FEntry& E = Needed[Index];
+	FLane& Ln = Lane[L];
+	if (Ln.Writer.IsValid()) Ln.Writer->Close();
+	Ln.Writer.Reset();
+	Ln.Req.Reset();
+	if (State != EOTGUpdateState::Downloading || Ln.Item == INDEX_NONE) return;
+	const FEntry& E = Needed[Ln.Item];
 	const FString Dest = Staging() / E.Path;
-	if (bResumed && Code == 200) { NextFile(true); return; }   // (the server sent it all again: start it over)
+	if (bResumed && Code == 200) { StartFile(L, true); return; }   // (the server sent it all again: start it over)
 	if (!bOk || (Code != 200 && Code != 206 && Code != 416))
 	{
 		Fail(Code ? FString::Printf(TEXT("%s didn't download (%d)"), *FPaths::GetCleanFilename(E.Path), Code) : FString(TEXT("the connection dropped: try again (it carries on where it stopped)")));
@@ -334,26 +429,28 @@ void UOTGUpdateSubsystem::FileDone(bool bOk, int32 Code, bool bResumed)
 	}
 	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
 	const FString Want = E.Sha1;
-	Async(EAsyncExecution::ThreadPool, [Self, Dest, Want]() {
+	const uint32 MyRun = Run;
+	Async(EAsyncExecution::ThreadPool, [Self, Dest, Want, L, MyRun]() {
 		const bool bGood = Sha1Of(Dest) == Want;
-		AsyncTask(ENamedThreads::GameThread, [Self, bGood]() { if (Self.IsValid()) Self->Verified(bGood); });
+		AsyncTask(ENamedThreads::GameThread, [Self, bGood, L, MyRun]() { if (Self.IsValid() && Self->Run == MyRun) Self->Verified(L, bGood); });
 	});
 }
 
-void UOTGUpdateSubsystem::Verified(bool bOk)
+void UOTGUpdateSubsystem::Verified(int32 L, bool bOk)
 {
-	if (State != EOTGUpdateState::Downloading) return;
-	const FEntry& E = Needed[Index];
+	if (State != EOTGUpdateState::Downloading || Lane[L].Item == INDEX_NONE) return;
+	const FEntry& E = Needed[Lane[L].Item];
 	if (!bOk)
 	{
 		IFileManager::Get().Delete(*(Staging() / E.Path), false, true, true);
 		Fail(FString::Printf(TEXT("%s didn't download correctly: try again"), *FPaths::GetCleanFilename(E.Path)));
 		return;
 	}
-	FileBase += E.Size;
-	Done = FileBase;
-	Index++;
-	NextFile();
+	FinishedBytes += E.Size;
+	Finished++;
+	Lane[L].Item = INDEX_NONE;
+	CountDone();
+	NextFile(L);
 }
 
 void UOTGUpdateSubsystem::ApplyAndRestart()

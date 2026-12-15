@@ -66,6 +66,9 @@ struct FOTGRoundSetup
 	UPROPERTY() double WindMph = 8;                // (custom)
 	UPROPERTY() FString WindDir = TEXT("0");       // (custom: from ahead 0, behind 180, right 90, left 270, or rand)
 	UPROPERTY() TMap<FString, FDateTime> LastPlayed;   // course id -> when a round was last started there (UTC; the menu's Recent sort)
+	// Practice on the course (the menu's Practice > On a course): one player, any hole, the ball dropped
+	// anywhere - nothing scored or kept. Not saved with the setup: each round says it afresh
+	bool bPractice = false;
 };
 
 struct OPENTEEGOLF_API FOTGPlayers

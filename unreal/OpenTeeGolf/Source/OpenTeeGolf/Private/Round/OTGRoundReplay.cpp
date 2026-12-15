@@ -827,6 +827,7 @@ void FOTGRoundReplay::Tick(float Dt)
 	if (Round->Camera.OverviewLeft > 0 || WatchIn >= 1.5)
 	{
 		Round->Camera.OverviewLeft = 0;
+		Round->Flyover.Stop(false);
 		if (!Round->Camera.bFreeView) Round->Camera.AddressView(true);
 	}
 	WatchIn -= Dt;

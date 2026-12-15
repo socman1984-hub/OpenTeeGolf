@@ -318,12 +318,14 @@ void SOTGCourseEditor::ReloadPhoto()
 	if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(GameDir, TEXT("photo_shift.json"))) && FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), J) && J.IsValid())
 		PhotoApplied = FVector2D(J->GetNumberField(TEXT("x")), J->GetNumberField(TEXT("z")));
 	PhotoPx.Reset();
+	TraceBrush.Reset(); TracePhoto.Reset();   // (the tracing view made again from the new photo, when next shown)
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(GameDir, TEXT("photo.jpg")), otg::ETexKind::Photo, 4096, GetTransientPackage()))
 	{
 		Photo.Reset(T);
 		PhotoBrush = MakeShared<FSlateBrush>();
 		PhotoBrush->SetResourceObject(T);
 		PhotoBrush->ImageSize = FVector2D(1024, 1024);
+		if (bTraceView) SetTraceView(true);
 	}
 }
 
@@ -394,6 +396,12 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 	if (PanelKey != PanelBuilt) Rebuild();
 	// (the test)
 	FString T;
+	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id && FCString::Strifind(FCommandLine::Get(), TEXT("-editortestlasso=")))
+	{
+		if (FindTestAt == 0) FindTestAt = FPlatformTime::Seconds() + 4;
+		LassoTestStep();
+		return EActiveTimerReturnType::Continue;
+	}
 	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id && FCString::Strifind(FCommandLine::Get(), TEXT("-editortestfind=")))
 	{
 		if (FindTestAt == 0) FindTestAt = FPlatformTime::Seconds() + 4;
@@ -413,7 +421,13 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 		int32 WantTab = -1;
 		if (TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortesttab="), WantTab) && Tab != WantTab) { Tab = WantTab; Changed(); TestAt = FPlatformTime::Seconds() + 1; }
 		// (-editortestopen=tee: that surface's grass opened in the Grass tab; -editortestheight=: its preview from that high)
-		else if (FString Op; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestopen="), Op) && !TurfOpen.Contains(Op)) { TurfOpen.Add(Op); TurfFocus = Op; FParse::Value(FCommandLine::Get(), TEXT("editortestheight="), TurfTiles); Changed(); TestAt = FPlatformTime::Seconds() + 3; }
+		// (-editortestopen=bunker: the bunker sand's pictures)
+		else if (FString Op; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestopen="), Op) && (Op == TEXT("bunker") ? !bSandOpen : !TurfOpen.Contains(Op)))
+		{
+			if (Op == TEXT("bunker")) bSandOpen = true;
+			else { TurfOpen.Add(Op); TurfFocus = Op; }
+			FParse::Value(FCommandLine::Get(), TEXT("editortestheight="), TurfTiles); Changed(); TestAt = FPlatformTime::Seconds() + 3;
+		}
 		else if (double Z = 0; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestzoom="), Z) && Z > 0 && FMath::Abs(Canvas->Scale - Z) > 1e-3) { Canvas->Scale = Z; Changed(); TestAt = FPlatformTime::Seconds() + 1; }
 		// (-editortestat=X,Z: the map centred there, course metres)
 		else if (FString At; TestStep == 1 && FParse::Value(FCommandLine::Get(), TEXT("editortestat="), At, false) && At.Contains(TEXT(","))

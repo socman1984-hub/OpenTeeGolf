@@ -26,6 +26,8 @@ public:
 	// The newest picture if it's newer than InOutSerial (BGRA, 8 bits a channel)
 	bool TakeFrame(int32& InOutSerial, TArray64<uint8>& OutBgra, int32& OutW, int32& OutH);
 	bool HasPictures() const { return Serial > 0; }
+	// The pictures (as JPEG) from the last few seconds between From and To (FPlatformTime::Seconds)
+	void Recent(double From, double To, TArray<TArray<uint8>>& OutJpegs, TArray<double>& OutAt) const;
 	FString GetError() const;
 
 private:
@@ -50,5 +52,8 @@ private:
 	TArray64<uint8> Bgra;
 	int32 W = 0, H = 0;
 	std::atomic<int32> Serial { 0 };
+	// (the last seconds' pictures, kept as the camera sent them, for the swing replay)
+	struct FKept { double At = 0; TArray<uint8> Jpeg; };
+	TArray<FKept> Kept;
 	FString Error;
 };

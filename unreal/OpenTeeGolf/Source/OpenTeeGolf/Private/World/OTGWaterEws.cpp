@@ -37,6 +37,9 @@
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
 #include "Algo/Reverse.h"
+#include "Components/PrimitiveComponent.h"
+#include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGEws, Log, All);
 
@@ -54,6 +57,9 @@ static TAutoConsoleVariable<float> CVarEwsPondEdge(TEXT("OTG.Ews.PondEdge"), 100
 static TAutoConsoleVariable<float> CVarEwsCalm(TEXT("OTG.Ews.Calm"), 2500.f, TEXT("How far out from the shore (cm) the sea's waves are calmed (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondChop(TEXT("OTG.Ews.PondChop"), 1.5f, TEXT("How sharp the ponds' waves are: low, rounded and calm (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondNormal(TEXT("OTG.Ews.PondNormal"), 0.3f, TEXT("How strongly the ponds' waves bend their light: low, a smoother mirror (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondAbsorb(TEXT("OTG.Ews.PondAbsorb"), 0.03f, TEXT("How murky the ponds are: their absorption is this / OTG.Ews.PondAbsorbColor squared - higher, the bed hidden sooner (the pack's sea: 0.2 / 33,108,300 squared, nearly clear; read as the course is built)"));
+static TAutoConsoleVariable<FString> CVarEwsPondAbsorbColor(TEXT("OTG.Ews.PondAbsorbColor"), TEXT("0.8,1.0,0.6"), TEXT("How far each of red, green and blue carries through the ponds' water (the pack's scale: higher, clearer) - blue lost first, then red: the deep water olive (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsPondFoamOpacity(TEXT("OTG.Ews.PondFoamOpacity"), 0.f, TEXT("How opaque the ponds' water is where the pack's foam mask is (its material's OpacityFoam, 1): at 1 the water past the shallows turned opaque all at once, the bed cut off in a hard line"));
 static TAutoConsoleVariable<float> CVarEwsLakeArea(TEXT("OTG.Ews.LakeArea"), 0.f, TEXT("The smallest pond (square metres) drawn with Easy Waterscape"));
 
 namespace
@@ -154,6 +160,36 @@ namespace
 		}
 		for (TFieldIterator<UFunction> It(O->GetClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
 			UE_LOG(LogOTGEws, Display, TEXT("  fn %s (%d parms)"), *It->GetName(), It->NumParms);
+	}
+
+	// The parameters its water is drawn with, as its materials have them (-ewsdump): which of its variables
+	// reach the material, and as what
+	void DumpMaterials(AActor* A)
+	{
+		if (!A) return;
+		TArray<UPrimitiveComponent*> Prims;
+		A->GetComponents(Prims);
+		for (UPrimitiveComponent* C : Prims)
+			for (int32 i = 0; i < C->GetNumMaterials(); i++)
+			{
+				UMaterialInstance* MI = Cast<UMaterialInstance>(C->GetMaterial(i));
+				if (!MI) continue;
+				UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape material %s on %s:"), *MI->GetName(), *C->GetName());
+				TArray<FMaterialParameterInfo> Info;
+				TArray<FGuid> Ids;
+				MI->GetAllScalarParameterInfo(Info, Ids);
+				for (const FMaterialParameterInfo& P : Info)
+				{
+					float V = 0;
+					if (MI->GetScalarParameterValue(P, V)) UE_LOG(LogOTGEws, Display, TEXT("  scalar %s = %g"), *P.Name.ToString(), V);
+				}
+				MI->GetAllVectorParameterInfo(Info, Ids);
+				for (const FMaterialParameterInfo& P : Info)
+				{
+					FLinearColor V;
+					if (MI->GetVectorParameterValue(P, V)) UE_LOG(LogOTGEws, Display, TEXT("  vector %s = %s"), *P.Name.ToString(), *V.ToString());
+				}
+			}
 	}
 
 	// One Easy Waterscape actor, its variables set before its construction script runs
@@ -413,13 +449,49 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 		SetText(W, TEXT("ColorFacingSun"), TEXT("(R=0.030,G=0.040,B=0.016,A=1.0)"));
 		SetText(W, TEXT("ColorDeep"), TEXT("(R=0.003,G=0.004,B=0.002,A=1.0)"));
 		SetText(W, TEXT("ScatteringColor"), TEXT("(R=0.030,G=0.040,B=0.020,A=1.0)"));
+		// (and the bed fading out with depth, gradually: a pond's murk - the pack's sea is nearly clear,
+		// 0.2 / 33,108,300 squared - blue taken first, then red, so the deep water's olive)
+		{
+			TArray<FString> Rgb;
+			CVarEwsPondAbsorbColor.GetValueOnGameThread().ParseIntoArray(Rgb, TEXT(","));
+			if (Rgb.Num() == 3)
+				SetText(W, TEXT("AbsorptionColor"), *FString::Printf(TEXT("(R=%s,G=%s,B=%s,A=1.0)"), *Rgb[0].TrimStartAndEnd(), *Rgb[1].TrimStartAndEnd(), *Rgb[2].TrimStartAndEnd()));
+		}
+		SetNum(W, TEXT("AbsorptionIntensity"), CVarEwsPondAbsorb.GetValueOnGameThread());
 	});
 	if (!A) return false;
 	EwsLakes.Add(A);
+	// (its water see-through all the way, the murk alone hiding the bed: the pack's material turns its water
+	// opaque - OpacityFoam - wherever its foam mask is, and on a pond that cut the bed off in a hard line a
+	// metre or two out. Again a little later: the actor makes its materials again as it starts)
+	{
+		const float Fo = CVarEwsPondFoamOpacity.GetValueOnGameThread();
+		auto Apply = [Fo](AActor* W) {
+			if (!W) return;
+			TArray<UPrimitiveComponent*> Prims;
+			W->GetComponents(Prims);
+			for (UPrimitiveComponent* C : Prims)
+				for (int32 i = 0; i < C->GetNumMaterials(); i++)
+					if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(C->GetMaterial(i))) M->SetScalarParameterValue(TEXT("OpacityFoam"), Fo);
+		};
+		Apply(A);
+		TWeakObjectPtr<AActor> Weak(A);
+		for (const float T : { 1.f, 5.f })
+		{
+			FTimerHandle H;
+			Course->GetWorld()->GetTimerManager().SetTimer(H, FTimerDelegate::CreateLambda([Weak, Apply]() { Apply(Weak.Get()); }), T, false);
+		}
+	}
 	// (testing, OTG.Ews.PondPush 1: the wave settings pushed to its simulation once it's made, and what
 	// it has, logged)
 	if (Index == 0)
 	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("ewsdump")))
+		{
+			FTimerHandle H;
+			TWeakObjectPtr<AActor> Weak(A);
+			Course->GetWorld()->GetTimerManager().SetTimer(H, FTimerDelegate::CreateLambda([Weak]() { DumpMaterials(Weak.Get()); }), 8.f, false);
+		}
 		if (CVarEwsPondPush.GetValueOnGameThread() == 1) { Call(A, TEXT("JONSWAPVariables")); Call(A, TEXT("PushOceanParamsToNiagara")); }
 		auto Num = [A](const TCHAR* N) { FProperty* P = A->GetClass()->FindPropertyByName(FName(N)); FString V; if (P) P->ExportTextItem_InContainer(V, A, nullptr, nullptr, PPF_None); return V; };
 		UE_LOG(LogOTGEws, Display, TEXT("Pond waves: wind %s, fetch %s, height %s, chop %s, normals %s, preset %s, simulating %s, running %s"), *Num(TEXT("WindSpeed")), *Num(TEXT("Fetch")),

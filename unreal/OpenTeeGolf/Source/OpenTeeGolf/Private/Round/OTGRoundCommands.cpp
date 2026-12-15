@@ -46,6 +46,8 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 
 #include "Round/OTGRoundShared.h"
+#include "UI/Designer/SOTGRoughDesigner.h"
+#include "UI/Designer/SOTGWaterDesigner.h"
 
 namespace
 {
@@ -60,11 +62,34 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs PenaltyCmd(TEXT("OTG.Round.Penalty"), TEXT("OTG.Round.Penalty <1|2>: after out of bounds or the water, that choice (the buttons)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->PickPenalty(FCString::Atoi(*A[0]) - 1); }));
 	FAutoConsoleCommandWithWorldAndArgs HoleCmd(TEXT("OTG.Round.Hole"), TEXT("OTG.Round.Hole <number>: (testing) straight to that hole"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->TestHole(FCString::Atoi(*A[0])); }));
 	FAutoConsoleCommandWithWorldAndArgs PauseCmd(TEXT("OTG.Round.Pause"), TEXT("The pause menu (the Esc key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->TogglePause(); }));
+	FAutoConsoleCommandWithWorldAndArgs MenuCmd(TEXT("OTG.Round.Menu"), TEXT("OTG.Round.Menu [0|1|2]: the round's menu open on that tab (the round, settings, the launch monitor)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) { if (!R->IsPaused()) R->TogglePause(); if (A.Num()) R->ShowMenu(FCString::Atoi(*A[0])); }
+	}));
+	FAutoConsoleCommandWithWorldAndArgs FlyoverCmd(TEXT("OTG.Round.Flyover"), TEXT("The hole's flyover again"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->WatchFlyover(); }));
+	FAutoConsoleCommandWithWorldAndArgs SkipCmd(TEXT("OTG.Round.Skip"), TEXT("Skip to the next hole (online: asks everyone)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->SkipHole(); }));
+	FAutoConsoleCommandWithWorldAndArgs GoToCmd(TEXT("OTG.Round.GoTo"), TEXT("OTG.Round.GoTo <number>: to that hole of the round (online: asks everyone)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->GoToHole(FCString::Atoi(*A[0])); }));
+	FAutoConsoleCommandWithWorldAndArgs FinishCmd(TEXT("OTG.Round.Finish"), TEXT("Finish this hole: the strokes it would likely take, and a penalty stroke"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->FinishHole(); }));
+	FAutoConsoleCommandWithWorldAndArgs TurnCmd(TEXT("OTG.Round.Turn"), TEXT("OTG.Round.Turn <side>: (as a click on a player's name) their turn, 0 the first"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->PickTurn(FCString::Atoi(*A[0])); }));
+	FAutoConsoleCommandWithWorldAndArgs PracPickCmd(TEXT("OTG.Practice.Pick"), TEXT("(practice on a course) as Drop the ball...: the next click on the course drops it"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->PracticePick(true); }));
+	FAutoConsoleCommandWithWorldAndArgs PracDropCmd(TEXT("OTG.Practice.Drop"), TEXT("(practice on a course) OTG.Practice.Drop <x> <z>: the ball dropped there, course metres - or OTG.Practice.Drop <0..1>: that far from this hole's tee to its pin"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		AOTGRound* R = RoundIn(W);
+		if (!R || A.Num() == 0) return;
+		if (A.Num() >= 2) { R->PracticeDropAt(FCString::Atod(*A[0]), FCString::Atod(*A[1])); return; }
+		R->PracticeDropAlong(FCString::Atod(*A[0]));
+	}));
+	FAutoConsoleCommandWithWorldAndArgs PracTeeCmd(TEXT("OTG.Practice.Tee"), TEXT("(practice on a course) back to the tee"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->PracticeToTee(); }));
+	FAutoConsoleCommandWithWorldAndArgs FlyAddCmd(TEXT("OTG.Flyover.Add"), TEXT("The hole's own flyover: a view where the camera is now"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->Flyovers().AddView(); }));
+	FAutoConsoleCommandWithWorldAndArgs FlySaveCmd(TEXT("OTG.Flyover.Save"), TEXT("The course's own flyovers saved"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) { FString Where; const bool bOk = R->Flyovers().Save(Where); UE_LOG(LogOTGRound, Display, TEXT("Flyovers %s %s"), bOk ? TEXT("saved to") : TEXT("couldn't be saved to"), *Where); }
+	}));
+	FAutoConsoleCommandWithWorldAndArgs FlyClearCmd(TEXT("OTG.Flyover.Clear"), TEXT("This hole back to the automatic flyover (not saved)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) { R->Flyovers().Load(); R->Flyovers().Custom.Reset(); R->Flyovers().bDirty = true; }
+	}));
 	FAutoConsoleCommandWithWorldAndArgs SurfTestCmd(TEXT("OTG.Round.SurfaceTest"), TEXT("(testing) shots fanned out from the ball: carry, roll and bounce by the surface each lands on, in the log"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->SurfaceTest(); }));
 	FAutoConsoleCommandWithWorldAndArgs CaddieCmd(TEXT("OTG.Caddie"), TEXT("The caddie's numbers in the log: what the player hits each club, today's form, and its club for this shot"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieReport(); }));
 	FAutoConsoleCommandWithWorldAndArgs CaddieAskCmd(TEXT("OTG.Caddie.Ask"), TEXT("OTG.Caddie.Ask <a question>: ask the caddie in writing - its answer on the HUD, in the log, and spoken when its voice is installed"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieAsk(FString::Join(A, TEXT(" "))); }));
 	FAutoConsoleCommandWithWorldAndArgs CaddieKeyCmd(TEXT("OTG.Caddie.Key"), TEXT("OTG.Caddie.Key 1|0: (testing) the talk key (C) held down or let go"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CaddieKey(A.Num() && A[0] != TEXT("0")); }));
-	FAutoConsoleCommandWithWorldAndArgs CastCmd(TEXT("OTG.Round.CastTest"), TEXT("(testing) what a ball meets flying at the flagstick and at the nearest trunk"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->CastTest(); }));
+	FAutoConsoleCommandWithWorldAndArgs CastCmd(TEXT("OTG.Round.CastTest"), TEXT("(testing) what a ball meets flying at the flagstick and at the nearest trunk; or with x z x z [height]: along that line, course metres"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { TArray<double> L; for (const FString& S : A) L.Add(FCString::Atod(*S)); if (AOTGRound* R = RoundIn(W)) R->CastTest(L); }));
 	FAutoConsoleCommandWithWorldAndArgs PanelCmd(TEXT("OTG.Round.ShotPanel"), TEXT("The test shot panel (the T key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleShotPanel(); }));
 	FAutoConsoleCommandWithWorldAndArgs ShotDataCmd(TEXT("OTG.Round.ShotData"), TEXT("Which shot numbers show, and where (the I key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleShotSettings(); }));
 	FAutoConsoleCommandWithWorldAndArgs FreeCmd(TEXT("OTG.Round.FreeView"), TEXT("The free view (the F key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->ToggleFreeView(); }));
@@ -191,8 +216,8 @@ namespace
 			if (A.Num() > 2) R->SetDesignTool(A[2] == TEXT("tree") ? 1 : A[2] == TEXT("rock") ? 2 : A[2] == TEXT("bush") ? 4 : A[2] == TEXT("out") ? 3 : 0);
 			R->DesignClickAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
 		}));
-	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : -1);
+	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges|ground|rough|water|flyover: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : A[0] == TEXT("rough") ? 6 : A[0] == TEXT("water") ? 7 : A[0] == TEXT("flyover") ? 8 : -1);
 	}));
 	// (testing the ground tab - the designer open on it first, OTG.Round.GrassDesigner ground: course metres x z)
 	FAutoConsoleCommandWithWorldAndArgs GroundToolCmd(TEXT("OTG.Ground.Tool"), TEXT("OTG.Ground.Tool raise|lower|smooth|flatten|set|ramp|mound|hollow|roll|putback: (testing) the ground tab's tool"),
@@ -224,6 +249,42 @@ namespace
 			FString Where;
 			if (AOTGRound* R = RoundIn(W); R && R->GroundDesigner()) UE_LOG(LogTemp, Display, TEXT("Ground save: %s (%s)"), R->GroundDesigner()->Save(&Where) ? TEXT("saved") : TEXT("FAILED"), *Where);
 		}));
+	// (testing the deep rough tab - the designer open on it first, OTG.Round.GrassDesigner rough: course metres x z)
+	FAutoConsoleCommandWithWorldAndArgs RoughPaintCmd(TEXT("OTG.Rough.Paint"), TEXT("OTG.Rough.Paint <x> <z> <size m across> [erase]: (testing) the deep rough brush at a point, as a stroke"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->RoughDesigner() && A.Num() >= 3) R->RoughDesigner()->PaintAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), A.Num() > 3 && A[3] != TEXT("0"));
+		}));
+	FAutoConsoleCommandWithWorldAndArgs RoughUndoCmd(TEXT("OTG.Rough.Undo"), TEXT("OTG.Rough.Undo [redo]: (testing) the last deep rough stroke undone, or done again"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->RoughDesigner()) { if (A.Num() && A[0] == TEXT("redo")) R->RoughDesigner()->Redo(); else R->RoughDesigner()->Undo(); }
+		}));
+	FAutoConsoleCommandWithWorldAndArgs RoughSaveCmd(TEXT("OTG.Rough.Save"), TEXT("OTG.Rough.Save: (testing) the painted deep rough saved for the course (rough_edits.json)"),
+		FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
+			FString Where;
+			if (AOTGRound* R = RoundIn(W); R && R->RoughDesigner()) UE_LOG(LogTemp, Display, TEXT("Rough save: %s (%s)"), R->RoughDesigner()->Save(&Where) ? TEXT("saved") : TEXT("FAILED"), *Where);
+		}));
+	// (testing the water tab - the designer open on it first, OTG.Round.GrassDesigner water: course metres x z)
+	FAutoConsoleCommandWithWorldAndArgs WaterPlantCmd(TEXT("OTG.Water.Plant"), TEXT("OTG.Water.Plant lilypads|cattails|reeds|remove <x> <z> <size m across> [seconds]: (testing) the water tab's brush held at a point"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 4) R->WaterDesigner()->PlantAt(A[0], FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]), A.Num() > 4 ? FCString::Atod(*A[4]) : 2.0);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs WaterLookCmd(TEXT("OTG.Water.Look"), TEXT("OTG.Water.Look edge|bottom <key>: (testing) the water's edge (mud, grass, sand, stones) or the pond bottom (silt, mud, gravel, sand)"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 2) R->WaterDesigner()->SetLook(A[0], A[1]);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs WaterUndoCmd(TEXT("OTG.Water.Undo"), TEXT("OTG.Water.Undo [redo]: (testing) the water tab's last change undone, or done again"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner()) { if (A.Num() && A[0] == TEXT("redo")) R->WaterDesigner()->Redo(); else R->WaterDesigner()->Undo(); }
+		}));
+	FAutoConsoleCommandWithWorldAndArgs WaterSaveCmd(TEXT("OTG.Water.Save"), TEXT("OTG.Water.Save: (testing) the water saved for the course (water_design.json)"),
+		FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) {
+			FString Where;
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner()) UE_LOG(LogTemp, Display, TEXT("Water save: %s (%s)"), R->WaterDesigner()->Save(&Where) ? TEXT("saved") : TEXT("FAILED"), *Where);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs RoughAtCmd(TEXT("OTG.Rough.At"), TEXT("OTG.Rough.At <x> <z>: (testing) the ball's surface there (its lie) and the course data's"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 2) R->LogSurfaceAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
+		}));
 	FAutoConsoleCommandWithWorldAndArgs GroundAtCmd(TEXT("OTG.Ground.At"), TEXT("OTG.Ground.At <x> <z>: (testing) the ground's height there - the ball's, the drawn ground's - and the samples shaped"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			AOTGRound* R = RoundIn(W);
@@ -251,6 +312,10 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 4) R->AddWallAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]), A.Num() > 4 ? A[4] : FString(TEXT("stone")));
 		}));
+	FAutoConsoleCommandWithWorldAndArgs FenceAddCmd(TEXT("OTG.Bridges.Fence"), TEXT("OTG.Bridges.Fence <x> <z> <x> <z>: (testing) a stretch of wooden fence between two points (course metres), as two clicks would make it"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 4) R->AddFenceAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]));
+		}));
 	FAutoConsoleCommandWithWorldAndArgs BridgeShowCmd(TEXT("OTG.Bridges.Show"), TEXT("OTG.Bridges.Show [which, 1..; last] [distance m] [height m] [yaw]: (testing) the free view looking at a bridge, from its side"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			AOTGRuntimeCourse* C = CourseOf(W);
@@ -265,7 +330,7 @@ namespace
 			const double Side = FMath::RadiansToDegrees(FMath::Atan2(Along.Y, Along.X)) + 90;
 			R->FreeLookAt(Mid, Arg(1, 25) * 100, Arg(2, 6) * 100, A.IsValidIndex(3) ? Arg(3, 0) : Side);
 		}));
-	FAutoConsoleCommandWithWorldAndArgs BridgeEditCmd(TEXT("OTG.Bridges.Edit"), TEXT("OTG.Bridges.Edit shape flat|arch, rails on|off, look wood|stone|white, width|rise <m>, build|cancel|out: (testing) the picked or new bridge"),
+	FAutoConsoleCommandWithWorldAndArgs BridgeEditCmd(TEXT("OTG.Bridges.Edit"), TEXT("OTG.Bridges.Edit shape flat|arch, rails on|off, look wood|stone|white|japanese, width|rise <m>, build|cancel|out: (testing) the picked or new bridge"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && A.Num()) R->EditBridge(A[0], A.Num() > 1 ? A[1] : FString());
 		}));

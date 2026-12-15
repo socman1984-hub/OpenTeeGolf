@@ -18,7 +18,8 @@
 // place and the game started again) or Not now (the game as it is) - before the game starts.
 //
 // Testing: -updateurl=<a manifest's address> reads that manifest instead of asking GitHub;
-// -updateauto downloads and restarts without asking; -noupdate turns it off. Nothing happens in the editor, or in a build without manifest.json.
+// -updateauto downloads and restarts without asking; -noupdate turns it off; -scenerytest acts as
+// if pakchunk1 were missing (the warnings photographed, Saved/Screenshots/noscenery_*.png). Nothing happens in the editor, or in a build without manifest.json.
 
 #pragma once
 
@@ -74,6 +75,14 @@ public:
 	int32 FilesToGet() const { return Needed.Num(); }
 	// (the scenery isn't there yet: the first start after installing)
 	bool IsInstalling() const { return bInstalling; }
+	// The scenery (pakchunk1 on: trees, turf, water, grass) missing or cut short in the installed
+	// game - looked at on start, whatever GitHub answers. Without it every course loads bare: the
+	// menu says so, and starting a round asks first (SOTGMainMenu::NoSceneryWindow).
+	bool SceneryMissing() const { return MissingScenery > 0; }
+	int32 SceneryFilesMissing() const { return MissingScenery; }
+	int64 SceneryBytesMissing() const { return MissingSceneryBytes; }
+	// Fetch the scenery now (and restart when it's in): asks GitHub first if it hasn't answered yet
+	void GetScenery();
 	bool WasAsked() const { return bAsked; }
 	FString GetMessage() const { return Message; }
 	// One line for the menu
@@ -101,23 +110,46 @@ private:
 	static bool Newer(const FString& A, const FString& B);   // A newer than B
 	static FString Sha1Of(const FString& File);
 
+	// Several files download at once: a release can change thousands of small files (the Helper's
+	// packages), and one at a time each costs a quarter of a second just to start - 0.41.0's 4300
+	// took twenty minutes at 0% before its big files came
+	static constexpr int32 Lanes = 8;
+	struct FLane
+	{
+		int32 Item = INDEX_NONE;   // in Needed (INDEX_NONE: free)
+		int64 Got = 0;             // of it so far, with what was there before
+		TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Req;
+		TSharedPtr<FArchive> Writer;
+	};
+
 	void Fail(const FString& Why);
+	void Get(const FString& Url, TFunction<void(int32, const FString&)> Then);
+	void CheckFailed(const FString& Why);
+	void ReleaseManifest(TArray<FString> Versions, int32 i);
 	void GotManifest(const FString& Json);
-	void NextFile(bool bFresh = false);
-	void FileDone(bool bOk, int32 Code, bool bResumed);
-	void Verified(bool bOk);
+	void StopLanes();
+	void NextFile(int32 Lane);
+	void StartFile(int32 Lane, bool bFresh);
+	void FileDone(int32 Lane, bool bOk, int32 Code, bool bResumed);
+	void Verified(int32 Lane, bool bOk);
+	void CountDone();
 
 	EOTGUpdateState State = EOTGUpdateState::Off;
 	FManifest Installed, Remote;
 	TArray<FEntry> Needed;
-	int32 Index = 0;
-	int64 Bytes = 0, Done = 0, FileBase = 0;
+	FLane Lane[Lanes];
+	int32 NextItem = 0, Finished = 0;
+	uint32 Run = 0;   // (a download stopped: answers still on their way from it are ignored)
+	int64 Bytes = 0, Done = 0, FinishedBytes = 0;
 	bool bInstalling = false, bAsked = false;
 	bool bAuto = false;   // (-updateauto: download and restart without asking - testing)
 	bool bRestartWhenReady = false, bWindowDone = false, bDeclined = false;
+	bool bGetWhenFound = false;   // (GetScenery before GitHub answered: downloaded when it does)
+	int32 MissingScenery = 0;
+	int64 MissingSceneryBytes = 0;
+	void LookForScenery();
 	double StartedAt = 0;
 	FString Message;
 	FString OverrideUrl;
-	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Req;
-	TSharedPtr<FArchive> Writer;
+	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Req;   // (checking)
 };

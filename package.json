@@ -1,6 +1,6 @@
 {
   "name": "openteegolf",
-  "version": "0.40.0",
+  "version": "0.42.1",
   "private": true,
   "type": "module",
   "description": "Free, open-source golf simulator for the FlightScope Mevo+ (three.js WebGPU + Jolt Physics) that plays any course mapped in OpenStreetMap",
@@ -24,8 +24,11 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@dgreenheck/ez-tree": "1.1.0",
+    "fzstd": "0.1.1",
     "geotiff": "3.0.5",
+    "hyparquet": "1.35.1",
     "jolt-physics": "1.1.0",
+    "jpeg-js": "0.4.4",
     "leaflet": "1.9.4",
     "leaflet.markercluster": "1.5.3",
     "three": "0.186.1"

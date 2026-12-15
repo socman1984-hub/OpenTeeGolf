@@ -537,6 +537,11 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 				for (double X = Box.Min.X; X <= Box.Max.X; X += 100)
 					if (!Inside(B.Pts, X, Y) && DistToLine(B.Pts, X, Y, true) > LakeMarginCm && Course->Ground.GroundAt(X, Y) < Level + LiftCm + 2) { bSafe = false; break; }
 			if (bTidewrightShore) bSafe = false;
+			// (Simple graphics: a still pond, its sheet cut to the pond's outline. A Tidewright lake's
+			// surface is a disc kilometres across, kept to its rectangle by its own material - the flat
+			// cartoon one has no such cut, so the whole disc showed: a sea at the pond's level over all
+			// the land lower than it)
+			if (otg::prefs::Cartoon()) bSafe = false;
 			if (!bSafe) { if (BuildStillPond(B.Pts, Level, Round)) NSkipped++; continue; }
 			FActorSpawnParameters SP;
 			SP.bDeferConstruction = true;
@@ -782,6 +787,31 @@ void FOTGCourseWater::UpdateTidewright()
 	};
 	NoRayTracingEws(EwsSea);
 	for (AActor* A : EwsLakes) NoRayTracingEws(A);
+	// (-waterbounds: each Tidewright water's size and height logged once, 20 s in - finding one drawn too big)
+	if (FParse::Param(FCommandLine::Get(), TEXT("waterbounds")) && Course->GetWorld() && Course->GetWorld()->GetTimeSeconds() > 20)
+	{
+		static bool bLogged = false;
+		if (!bLogged)
+		{
+			bLogged = true;
+			auto Say = [](const TCHAR* Kind, int32 i, AActor* A)
+			{
+				if (!A) return;
+				TInlineComponentArray<UProceduralMeshComponent*> Meshes(A);
+				for (UProceduralMeshComponent* M : Meshes)
+				{
+					const FBox B = M->Bounds.GetBox();
+					int32 Tris = 0;
+					for (int32 s = 0; s < M->GetNumSections(); s++) if (const FProcMeshSection* Sec = M->GetProcMeshSection(s)) Tris += Sec->ProcIndexBuffer.Num() / 3;
+					UE_LOG(LogOTGWater, Display, TEXT("Water bounds: %s %d %s: %.0f x %.0f m, z %.1f-%.1f m, %d triangles, centre %s"), Kind, i, *M->GetName(),
+						B.GetSize().X / 100, B.GetSize().Y / 100, B.Min.Z / 100, B.Max.Z / 100, Tris, *B.GetCenter().ToCompactString());
+				}
+			};
+			for (int32 i = 0; i < Lakes.Num(); i++) Say(TEXT("lake"), i, Lakes[i]);
+			for (int32 i = 0; i < Rivers.Num(); i++) Say(TEXT("river/pond"), i, Rivers[i]);
+			Say(TEXT("sea"), 0, Sea);
+		}
+	}
 	// The Simple (cartoon) quality: every water's surface flat, in one plain colour (M_Water_Toon,
 	// build_course.py build_toon_water) - the ponds stop simulating once they've made their surface. The
 	// water is still all there for the ball, the camera and the rain to ask
@@ -799,7 +829,9 @@ void FOTGCourseWater::UpdateTidewright()
 					for (int32 s = 0; s < FMath::Max(1, M->GetNumSections()); s++)
 						if (M->GetMaterial(s) != Toon.Get()) M->SetMaterial(s, Toon.Get());
 			};
-			for (ATidewrightWater* W : Lakes) { Flat(W); if (W) W->SetActorTickEnabled(W->GetWaveTime() < 1.f); }
+			// (a lake keeps its own material: the flat one has no cut to its rectangle - there are none in
+			// Simple graphics, BuildTidewright, but should one be)
+			for (ATidewrightWater* W : Lakes) if (W) W->SetActorTickEnabled(W->GetWaveTime() < 1.f);
 			for (ATidewrightRiver* R : Rivers) Flat(R);
 			Flat(Sea);
 			return;

@@ -19,6 +19,7 @@
 #include "Course/OTGCourseSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "UI/Menus/SOTGMainMenu.h"
+#include "UI/Hud/SOTGSecondScreen.h"
 #include "UnrealClient.h"
 #include "App/OTGKeys.h"
 #include "Round/OTGShotRecord.h"
@@ -87,6 +88,7 @@ void AOTGGameMode::StartPlay()
 {
 	Super::StartPlay();
 	otg::audio::ApplySpeakers();   // (the speakers chosen in Settings > Sound)
+	SOTGSecondScreen::Sync();      // (the second screen, if it's on: Settings > Screen layout)
 	UOTGCourseSubsystem* Courses = GetGameInstance() ? GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
 	UOTGCourseData* Course = Courses ? Courses->Current.Get() : nullptr;
 	// (a round only in the course's own level; anywhere else, the menu)
@@ -106,6 +108,11 @@ void AOTGGameMode::StartPlay()
 	FParse::Value(Cmd, TEXT("hole="), Setup.StartHole);
 	FParse::Value(Cmd, TEXT("tee="), Setup.Tee);
 	FParse::Value(Cmd, TEXT("pin="), Setup.Pin);
+	if (FParse::Param(Cmd, TEXT("practice"))) Setup.bPractice = true;   // (testing: practice on the course)
+	{
+		FString Who;   // (testing, -players=<id>,<id>: those profiles, in that order)
+		if (FParse::Value(Cmd, TEXT("players="), Who, false)) Who.ParseIntoArray(Setup.Picked, TEXT(","));
+	}
 	// (the mouse aims: on the minimap, or a click on the ground)
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
@@ -268,6 +275,7 @@ void AOTGPlayerController::SetupInputComponent()
 		// heights, so it needs no collision on the ground)
 		FVector Origin, Dir;
 		if (!DeprojectMousePositionToWorld(Origin, Dir)) return;
+		if (R->PracticeClick(Origin, Dir)) return;   // (practice: where the ball goes)
 		if (R->DesignClick(Origin, Dir)) return;
 		if (!R->IsFreeView()) R->AimAlongRay(Origin, Dir);
 	}, true);

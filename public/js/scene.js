@@ -26,6 +26,7 @@ import { MOW_WIDTH, mowIndex } from './mowing.js';
 import { layoutParking, bayCorners, carColour } from './parking.js';
 import { roadLines, roadSamples, stripTriangles, onRoad } from './roads.js';
 import { buildBuildings } from './buildings.js';
+import { buildPools } from './pools.js';
 import { Plants, placePlants, PLANTS } from './plants.js';
 import { MIN_HW, flowSpeed } from './streams.js';
 import { removeShadows } from './deshadow.js';
@@ -495,6 +496,7 @@ export class CourseScene {
     this.addNativeGrass(course, sat); // (also clears the last course's, without a photo)
     this.addRoughCarpet(course);
     if (buildings.length) this.addBuildings(course, buildings, buildingTypes);
+    if (course.pools?.length) this.addPools(course);
     this.addCars(course);
     this.addRoadMarkings(course);
     await this.addPlants(course, shore, buildings, buildingTypes);
@@ -504,7 +506,9 @@ export class CourseScene {
     this.lieKey = null;
     this.applyEnvIntensity(this.courseGroup);
     this.applyEnvIntensity(this.dynamic);
-    // Build every shader now rather than stalling on the first frames of play
+    // Build every shader now rather than stalling on the first frames of play (not for an export
+    // in the Unreal game's hidden browser, which never draws the course: skipWarmup)
+    if (this.skipWarmup) return;
     await progress('shaders', 'Preparing graphics');
     // (everything, not just what's in view now: the tall grass tiles, say, would otherwise each
     // stall a frame the first time they come into view)
@@ -2312,6 +2316,13 @@ export class CourseScene {
     this.buildingCount = count; this.buildingTypes = types;
   }
 
+  // ---- swimming pools (lib/pools.js finds them; drawn level on the ground: pools.js)
+  addPools(course) {
+    const { meshes, count } = buildPools(course.pools, (x, z) => course.heightAt(x, z));
+    for (const m of meshes) { this.applyEnvIntensity(m.material); this.courseGroup.add(m); }
+    this.poolCount = count;
+  }
+
   // ---- trees
 
   // Old-style spots ([x, z, r, r2, isPine], from the photo or the generator) as sized trees
@@ -3787,6 +3798,8 @@ export class CourseScene {
   }
 
   frame() {
+    // (held still: an export for Unreal is reading the course, and wants the page's time)
+    if (this.hold) return;
     // (the distant land's haze follows the weather's fog)
     haze.color.value.copy(this.scene.fog.color);
     haze.k.value = this.scene.fog.density * this.scene.fog.density * 1000;

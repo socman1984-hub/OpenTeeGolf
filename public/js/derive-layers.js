@@ -6,9 +6,10 @@
 //   layer_native.png   deep rough and native grass, and the ground under every tree's crown (never on
 //                      a fairway, tee, green, fringe, first cut, path, bunker or water): a soft field,
 //                      0.5 on the outline
-//   layer_path.png     the cart paths, crisp edged; layer_fringe.png the fringes, the same
+//   layer_path.png     the cart paths, crisp edged; layer_fringe.png the collars round the greens: a
+//                      smooth band (collarField, from the export's own fields), else as the paths
 //   layer_mow.png      on and near the mown surfaces, which way the mower ran (along the nearest hole's
-//                      tee -> aims -> green line: one way over each joined piece of mown grass): red, green = 0.5 + 0.5 x the direction (x east, y south)
+//                      tee -> aims -> green line: one way over each whole fairway, green with its fringe, or tee): red, green = 0.5 + 0.5 x the direction (x east, y south)
 //   layer_stream.png   where the water's surface slopes (> STREAM_SLOPE per metre): a soft field
 //   boulders.json      stones along the creeks' banks (a few by the ponds), in groups:
 //                      [x, y, z (cm: east, south, up from the heightmap's base), size cm, yaw, flat, kind]
@@ -32,7 +33,7 @@ const BOULDER_SEED = 5;
 // north-west corner and size (metres); water: { pos, index } of water.glb (metres: x east, y up,
 // z south) or null; waterLayer: layer_water.png's bytes (M x M); heights: the heightmap's 16-bit
 // values (hn x hn) with heightRange metres; tick: yields to the page
-export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = [], x0, z1, size, water, waterLayer, waterM, greenField, heights, hn, heightRange, tick = async () => {}, status = () => {} }) {
+export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = [], x0, z1, size, water, waterLayer, waterM, greenField, collarField, heights, hn, heightRange, tick = async () => {}, status = () => {} }) {
   const out = [];
   const codes = s.codes;
   const idx = (name) => codes.indexOf(name);
@@ -88,15 +89,26 @@ export async function deriveLayers({ surfaces: s, codes8, trees = [], holes = []
     if (idx(name) < 0) continue;
     let f = pick(table([name]));
     const share = mean(f);
-    for (let k = 0; k < 3; k++) f = boxBlur(f, 1);
-    if (name === 'fringe' && greenField) collarToGreen(f, greenField, waterM, sub, table(['sand', 'water']));
+    if (name === 'fringe' && collarField) f = resample(collarField, waterM);
+    else {
+      for (let k = 0; k < 3; k++) f = boxBlur(f, 1);
+      if (name === 'fringe' && greenField) collarToGreen(f, greenField, waterM, sub, table(['sand', 'water']));
+    }
     out.push({ file: `layer_${name}.png`, w: SIZE, h: SIZE, channels: 1, data: bytes(f), note: `${(100 * share).toFixed(2)}%` });
     await tick();
   }
   // ---- mowing directions
   status('Exporting mowing stripes…');
   await tick();
-  out.push(mowLayer(pick(table(['fairway', 'green', 'tee', 'fringe'])), holes, mpp));
+  {
+    // (each pixel's mown surface, as one piece is joined: 1 fairway, 2 green or its fringe, 3 tee; 9 a
+    // path - a piece carries across a narrow one, or a narrow strip of rough)
+    const groupOf = new Uint8Array(256);
+    for (const [name, g] of [['fairway', 1], ['green', 2], ['fringe', 2], ['tee', 3], ['path', 9]]) if (idx(name) >= 0) groupOf[idx(name)] = g;
+    const group = new Uint8Array(SIZE * SIZE);
+    for (let q = 0; q < group.length; q++) group[q] = sub[q] === 255 ? 0 : groupOf[sub[q]];
+    out.push(mowLayer(pick(table(['fairway', 'green', 'tee', 'fringe'])), group, holes, mpp));
+  }
   // ---- streams and boulders
   let boulders = null;
   if (water) {
@@ -126,6 +138,21 @@ function collarToGreen(f, green, gm, sub, off) {
   }
 }
 
+// A field gm x gm (each pixel's centre at (i + 0.5) / gm of the square) read at SIZE x SIZE, bilinear
+function resample(a, gm) {
+  if (gm === SIZE) return a;
+  const out = new Float32Array(SIZE * SIZE), sc = gm / SIZE;
+  for (let j = 0; j < SIZE; j++) {
+    const v = Math.min(gm - 1, Math.max(0, (j + 0.5) * sc - 0.5)), j0 = Math.floor(v), j1 = Math.min(gm - 1, j0 + 1), fy = v - j0;
+    for (let i = 0; i < SIZE; i++) {
+      const u = Math.min(gm - 1, Math.max(0, (i + 0.5) * sc - 0.5)), i0 = Math.floor(u), i1 = Math.min(gm - 1, i0 + 1), fx = u - i0;
+      const top = a[j0 * gm + i0] * (1 - fx) + a[j0 * gm + i1] * fx, bot = a[j1 * gm + i0] * (1 - fx) + a[j1 * gm + i1] * fx;
+      out[j * SIZE + i] = top * (1 - fy) + bot * fy;
+    }
+  }
+  return out;
+}
+
 // Box blur, radius r pixels, both ways, edges clamped (derive_layers.py's box_blur)
 function boxBlur(a, r) {
   if (r < 1) return a;
@@ -150,7 +177,7 @@ function boxBlur(a, r) {
   return out;
 }
 
-function mowLayer(mown, holes, mpp) {
+function mowLayer(mown, group, holes, mpp) {
   const segs = [], segHole = [];
   for (const h of holes) {
     const tees = Object.values(h.tees || {}).filter(Boolean);
@@ -174,7 +201,7 @@ function mowLayer(mown, holes, mpp) {
   const nearest = new Int32Array(SIZE * SIZE).fill(-1);
   for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) {
     const q = j * SIZE + i;
-    if (!(near[q] > 0)) continue;
+    if (!(near[q] > 1e-3)) continue;
     const px = (i + 0.5) * mpp, py = (j + 0.5) * mpp;
     let best = 1e18, bi = 0;
     for (let s = 0; s < L.length; s++) {
@@ -185,29 +212,48 @@ function mowLayer(mown, holes, mpp) {
     }
     nearest[q] = bi;
   }
-  // A mower runs straight across a whole tee, fairway or green: each piece of mown grass (joined
-  // pixels nearest the same hole) takes one direction - the stretch of the hole's line most of it is
-  // nearest - instead of turning wherever the line bends (where it did, the stripes met at an angle and
-  // smeared into each other)
-  const piece = new Int32Array(SIZE * SIZE).fill(-1), queue = new Int32Array(SIZE * SIZE);
+  // A mower runs straight across a whole tee, fairway or green: each one (its joined pixels; a green
+  // with its fringe) takes one direction - the stretch of a hole's line most of it is nearest. Split
+  // by which hole each pixel was nearest, a corner of a fairway nearer another hole's line was striped
+  // its way, and the stripes broke across the fairway; turning wherever the line bent, at every aim point
+  // (nor does a cart path across it, or a strip of rough between two pieces of it: a piece carries
+  // over up to 6 m of either - fairways of different holes lie further apart)
+  const PATH = 9, overGap = Math.max(1, Math.ceil(6 / mpp));
+  const piece = new Int32Array(SIZE * SIZE).fill(-1), queue = new Int32Array(SIZE * SIZE), steps = new Uint16Array(SIZE * SIZE);
   const way = [];   // (each piece's stretch)
   for (let q0 = 0; q0 < SIZE * SIZE; q0++) {
-    if (nearest[q0] < 0 || piece[q0] >= 0) continue;
-    const id = way.length, hole = L[nearest[q0]][6], count = new Map();
+    if (nearest[q0] < 0 || piece[q0] >= 0 || !group[q0] || group[q0] === PATH) continue;
+    const id = way.length, g = group[q0], count = new Map();
     let head = 0, tail = 0;
     queue[tail++] = q0; piece[q0] = id;
     while (head < tail) {
       const q = queue[head++];
-      count.set(nearest[q], (count.get(nearest[q]) || 0) + 1);
+      if (group[q] === g) count.set(nearest[q], (count.get(nearest[q]) || 0) + 1);
       const i = q % SIZE, j = (q - i) / SIZE;
       for (const n of [i > 0 ? q - 1 : -1, i + 1 < SIZE ? q + 1 : -1, j > 0 ? q - SIZE : -1, j + 1 < SIZE ? q + SIZE : -1]) {
-        if (n < 0 || piece[n] >= 0 || nearest[n] < 0 || L[nearest[n]][6] !== hole) continue;
+        if (n < 0 || piece[n] >= 0 || nearest[n] < 0) continue;
+        if (group[n] === g) steps[n] = 0;
+        else if ((group[n] === PATH || !group[n]) && steps[q] < overGap) steps[n] = steps[q] + 1;
+        else continue;
         piece[n] = id; queue[tail++] = n;
       }
     }
     let bestS = nearest[q0], bestN = -1;
     for (const [s, n] of count) if (n > bestN) { bestN = n; bestS = s; }
     way.push(bestS);
+  }
+  // (the few metres round them, so their edges blend: the nearest piece's way, spread out pixel by pixel)
+  {
+    let head = 0, tail = 0;
+    for (let q = 0; q < SIZE * SIZE; q++) if (piece[q] >= 0) queue[tail++] = q;
+    while (head < tail) {
+      const q = queue[head++];
+      const i = q % SIZE, j = (q - i) / SIZE;
+      for (const n of [i > 0 ? q - 1 : -1, i + 1 < SIZE ? q + 1 : -1, j > 0 ? q - SIZE : -1, j + 1 < SIZE ? q + SIZE : -1]) {
+        if (n < 0 || piece[n] >= 0 || nearest[n] < 0) continue;
+        piece[n] = piece[q]; queue[tail++] = n;
+      }
+    }
   }
   for (let q = 0; q < SIZE * SIZE; q++) {
     if (piece[q] < 0) continue;

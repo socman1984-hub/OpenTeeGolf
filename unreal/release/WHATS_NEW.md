@@ -4,6 +4,50 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.42.1 - 14 December 2026
+- Fixed: on some PCs the scenery and updates wouldn't download, and Download the scenery and Check for updates did nothing ("the release's file list didn't download"). The game now carries its own list of trusted certificates instead of relying on the ones Windows happens to have, and if GitHub can't be asked about updates, missing scenery still downloads.
+
+## 0.42.0 - 13 December 2026
+- Hole flyovers: each hole starts with a flyover from tee to green, low over the ground (Enter skips it). Settings picks the flyover, a view from above or straight to the ball, and the course designer's new Flyover tab lets you set up a hole's own flyover from camera views you place.
+- A Menu button in the round (or Esc): watch the flyover again, finish the hole (what it would likely take, plus a penalty stroke), skip a hole, go to any hole, see the scorecard, or quit. Online, skipping or changing hole asks everyone first. Click a player's name to make it their turn.
+- Practice on a course: any hole, nothing scored, the ball dropped anywhere you click on the course or minimap, then every shot from that spot or played on from where it finishes.
+- Houses round the course: where OpenStreetMap has no buildings, the homes come from Overture Maps' outlines, many with their real heights. Big and L-shaped homes are built along their own outline instead of standing as plain blocks, and every house gets its own roof (shingles in eight colours, metal, terracotta, cedar shakes, flat roofs), wall colour, trim, shutters, front door and one of six garage doors, all varied along the street.
+- Swimming pools: found in the map and the aerial photo, and dug into the ground with tiled walls and floor, water, a stone coping and a paved deck. A ball in a pool on the course is in the water; in a garden's pool it's out of bounds. Rebuild a course in the Course builder to get its pools.
+- The second screen: lock a part in place, parts snap to edges and each other and never pile up, and a menu ticks each part on or off and tidies them up. New parts: the last shot traced from the side and above, this round's shots, the scorecard, round stats and strokes gained, the hole and the course in your past rounds, and your averages with the club in hand.
+- Swing replay with any launch monitor: pick a webcam (or the Mevo+'s own camera) and each swing is cut out and kept to watch again, slowed or a frame at a time.
+- Course designer: a Water tab to grow lily pads, cattails and reeds and choose each pond's edge (wet mud, grassy bank, sandy beach, stones) and bottom, and a Deep rough tab to paint deep rough onto the rough or rub it back out.
+- The minimap gives the distance to the front and back of the green as well as the pin.
+- The course list shows a photo of each course or its club's logo, fills in at once, and has Large, Compact and List views.
+- Collars round the greens are an even, smooth band, and pond banks are a dark wet edge with the bottom fading out as the water deepens.
+- New courses' rough comes in the right green instead of dark.
+- Course builder: map data comes from the game's own map tiles round the world's golf courses, so building no longer waits on busy public map servers; a failed aerial photo no longer stops a build, and a course whose boundary is in several parts keeps all its holes.
+- If the scenery download is missing, the menu says so and one button fetches it, instead of courses loading bare.
+- Updates download several files at once, so big updates start much sooner.
+- Simple graphics no longer draws the sea over the land.
+
+## 0.41.0 - 11 December 2026
+- Virtual caddie: a club suggested for every shot, from your own recorded distances and how you're hitting it today, shown under the club in a round. Ask the caddie questions out loud (hold a key, or say "Hey Caddie") and it answers by voice, using Claude, a free local model through Ollama, or the game's own plain advice. Settings > Caddie sets it up step by step, or turns it off.
+- A second screen: send the shot data, minimap, hole, wind, standings and a launch monitor card to a window on another monitor, and drag each where you like on it. Each part can show on the course screen, the second screen, both or neither (Settings > Screen layout).
+- Shape the ground during a round: the course designer (R) has a new Ground tab to raise, lower, smooth, flatten, roll and put back the ground with a brush, add mounds, hollows and ramps, and undo or redo. The ball plays the new ground straight away, the grass, trees, flag and tees follow it, and it's saved with the course. Bare ground clears the grass and everything standing on it.
+- Share a course: Share this course on the Play page writes a small file (about 320 KB) for a friend, and Load shared builds it on their PC with your changes on top. Delete a course from the Play page too.
+- Club boost (Settings, off or +3% to +25% ball speed). History keeps the launch monitor's own numbers, and online everyone sees who has it on and accepts it or leaves.
+- Lies matter more with long clubs: a driver, fairway wood or long iron loses more speed from rough, sand and tall grass than a short iron, and a hybrid only half as much as the iron it replaces. The HUD's lie line shows the figure for the club in hand, and the caddie counts it.
+- Replays (H) now include every shot of past rounds on the course, with date, round and player filters. Watch a whole round or list in order, step with Back and Next, or let it play on by itself.
+- History: export your rounds as every shot (CSV), scorecards (CSV) or everything (JSON).
+- ProTee VX (experimental): a new launch monitor choice for shots sent by the community VX Connector. It hasn't been tried with a real VX yet; reports welcome.
+- A launch monitor log for the Garmin R10, Square Golf and FRP devices (Saved\Logs\bridge-log.txt), to send if the monitor connects but no shots come through.
+- Storms and rain: you can see the course again. The haze is lighter, wet turf no longer turns navy, and the light under heavy cloud shows the grass green.
+- The turf and rough: a rough that looks like rough, with thin, still blades in soft patches and no smearing as the camera moves; olive fairways and greens; tall grass a natural straw; tan bunker sand again.
+- Mowing stripes run one way across each whole fairway, green and tee, instead of breaking where another hole is nearer.
+- Pins go where the map has them, when a course's map marks them.
+- The minimap and the photos in the menu and editor have richer, more even summer colours.
+- Course builder: choose what to build by dragging a box on the aerial photo, neighbouring courses included, and how far the distant land reaches. Shapes the map leaves out are traced from the photo for you to check, the clearest aerial photo is picked for you (choose another if you like), and Denmark and Australia have detailed lidar ground. If the course helper can't start, it now says why.
+- Course editor: trace a shape by dragging a loose loop round it in the photo, or scribble over part of it, and the tracing view (T) makes greens, fairways, sand and water stand out. Right-click a corner to remove it. Other holes' tees show too.
+- Settings are tidier: Display, Sound, Playing, Screen layout and Updates and files, each on its own page. Sound picks the speakers and the microphone the caddie listens on.
+- A warning on start when your NVIDIA driver is old enough to close the game while it loads, with a link to update it.
+- Fixed: a crash going back to the menu; a ball stuck on a tree top or a roof holding up the round.
+- Drives run out a yard or two less on the fairway.
+
 ## 0.40.0 - 6 December 2026
 - Round history: every round you play is kept, shot by shot. The menu's new History tab shows each round's scorecard, stats, strokes gained for each part of your game, and every hole's shots drawn over the aerial photo. Pick a player to see their trends: a handicap-like index, score, putts, greens, fairways and driving over time, club gapping, best and hardest holes, and personal bests. It shows how much space the rounds take, and you can delete any of them.
 - With a launch monitor, each shot's ball and club data (ball speed, launch, spin, club speed and the rest) is kept with it and shown in History, and a table gives your averages with every club. Tick Full swings only to leave out chips and pitches.

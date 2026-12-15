@@ -1,0 +1,70 @@
+[
+ [
+  "01_open",
+  "OpenTeeGolf zero point four one is out, and it's one of our biggest updates yet."
+ ],
+ [
+  "02_title",
+  "A virtual caddie, a second screen, ground you can shape, and a whole lot more. Let's take a look."
+ ],
+ [
+  "03_caddie",
+  "First, meet your caddie. It suggests a club for every shot, from your own distances, and how you're hitting it today."
+ ],
+ [
+  "04_ask",
+  "And you can talk to it. Hold a key, or just say, Hey Caddie, ask it what the play is, and it answers out loud."
+ ],
+ [
+  "05_setup",
+  "It can run on Claude, on a free model on your own computer, or on the game's own advice. The Caddie page in Settings walks you through it."
+ ],
+ [
+  "06_second",
+  "Got a second monitor? Send the shot data, the minimap, the wind, and your launch monitor's status over there, and arrange them however you like."
+ ],
+ [
+  "07_ground",
+  "The course designer has a new Ground tab, so you can shape the course in the middle of a round. Build a mound, raise the ground, add a ramp. The ball plays it straight away."
+ ],
+ [
+  "08_share",
+  "Made something you're proud of? Share this course saves it as one small file. Your friend loads it, and gets the course with all your changes."
+ ],
+ [
+  "09_lies",
+  "Lies matter more now. From the rough, a driver loses twice the ball speed a wedge does, and a hybrid gets through it better than the long iron it replaces. The caddie counts that, too."
+ ],
+ [
+  "10_boost",
+  "Want a little extra distance? Club boost adds up to twenty five percent ball speed. And online, everyone can see who has it on."
+ ],
+ [
+  "11_replays",
+  "Replays now include every shot from your past rounds on a course. Pick a round, and watch it back, shot by shot."
+ ],
+ [
+  "12_storm",
+  "Storms look like storms now, and you can still see the course. Green turf through the rain, instead of a wall of blue fog."
+ ],
+ [
+  "13_rough",
+  "The rough looks like real rough, with thin, still blades, and the mowing stripes run cleanly down every fairway."
+ ],
+ [
+  "14_builder",
+  "Building a course is easier, too. Drag a box round what you want built, and trace greens and bunkers straight from the aerial photo."
+ ],
+ [
+  "15_more",
+  "Plus tidier settings, exports of your rounds, ProTee VX support to try out, and a launch monitor log to help us fix connection problems."
+ ],
+ [
+  "16_update",
+  "Already playing? The game will offer the update the next time you start it."
+ ],
+ [
+  "17_cta",
+  "OpenTeeGolf is free, and open source. Update, play a round, and tell us what you think on Discord."
+ ]
+]

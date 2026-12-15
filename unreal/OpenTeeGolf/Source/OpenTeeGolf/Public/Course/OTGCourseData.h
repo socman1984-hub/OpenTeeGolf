@@ -13,6 +13,7 @@
 #include "World/OTGTreeDesign.h"
 #include "World/OTGBridges.h"
 #include "World/OTGGroundEdits.h"
+#include "World/OTGRoughEdits.h"
 #include "OTGCourseData.generated.h"
 
 namespace otg
@@ -65,6 +66,16 @@ struct FOTGSolid
 	UPROPERTY() float Height = 0;
 	UPROPERTY() FString Kind;
 	UPROPERTY() TArray<FVector2D> Footprint;
+};
+
+// A swimming pool (play.json pools, lib/pools.js: the map's or found in the aerial photo): its edge
+// (course metres, x east and z north); drawn dug into the ground, OTGPools.cpp
+USTRUCT()
+struct FOTGPool
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FVector2D> Pts;
+	UPROPERTY() FString Src;
 };
 
 USTRUCT()
@@ -133,6 +144,7 @@ public:
 	UPROPERTY() TArray<uint8> Surfaces;
 	UPROPERTY() TArray<FOTGTreeShape> Trees;
 	UPROPERTY() TArray<FOTGSolid> Solids;
+	UPROPERTY() TArray<FOTGPool> Pools;
 	UPROPERTY() TArray<FOTGDropZone> DropZones;
 	// Where the export's origin (the landscape's north-west corner, at HeightBase) is in the level
 	UPROPERTY() FVector LevelOrigin = FVector::ZeroVector;
@@ -174,6 +186,17 @@ public:
 	FOTGGroundEdits GroundEdits, GroundEditsSaved;
 	int32 ChangeGround(const TMap<int32, int32>& Want, TMap<int32, int32>* Applied = nullptr);
 	void RevertUnsavedGround();
+	// The deep rough as the course designer's Deep rough tab painted it (rough_edits.json, OTGRoughEdits.h):
+	// the surfaces as the export has them (SurfacesBase), the changes as they are now (already in
+	// Surfaces) and as last saved. PaintSurfaces sets cells (j * SurfaceW + i) to codes - Surfaces and
+	// RoughEdits both (a cell back to the export's own: no change kept) - returning how many changed
+	// (Before: each's code before, for undo); RevertUnsavedRough puts Surfaces back as saved
+	TArray<uint8> SurfacesBase;
+	FOTGRoughEdits RoughEdits, RoughEditsSaved;
+	int32 PaintSurfaces(const TMap<int32, uint8>& Want, TMap<int32, uint8>* Before = nullptr);
+	void RevertUnsavedRough();
+	// (what to paint to have the surfaces as Edits has them)
+	TMap<int32, uint8> RoughTo(const FOTGRoughEdits& Edits) const;
 
 	double GroundAt(double X, double Z) const;          // (course metres; the heightmap's)
 	uint8 SurfaceCodeAt(double X, double Z) const;      // (otg::Surface; 0 off the course)

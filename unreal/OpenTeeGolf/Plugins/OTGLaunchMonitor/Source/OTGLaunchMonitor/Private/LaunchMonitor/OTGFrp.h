@@ -23,6 +23,14 @@ TOptional<double> OTGFrpDistance(const TSharedPtr<class FJsonValue>& V);
 // An FRP ball (and club) as ball data. FRP and OpenConnect agree on signs (+ = right).
 bool OTGFrpToBallData(const TSharedPtr<FJsonObject>& Ball, const TSharedPtr<FJsonObject>& Club, FOTGBallData& Out);
 
+// Saved/Logs/bridge-log.txt: every line a bridge program prints and every FRP message both ways,
+// time-stamped - release builds keep no log, so this is what a player sends when a Bluetooth launch
+// monitor connects but no shots come. Open starts it afresh (each time the device starts), Close
+// ends it; Write does nothing while it's closed or past 5 MB. On the game thread.
+void OTGBridgeLogOpen();
+void OTGBridgeLogClose();
+void OTGBridgeLog(const FString& Line);
+
 class FOTGFrpController : public TSharedFromThis<FOTGFrpController>
 {
 public:

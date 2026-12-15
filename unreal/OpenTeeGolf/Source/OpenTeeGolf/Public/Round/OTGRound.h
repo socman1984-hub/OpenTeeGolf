@@ -62,7 +62,7 @@ public:
 	void DropUnplayable();             // (an unplayable lie: +1 stroke, a drop within two club lengths - OTGRoundInput.cpp)
 	void DropNearPin(double Yards);    // (testing)
 	void TestHole(int32 Number);       // (testing: straight to that hole, 1 the first)
-	void CastTest();                   // (testing)
+	void CastTest(const TArray<double>& Line = {});   // (testing)
 	void SurfaceTest();                // (testing) carry and roll by landing surface, logged
 	void CaddieReport() { Caddie.Report(); }   // (OTG.Caddie: the player's bag, today's form and the advice, logged)
 	void CaddieAsk(const FString& Question) { CaddieTalk.Ask(Question); }   // (OTG.Caddie.Ask: a typed question)
@@ -110,6 +110,7 @@ public:
 	void EditBridge(const FString& Field, const FString& Value);
 	void AddBridgeAt(double AX, double AZ, double BX, double BZ);
 	void AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look);   // (testing: a wall along a pond's edge)
+	void AddFenceAt(double AX, double AZ, double BX, double BZ);   // (testing: a stretch of wooden fence)
 	// The designer's Ground tab: the ground shaped (the samples and by how many units - the ball's
 	// ground those samples again; bFinal, the stroke done: what it hits, the flag, tee and ball put back
 	// on it), the cursor's line each frame (the brush's ring there; at work while the left button's
@@ -120,6 +121,13 @@ public:
 	bool DesignWheel(int32 Dir, bool bCtrl);
 	bool DesignUndo(bool bRedo);
 	class SOTGGroundDesigner* GroundDesigner() const;
+	// The designer's Deep rough tab: surface cells painted in the course data - the ball's surfaces those
+	// again, and the lie under a ball waiting to be hit read again (the hover, wheel and undo above go to
+	// whichever brush tab shows)
+	void SurfacesPainted(bool bFinal);
+	class SOTGRoughDesigner* RoughDesigner() const;
+	class SOTGWaterDesigner* WaterDesigner() const;   // (testing: OTG.Water.*)
+	void LogSurfaceAt(double X, double Z) const;   // (testing: OTG.Rough.At - the ball's surface there, the course data's, the lie now)
 	double BallGroundAt(double X, double Z) const;      // (testing: the ball's ground there, course metres)   // (testing: OTG.Ground.*, the designer open on the Ground tab)
 	void EditPicked(const FString& Field, const FString& Value);   // (testing: OTG.Trees.Edit)   // (testing: the trees tab's click tool, 0 pick .. 3 take out)
 	// Where a line from the camera meets the course's ground (its own heights: no collision needed)
@@ -137,9 +145,35 @@ public:
 	double GetSunHour() const { return SunHour; }
 	double WindFromRelative() const;
 	const FOTGWeather& GetWeather() const { return Weather; }
-	void TogglePause();
+	void TogglePause();                // (Esc, or the Menu button: the round's menu - OTGRoundMenu.cpp)
 	bool IsPaused() const { return bPaused; }
 	void QuitToMenu();
+
+	// ---- the round's menu (OTGRoundMenu.cpp): the hole, settings, the launch monitor
+	void ShowMenu(int32 Tab = -1);     // (shown or built again on that tab: 0 the round, 1 settings, 2 the launch monitor; -1 the one it was on)
+	void SkipHole();                   // (on to the next hole, this one left unscored - online: once everyone says yes)
+	void GoToHole(int32 Number);       // (that hole, 1 the first - online: once everyone says yes)
+	void GoToHoleNow(int32 Index);     // (everyone's agreed: there now)
+	void FinishHole();                 // (this player's hole finished for them: the strokes it would likely take, and a penalty stroke)
+	int32 FinishScore(int32* ToHoleOut = nullptr) const;
+	void PickTurn(int32 Side);         // (a click on a player's name: their turn now - taking turns)
+	void SwitchTurn(int32 Side);       // (done: the side's ball, the view behind it)
+	void WatchFlyover();               // (the hole's flyover again)
+	void EditFlyover();                // (the course designer open on its Flyover tab)
+	FOTGRoundFlyover& Flyovers() { return Flyover; }
+	FOTGRoundHoleVote& Votes() { return HoleVote; }
+	bool IsHoleNumberInRound(int32 Number) const;
+
+	// ---- practice on the course (OTGRoundPractice.cpp): any hole, the ball dropped anywhere, played
+	// again from the same spot or on from where it finishes - nothing scored
+	bool IsPractice() const { return bPractice; }
+	void PracticePick(bool bOn);       // (waiting for a click - on the course or the minimap - where the ball goes)
+	bool PracticeClick(const FVector& Origin, const FVector& Dir);   // (a click on the course: true, used)
+	void PracticeDropAt(double X, double Z);   // (course metres: the ball there, on the nearest hole)
+	void PracticeDropAlong(double Frac);
+	void PracticeToTee();
+	void PracticeAgain();              // (the ball back on the spot - or the tee - for another go)
+	void UpdatePracticeBar();
 
 	// ---- shots
 	void OnShot(const FOTGShot& Shot);
@@ -182,6 +216,17 @@ private:
 	friend struct FOTGRoundReplay;
 	friend struct FOTGRoundHistory;
 	friend struct FOTGRoundCaddie;
+	friend struct FOTGRoundFlyover;
+	friend struct FOTGRoundHoleVote;
+	FOTGRoundFlyover Flyover;   // (the camera down the hole as it starts)
+	FOTGRoundHoleVote HoleVote; // (online: everyone agrees before going to another hole)
+	int32 MenuTab = 0, MenuHolePick = -1;
+	bool bFinishingHole = false;   // (HoleOut from the menu's Finish this hole: the others told so)
+	void HoleIntro();           // (the hole's start, as the settings have it: the flyover, the view from above the tee, or the ball)
+	TSet<int32> HolesStarted;   // (the holes started this round: the next hole is the next one not yet started)
+	int32 FirstHole = 0;
+	bool bPractice = false, bPickingSpot = false, bQuietStart = false, bPracticeReset = false;
+	TOptional<otg::V3> PracticeSpot;   // (where the ball was dropped: unset, the tee)
 	FOTGRoundCaddie Caddie;     // (the club for the shot, from the player's own distances: OTGCaddie.h)
 	friend struct FOTGRoundCaddieTalk;
 	FOTGRoundCaddieTalk CaddieTalk;   // (the caddie asked out loud, and answering)
@@ -300,6 +345,8 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> TeeMesh;      // (the tee's peg...)
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> TeeHeadMesh;  // (...and its cup)
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> CupMesh;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> PuttingCup;
+	void PlaceCup(const FVector& Centre);
 	// (the ball's flight drawn as a ribbon: Plugins/OTGShotTracer)
 	UPROPERTY() TObjectPtr<UOTGShotTracerComponent> TracerMesh;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BallMat;

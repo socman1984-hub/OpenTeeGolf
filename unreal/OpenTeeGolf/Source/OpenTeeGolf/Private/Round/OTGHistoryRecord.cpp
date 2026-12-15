@@ -72,7 +72,7 @@ namespace
 void FOTGRoundHistory::OnHoleStart()
 {
 	AOTGRound* R = Round;
-	if (!R || !R->Data || R->bRange || R->bMini || R->Replay.bWatch || !R->Turns.Game || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
+	if (!R || !R->Data || R->bRange || R->bMini || R->bPractice || R->Replay.bWatch || !R->Turns.Game || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
 	const FOTGGame& G = *R->Turns.Game;
 	if (!bOn)
 	{

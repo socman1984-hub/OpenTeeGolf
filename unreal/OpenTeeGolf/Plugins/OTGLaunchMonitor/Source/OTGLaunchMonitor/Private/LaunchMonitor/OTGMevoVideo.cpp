@@ -221,4 +221,19 @@ void FOTGMevoVideo::Picture(const uint8* Jpeg, int32 N)
 	W = PicW;
 	H = PicH;
 	Serial++;
+	// (kept 8 s back for the swing replay: a few MB at the camera's size)
+	const double Now = FPlatformTime::Seconds();
+	FKept& K = Kept.AddDefaulted_GetRef();
+	K.At = Now;
+	K.Jpeg.Append(Jpeg, N);
+	int32 Old = 0;
+	while (Old < Kept.Num() && Kept[Old].At < Now - 8.0) Old++;
+	if (Old) Kept.RemoveAt(0, Old);
+}
+
+void FOTGMevoVideo::Recent(double From, double To, TArray<TArray<uint8>>& OutJpegs, TArray<double>& OutAt) const
+{
+	FScopeLock L(&Lock);
+	for (const FKept& K : Kept)
+		if (K.At >= From && K.At <= To) { OutJpegs.Add(K.Jpeg); OutAt.Add(K.At); }
 }

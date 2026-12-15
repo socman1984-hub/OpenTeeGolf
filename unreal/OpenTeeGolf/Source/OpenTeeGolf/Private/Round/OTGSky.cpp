@@ -252,7 +252,7 @@ void FOTGRoundScene::ApplySky()
 	// distance - no sheet of it standing at one distance)
 	const double RainHaze = Round->Weather.RainMist();
 	// (Meridian squares its fogginess: the root keeps our fog as thick as it was)
-	S.Fogginess = FMath::Sqrt(float(FMath::Min(1.0, Round->Weather.Fog + RainHaze)));
+	S.Fogginess = FMath::Sqrt(float(Round->Weather.Haze()));
 	S.Rain = Mm > 0.05 ? float(FMath::Clamp(0.2 + Mm / 7.0, 0.0, 1.0)) : 0.f;
 	S.Snow = 0.f;
 	double Mps = 0, FromDeg = 0;
@@ -294,7 +294,7 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	}
 	if (UExponentialHeightFogComponent* LF = LevelFog.Get())
 	{
-		LF->SetFogDensity(FMath::Lerp(OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f), 0.25f, float(FMath::Min(1.0, Round->Weather.Fog + RainHaze))));
+		LF->SetFogDensity(FMath::Lerp(OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f), 0.25f, float(Round->Weather.Haze())));
 		// (rain's mist grey, not the sky's colour: lit by the dark storm sky, thicker fog only reads as
 		// a darker blue - grey spray hanging in the air, the far end of the hole washed out, is what
 		// makes heavy rain look heavy)

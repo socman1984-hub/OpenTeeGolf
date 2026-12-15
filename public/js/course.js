@@ -361,6 +361,29 @@ export function buildCourse(courseData, real = null) {
     return overlay.codes[j * overlay.w + i];
   };
 
+  // Swimming pools (lib/pools.js: the map's and the photo's), in 20 m buckets: water inside the
+  // course's bounds (one by the clubhouse), out of bounds beyond them (a back garden) as the rest is
+  const pools = (real?.pools || []).filter((p) => p.pts?.length >= 3).map((p) => {
+    const xs = p.pts.map((q) => q[0]), zs = p.pts.map((q) => q[1]);
+    return { poly: p.pts, bbox: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] };
+  });
+  const poolCells = new Map();
+  pools.forEach((p, i) => {
+    for (let gx = Math.floor(p.bbox[0] / 20); gx <= Math.floor(p.bbox[2] / 20); gx++)
+      for (let gz = Math.floor(p.bbox[1] / 20); gz <= Math.floor(p.bbox[3] / 20); gz++) {
+        const k = `${gx},${gz}`;
+        if (!poolCells.has(k)) poolCells.set(k, []);
+        poolCells.get(k).push(i);
+      }
+  });
+  const poolAt = (x, z) => {
+    for (const i of poolCells.get(`${Math.floor(x / 20)},${Math.floor(z / 20)}`) || []) {
+      const p = pools[i];
+      if (x >= p.bbox[0] && x <= p.bbox[2] && z >= p.bbox[1] && z <= p.bbox[3] && pointInPoly(p.poly, x, z)) return p;
+    }
+    return null;
+  };
+
   function surfaceAt(x, z) {
     if (x < minX || x > maxX || z < minZ || z > maxZ) return null;
     const b = bucketAt(x, z);
@@ -372,6 +395,7 @@ export function buildCourse(courseData, real = null) {
       }
     }
     if (oob && !pointInPoly(oob, x, z)) return 'oob';
+    if (poolCells.size && poolAt(x, z)) return 'water';
     if (!b) return 'rough';
     if (real) return realSurface(b, x, z);
     let best = 'rough';
@@ -681,6 +705,9 @@ export function buildCourse(courseData, real = null) {
     paths: real?.paths || [],
     // Car parks (OpenStreetMap): { lots, aisles, spaces }
     parking: real?.parking || null,
+    // Swimming pools: [{ pts, src, area, conf }] (lib/pools.js); poolAt(x, z): the one there, or null
+    pools: real?.pools || [],
+    poolAt,
     // Public roads (OpenStreetMap): { yellowCentre, roads: [{ kind, width, lanes, oneway, pts }] }
     roads: real?.roads || null,
     bounds: { minX, maxX, minZ, maxZ },

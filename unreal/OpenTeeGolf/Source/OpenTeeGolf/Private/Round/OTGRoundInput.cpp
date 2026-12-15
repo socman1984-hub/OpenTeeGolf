@@ -127,6 +127,7 @@ void AOTGRound::Continue()
 		if (Phase == EPhase::Ready) return;
 	}
 	if (Replay.bWatch && !Replay.bOn && Phase == EPhase::Ready) { Replay.StartLast(); return; }
+	if (Flyover.bOn) { Flyover.Stop(true); return; }   // (the hole's flyover skipped: to the ball)
 	if (Phase == EPhase::Flying) AnimT = 1e9;
 	else if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
 	else if (Penalty.bOn && Phase == EPhase::Resting) PickPenalty(Penalty.Picked);   // (the lit choice)
@@ -197,7 +198,7 @@ void AOTGRound::SurfaceTest()
 	}
 }
 
-void AOTGRound::CastTest()
+void AOTGRound::CastTest(const TArray<double>& Line)
 {
 	auto Report = [&](const TCHAR* What, const otg::V3& From, const otg::V3& To) {
 		otg::Hit H;
@@ -205,6 +206,13 @@ void AOTGRound::CastTest()
 		UE_LOG(LogOTGRound, Display, TEXT("CastTest %s: %s at (%.2f, %.2f, %.2f), normal (%.2f, %.2f, %.2f)"), What, bHit ? UTF8_TO_TCHAR(H.kind.c_str()) : TEXT("nothing"),
 			H.point.x, H.point.y, H.point.z, H.normal.x, H.normal.y, H.normal.z);
 	};
+	// (OTG.Round.CastTest x z x z [height m]: along that line, course metres, that high over the ground)
+	if (Line.Num() >= 4)
+	{
+		const double X0 = Line[0], Z0 = Line[1], X1 = Line[2], Z1 = Line[3], Up = Line.Num() > 4 ? Line[4] : 0.5;
+		Report(TEXT("line"), otg::V3{ X0, Course.HeightAt(X0, Z0) + Up, Z0 }, otg::V3{ X1, Course.HeightAt(X1, Z1) + Up, Z1 });
+		return;
+	}
 	const otg::V3 P = Pin();
 	Collider.SetPin(&P);
 	// at the flagstick, a metre up, from 5 m short of it
@@ -250,6 +258,7 @@ void AOTGRound::CastTest()
 // Aim at a spot (course metres): the minimap, or a click on the ground
 void AOTGRound::AimAt(double X, double Z)
 {
+	if (bPickingSpot) { PracticeDropAt(X, Z); return; }   // (practice: the minimap clicked for where the ball goes)
 	if (Phase != EPhase::Ready || bPaused || Replay.bWatch) return;
 	const double D = FMath::Sqrt((X - Ball.x) * (X - Ball.x) + (Z - Ball.z) * (Z - Ball.z));
 	if (D < 1) return;

@@ -979,36 +979,34 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_native.png")), B.GetData(), B.Num(), S, S, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its native grass"));
 		}
 		Reached(0.55f, TEXT("The fringes"));
-		// fringes, crisp edged
+		// the collars round the greens: the green grown FringeM, less the green, sand, water and tees - smooth
+		// outlines both sides, as the fairway's (export-unreal.js). From the masks just written: the green's
+		// field FringeM further out is its own plus FringeM / (2 SdfM) while it's over 0, and never more than
+		// the fairway's (which has the collar in it): so past the collar it adds nothing to the first cut's band.
+		// (Cut from the play surfaces' metre grid, it stepped and wobbled along the fairway, 1 m wide here, 2 there)
 		{
-			TArray<float> Fr;
-			Fr.SetNumZeroed(S * S);
-			for (int32 q = 0; q < S * S; q++) Fr[q] = Sub[q] == Fringe ? 1.f : 0.f;
-			for (int32 k = 0; k < 3; k++) BoxBlur(Fr, S, 1);
-			// (its inner edge exactly the green's: cut from the surfaces' metre grid, the band met the green's
-			// smooth field a little apart, in steps - a thin strip that was neither, drawn as a line round
-			// every green. Within 1.5 m outside a green the collar at least 1 - the green's field, not over
-			// sand or water: derive-layers.js collarToGreen)
+			TMap<FString, TArray64<uint8>> Lm;
+			int32 Mm = 0;
+			bool bRead = true;
+			for (const TCHAR* K : { TEXT("green"), TEXT("fairway"), TEXT("tee"), TEXT("bunker"), TEXT("water") })
 			{
-				int32 GW = 0, GH = 0;
-				TArray64<uint8> Gp;
-				if (otg::ReadGreyPng(FPaths::Combine(Dir, TEXT("layer_green.png")), 8, GW, GH, Gp) && GW == GH && GW > 0)
-				{
-					const double Sc = double(GW) / S;
-					for (int32 j = 0; j < S; j++)
-					{
-						const int64 Gj = int64(FMath::Min(GW - 1, FMath::FloorToInt32((j + 0.5) * Sc))) * GW;
-						for (int32 i = 0; i < S; i++)
-						{
-							const float G = Gp[Gj + FMath::Min(GW - 1, FMath::FloorToInt32((i + 0.5) * Sc))] / 255.f;
-							const int32 q = j * S + i;
-							if (G > 0.25f && G < 1.f && Sub[q] != Sand && Sub[q] != Water && 1.f - G > Fr[q]) Fr[q] = 1.f - G;
-						}
-					}
-				}
+				int32 W = 0, H = 0;
+				TArray64<uint8>& Px = Lm.Add(K);
+				if (!otg::ReadGreyPng(FPaths::Combine(Dir, FString::Printf(TEXT("layer_%s.png"), K)), 8, W, H, Px) || W != H || (Mm && W != Mm)) { bRead = false; break; }
+				Mm = W;
 			}
-			const TArray<uint8> B = Bytes(Fr);
-			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_fringe.png")), B.GetData(), B.Num(), S, S, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its fringes"));
+			if (!bRead || Mm <= 0) return Fail(TEXT("its surface masks don't read for the fringes"));
+			const TArray64<uint8>&Gp = Lm[TEXT("green")], &Fp = Lm[TEXT("fairway")], &Tp = Lm[TEXT("tee")], &Bp = Lm[TEXT("bunker")], &Wp = Lm[TEXT("water")];
+			const int32 Grow = FMath::RoundToInt32(255 * FringeM / (2 * SdfM));
+			TArray<uint8> B;
+			B.SetNumUninitialized(int64(Mm) * Mm);
+			for (int64 q = 0; q < B.Num(); q++)
+			{
+				const int32 G = Gp[q];
+				const int32 Out = G > 0 ? FMath::Min(G + Grow, 255) : 0;
+				B[q] = uint8(FMath::Min(FMath::Min(FMath::Min(Out, 255 - G), FMath::Min(255 - int32(Bp[q]), 255 - int32(Wp[q]))), FMath::Min(255 - int32(Tp[q]), int32(Fp[q]))));
+			}
+			if (!WritePng(FPaths::Combine(Dir, TEXT("layer_fringe.png")), B.GetData(), B.Num(), Mm, Mm, ERGBFormat::Gray, 8)) return Fail(TEXT("couldn't write its fringes"));
 		}
 		Reached(0.84f, TEXT("The mowing"));
 		// mowing: on and near the mown surfaces, along the nearest hole's line (from its farthest tee)
@@ -1043,7 +1041,7 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 					for (int32 i = 0; i < S; i++)
 					{
 						const int32 q = j * S + i;
-						if (!(Mown[q] > 0)) continue;
+						if (!(Mown[q] > 1e-3f)) continue;   // (not the blur's leftovers)
 						const double Px = (i + 0.5) * Mpp, Py = (j + 0.5) * Mpp;
 						double Best = 1e18;
 						for (int32 s = 0; s < Segs.Num(); s++)
@@ -1056,35 +1054,62 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 						}
 					}
 				});
-				// A mower runs straight across a whole tee, fairway or green: each piece of mown grass (joined
-				// pixels nearest the same hole) takes one direction - the stretch of the hole's line most of it is
-				// nearest - as the web version's export does (derive-layers.js mowLayer). Turning wherever the
-				// line bent, the stripes broke across the fairway at every aim point
+				// A mower runs straight across a whole tee, fairway or green: each one (its joined pixels; a green
+				// with its fringe) takes one direction - the stretch of a hole's line most of it is nearest - as
+				// the web version's export does (derive-layers.js mowLayer). Split by which hole each pixel was
+				// nearest, a corner of a fairway nearer another hole's line was striped its way and the stripes
+				// broke across the fairway; turning wherever the line bent, at every aim point
+				// (nor does a cart path across it - 9 - or a strip of rough between two pieces of it: a piece
+				// carries over up to 6 m of either - fairways of different holes lie further apart)
+				auto GroupOf = [&](int32 q) -> uint8 { const uint8 C = Sub[q]; return C == Fairway ? 1 : C == Green || C == Fringe ? 2 : C == Tee ? 3 : C == Path ? 9 : 0; };
+				const int32 OverGap = FMath::Max(1, FMath::CeilToInt32(6 / Mpp));
 				TArray<int32> Piece, Queue;
 				Piece.Init(-1, S * S);
 				Queue.SetNumUninitialized(S * S);
+				TArray<uint16> Steps;
+				Steps.SetNumZeroed(S * S);
 				TArray<int32> Way;
 				for (int32 q0 = 0; q0 < S * S; q0++)
 				{
-					if (Nearest[q0] < 0 || Piece[q0] >= 0) continue;
-					const int32 Id = Way.Num(), Hole = SegHole[Nearest[q0]];
+					const uint8 G = GroupOf(q0);
+					if (Nearest[q0] < 0 || Piece[q0] >= 0 || !G || G == 9) continue;
+					const int32 Id = Way.Num();
 					TMap<int32, int32> Count;
 					int32 Head = 0, Tail = 0;
 					Queue[Tail++] = q0; Piece[q0] = Id;
 					while (Head < Tail)
 					{
 						const int32 q = Queue[Head++];
-						Count.FindOrAdd(Nearest[q])++;
+						if (GroupOf(q) == G) Count.FindOrAdd(Nearest[q])++;
 						const int32 i = q % S, j = q / S;
 						for (const int32 n : { i > 0 ? q - 1 : -1, i + 1 < S ? q + 1 : -1, j > 0 ? q - S : -1, j + 1 < S ? q + S : -1 })
 						{
-							if (n < 0 || Piece[n] >= 0 || Nearest[n] < 0 || SegHole[Nearest[n]] != Hole) continue;
+							if (n < 0 || Piece[n] >= 0 || Nearest[n] < 0) continue;
+							const uint8 Gn = GroupOf(n);
+							if (Gn == G) Steps[n] = 0;
+							else if ((Gn == 9 || Gn == 0) && Steps[q] < OverGap) Steps[n] = Steps[q] + 1;
+							else continue;
 							Piece[n] = Id; Queue[Tail++] = n;
 						}
 					}
 					int32 BestS = Nearest[q0], BestN = -1;
 					for (const auto& C : Count) if (C.Value > BestN || (C.Value == BestN && C.Key < BestS)) { BestN = C.Value; BestS = C.Key; }
 					Way.Add(BestS);
+				}
+				// (the few metres round them, so their edges blend: the nearest piece's way, spread out pixel by pixel)
+				{
+					int32 Head = 0, Tail = 0;
+					for (int32 q = 0; q < S * S; q++) if (Piece[q] >= 0) Queue[Tail++] = q;
+					while (Head < Tail)
+					{
+						const int32 q = Queue[Head++];
+						const int32 i = q % S, j = q / S;
+						for (const int32 n : { i > 0 ? q - 1 : -1, i + 1 < S ? q + 1 : -1, j > 0 ? q - S : -1, j + 1 < S ? q + S : -1 })
+						{
+							if (n < 0 || Piece[n] >= 0 || Nearest[n] < 0) continue;
+							Piece[n] = Piece[q]; Queue[Tail++] = n;
+						}
+					}
 				}
 				for (int32 q = 0; q < S * S; q++)
 				{

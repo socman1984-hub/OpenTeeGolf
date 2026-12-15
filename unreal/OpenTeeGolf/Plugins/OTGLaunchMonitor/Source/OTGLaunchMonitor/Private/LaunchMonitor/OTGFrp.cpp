@@ -4,8 +4,10 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "IWebSocket.h"
+#include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
@@ -51,6 +53,34 @@ namespace
 		FJsonSerializer::Serialize(O, W);
 		return S;
 	}
+}
+
+// ------------------------------------------------------------------ bridge-log.txt
+namespace
+{
+	TUniquePtr<FArchive> BridgeLogFile;
+}
+
+void OTGBridgeLogOpen()
+{
+	OTGBridgeLogClose();
+	const FString Path = FPaths::Combine(FPaths::ProjectLogDir(), TEXT("bridge-log.txt"));
+	BridgeLogFile.Reset(IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_AllowRead));
+	OTGBridgeLog(FString::Printf(TEXT("OpenTeeGolf launch monitor log, %s"), *FDateTime::Now().ToString(TEXT("%Y-%m-%d"))));
+}
+
+void OTGBridgeLogClose()
+{
+	if (BridgeLogFile) BridgeLogFile->Close();
+	BridgeLogFile.Reset();
+}
+
+void OTGBridgeLog(const FString& Line)
+{
+	if (!BridgeLogFile || BridgeLogFile->TotalSize() > 5000000) return;
+	const FTCHARToUTF8 U(*(FDateTime::Now().ToString(TEXT("%H:%M:%S.%s ")) + Line + TEXT("\n")));
+	BridgeLogFile->Serialize((void*)U.Get(), U.Length());
+	BridgeLogFile->Flush();
 }
 
 TOptional<double> OTGFrpSpeed(const TSharedPtr<FJsonValue>& V)
@@ -183,7 +213,9 @@ void FOTGFrpController::Tick(double Now)
 
 void FOTGFrpController::Send(const FString& Text)
 {
-	if (Ws && Ws->IsConnected()) Ws->Send(Text);
+	if (!Ws || !Ws->IsConnected()) return;
+	OTGBridgeLog(TEXT("game -> ") + Text);
+	Ws->Send(Text);
 }
 
 // The game's club code (DR, W3, H4, I7, PW, PT...) as FRP's (DR, 3W, 4H, 7I, PW, PT); empty if unknown
@@ -225,6 +257,7 @@ void FOTGFrpController::OnConnected(int32 G)
 {
 	if (G != Gen) return;
 	bOpened = true;
+	OTGBridgeLog(FString::Printf(TEXT("FRP: connected to %s"), *Url));
 	const TSharedRef<FJsonObject> O = MakeShared<FJsonObject>();
 	O->SetStringField(TEXT("kind"), TEXT("start"));
 	TArray<TSharedPtr<FJsonValue>> Versions;
@@ -239,9 +272,10 @@ void FOTGFrpController::OnError(const FString& Error, int32 G)
 	OnClosed(0, Error, false, G);
 }
 
-void FOTGFrpController::OnClosed(int32, const FString&, bool, int32 G)
+void FOTGFrpController::OnClosed(int32 Code, const FString& Reason, bool, int32 G)
 {
 	if (G != Gen) return;
+	OTGBridgeLog(FString::Printf(TEXT("FRP: %s %s (%d %s)"), *Url, bOpened ? TEXT("closed") : TEXT("not answering"), Code, *Reason));
 	Gen++;
 	Ws.Reset();
 	bInit = false;
@@ -260,6 +294,7 @@ void FOTGFrpController::OnClosed(int32, const FString&, bool, int32 G)
 void FOTGFrpController::OnMessage(const FString& Text, int32 G)
 {
 	if (G != Gen) return;
+	OTGBridgeLog(TEXT("game <- ") + Text);
 	TSharedPtr<FJsonObject> Msg;
 	if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Msg) && Msg) Handle(Msg);
 }
@@ -465,6 +500,7 @@ void FOTGBridgeProcess::Launch()
 		{
 			const FString Why = FString::Printf(TEXT("The %s bridge program isn't installed (looked in %s)"), *Name, *Searched);
 			UE_LOG(LogOTGLM, Warning, TEXT("%s"), *Why);
+			OTGBridgeLog(Why);
 			Out->Update([&](FOTGLMDeviceState& S) { S.State = TEXT("error"); S.Text = FString::Printf(TEXT("Couldn't find the %s bridge"), *Name); S.Error = Why; });
 			RelaunchAt = FPlatformTime::Seconds() + 30;
 			return;
@@ -482,18 +518,21 @@ void FOTGBridgeProcess::Launch()
 	if (!Proc.IsValid())
 	{
 		UE_LOG(LogOTGLM, Warning, TEXT("%s: couldn't start the bridge (%s)"), *Name, *Exe);
+		OTGBridgeLog(FString::Printf(TEXT("couldn't start %s"), *Exe));
 		Out->Update([&](FOTGLMDeviceState& S) { S.State = TEXT("error"); S.Text = TEXT("Couldn't start the bridge"); S.Error = Exe; });
 		Kill();
 		RelaunchAt = FPlatformTime::Seconds() + 30;
 		return;
 	}
 	UE_LOG(LogOTGLM, Display, TEXT("%s: started %s on port %d"), *Name, *FPaths::GetCleanFilename(Exe), Port);
+	OTGBridgeLog(FString::Printf(TEXT("started %s %s"), *Exe, *Params.TrimStart()));
 }
 
 // What a bridge's progress lines mean for the player ("tenover-frp: searching for Garmin R10...")
 void FOTGBridgeProcess::OnLine(const FString& Raw)
 {
 	UE_LOG(LogOTGLM, Log, TEXT("bridge: %s"), *Raw);
+	OTGBridgeLog(TEXT("bridge: ") + Raw);
 	FString T = Raw;
 	int32 Colon;
 	if (T.FindChar(':', Colon) && T.Left(Colon).EndsWith(TEXT("-frp"))) T = T.Mid(Colon + 1).TrimStart();
@@ -539,6 +578,7 @@ void FOTGBridgeProcess::Tick(double Now)
 		for (const FString& Line : TArray<FString>{ Buf }) if (!Line.TrimStartAndEnd().IsEmpty()) OnLine(Line.TrimStartAndEnd());
 		Kill();
 		UE_LOG(LogOTGLM, Display, TEXT("%s: bridge stopped (%d), trying again shortly"), *NameOf(Kind), Code);
+		OTGBridgeLog(FString::Printf(TEXT("bridge stopped (exit code %d), starting it again in 4 s"), Code));
 		const FOTGLMDeviceState S = Out->Read();
 		if (S.State != TEXT("error") && S.State != TEXT("searching"))
 			Out->Update([](FOTGLMDeviceState& D) { D.State = TEXT("searching"); D.Text = TEXT("Connection lost, reconnecting..."); });

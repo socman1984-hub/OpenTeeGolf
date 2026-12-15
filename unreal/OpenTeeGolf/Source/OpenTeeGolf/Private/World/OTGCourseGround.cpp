@@ -55,8 +55,6 @@ void FOTGCourseGround::BuildGround(TFunction<void(float, const FString&)> Progre
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: %d tiles of %d samples, %d levels of detail"), Tiles.Num(), TileQuads, Lods);
 }
 
-static TAutoConsoleVariable<int32> CVarRoughPack(TEXT("OTG.Turf.RoughPack"), 1, TEXT("The rough's ground, where a course has none picked: the golf turf pack's rough grass (0: the rough's own, baked from its blades; read as the course is built)"));
-
 void FOTGCourseGround::PrepareGround()
 {
 	// (the Simple (cartoon) quality: the flat colours by the masks, build_course.py build_toon_ground)
@@ -66,24 +64,23 @@ void FOTGCourseGround::PrepareGround()
 	if (!Base) { UE_LOG(LogOTGRuntimeCourse, Error, TEXT("No M_CourseGround_Runtime in the game's content (unreal/make_assets.ps1)")); return; }
 	Course->GroundMat = UMaterialInstanceDynamic::Create(Base, Course);
 	Course->SetPictures(Course->GroundMat);
+	if (!otg::prefs::Cartoon()) Course->Turf.ApplyBunkerTexture();
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: mowing %s on the fairways, %s on the greens"), *Course->Data->MowFairway, *Course->Data->MowGreen);
 	// (the fairways' and greens' colour, as the grass designer saved it)
 	TMap<FString, FOTGTurfLook> Looks = Course->Turf.SavedTurfLooks();
-	// (and the rough's ground, where the course has none picked: the golf turf pack's rough grass when it's in
-	// the game - a close photograph of grass, under the rough's sparser blades, as golf sims that read as real
-	// draw their rough: mostly the ground's texture, a few thin blades over it. OTG.Turf.RoughPack 0: the
-	// rough's own baked ground)
-	if (!Looks.Contains(TEXT("rough")) && CVarRoughPack.GetValueOnGameThread() != 0 && FOTGCourseTurf::TurfPreview(TEXT("GolfTurf_Rough")))
-	{
-		FOTGTurfLook L;
-		L.Texture = TEXT("GolfTurf_Rough");
-		Looks.Add(TEXT("rough"), L);
-	}
+	// Fill only the surfaces the course has no saved choice for.
+	for (const FString& S : FOTGCourseTurf::TurfSlots())
+		if (!Looks.Contains(S))
+		{
+			const FOTGTurfLook L = FOTGCourseTurf::DefaultTurfLook(S);
+			if (!L.IsOwn()) Looks.Add(S, L);
+		}
 	for (const auto& P : Looks) Course->Turf.SetTurfLook(P.Key, P.Value);
 	LiftPondBanks();
 	SettleWater();
 	Course->Water.PlanCreeks();   // (and HoldPonds, where a creek leaves a pond over it)
 	PlanWaterWalls();
+	Course->Pools.Plan();   // (the swimming pools' decks: the ground left out under them, BuildGroundTiles)
 	const int32 N = Course->Data->HeightSamples;
 	TileQuads = N > 2049 ? 128 : 64;   // (a tile's samples a side: bigger tiles on a big course)
 	TileCount = FMath::DivideAndRoundUp(N - 1, TileQuads);
@@ -912,6 +909,7 @@ void FOTGCourseGround::BuildGroundTiles(int32 From, int32 To)
 				for (int32 b = 0; b + 1 < NJ; b++)
 					for (int32 a = 0; a + 1 < NI; a++)
 					{
+						if (Course->Pools.CutAt(L, Is[a], Js[b])) continue;   // (a pool's deck over it: OTGPools.cpp)
 						const FVertexInstanceID A = Inst[b * NI + a], B = Inst[b * NI + a + 1], C = Inst[(b + 1) * NI + a], D = Inst[(b + 1) * NI + a + 1];
 						// (facing up: X east, Y south)
 						MD.CreateTriangle(G, { A, C, B });
@@ -974,6 +972,35 @@ double FOTGCourseGround::GroundAt(double X, double Y) const
 	const double fu = U - i, fv = V - j;
 	auto H = [&](int32 a, int32 b) { return double(Hs[b * N + a]); };
 	return FMath::Lerp(FMath::Lerp(H(i, j), H(i + 1, j), fu), FMath::Lerp(H(i, j + 1), H(i + 1, j + 1), fu), fv) * ZScale;
+}
+
+// Only the active pin opens the ground. The collision heightfield stays intact
+// so the ball simulator alone decides between a lip-out and a holed shot.
+bool AOTGRuntimeCourse::SetCupOpening(const FVector& Centre, double RadiusCm)
+{
+	FLinearColor Previous;
+	if (!GroundMat || !Data || !GroundMat->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("CupXYRadius")), Previous)) return false;
+	CupXYRadius = FLinearColor(Centre.X, Centre.Y, RadiusCm);
+	GroundMat->SetVectorParameterValue(TEXT("CupXYRadius"), CupXYRadius);
+	for (UMaterialInstanceDynamic* M : Turf.TurfMats)
+		if (M) M->SetVectorParameterValue(TEXT("CupXYRadius"), CupXYRadius);
+	return true;
+}
+
+// Fit the lip to the actual two triangles of the closest terrain LOD. A
+// bilinear height can leave a visible gap, especially across a diagonal.
+double AOTGRuntimeCourse::CupSurfaceZ(const FVector& World) const
+{
+	const FVector P = World - Data->LevelOrigin;
+	const double S = Data->MetresPerSample * 100.0;
+	const double I = FMath::FloorToDouble(P.X / S), J = FMath::FloorToDouble(P.Y / S);
+	double U = P.X / S - I, V = P.Y / S - J;
+	const auto H = [&](double X, double Y) { return Ground.GroundAt((I + X) * S, (J + Y) * S); };
+	const bool bSecond = U + V > 1.0;
+	const double Corner = bSecond ? 1.0 : 0.0;
+	if (bSecond) { U = 1.0 - U; V = 1.0 - V; }
+	return Data->LevelOrigin.Z + H(Corner, Corner) * (1.0 - U - V)
+		+ H(1.0 - Corner, Corner) * U + H(Corner, 1.0 - Corner) * V;
 }
 
 void FOTGCourseGround::AddReferencedObjects(FReferenceCollector& Collector)

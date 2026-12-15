@@ -11,7 +11,11 @@
 #
 #   -SkipWorldCourses: leave lib/world-courses.json.gz as it is (its refresh asks OpenStreetMap's
 #   servers about the whole world, area by area: when they're slow it can take hours)
-param([switch]$SkipWorldCourses)
+#   -OsmTiles: also make the course builder's map tiles again from Geofabrik's newest extracts (the
+#   regions in scripts\osm-regions.txt; those whose extract hasn't changed are skipped) and put
+#   them on GitHub (scripts\publish-osm-tiles.py). Separate from the game's own files: players'
+#   helpers pick up the new tiles within a day, whichever version they have.
+param([switch]$SkipWorldCourses, [switch]$OsmTiles)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -36,6 +40,9 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 & (Join-Path $Engine 'Build\BatchFiles\RunUAT.bat') BuildCookRun "-project=$Project" -platform=Win64 -clientconfig=Shipping `
   -build -cook -stage -pak -iostore -archive "-archivedirectory=$out" -prereqs -nodebuginfo -unattended -utf8output -nop4 -noP4
 if ($LASTEXITCODE -ne 0) { throw "Packaging failed ($LASTEXITCODE)" }
+# (the root certificates the updater needs: without them only Windows' own, and on some PCs GitHub's
+# release files won't download - see n.VerifyPeer in DefaultEngine.ini)
+if (-not (Select-String -Quiet -SimpleMatch 'cacert.pem' (Join-Path $out 'Windows\Manifest_UFSFiles_Win64.txt'))) { throw 'cacert.pem was not packaged: the game could not download updates or the scenery on some PCs.' }
 
 # ---- the release folder
 $name = "OpenTeeGolf-Unreal-$version-win-x64"
@@ -70,6 +77,18 @@ else
   Push-Location $Root
   try { node scripts/world-courses.js | Select-Object -Last 1 } finally { Pop-Location }
   if ($LASTEXITCODE -ne 0) { throw 'Updating the world course list failed.' }
+}
+
+# ---- the course builder's map tiles (scripts/osm-tiles.py, lib/osmtiles.js): only with -OsmTiles
+if ($OsmTiles)
+{
+  Push-Location $Root
+  try {
+    python scripts/osm-tiles.py --all
+    if ($LASTEXITCODE -ne 0) { throw 'Making the map tiles failed.' }
+    python scripts/publish-osm-tiles.py --prune
+    if ($LASTEXITCODE -ne 0) { throw 'Putting the map tiles on GitHub failed.' }
+  } finally { Pop-Location }
 }
 
 # ---- the course helper (Helper\: the web version's server and its Node.js, run hidden by the game

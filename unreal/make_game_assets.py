@@ -116,7 +116,7 @@ def course_level():
 # Easy Waterscape (a Fab pack, sold separately: OTGWaterEws.cpp) is chunk 8: its water actor and the two
 # presets the game picks (the sea's and the ponds'), found by path. Its demo levels, buoy and mountain
 # aren't drawn. A build without the pack has Tidewright's sea and ponds.
-# The golf turf pack (Content/GolfTurf: each surface's own grass and the bunkers' sand - build_course.py GOLF_TURF)
+# The golf turf pack (Content/GolfTurf: each surface's own grass and the banks' sand - build_course.py GOLF_TURF)
 # is chunk 9: its textures and its grass tufts (with their blade material: OTGGrassKinds.cpp gt_*) - its own
 # ground materials, landscape layers and demo levels aren't used.
 SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/Game/Megaplant_Library", 3), ("/Game/Fab", 4), ("/Game/KiteDemo", 5),
@@ -126,11 +126,18 @@ SCENERY_CHUNKS = (("/Game/EuropeanBeech", 1), ("/Game/EuropeanHornbeam", 2), ("/
 # The Fab grass surfaces (Content/Fab/Megascans/Surfaces) cook only their 2K colour, normal and ORM maps:
 # the turf textures the grass designer picks from (build_course.py TURF_SLOTS) - not their 4K copies,
 # which the 2048 cap would only shrink, nor their own materials
+FAB_PROP_FOLDERS = ("/Game/Fab/Megascans/3D/Japanese_Stone_Bridge_ve1hfee", "/Game/Fab/Megascans/3D/Modular_Wooden_Fence_xfrobaziy")
+FAB_PROP_MESHES = ("ve1hfee_tier_1", "xfrobaziy_LOD0_TIER1_000", "xfrobaziy_LOD0_TIER1_001")
+FAB_MATERIALS = ("MI_ufflcabew",)   # (Swimming_Pool_Tiles_ufflcabew: OTGPools.cpp)
 NAMED_ASSETS = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norway_Spruce", "/Game/Megaplant_Library/Tree_Baltic_Pine"), lambda c, n: c == "StaticMesh" and n.startswith("SM_")),
                 "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda c, n: c == "StaticMesh" and "_full_" in n),
                 "/Game/UltraDynamicSky": (("/Game/UltraDynamicSky/Blueprints",), lambda c, n: n in ("Ultra_Dynamic_Sky", "Ultra_Dynamic_Weather")),
                 "/Game/EasyWaterscape": (("/Game/EasyWaterscape/Blueprints", "/Game/EasyWaterscape/Presets"), lambda c, n: n in ("BP_EasyWaterscape", "GentleSea", "CalmLake")),
-                "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",), lambda c, n: c == "Texture2D" and n in fab_turf_maps()),
+                # (and the Fab props the bridge designer puts up: the stone arch, the wooden fence - OTGCourseBridges.cpp;
+                # and the swimming pools' tiles, OTGPools.cpp: the material, which brings its own maps)
+                "/Game/Fab": (("/Game/Fab/Megascans/Surfaces",) + FAB_PROP_FOLDERS,
+                              lambda c, n: (c == "Texture2D" and n in fab_turf_maps()) or (c == "StaticMesh" and n in FAB_PROP_MESHES)
+                              or (c == "MaterialInstanceConstant" and n in FAB_MATERIALS)),
                 "/Game/GolfTurf": (("/Game/GolfTurf/Textures", "/Game/GolfTurf/Grass"),
                                    lambda c, n: (c == "Texture2D" and n.startswith("T_GT_")) or (c == "StaticMesh" and n.startswith("SM_GT_Tuft_")))}
 FAB_SURFACE_MAP = re.compile(r"^T_(.+)_([24])K_(B|N|ORM)$")
@@ -148,7 +155,9 @@ def fab_turf_maps():
     if eal.does_directory_exist(FAB_SURFACES):
         for path in eal.list_assets(FAB_SURFACES, recursive=True, include_folder=False):
             m = FAB_SURFACE_MAP.match(path.split(".")[-1])
-            if m:
+            # (only the grasses and sands: the Grass tab's surfaces and bunker sands - not asphalt or tiles)
+            folder = path.split("/")[5] if len(path.split("/")) > 5 else ""
+            if m and any(w in folder for w in ("Grass", "Turf", "Sand")):
                 by.setdefault(m.group(1), {}).setdefault(m.group(2), {})[m.group(3)] = path.split(".")[-1]
     _fab_turf = set()
     for sizes in by.values():
@@ -237,7 +246,12 @@ def fab_usage():
     if not eal.does_directory_exist("/Game/Fab"):
         return
     done = set()
-    for path in eal.list_assets("/Game/Fab/Megascans/Plants", recursive=True, include_folder=False):
+    # (and the Fab props the bridge designer puts up in rows: the wooden fence - OTGCourseBridges.cpp)
+    paths = list(eal.list_assets("/Game/Fab/Megascans/Plants", recursive=True, include_folder=False))
+    for f in FAB_PROP_FOLDERS:
+        if eal.does_directory_exist(f):
+            paths += eal.list_assets(f, recursive=True, include_folder=False)
+    for path in paths:
         if not path.split(".")[-1].startswith("MI_"):
             continue
         mi = eal.load_asset(path)

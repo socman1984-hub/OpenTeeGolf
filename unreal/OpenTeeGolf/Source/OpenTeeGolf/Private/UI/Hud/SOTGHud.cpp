@@ -27,6 +27,13 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "App/OTGPrefs.h"
 #include "App/OTGKeys.h"
+#include "UI/Hud/SOTGSecondScreen.h"
+#include "UI/Hud/SOTGSecondPanels.h"
+#include "OTGLaunchMonitorSubsystem.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/GameInstance.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
 
 using namespace otg::ui;
 
@@ -81,6 +88,88 @@ void SOTGHud::Construct(const FArguments&)
 		SAssignNew(StandList, SVerticalBox)
 	];
 	SAssignNew(MapBox, SBox).WidthOverride(250).HeightOverride(360)[SAssignNew(Map, SOTGMinimap)];
+	// the second screen's own copies of the parts (SOTGSecondScreen; a widget shows in one window only):
+	// the wind and the minimap set alongside the course screen's (Winds, Minimaps), who's winning and
+	// the players filled alongside, the hole's words read from the course screen's own
+	SAssignNew(Wind2, SOTGWind);
+	SAssignNew(Map2, SOTGMinimap);
+	SAssignNew(StandBox2, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Solid).Padding(FMargin(14, 8)).Visibility(EVisibility::Collapsed)
+	[
+		SAssignNew(StandList2, SVerticalBox)
+	];
+	SAssignNew(Tiles2, SBox);
+	Panels2 = MakeShared<FOTGSecondPanels>();
+	{
+		auto Same = [](const TSharedPtr<STextBlock>& T, int32 Size, const FLinearColor& C, const char* Weight = "Regular") {
+			return SNew(STextBlock).Font(Font(Size, Weight)).ColorAndOpacity(C).WrapTextAt(420)
+				.Text_Lambda([T]() { return T->GetText(); })
+				.Visibility_Lambda([T]() { return T->GetVisibility() == EVisibility::Collapsed || T->GetText().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; });
+		};
+		auto Shown = [](const TSharedPtr<SWidget>& W) { return TAttribute<EVisibility>::CreateLambda([W]() { return W->GetVisibility() == EVisibility::Collapsed ? EVisibility::Collapsed : EVisibility::HitTestInvisible; }); };
+		const TSharedPtr<SBorder> Dot = LieDot;
+		Hole2 = Box(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 2)[Same(CourseText, 13, Gold, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight()[Same(Info1, 22, Ink, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2)[Same(Info2, 15, Soft)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				SNew(SVerticalBox).Visibility(Shown(LieRow))
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("LIE"), 12, Soft, "Bold")]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
+					[
+						SNew(SBox).WidthOverride(14).HeightOverride(14)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor_Lambda([Dot]() { return Dot->GetBorderBackgroundColor(); })]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Same(LieText, 17, Ink, "Bold")]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Same(LieFx, 12, Soft)]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Same(ClubText, 16, Gold, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				SNew(SVerticalBox).Visibility(Shown(CaddieBox))
+				+ SVerticalBox::Slot().AutoHeight()[Same(Caddie1, 14, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[Same(Caddie2, 12, Soft)]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList2, SVerticalBox).Visibility(EVisibility::Collapsed)],
+			FMargin(14, 8), Solid);
+	}
+	// (the launch monitor: its name, a dot - green ready, amber connected, grey not - how it is, its battery)
+	Lm2 = Box(SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("LAUNCH MONITOR"), 12, Soft, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
+		[
+			SNew(STextBlock).Font(Font(19, "Bold")).ColorAndOpacity(Ink).Text_Lambda([this]() { return FText::FromString(LmDevice.IsEmpty() ? FString(TEXT("None chosen")) : LmDevice); })
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+			[
+				SNew(SBox).WidthOverride(12).HeightOverride(12)
+				[
+					SNew(SImage).Image_Lambda([this]() {
+						static const FSlateRoundedBoxBrush Ready(FLinearColor(0.3f, 0.9f, 0.35f), 6.f), Linked(FLinearColor(0.95f, 0.7f, 0.2f), 6.f), Off(FLinearColor(0.45f, 0.48f, 0.45f), 6.f);
+						return bLmReady ? &Ready : bLmConnected ? &Linked : &Off;
+					})
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Font(Font(15)).WrapTextAt(420)
+				.ColorAndOpacity_Lambda([this]() { return FSlateColor(bLmReady ? Green : Soft); })
+				.Text_Lambda([this]() { return FText::FromString(LmText.IsEmpty() ? FString(TEXT("Not connected")) : LmText); })
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+		[
+			SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft)
+			.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("Battery %d%%"), LmBattery)); })
+			.Visibility_Lambda([this]() { return LmBattery >= 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+		],
+		FMargin(16, 10), Solid);
 	// (the shot data's tiles put on the right: a column under what's there, never behind it - a second
 	// column beside the first when they run out of room above the keys)
 	SAssignNew(SideSlot, SBox).Visibility(EVisibility::Collapsed);
@@ -105,6 +194,27 @@ void SOTGHud::Construct(const FArguments&)
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 2, 0, 0)[SAssignNew(ReplayInfo, STextBlock).Font(Font(13)).ColorAndOpacity(Soft)]
 	];
+	SAssignNew(PracticeBarBox, SBox).Visibility(EVisibility::Collapsed);
+	// the round's menu: a button at the top right (three bars and the word), the same as Esc
+	{
+		auto Bar = []() { return SNew(SBox).WidthOverride(16).HeightOverride(2)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Ink)]; };
+		MenuButton = SNew(SButton)
+			.ButtonStyle(&ButtonStyle(false))
+			.ContentPadding(FMargin(12, 7))
+			.ToolTipText(FText::FromString(TEXT("The round's menu: the hole, settings, the launch monitor (Esc)")))
+			.OnClicked_Lambda([this]() { if (OnMenuButton) OnMenuButton(); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[Bar()]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[Bar()]
+					+ SVerticalBox::Slot().AutoHeight()[Bar()]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(TEXT("Menu"), 15, Ink, "Bold")]
+			];
+	}
 	ChildSlot
 	[
 		SNew(SOverlay)
@@ -211,7 +321,7 @@ void SOTGHud::Construct(const FArguments&)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
 			[
-				Box(SAssignNew(Status, STextBlock).Font(Font(13)).ColorAndOpacity(Soft), FMargin(10, 5))
+				SAssignNew(StatusBox, SBox)[Box(SAssignNew(Status, STextBlock).Font(Font(13)).ColorAndOpacity(Soft), FMargin(10, 5))]
 			]
 		]
 		// banners and toasts
@@ -251,7 +361,12 @@ void SOTGHud::Construct(const FArguments&)
 		[
 			SAssignNew(ListSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
-		// the pause menu
+		// a question for everyone online (go to another hole?), under the banners
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 90, 0, 0)
+		[
+			SAssignNew(VoteSlot, SBox).Visibility(EVisibility::Collapsed)
+		]
+		// the round's menu
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
 		[
 			SAssignNew(PauseSlot, SBox).Visibility(EVisibility::Collapsed)
@@ -434,7 +549,9 @@ void SOTGHud::SetShotValues(const TMap<FString, FString>& Values)
 void SOTGHud::BuildTiles()
 {
 	if (!TilePlace) return;
-	const FString& W = ShotWhere;
+	BuildSecondTiles();
+	// (not on the course's screen: as hidden there)
+	const FString W = otg::prefs::OnMainScreen(TEXT("shots")) ? ShotWhere : FString(TEXT("off"));
 	// (emptied everywhere, then made where they go: down the left side, a column on the right, or a row
 	// at the end of a place's stack - the top or bottom middle, a bottom corner)
 	TileSlot->SetContent(SNullWidget::NullWidget);
@@ -541,6 +658,10 @@ void SOTGHud::LayoutHud()
 	// (the top middle: the frame rate first, and a replay's tag)
 	Stacks[1]->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 8)[PerfBox.ToSharedRef()];
 	Stacks[1]->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 8)[ReplayTag.ToSharedRef()];
+	// (practice on a course: its bar first at the top in the middle)
+	if (PracticeBarBox) Stacks[1]->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 8)[PracticeBarBox.ToSharedRef()];
+	// (the top right: the menu's button first, always there)
+	if (MenuButton) Stacks[2]->AddSlot().AutoHeight().HAlign(HAlign_Right).Padding(0, 0, 0, 8)[MenuButton.ToSharedRef()];
 	for (const FHudPart& P : HudParts())
 	{
 		const FString Place = otg::prefs::HudPlace(P.Id, P.Default);
@@ -550,8 +671,9 @@ void SOTGHud::LayoutHud()
 			continue;
 		}
 		const int32 I = Index(Place);
-		// (hidden: kept, out of every stack - the round still sets it)
-		if (I < 0) continue;
+		// (hidden: kept, out of every stack - the round still sets it; the same for one shown only on
+		// the second screen, or on neither)
+		if (I < 0 || !otg::prefs::OnMainScreen(P.Id)) continue;
 		Stacks[I]->AddSlot().AutoHeight().HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
 	}
 	for (int32 i = 0; i < 6; i++)
@@ -560,6 +682,196 @@ void SOTGHud::LayoutHud()
 		if (i == 2) Stacks[i]->AddSlot().FillHeight(1).HAlign(HAlign_Right)[SideSlot.ToSharedRef()];
 		Stacks[i]->AddSlot().AutoHeight().HAlign(Align[i])[StackTiles[i].ToSharedRef()];
 	}
+	// (the launch monitor's status, bottom right: the course screen's part "lm")
+	if (StatusBox) StatusBox->SetVisibility(otg::prefs::OnMainScreen(TEXT("lm")) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
+	SyncSecond();
+}
+
+// ------------------------------------------------------------------ the second screen
+
+const TArray<SOTGHud::FScreenPart>& SOTGHud::ScreenParts()
+{
+	static const TArray<FScreenPart> L = {
+		{ TEXT("shots"), TEXT("The shot data (ball speed, carry...)"), TEXT("Shot data") },
+		{ TEXT("map"), TEXT("The minimap"), TEXT("Minimap") },
+		{ TEXT("hole"), TEXT("The hole, the lie and the club"), TEXT("Hole") },
+		{ TEXT("wind"), TEXT("The wind and weather"), TEXT("Wind") },
+		{ TEXT("standings"), TEXT("Who's winning (players together)"), TEXT("Standings") },
+		{ TEXT("lm"), TEXT("The launch monitor (connection, ready, battery)"), TEXT("Launch monitor") },
+	};
+	return L;
+}
+
+const TArray<FString>& SOTGHud::Screens()
+{
+	static const TArray<FString> L = { TEXT("both"), TEXT("main"), TEXT("second"), TEXT("off") };
+	return L;
+}
+
+FString SOTGHud::ScreenLabel(const FString& S)
+{
+	return S == TEXT("main") ? TEXT("The course screen only") : S == TEXT("second") ? TEXT("The second screen only") : S == TEXT("off") ? TEXT("Neither (hidden)") : TEXT("Both screens");
+}
+
+SOTGHud::~SOTGHud()
+{
+	// (the second screen's parts read this HUD: gone with it)
+	if (bGaveSecond)
+		if (TSharedPtr<SOTGSecondScreen> S = SOTGSecondScreen::Get()) { S->SetPieces({}); S->MenuItems = nullptr; }
+}
+
+void SOTGHud::SetSecondContext(const FOTGSecondContext& C)
+{
+	if (Panels2) Panels2->Update(C);
+}
+
+void SOTGHud::TestSecondPose(double TracerT, double SwingT)
+{
+	if (Panels2) Panels2->TestPose(TracerT, SwingT);
+}
+
+void SOTGHud::SetLaunchMonitor(const FString& Device, const FString& TextS, bool bConnected, bool bReady, int32 Battery)
+{
+	LmDevice = Device; LmText = TextS; bLmConnected = bConnected; bLmReady = bReady; LmBattery = Battery;
+}
+
+TSharedRef<SWidget> SOTGHud::SecondPart(const FString& Id) const
+{
+	for (const FOTGSecondPanels::FPart& P : FOTGSecondPanels::Parts()) if (Id == P.Id) return Panels2->Widget(Id);
+	if (Id == TEXT("shots")) return Tiles2.ToSharedRef();
+	if (Id == TEXT("map")) return SNew(SBox).WidthOverride(250).HeightOverride(360)[Map2.ToSharedRef()];
+	if (Id == TEXT("hole")) return Hole2.ToSharedRef();
+	if (Id == TEXT("wind")) return Wind2.ToSharedRef();
+	if (Id == TEXT("standings")) return StandBox2.ToSharedRef();
+	if (Id == TEXT("lm")) return Lm2.ToSharedRef();
+	return SNullWidget::NullWidget;
+}
+
+// The second screen's tiles: the ones ticked, in the player's order, bigger than the course screen's -
+// in a row, a column or a grid (otg::prefs::SecondTiles); before a shot, each with a dash, so there's
+// something to see and put in place
+void SOTGHud::BuildSecondTiles()
+{
+	if (!Tiles2) return;
+	TArray<TPair<FString, FString>> Items;
+	for (const FShotItem* P : OrderedShotItems())
+		if (ShotShown.Contains(P->Id) && (ShotValues.IsEmpty() || ShotValues.Contains(P->Id))) Items.Emplace(P->Label, ShotValues.FindRef(P->Id));
+	auto Tile = [](const FString& Label, const FString& Value) {
+		return SNew(SBox).MinDesiredWidth(150)
+		[
+			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.03f, 0.06f, 0.04f, 0.95f)).Padding(FMargin(14, 7))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Label.ToUpper(), 13, Soft, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Value.IsEmpty() ? FString(TEXT("–")) : Value, 28, Value.IsEmpty() ? Soft : Ink, "Bold")]
+			]
+		];
+	};
+	if (!Items.Num()) { Tiles2->SetContent(Box(Text(TEXT("No shot data ticked (D in a round)"), 14, Soft), FMargin(14, 8), Solid)); return; }
+	const FString How = otg::prefs::SecondTiles();
+	if (How == TEXT("row"))
+	{
+		TSharedRef<SHorizontalBox> H = SNew(SHorizontalBox);
+		for (const auto& I : Items) H->AddSlot().AutoWidth().Padding(0, 0, 5, 0)[Tile(I.Key, I.Value)];
+		Tiles2->SetContent(H);
+		return;
+	}
+	const int32 Cols = How == TEXT("column") ? 1 : FMath::Clamp(FCString::Atoi(*How), 1, 6);
+	TSharedRef<SUniformGridPanel> G = SNew(SUniformGridPanel).SlotPadding(FMargin(2.5f));
+	for (int32 i = 0; i < Items.Num(); i++) G->AddSlot(i % Cols, i / Cols)[Tile(Items[i].Key, Items[i].Value)];
+	Tiles2->SetContent(G);
+}
+
+void SOTGHud::SyncSecond()
+{
+	// (the window opened, moved or closed as the settings have it; then this round's parts given it)
+	SOTGSecondScreen::Sync();
+	const TSharedPtr<SOTGSecondScreen> S = SOTGSecondScreen::Get();
+	if (!S) return;
+	TArray<SOTGSecondScreen::FPiece> Pieces;
+	if (otg::prefs::SecondScreen())
+	{
+		for (const FScreenPart& P : ScreenParts())
+		{
+			if (!otg::prefs::OnSecondScreen(P.Id)) continue;
+			// (no minimap at the range or the putt-putt; no standings playing alone - SetStandings shows them)
+			if (FString(P.Id) == TEXT("map") && (bPractice || Map->GetVisibility() == EVisibility::Collapsed)) continue;
+			Pieces.Add({ P.Id, P.Short, SecondPart(P.Id) });
+		}
+		// (its own parts: from the round as it's kept - none at the range)
+		FString Why;
+		const bool bSwing = FOTGSecondPanels::SwingAvailable(Why);
+		for (const FOTGSecondPanels::FPart& P : FOTGSecondPanels::Parts())
+		{
+			if (!otg::prefs::SecondExtra(P.Id, P.bDefault)) continue;
+			if (FString(P.Id) == TEXT("swing") ? !bSwing && !FParse::Param(FCommandLine::Get(), TEXT("secondscreenall")) : bPractice) continue;
+			Pieces.Add({ P.Id, P.Short, SecondPart(P.Id) });
+		}
+	}
+	BuildSecondTiles();
+	S->SetPieces(Pieces);
+	// the menu's parts: the round's HUD parts sent here or not, then its own
+	TWeakPtr<SOTGHud> Self = SharedThis(this);
+	S->MenuItems = [Self]() {
+		TArray<SOTGSecondScreen::FMenuItem> Items;
+		const TSharedPtr<SOTGHud> H = Self.Pin();
+		if (!H) return Items;
+		for (const FScreenPart& P : ScreenParts())
+		{
+			const FString Id = P.Id;
+			SOTGSecondScreen::FMenuItem I;
+			I.Id = Id; I.Label = P.Short; I.Group = TEXT("The round");
+			I.bOn = otg::prefs::OnSecondScreen(Id);
+			if (Id == TEXT("map") && H->bPractice) { I.bAvailable = false; I.Note = TEXT("Not at the range."); }
+			if (Id == TEXT("standings")) I.Note = TEXT("Shows with players together.");
+			I.Set = [Self, Id](bool b) {
+				// (on the course's screen too as it was: "both" or "main" kept as they were)
+				const FString Was = otg::prefs::HudScreen(Id);
+				const bool bMain = Was == TEXT("main") || Was == TEXT("both");
+				otg::prefs::SetHudScreen(Id, b ? (bMain ? TEXT("both") : TEXT("second")) : (bMain ? TEXT("main") : TEXT("off")));
+				if (TSharedPtr<SOTGHud> X = Self.Pin()) { X->LayoutHud(); X->BuildTiles(); }
+			};
+			Items.Add(I);
+		}
+		FString Why;
+		const bool bSwing = FOTGSecondPanels::SwingAvailable(Why);
+		for (const FOTGSecondPanels::FPart& P : FOTGSecondPanels::Parts())
+		{
+			const FString Id = P.Id;
+			SOTGSecondScreen::FMenuItem I;
+			I.Id = Id; I.Label = P.Label; I.Group = TEXT("History and replay");
+			I.bOn = otg::prefs::SecondExtra(Id, P.bDefault);
+			if (Id == TEXT("swing"))
+			{
+				I.bAvailable = bSwing;
+				I.Note = bSwing ? FString(TEXT("Keeps the camera on through the round (the Mevo+'s takes 10-30 s to start).")) : Why;
+				// (which camera: a dropdown of the Mevo+'s and each webcam plugged in)
+				UGameInstance* GI = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr;
+				if (UOTGLaunchMonitorSubsystem* L = GI ? GI->GetSubsystem<UOTGLaunchMonitorSubsystem>() : nullptr)
+				{
+					L->RefreshSwingCameras();
+					TArray<FString> Labels;
+					const TArray<FString> Ids = L->SwingCameras(Labels);
+					TWeakObjectPtr<UOTGLaunchMonitorSubsystem> WL(L);
+					I.Extra = SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[otg::ui::Text(TEXT("Camera"), 12, otg::ui::Soft)]
+						+ SHorizontalBox::Slot().AutoWidth()[otg::ui::Dropdown(Ids, L->GetSwingSource(), [Ids, Labels](const FString& V) { const int32 k = Ids.Find(V); return Labels.IsValidIndex(k) ? Labels[k] : V; },
+							[WL](const FString& V) { if (UOTGLaunchMonitorSubsystem* X = WL.Get()) X->SetSwingSource(V); }, 12)];
+				}
+			}
+			else if (H->bPractice) { I.bAvailable = false; I.Note = TEXT("Comes with a round on a course."); }
+			I.Set = [Self, Id](bool b) {
+				otg::prefs::SetSecondExtra(Id, b);
+				if (Id == TEXT("swing"))
+					if (UGameInstance* GI = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetGameInstance() : nullptr)
+						if (UOTGLaunchMonitorSubsystem* L = GI->GetSubsystem<UOTGLaunchMonitorSubsystem>()) L->SetSwingCamera(b);
+				if (TSharedPtr<SOTGHud> X = Self.Pin()) X->SyncSecond();
+			};
+			Items.Add(I);
+		}
+		return Items;
+	};
+	bGaveSecond = true;
 }
 
 void SOTGHud::ReloadLayout()
@@ -698,6 +1010,17 @@ TSharedRef<SWidget> SOTGHud::LayoutSettings()
 	}
 	Row(TEXT("The shot data"), otg::ui::Dropdown(ShotPlaces(), ShotWhere, [](const FString& Pl) { return ShotPlaceLabel(Pl); },
 		[this](const FString& Pl) { ShotWhere = Pl; SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13));
+	// the second screen: on or off, and which screen each part shows on (Settings > Screen layout has
+	// the monitor too)
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("The second screen (a window on another monitor; drag its parts there)"), 13, Gold, "Bold")];
+	Row(TEXT("Second screen"), otg::ui::Dropdown(otg::prefs::SecondScreen(), TEXT("Off"), TEXT("On"),
+		[this](bool b) { otg::prefs::SetSecondScreen(b); LayoutHud(); BuildTiles(); BuildShotSettings(); }, 13));
+	for (const FScreenPart& P : ScreenParts())
+	{
+		const FString Id = P.Id;
+		Row(FString(P.Label) + TEXT(" on"), otg::ui::Dropdown(Screens(), otg::prefs::HudScreen(Id), [](const FString& Sc) { return ScreenLabel(Sc); },
+			[this, Id](const FString& Sc) { otg::prefs::SetHudScreen(Id, Sc); LayoutHud(); BuildTiles(); BuildShotSettings(); }, 13));
+	}
 	return V;
 }
 
@@ -773,6 +1096,7 @@ bool SOTGHud::IsShotSettingsShown() const
 void SOTGHud::Tick(const FGeometry& Geometry, const double Time, const float Dt)
 {
 	SCompoundWidget::Tick(Geometry, Time, Dt);
+	if (Panels2) Panels2->Tick(Dt);
 	auto Fade = [Dt](float& Left, const TSharedPtr<SBorder>& B) {
 		if (Left <= 0) return;
 		Left -= Dt;
@@ -822,6 +1146,8 @@ void SOTGHud::SetPractice(const TSharedRef<SWidget>& Content, const FString& Key
 	MapBox->SetHeightOverride(FOptionalSize());
 	MapBox->SetContent(Content);
 	Keys->SetText(FText::FromString(KeysText));
+	bPractice = true;   // (the range's panel is the course screen's alone: no minimap on the second)
+	SyncSecond();
 }
 
 void SOTGHud::SetInfo(const FString& Line1, const FString& Line2, const FString& ClubLine)
@@ -853,11 +1179,14 @@ void SOTGHud::SetStandings(const FString& Title, const TArray<FOTGStanding>& Row
 	for (const FOTGStanding& R : Rows) Key += R.Name + R.Value + R.Sub;
 	if (Key == StandKey) return;
 	StandKey = Key;
-	StandList->ClearChildren();
-	StandList->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Text(Title, 13, Soft, "Bold")];
+	// (the course screen's and the second screen's alike)
+	for (const TSharedPtr<SVerticalBox>& L : { StandList, StandList2 })
+	{
+	L->ClearChildren();
+	L->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Text(Title, 13, Soft, "Bold")];
 	for (const FOTGStanding& R : Rows)
 	{
-		StandList->AddSlot().AutoHeight().Padding(0, 1)
+		L->AddSlot().AutoHeight().Padding(0, 1)
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(R.Colour)]]
@@ -866,28 +1195,42 @@ void SOTGHud::SetStandings(const FString& Title, const TArray<FOTGStanding>& Row
 			+ SHorizontalBox::Slot().AutoWidth()[Text(R.Sub, 13, Soft)]
 		];
 	}
-	if (!Summary.IsEmpty()) StandList->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Text(Summary, 13, Soft)];
+	if (!Summary.IsEmpty()) L->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Text(Summary, 13, Soft)];
+	}
 	StandBox->SetVisibility(Rows.Num() ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	StandBox2->SetVisibility(Rows.Num() ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 }
 
-void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows)
+void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick)
 {
-	FString Key;
+	FString Key = OnPick ? TEXT("pick:") : TEXT("");
 	for (const FPlayerRow& R : Rows) Key += R.Name + TEXT("|") + R.Note + (R.bUp ? TEXT("*") : TEXT(""));
 	if (Key == PlayersKey || !PlayerList.IsValid()) return;
 	PlayersKey = Key;
-	PlayerList->ClearChildren();
-	for (const FPlayerRow& R : Rows)
+	for (const TSharedPtr<SVerticalBox>& L : { PlayerList, PlayerList2 })
 	{
+	L->ClearChildren();
+	// (the course screen's list: a click on a name makes it their turn)
+	const bool bPick = OnPick && L == PlayerList;
+	for (int32 RowIdx = 0; RowIdx < Rows.Num(); RowIdx++)
+	{
+		const FPlayerRow& R = Rows[RowIdx];
 		// (whoever is up: a gold ring round their row, their name in gold, UP beside it)
 		const TSharedRef<SWidget> Row = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(R.Colour)]]
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 12, 0)[Text(R.Name, 15, R.bUp ? Gold : Ink, "Bold")]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, R.bUp ? 8 : 0, 0)[Text(R.Note, 13, Soft)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(R.bUp ? TEXT("UP") : TEXT(""), 12, Gold, "Bold")];
-		PlayerList->AddSlot().AutoHeight().Padding(0, 1)
+		L->AddSlot().AutoHeight().Padding(0, 1)
 		[
 			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(R.bUp ? Gold : FLinearColor::Transparent).Padding(2)
+			.Cursor(bPick && !R.bUp ? EMouseCursor::Hand : EMouseCursor::Default)
+			.ToolTipText(bPick && !R.bUp ? FText::FromString(FString::Printf(TEXT("Make it %s's turn"), *R.Name)) : FText::GetEmpty())
+			.OnMouseButtonDown_Lambda([bPick, OnPick, RowIdx](const FGeometry&, const FPointerEvent& E) {
+				if (!bPick || E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+				OnPick(RowIdx);
+				return FReply::Handled();
+			})
 			[
 				SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(R.bUp ? FLinearColor(0.05f, 0.09f, 0.06f, 0.95f) : FLinearColor::Transparent).Padding(FMargin(6, 3))
 				[
@@ -896,7 +1239,9 @@ void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows)
 			]
 		];
 	}
-	PlayerList->SetVisibility(Rows.Num() ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	if (bPick && Rows.Num()) L->AddSlot().AutoHeight().Padding(2, 3, 0, 0)[Text(TEXT("Click a name to make it their turn"), 11, Soft)];
+	L->SetVisibility(!Rows.Num() ? EVisibility::Collapsed : bPick ? EVisibility::SelfHitTestInvisible : EVisibility::HitTestInvisible);
+	}
 }
 
 void SOTGHud::Banner(const FString& Title, const FString& Small, float Seconds)
@@ -1098,24 +1443,48 @@ void SOTGHud::HideScorecard()
 	CardSlot->SetVisibility(EVisibility::Collapsed);
 }
 
-void SOTGHud::ShowPause(FSimpleDelegate OnResume, FSimpleDelegate OnScorecard, FSimpleDelegate OnQuit)
+void SOTGHud::ShowMenu(const TSharedRef<SWidget>& Content)
 {
 	PauseSlot->SetContent(
 		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0, 0, 0, 0.45f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
-			Box(SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 24, 0)
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)[Text(TEXT("Paused"), 28, Ink, "Bold")]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[Button(TEXT("Resume"), [OnResume]() { OnResume.ExecuteIfBound(); }, 17)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[Button(TEXT("Scorecard"), [OnScorecard]() { OnScorecard.ExecuteIfBound(); }, 17)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[Button(TEXT("Quit to the menu"), [OnQuit]() { OnQuit.ExecuteIfBound(); }, 17)]
-				]
-				+ SHorizontalBox::Slot().AutoWidth()[SNew(SOTGLaunchMonitorPanel)],
-				FMargin(28, 22), Solid)
+			Box(Content, FMargin(28, 22), Solid)
 		]);
 	PauseSlot->SetVisibility(EVisibility::Visible);
+}
+
+bool SOTGHud::IsMenuShown() const
+{
+	return PauseSlot->GetVisibility() == EVisibility::Visible;
+}
+
+void SOTGHud::ShowVote(const FString& Title, const FString& Small, const TArray<FChoice>& Buttons)
+{
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (const FChoice& O : Buttons)
+	{
+		TFunction<void()> Pick = O.OnPick;
+		Row->AddSlot().AutoWidth().Padding(4, 0)[Button(O.Label, [Pick]() { if (Pick) Pick(); }, 15, O.bOn)];
+	}
+	VoteSlot->SetContent(Box(SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 4)[Text(Title, 19, Ink, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, Buttons.Num() ? 10 : 0)[Text(Small, 13, Soft)]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Row],
+		FMargin(22, 12), Solid));
+	VoteSlot->SetVisibility(EVisibility::SelfHitTestInvisible);
+}
+
+void SOTGHud::SetPracticeBar(TSharedPtr<SWidget> Content)
+{
+	if (!PracticeBarBox) return;
+	PracticeBarBox->SetContent(Content.IsValid() ? Content.ToSharedRef() : SNullWidget::NullWidget);
+	PracticeBarBox->SetVisibility(Content.IsValid() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
+}
+
+void SOTGHud::HideVote()
+{
+	VoteSlot->SetVisibility(EVisibility::Collapsed);
+	VoteSlot->SetContent(SNullWidget::NullWidget);
 }
 
 void SOTGHud::ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options)
@@ -1153,6 +1522,7 @@ bool SOTGHud::IsWeatherPanelShown() const
 void SOTGHud::ShowDesigner(bool bShow)
 {
 	DesignPanel->SetVisibility(bShow ? EVisibility::Visible : EVisibility::Collapsed);
+	if (!bShow) DesignPanel->Closed();
 }
 
 bool SOTGHud::IsDesignerShown() const

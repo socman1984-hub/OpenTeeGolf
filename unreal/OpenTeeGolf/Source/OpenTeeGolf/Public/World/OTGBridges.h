@@ -20,7 +20,7 @@ struct FOTGBridge
 	double AY = 0, BY = 0;
 	bool bArch = false;             // (flat: straight from end to end; arched: rising Rise in the middle)
 	bool bRails = true;
-	FString Look = TEXT("wood");    // wood, stone, white
+	FString Look = TEXT("wood");    // wood, stone, white, japanese (the Fab stone arch: always arched, with its parapets)
 	float Width = 2.6f;             // m (the deck's)
 	float Rise = 1.2f;              // m (an arch's, over the straight line between the ends)
 	static constexpr float WidthLo = 1.2f, WidthHi = 6.f, RiseLo = 0.3f, RiseHi = 5.f;
@@ -69,11 +69,29 @@ struct FOTGAddedWall
 	FString Look = TEXT("stone");
 };
 
+// A wooden fence put up in the designer, from A to B (course metres x, z): the Fab fence's sections
+// (1.66 m each, its posts) along the ground between them. Only seen: the ball goes through
+struct FOTGFence
+{
+	double AX = 0, AZ = 0, BX = 0, BZ = 0;
+	double Length() const { return FVector2D(BX - AX, BZ - AZ).Size(); }
+	// (how far (X, Z) is from its line, course metres)
+	double DistTo(double X, double Z) const
+	{
+		return FMath::Sqrt(FMath::PointDistToSegmentSquared(FVector(X, Z, 0), FVector(AX, AZ, 0), FVector(BX, BZ, 0)));
+	}
+};
+
 struct OPENTEEGOLF_API FOTGBridgeDesign
 {
 	TArray<FOTGBridge> Bridges;
+	TArray<FOTGFence> Fences;
 	TArray<FOTGWallEdit> WallEdits;
 	TArray<FOTGAddedWall> AddedWalls;
+	// The bridges the course came with (the map's: the export's props_bridge.glb) taken out - a point in
+	// each, course metres x z (AOTGRuntimeCourse::MapBridges; made your own: taken out, a bridge of yours
+	// put in its place)
+	TArray<FVector2D> MapGone;
 	// (the walls' part the same: the found walls' look, their edits and the added ones)
 	bool SameWalls(const FOTGBridgeDesign& O) const;
 	// The walls at the water's edge where a green, tee or fairway comes right up to a pond (found by the

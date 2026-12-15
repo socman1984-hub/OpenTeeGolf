@@ -419,42 +419,150 @@ void FHearthlineHouseGen::EmitDoor(const FOpen& O)
 
 void FHearthlineHouseGen::EmitGarageDoor(const FOpen& O)
 {
+	++BuiltGarageDoors;
 	const double R = 10.0;
 	EmitCasing(O.S0, O.S1, O.Z0, O.Z1, false);
 	B.Set(HS::Trim, H.TrimColor);
 	EmitReveal(O.S0, O.S1, O.Z0, O.Z1, R);
 	B.Set(HS::Metal, FLinearColor(0.02f, 0.02f, 0.02f));
 	B.WallQuad(O.S0, O.S1, O.Z0, O.Z1, -R + 0.3);
-	const int32 Sections = 4;
-	const double Sh = (O.Z1 - O.Z0) / Sections, W = O.S1 - O.S0;
-	const int32 N = FMath::Max(2, FMath::RoundToInt32(W / 118.0));
-	const double Gap = 9.0, Pw = (W - Gap * (N + 1)) / N;
-	for (int32 i = 0; i < Sections; ++i)
+	using EStyle = EHearthlineGarageStyle;
+	const EStyle Style = H.GarageStyle;
+	const double W = O.S1 - O.S0, Height = O.Z1 - O.Z0;
+	const double Face = -R + 4;
+	const FLinearColor Paint = H.GarageDoorColor;
+	const FLinearColor Iron(0.024f, 0.022f, 0.02f);
+	auto Bar = [&](double X0, double X1, double Z0, double Z1, double Depth, double Start = 0.0)
 	{
-		const double Za = O.Z0 + i * Sh + 0.5, Zb = O.Z0 + (i + 1) * Sh - 0.5;
-		B.Set(HS::Trim, H.GarageDoorColor);
-		B.Box(FVector(O.S0, -R, Za), FVector(O.S1, -R + 4, Zb), NoBack | FB::ZP | FB::ZN);
-		for (int32 p = 0; p < N; ++p)
+		B.Box(FVector(X0, Face + Start, Z0), FVector(X1, Face + Depth, Z1), NoBack);
+	};
+	auto Light = [&](double X0, double X1, double Z0, double Z1, bool bDivided)
+	{
+		EmitGlass(X0 + 3, X1 - 3, Z0 + 3, Z1 - 3, Face + 0.4);
+		B.Set(HS::Trim, Paint);
+		Bar(X0, X0 + 3, Z0, Z1, 1.2);
+		Bar(X1 - 3, X1, Z0, Z1, 1.2);
+		Bar(X0 + 3, X1 - 3, Z0, Z0 + 3, 1.2);
+		Bar(X0 + 3, X1 - 3, Z1 - 3, Z1, 1.2);
+		if (bDivided)
 		{
-			const double A = O.S0 + Gap + p * (Pw + Gap), C = A + Pw;
-			if (i == Sections - 1 && H.bGarageWindows)
+			const double Mid = (X0 + X1) * 0.5;
+			Bar(Mid - 1.2, Mid + 1.2, Z0 + 3, Z1 - 3, 1.2);
+		}
+	};
+
+	// A hand-placed opening can be smaller than the normal door presets.
+	// Keep the backing and casing, but omit details that wouldn't fit.
+	B.Set(HS::Trim, Paint);
+	if (W < 100 || Height < 120)
+	{
+		B.WallQuad(O.S0, O.S1, O.Z0, O.Z1, Face);
+	}
+	else if (Style == EStyle::Shaker || Style == EStyle::Carriage)
+	{
+		// Paired leaves with recessed fields, rails and stiles. A double
+		// bay has two pairs, each with its own centre pulls.
+		const bool bCarriage = Style == EStyle::Carriage;
+		const int32 Leaves = W >= 400 ? 4 : 2;
+		const double Bottom = O.Z0 + 1, Top = O.Z1 - 1;
+		const double Rail = H.bGarageWindows ? Top - FMath::Min(52., Height * 0.25) : Top;
+		for (int32 I = 0; I < Leaves; ++I)
+		{
+			const double A = O.S0 + I * W / Leaves + 0.7, C = A + W / Leaves - 0.7;
+			const double L = A + 8, D = C - 8;
+			const double Z0 = Bottom + 12, Z1 = Rail - 9;
+			B.Set(HS::Trim, Paint * FLinearColor(0.80f, 0.80f, 0.80f));
+			Bar(A, C, Bottom, Top, 0, -4);
+			B.Set(HS::Trim, Paint);
+			Bar(A, L, Bottom, Top, 2);
+			Bar(D, C, Bottom, Top, 2);
+			Bar(L, D, Bottom, Z0, 2);
+			Bar(L, D, Z1, Rail, 2);
+			if (H.bGarageWindows)
 			{
-				EmitGlass(A + 3, C - 3, Za + 10, Zb - 10, -R + 4.4);
-				B.Set(HS::Trim, H.GarageDoorColor);
-				B.Box(FVector(A, -R + 4, Za + 7), FVector(A + 3, -R + 5.2, Zb - 7), NoBack);
-				B.Box(FVector(C - 3, -R + 4, Za + 7), FVector(C, -R + 5.2, Zb - 7), NoBack);
-				B.Box(FVector(A + 3, -R + 4, Za + 7), FVector(C - 3, -R + 5.2, Za + 10), NoBack);
-				B.Box(FVector(A + 3, -R + 4, Zb - 10), FVector(C - 3, -R + 5.2, Zb - 7), NoBack);
+				Bar(L, D, Top - 8, Top, 2);
+				Light(L, D, Rail, Top - 8, bCarriage);
+			}
+			const bool bLeft = I % 2 == 0;
+			if (bCarriage)
+			{
+				// Crossbucks. Offset the two faces to avoid coplanar overlap.
+				for (int32 K = 0; K < 2; ++K)
+				{
+					const double Y = Face + 1.5 + K * 0.25;
+					const double X = K ? D - 7 : L, End = K ? L : D - 7;
+					B.QuadF({X,Y,Z0}, {X+7,Y,Z0}, {End+7,Y,Z1}, {End,Y,Z1}, FVector::RightVector);
+				}
+				B.Set(HS::Metal, Iron);
+				const double Hinge = bLeft ? A : C - 27;
+				for (double Z : { Bottom + 6, Rail - 4.5 })
+					Bar(Hinge, Hinge + 27, Z - 1.8, Z + 1.8, 2.9, 2);
 			}
 			else
 			{
-				B.Box(FVector(A, -R + 4, Za + 7), FVector(C, -R + 4.9, Zb - 7), NoBack);
-				B.Box(FVector(A + 4, -R + 4.9, Za + 11), FVector(C - 4, -R + 5.6, Zb - 11), NoBack);
+				const double Mid = (L + D) * 0.5;
+				Bar(Mid - 3, Mid + 3, Z0, Z1, 2);
+				Bar(L, D, Z0 + (Z1 - Z0) * 0.42, Z0 + (Z1 - Z0) * 0.42 + 7, 2.3);
 			}
+			B.Set(HS::Metal, Iron);
+			const double Pull = bLeft ? C - 4 : A + 4;
+			Bar(Pull - 1.4, Pull + 1.4, O.Z0 + 82, O.Z0 + 102, 5, 2);
 		}
 	}
-	B.Set(HS::Metal, FLinearColor(0.5f, 0.5f, 0.52f));
-	B.Box(FVector((O.S0 + O.S1) * 0.5 - 9, -R + 4, O.Z0 + Sh * 0.42), FVector((O.S0 + O.S1) * 0.5 + 9, -R + 7, O.Z0 + Sh * 0.42 + 3));
+	else
+	{
+		const bool bSlats = Style == EStyle::HorizontalSlats;
+		const bool bFlush = Style == EStyle::Flush;
+		const double Sh = Height / 4;
+		const int32 N = FMath::Max(2, FMath::RoundToInt32(W / (Style == EStyle::ShortPanel ? 62.0 : 118.0)));
+		const double Gap = 9.0, Pw = (W - Gap * (N + 1)) / N;
+		for (int32 I = 0; I < 4; ++I)
+		{
+			const double Za = O.Z0 + I * Sh + 0.5, Zb = O.Z0 + (I + 1) * Sh - 0.5;
+			B.Set(HS::Trim, Paint);
+			Bar(O.S0, O.S1, Za, Zb, 0, -4);
+			if (bFlush)
+			{
+				if (H.bGarageWindows)
+					Light(O.S0 + 14, O.S0 + FMath::Min(106., W * 0.37), Za + Sh * 0.28, Zb - Sh * 0.28, false);
+				continue;
+			}
+			if (bSlats)
+			{
+				if (I == 3 && H.bGarageWindows)
+				{
+					const double Mid = (O.S0 + O.S1) * 0.5;
+					Light(O.S0 + 9, Mid - 3, Za + 8, Zb - 8, false);
+					Light(Mid + 3, O.S1 - 9, Za + 8, Zb - 8, false);
+					continue;
+				}
+				for (int32 J = 0; J < 3; ++J)
+				{
+					const double Step = (Zb - Za) / 3;
+					const float V = 1.f - 0.045f * ((I + 2 * J) % 3);
+					B.Set(HS::Trim, Paint * FLinearColor(V, V, V));
+					Bar(O.S0, O.S1, Za + J * Step, Za + (J + 1) * Step - 0.8, 1.2);
+				}
+				continue;
+			}
+			for (int32 P = 0; P < N; ++P)
+			{
+				const double A = O.S0 + Gap + P * (Pw + Gap), C = A + Pw;
+				if (I == 3 && H.bGarageWindows) Light(A, C, Za + 7, Zb - 7, false);
+				else
+				{
+					Bar(A, C, Za + 7, Zb - 7, 0.9);
+					Bar(A + 4, C - 4, Za + 11, Zb - 11, 1.6, 0.9);
+				}
+			}
+		}
+		if (!bSlats && !bFlush)
+		{
+			B.Set(HS::Metal, FLinearColor(0.5f, 0.5f, 0.52f));
+			const double Mid = (O.S0 + O.S1) * 0.5;
+			Bar(Mid - 9, Mid + 9, O.Z0 + Sh * 0.42, O.Z0 + Sh * 0.42 + 3, 3);
+		}
+	}
 	if (H.bWallLights) { EmitLantern(O.S1 + H.CasingWidth + 26, O.Z0 + 195); }
 }
 

@@ -36,6 +36,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "World/OTGCourseParts.h"
+#include "World/OTGCourseDefaults.h"
+#include "HAL/FileManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -93,7 +95,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 		case EMode::Place: return FString::Printf(TEXT("Click the map to place: %s %s  (Esc to cancel)"), *ModeKind, *ModeKey);
 		case EMode::Draw: return FString::Printf(TEXT("Drawing a %s: click to add points, double-click or Enter to finish, Backspace takes the last off, Esc cancels"), *KindLabel(ModeKind).ToLower());
 		case EMode::Find: return bPhotoBusy ? FString(TEXT("Looking in the photo…")) : !Status.IsEmpty() ? Status
-			: FString::Printf(TEXT("Click inside a %s in the photo that has no shape: it's found from its colours and drawn  (Esc when done)"), *KindLabel(ModeKind).ToLower());
+			: FString::Printf(TEXT("Hold the button and trace round a %s in the photo - loosely is fine - and it's fitted to its edges; or click inside one. T: tracing view. Right-drag moves the map  (Esc when done)"), *KindLabel(ModeKind).ToLower());
 		case EMode::AddTree: return TEXT("Click the map to add trees, one per click  (Esc when done)");
 		case EMode::Cut: return FString::Printf(TEXT("Remove trees: click or drag over them (%.0f m wide)  (Esc when done)"), CutR * 2);
 		case EMode::Paint: return FString::Printf(TEXT("Paint tall grass: hold the button and drag (%.0f m wide); right-drag moves the map  (Esc when done)"), BrushR * 2);
@@ -232,7 +234,9 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 		return B;
 	};
 	struct FRow { const TCHAR* Slot; const TCHAR* Label; };
-	const FRow Rows[] = { { TEXT("tee"), TEXT("Tee boxes") }, { TEXT("fairway"), TEXT("Fairways") }, { TEXT("green"), TEXT("Greens") }, { TEXT("rough"), TEXT("Rough") }, { TEXT("native"), TEXT("Tall grass (deep rough)") } };
+	const FRow Rows[] = { { TEXT("tee"), TEXT("Tee boxes") }, { TEXT("fairway"), TEXT("Fairways") },
+		{ TEXT("fringe"), TEXT("Fringe") }, { TEXT("green"), TEXT("Greens") },
+		{ TEXT("rough"), TEXT("Rough") }, { TEXT("native"), TEXT("Tall grass (deep rough)") } };
 	if (!TurfOwnBrushes.Num())
 		for (const FRow& R : Rows)
 		{
@@ -259,6 +263,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 		FString Now;
 		const TSharedPtr<FJsonObject>* L = nullptr;
 		if (TurfJson->TryGetObjectField(Slot, L) && L && L->IsValid()) (*L)->TryGetStringField(TEXT("texture"), Now);
+		else Now = TurfOwnFolder.FindRef(Slot);
 		const FString OwnFolder = TurfOwnFolder.FindRef(Slot);
 		// (what the game's own is: one of the grasses, or the game's own rough)
 		const FString OwnName = !OwnFolder.IsEmpty() ? NameOf(OwnFolder) : FString(TEXT("Rough grass"));
@@ -268,7 +273,8 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 		if (L && L->IsValid() && (*L)->TryGetArrayField(TEXT("mix"), MixJ))
 			for (const TSharedPtr<FJsonValue>& X : *MixJ) if (X.IsValid() && !X->AsString().IsEmpty() && X->AsString() != Now) MixNow.AddUnique(X->AsString());
 		// (the rough's and the tall grass's own ground is the game's rough, not a grass picture: mixing needs one picked)
-		const bool bCanMix = !Now.IsEmpty() || (Slot != TEXT("rough") && Slot != TEXT("native"));
+		// The fringe has only the main texture in the ground shader (TURF_MIX_SLOTS).
+		const bool bCanMix = Slot != TEXT("fringe") && (!Now.IsEmpty() || (Slot != TEXT("rough") && Slot != TEXT("native")));
 		FString NowName = Now.IsEmpty() ? FString::Printf(TEXT("The game's own (%s)"), *OwnName) : NameOf(Now);
 		if (bCanMix) for (const FString& X : MixNow) NowName += TEXT("  +  ") + NameOf(X);
 		// the surface's header: open or close it, with what's picked - so it reads closed
@@ -298,7 +304,8 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 			]
 		];
 		if (!bOpen) continue;
-		V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Note(bCanMix
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Note(Slot == TEXT("fringe")
+			? TEXT("Choose one grass for the fringe around the greens.") : bCanMix
 			? TEXT("Click a picture for the main grass. Tick Mix in under up to two more to mix them in, in natural patches about 20 m across; how much of each: the sliders over the list. Point at a picture or a Mix in box to see it in the preview.")
 			: TEXT("Click a picture for the main grass. (To mix grasses on this surface, pick a main one first: the game's own here is its rough.)"))];
 		TSharedRef<SWrapBox> Tiles = SNew(SWrapBox).UseAllottedSize(true);
@@ -380,12 +387,13 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 2, 0, 0)
 			[
-				bMixable ? MixBox(Slot, Key, Check(TEXT("Mix in"), bMixed, [this, Slot, Key, MixNow, SaveTurf](bool bIn) {
+				bMixable ? MixBox(Slot, Key, Check(TEXT("Mix in"), bMixed, [this, Slot, Key, MixNow, Now, SaveTurf](bool bIn) {
 					TArray<FString> M = MixNow;
 					if (bIn) M.AddUnique(Key); else M.Remove(Key);
 					TSharedPtr<FJsonObject> O;
 					const TSharedPtr<FJsonObject>* Lp = nullptr;
 					if (TurfJson->TryGetObjectField(Slot, Lp) && Lp && Lp->IsValid()) O = *Lp; else { O = MakeShared<FJsonObject>(); TurfJson->SetObjectField(Slot, O); }
+					if (!Now.IsEmpty()) O->SetStringField(TEXT("texture"), Now);
 					TArray<TSharedPtr<FJsonValue>> A;
 					for (const FString& X : M) A.Add(MakeShared<FJsonValueString>(X));
 					if (A.Num()) O->SetArrayField(TEXT("mix"), A); else O->RemoveField(TEXT("mix"));
@@ -402,6 +410,174 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPanel()
 		for (const TPair<FString, FString>& K : Kinds) Tile(K.Key, K.Value, TurfBrushes.FindRef(K.Key));
 		V->AddSlot().AutoHeight().Padding(0, 4, 0, 4)[Tiles];
 	}
+	// The bunkers' sand: the game's raked sand or one of the sands (turf.json "bunker": {"texture": key})
+	{
+		TArray<TPair<FString, FString>> Sands;
+		Sands.Emplace(FString(), TEXT("The game's own (raked sand)"));
+		Sands.Append(FOTGCourseTurf::SandTextures());
+		if (!SandBrushes.Num())
+			for (const TPair<FString, FString>& S : Sands)
+				if (UTexture* T = FOTGCourseTurf::SandPreview(S.Key))
+				{
+					TurfTex.Emplace(T);
+					SandBrushes.Add(S.Key, Brush(T));
+				}
+		FString Now;
+		const TSharedPtr<FJsonObject>* B = nullptr;
+		if (TurfJson->TryGetObjectField(TEXT("bunker"), B) && B && B->IsValid()) (*B)->TryGetStringField(TEXT("texture"), Now);
+		FString NowName = Now;
+		for (const TPair<FString, FString>& S : Sands) if (S.Key == Now) NowName = S.Value;
+		V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)
+		[
+			SNew(SButton).ButtonColorAndOpacity(FLinearColor(0.16f, 0.2f, 0.17f, 1.f)).ContentPadding(FMargin(8, 5))
+			.OnClicked_Lambda([this]() { bSandOpen = !bSandOpen; Changed(); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)
+				[
+					SNew(SBox).WidthOverride(36).HeightOverride(36)
+					[
+						SandBrushes.Contains(Now) ? StaticCastSharedRef<SWidget>(SNew(SImage).Image(SandBrushes.FindRef(Now).Get()))
+							: StaticCastSharedRef<SWidget>(SNullWidget::NullWidget)
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Bunker sand"), 14, Ink, "Bold")]
+					+ SVerticalBox::Slot().AutoHeight()[Text(NowName, 11, Gold)]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(bSandOpen ? TEXT("Close") : TEXT("Change"), 12, Soft)]
+			]
+		];
+		if (bSandOpen)
+		{
+			V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Note(TEXT("Click a picture for the sand in every bunker. It shows the next time you open the course."))];
+			TSharedRef<SWrapBox> Tiles = SNew(SWrapBox).UseAllottedSize(true);
+			for (const TPair<FString, FString>& S : Sands)
+			{
+				const FString Key = S.Key;
+				const bool bOn = Key == Now;
+				const TSharedPtr<FSlateBrush> SB = SandBrushes.FindRef(Key);
+				Tiles->AddSlot().Padding(0, 0, 6, 6)
+				[
+					SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).Padding(bOn ? 3 : 0)
+					.BorderBackgroundColor(bOn ? FLinearColor(1.f, 0.78f, 0.15f, 1.f) : FLinearColor::Transparent)
+					[
+						SNew(SButton).ButtonColorAndOpacity(bOn ? FLinearColor(0.32f, 0.27f, 0.1f, 1.f) : FLinearColor(0.2f, 0.24f, 0.22f, 1.f)).ContentPadding(FMargin(3))
+						.ToolTipText(FText::FromString(bOn ? S.Value + TEXT(" (in use)") : S.Value))
+						.OnClicked_Lambda([this, Key, SaveTurf]() {
+							// (the size set stays with the next sand picked)
+							TSharedPtr<FJsonObject> O;
+							const TSharedPtr<FJsonObject>* Bp = nullptr;
+							if (TurfJson->TryGetObjectField(TEXT("bunker"), Bp) && Bp && Bp->IsValid()) O = *Bp; else O = MakeShared<FJsonObject>();
+							if (Key.IsEmpty()) O->RemoveField(TEXT("texture")); else O->SetStringField(TEXT("texture"), Key);
+							if (O->Values.Num()) TurfJson->SetObjectField(TEXT("bunker"), O); else TurfJson->RemoveField(TEXT("bunker"));
+							SaveTurf();
+							return FReply::Handled();
+						})
+						[
+							SNew(SBox).WidthOverride(76)
+							[
+								SNew(SVerticalBox)
+								+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+								[
+									SNew(SBox).WidthOverride(70).HeightOverride(70)
+									[
+										SB.IsValid() ? StaticCastSharedRef<SWidget>(SNew(SImage).Image(SB.Get()))
+											: StaticCastSharedRef<SWidget>(SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.3f, 0.26f, 0.18f)))
+									]
+								]
+								+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SNew(STextBlock).Text(FText::FromString(S.Value)).Font(Font(10, bOn ? "Bold" : "Regular")).ColorAndOpacity(bOn ? Gold : Soft).AutoWrapText(true).Justification(ETextJustify::Center)]
+							]
+						]
+					]
+				];
+			}
+			V->AddSlot().AutoHeight().Padding(0, 4, 0, 4)[Tiles];
+			// The sand's size: its grains and ripples bigger or smaller (turf.json "bunker" "size", 1 as made)
+			auto GetSize = [this]() {
+				double D = 1;
+				const TSharedPtr<FJsonObject>* Bp = nullptr;
+				if (TurfJson->TryGetObjectField(TEXT("bunker"), Bp) && Bp && Bp->IsValid()) (*Bp)->TryGetNumberField(TEXT("size"), D);
+				return FMath::Clamp(float(D), FOTGCourseTurf::SandSizeLo, FOTGCourseTurf::SandSizeHi);
+			};
+			auto SetSize = [this](float S) {
+				TSharedPtr<FJsonObject> O;
+				const TSharedPtr<FJsonObject>* Bp = nullptr;
+				if (TurfJson->TryGetObjectField(TEXT("bunker"), Bp) && Bp && Bp->IsValid()) O = *Bp; else O = MakeShared<FJsonObject>();
+				if (FMath::IsNearlyEqual(S, 1.f)) O->RemoveField(TEXT("size")); else O->SetNumberField(TEXT("size"), S);
+				if (O->Values.Num()) TurfJson->SetObjectField(TEXT("bunker"), O); else TurfJson->RemoveField(TEXT("bunker"));
+			};
+			const float Lo = FOTGCourseTurf::SandSizeLo, Hi = FOTGCourseTurf::SandSizeHi;
+			const float TileM = FOTGCourseTurf::SandTileM(Now);
+			V->AddSlot().AutoHeight().Padding(0, 2, 0, 2)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[SNew(SBox).WidthOverride(80)[Text(TEXT("Sand size"), 12, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[
+					SNew(SSlider).Value_Lambda([GetSize, Lo, Hi]() { return (GetSize() - Lo) / (Hi - Lo); })
+					.OnValueChanged_Lambda([SetSize, Lo, Hi](float X) { SetSize(FMath::RoundToFloat((Lo + (Hi - Lo) * X) * 20) / 20); })
+					.OnMouseCaptureEnd_Lambda([this]() { SaveTurfFile(); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)
+				[
+					SNew(SBox).WidthOverride(110)[SNew(STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(Ink)
+						.Text_Lambda([GetSize, TileM]() { return FText::FromString(FString::Printf(TEXT("%d%% (%.1f m)"), FMath::RoundToInt(GetSize() * 100), TileM * GetSize())); })]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)
+				[
+					SNew(SButton).ContentPadding(FMargin(6, 2)).ToolTipText(FText::FromString(TEXT("Back to the sand's own size")))
+					.OnClicked_Lambda([SetSize, SaveTurf]() { SetSize(1.f); SaveTurf(); return FReply::Handled(); })
+					[Text(TEXT("Reset"), 11, Soft)]
+				]
+			];
+			V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Note(TEXT("Sand size: how big its grains and ripples are - the metres one copy of the picture covers on the ground."))];
+		}
+	}
+	// The course defaults (OTGCourseDefaults.h): what every new course starts with - this course's grass
+	// (turf.json here, and grass.json, the plants the grass designer grows) saved as them, or them taken
+	V->AddSlot().AutoHeight().Padding(0, 12, 0, 2)[Text(TEXT("New courses start with"), 13, Ink, "Bold")];
+	V->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Save as course defaults"), [this]() {
+			SaveTurfFile();
+			IFileManager& FM = IFileManager::Get();
+			const FString To = otg::defaults::Dir();
+			FM.MakeDirectory(*To, true);
+			bool bOk = true;
+			for (const TCHAR* F : otg::defaults::Files)
+			{
+				const FString From = FPaths::Combine(GameDir, F), Dest = FPaths::Combine(To, F);
+				// (none here: the game's own - so none in the defaults either)
+				if (FPaths::FileExists(From)) bOk &= FM.Copy(*Dest, *From, true, true) == COPY_OK;
+				else if (FPaths::FileExists(Dest)) bOk &= FM.Delete(*Dest, false, true, true);
+			}
+			TurfSaved = bOk ? TEXT("Saved: every new course starts with this course's grass (the ground's, the sand, and the plants the grass designer grows).") : TEXT("Couldn't save the course defaults.");
+			Changed();
+		}, 12)]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Use course defaults"), [this]() {
+			if (!otg::defaults::Has()) { TurfSaved = TEXT("No course defaults saved: new courses get the game's own grass."); Changed(); return; }
+			IFileManager& FM = IFileManager::Get();
+			bool bOk = true;
+			for (const TCHAR* F : otg::defaults::Files)
+			{
+				const FString From = FPaths::Combine(otg::defaults::Dir(), F), Dest = FPaths::Combine(GameDir, F);
+				if (FPaths::FileExists(From)) bOk &= FM.Copy(*Dest, *From, true, true) == COPY_OK;
+				else if (FPaths::FileExists(Dest)) bOk &= FM.Delete(*Dest, false, true, true);
+			}
+			TurfJson.Reset();   // (read again from the file)
+			TurfSaved = bOk ? TEXT("This course now has the course defaults' grass: it shows the next time you open the course.") : TEXT("Couldn't copy the course defaults (the course's folder isn't writable).");
+			Changed();
+		}, 12)]
+		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear defaults"), [this]() {
+			TurfSaved = otg::defaults::Clear() ? TEXT("Course defaults cleared: new courses get the game's own grass.") : TEXT("Couldn't clear the course defaults.");
+			Changed();
+		}, 12)]
+	];
+	V->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Note(TEXT("A new course gets the course defaults the first time the game finds it; courses already made keep their own."))];
 	if (!TurfSaved.IsEmpty()) V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TurfSaved)];
 	return Section(TEXT("Grass"), V);
 }
@@ -471,8 +647,13 @@ void SOTGCourseEditor::TurfState(const FString& Slot, FString& Main, TArray<FStr
 	Main.Empty(); Mix.Empty(); Share.Empty();
 	if (!TurfJson.IsValid()) return;
 	const TSharedPtr<FJsonObject>* L = nullptr;
-	if (!TurfJson->TryGetObjectField(Slot, L) || !L || !L->IsValid()) return;
+	if (!TurfJson->TryGetObjectField(Slot, L) || !L || !L->IsValid())
+	{
+		Main = TurfOwnFolder.FindRef(Slot);
+		return;
+	}
 	(*L)->TryGetStringField(TEXT("texture"), Main);
+	if (Slot == TEXT("fringe")) return;
 	const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
 	TArray<float> SavedPct;
 	if ((*L)->TryGetArrayField(TEXT("share"), A))
@@ -517,7 +698,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPinned()
 		return FString::Printf(TEXT("The game's own (%s)"), F.IsEmpty() ? TEXT("Rough grass") : *NameOf(F));
 	};
 	auto SlotLabel = [](const FString& S) -> FString {
-		return S == TEXT("tee") ? TEXT("Tee boxes") : S == TEXT("fairway") ? TEXT("Fairways") : S == TEXT("green") ? TEXT("Greens") : S == TEXT("rough") ? TEXT("Rough") : TEXT("Tall grass");
+		return S == TEXT("tee") ? TEXT("Tee boxes") : S == TEXT("fairway") ? TEXT("Fairways") : S == TEXT("fringe") ? TEXT("Fringe") : S == TEXT("green") ? TEXT("Greens") : S == TEXT("rough") ? TEXT("Rough") : TEXT("Tall grass");
 	};
 	// (what the preview shows this frame: the surface the mouse is in, else the one last opened - its grass
 	// as saved, or as it would be: the picture pointed at as the main grass, the Mix in box pointed at mixed in)
@@ -923,6 +1104,8 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Click a shape on the map to pick it: drag its corners, drag a corner's middle for a new one, right-click a corner to take it away, drag inside it to move it. A cart path: click along it, double-click to finish."))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Find one in the photo"), 13, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Fw]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Shows the photo recoloured to trace by while finding or drawing a shape: mown turf, sand and water bright, their edges sharpened, rough and trees darker. T on the map goes back and forth.")))
+			[Check(TEXT("Tracing view (T)"), bTraceView, [this](bool b) { SetTraceView(b); })]]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
 		[
 			!(CanFindStep(-1) || CanFindStep(1)) ? StaticCastSharedRef<SWidget>(SNew(SBox)) : StaticCastSharedRef<SWidget>(SNew(SHorizontalBox)
@@ -930,7 +1113,7 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).IsEnabled(CanFindStep(-1))[Button(TEXT("Smaller"), [this]() { FindStep(-1); }, 12)]]
 				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).IsEnabled(CanFindStep(1))[Button(TEXT("Bigger"), [this]() { FindStep(1); }, 12)]])
 		]
-		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Missing a fairway, green, tee, bunker or pond? Pick its kind, then click inside it on the photo, where it looks most like itself. Its colour is followed out to its edges and drawn as your shape. Where fairway and rough look alike it may take too much or too little: Smaller and Bigger try the other sizes it found. Reshape it if it's off, Undo if it's wrong, or click again a little elsewhere."))]
+		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Missing a fairway, green, tee, bunker or pond? Pick its kind, then hold the button and trace round it on the photo - loosely, a little outside its edges, is fine: it's fitted to where the photo changes, inside your trace (where the photo shows no edge, it's drawn as you traced it). Or click inside it, where it looks most like itself, and its colour is followed out to its edges. The tracing view (T) recolours the photo so mown turf, sand and water stand out. Where fairway and rough look alike it may take too much or too little: Smaller and Bigger try the other sizes it found. Reshape it if it's off, Undo if it's wrong, or try again a little elsewhere. Right-drag moves the map."))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Line up with the photo"), 13, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Ph]);
 }

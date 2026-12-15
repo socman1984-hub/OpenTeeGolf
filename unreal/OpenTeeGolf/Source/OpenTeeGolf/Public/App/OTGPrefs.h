@@ -22,6 +22,38 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// How each hole starts (AOTGRound's FOTGRoundFlyover): "flyover" (the camera flies down the hole from
+	// the tee to the green - the course's own flyover where its designer made one - then to the ball),
+	// "overview" (the hole from high behind the tee for a few seconds, as the game always did) or "none"
+	// (straight to the ball). The round's menu changes it mid-round
+	inline FString HoleIntro()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("HoleIntro"), S, GGameUserSettingsIni);
+		return S == TEXT("overview") || S == TEXT("none") ? S : FString(TEXT("flyover"));
+	}
+	inline void SetHoleIntro(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("HoleIntro"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
+	// Practice on a course: every shot from the same spot (the one the ball was dropped on, or the tee) -
+	// off, play on from where it finishes, back to the spot once it's holed
+	inline bool PracticeSameSpot()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("PracticeSameSpot"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetPracticeSameSpot(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("PracticeSameSpot"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// How the ball shows when it lies in grass long enough to hide it: "outline" (a ring round it, its
 	// own size on the screen), "tag" (a "Ball" label over it) or "none"
 	inline FString BallMarker()
@@ -224,6 +256,134 @@ namespace otg::prefs
 	{
 		if (!GConfig) return;
 		GConfig->EmptySection(TEXT("OpenTeeGolf.Hud"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
+	// The second screen (SOTGSecondScreen): a window of its own on another monitor showing the parts
+	// the player picks - the shot data, the minimap, the hole, the wind, who's winning, the launch
+	// monitor ([OpenTeeGolf.SecondScreen]). On or off; which monitor ("auto": the first that isn't the
+	// main one, else the monitor's ID as Windows gives it); how big its parts are (percent); how the
+	// shot data's tiles are laid out there ("row", "column", "2", "3", "4" columns)
+	inline FString SecondGet(const TCHAR* Key, const TCHAR* Default)
+	{
+		FString S;
+		if (GConfig && GConfig->GetString(TEXT("OpenTeeGolf.SecondScreen"), Key, S, GGameUserSettingsIni) && !S.IsEmpty()) return S;
+		return Default;
+	}
+	inline void SecondSet(const TCHAR* Key, const FString& V)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.SecondScreen"), Key, *V, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline bool SecondScreen()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("secondscreentest"))) return true;   // (testing)
+		return SecondGet(TEXT("On"), TEXT("off")) == TEXT("on");
+	}
+	inline void SetSecondScreen(bool b) { SecondSet(TEXT("On"), b ? TEXT("on") : TEXT("off")); }
+	inline FString SecondMonitor() { return SecondGet(TEXT("Monitor"), TEXT("auto")); }
+	inline void SetSecondMonitor(const FString& Id) { SecondSet(TEXT("Monitor"), Id); }
+	inline int32 SecondSize() { return FMath::Clamp(FCString::Atoi(*SecondGet(TEXT("Size"), TEXT("125"))), 75, 250); }
+	inline void SetSecondSize(int32 Pct) { SecondSet(TEXT("Size"), FString::FromInt(Pct)); }
+	inline FString SecondTiles()
+	{
+		const FString S = SecondGet(TEXT("Tiles"), TEXT("3"));
+		return S == TEXT("row") || S == TEXT("column") || S == TEXT("2") || S == TEXT("4") ? S : FString(TEXT("3"));
+	}
+	inline void SetSecondTiles(const FString& S) { SecondSet(TEXT("Tiles"), S); }
+
+	// Which screen a part shows on (SOTGHud::ScreenParts): "main" (the course's), "second", "both" or
+	// "off" - never set: both. With the second screen off, "second" and "both" show on the main screen
+	inline FString HudScreen(const FString& Part)
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf.HudScreen"), *Part, S, GGameUserSettingsIni);
+		return S == TEXT("main") || S == TEXT("second") || S == TEXT("off") ? S : FString(TEXT("both"));
+	}
+	inline void SetHudScreen(const FString& Part, const FString& Screen)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.HudScreen"), *Part, *Screen, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void ResetHudScreens()
+	{
+		if (!GConfig) return;
+		GConfig->EmptySection(TEXT("OpenTeeGolf.HudScreen"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline bool OnMainScreen(const FString& Part)
+	{
+		const FString S = HudScreen(Part);
+		return S == TEXT("main") || S == TEXT("both") || (S == TEXT("second") && !SecondScreen());
+	}
+	inline bool OnSecondScreen(const FString& Part)
+	{
+		const FString S = HudScreen(Part);
+		return SecondScreen() && (S == TEXT("second") || S == TEXT("both"));
+	}
+
+	// Where each part sits on the second screen, dragged there: its top left corner as a share of the
+	// window's width and height (unset: laid out in a column each side)
+	inline bool SecondPlace(const FString& Part, FVector2D& Out)
+	{
+		FString S;
+		if (!GConfig || !GConfig->GetString(TEXT("OpenTeeGolf.SecondPlaces"), *Part, S, GGameUserSettingsIni)) return false;
+		FString X, Y;
+		if (!S.Split(TEXT(","), &X, &Y)) return false;
+		Out = FVector2D(FMath::Clamp(FCString::Atod(*X), 0.0, 1.0), FMath::Clamp(FCString::Atod(*Y), 0.0, 1.0));
+		return true;
+	}
+	inline void SetSecondPlace(const FString& Part, const FVector2D& P)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.SecondPlaces"), *Part, *FString::Printf(TEXT("%.4f,%.4f"), P.X, P.Y), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void ResetSecondPlaces()
+	{
+		if (!GConfig) return;
+		GConfig->EmptySection(TEXT("OpenTeeGolf.SecondPlaces"), GGameUserSettingsIni);
+		GConfig->EmptySection(TEXT("OpenTeeGolf.SecondLocks"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// A part locked in place on the second screen (its lock, shown as the mouse is over it): it can't be
+	// dragged, and the others move round it
+	inline bool SecondLocked(const FString& Part)
+	{
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf.SecondLocks"), *Part, b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetSecondLocked(const FString& Part, bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf.SecondLocks"), *Part, b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// Parts dragged snap to the window's edges and each other's (on unless turned off), and never sit
+	// on top of one another (on unless turned off)
+	inline bool SecondSnap() { return SecondGet(TEXT("Snap"), TEXT("on")) == TEXT("on"); }
+	inline void SetSecondSnap(bool b) { SecondSet(TEXT("Snap"), b ? TEXT("on") : TEXT("off")); }
+	inline bool SecondApart() { return SecondGet(TEXT("Apart"), TEXT("on")) == TEXT("on"); }
+	inline void SetSecondApart(bool b) { SecondSet(TEXT("Apart"), b ? TEXT("on") : TEXT("off")); }
+	// The parts' stacking, where they overlap: their ids, the one drawn on top last (each part dragged goes on top)
+	inline FString SecondFront() { return SecondGet(TEXT("Front"), TEXT("")); }
+	inline void SetSecondFront(const FString& Ids) { SecondSet(TEXT("Front"), Ids); }
+	// The second screen's own parts (SOTGSecondPanels: the round's shots, the scorecard, this hole and
+	// this course before, the club's averages, the shot traced, the swing replay...) shown or not
+	inline bool SecondExtra(const FString& Part, bool bDefault)
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("secondscreenall"))) return true;   // (testing: every part)
+		FString S;
+		if (GConfig && GConfig->GetString(TEXT("OpenTeeGolf.SecondExtras"), *Part, S, GGameUserSettingsIni) && !S.IsEmpty()) return S == TEXT("on");
+		return bDefault;
+	}
+	inline void SetSecondExtra(const FString& Part, bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.SecondExtras"), *Part, b ? TEXT("on") : TEXT("off"), GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 }

@@ -20,6 +20,8 @@ class SOTGCourseDesigner;
 class SBox;
 class SBorder;
 class SVerticalBox;
+class FOTGSecondPanels;
+struct FOTGSecondContext;
 
 struct FOTGScoreRow
 {
@@ -46,6 +48,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args);
+	virtual ~SOTGHud();
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float Dt) override;
 
 	void SetInfo(const FString& Line1, const FString& Line2, const FString& ClubLine);
@@ -84,6 +87,13 @@ public:
 	static const TArray<FString>& HudPlaces();      // tl tc tr bl bc br off
 	static FString HudPlaceLabel(const FString& Place);
 	void LayoutHud();                               // (the parts put again where the settings have them)
+
+	// Which screen each part shows on (otg::prefs::HudScreen): the course's, the second screen
+	// (SOTGSecondScreen), both or neither. The second screen has its own copies of the parts
+	struct FScreenPart { const TCHAR* Id; const TCHAR* Label; const TCHAR* Short; };   // (Short: its name on the second screen)
+	static const TArray<FScreenPart>& ScreenParts();   // shots map hole wind standings lm
+	static const TArray<FString>& Screens();            // main second both off
+	static FString ScreenLabel(const FString& Screen);
 	void ReloadLayout();                            // (the settings read again - changed elsewhere - and laid out)
 
 	// A replay playing: a REPLAY tag at the top (Info under it); and once it's over, its bar - buttons
@@ -101,26 +111,44 @@ public:
 	void HideReplayList();
 	bool IsReplayListShown() const;
 	void SetKeysLine(const FString& Line);
+	struct FChoice { FString Label; TFunction<void()> OnPick; bool bOn = false; };
 	void ShowShotSettings(bool bShow);
 	bool IsShotSettingsShown() const;
 	void SetStatus(const FString& Text, bool bReady);
 	void SetStandings(const FString& Title, const TArray<FOTGStanding>& Rows, const FString& Summary);
-	// Players together: everyone in order of play, top left under the hole, whoever is hitting ringed
+	// Players together: everyone in order of play, top left under the hole, whoever is hitting ringed.
+	// OnPick set: each name a button - a click makes it that player's turn (taking turns)
 	struct FPlayerRow { FString Name, Note; FLinearColor Colour; bool bUp = false; };
-	void SetPlayers(const TArray<FPlayerRow>& Rows);
+	void SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick = nullptr);
 	void Banner(const FString& Title, const FString& Small, float Seconds);
 	void Toast(const FString& Text, float Seconds);
 	void ShowScorecard(const FOTGCard& Card);
 	void HideScorecard();
-	void ShowPause(FSimpleDelegate OnResume, FSimpleDelegate OnScorecard, FSimpleDelegate OnQuit);
+	// The round's menu (Esc, or the Menu button at the top right): its content made by the round
+	// (OTGRoundMenu.cpp), over a dimmed screen; shown again with new content when it changes
+	void ShowMenu(const TSharedRef<SWidget>& Content);
+	bool IsMenuShown() const;
+	TFunction<void()> OnMenuButton;   // (the Menu button, top right)
+	// A question for everyone online (go to another hole?): its words and buttons, at the top in the
+	// middle; empty Buttons: just the words (waiting for the others)
+	void ShowVote(const FString& Title, const FString& Small, const TArray<FChoice>& Buttons);
+	void HideVote();
 	// A choice to make before play goes on (out of bounds, the water: replay or drop) - each option a
-	// button, the one taken now lit; Hide when it's made
-	struct FChoice { FString Label; TFunction<void()> OnPick; bool bOn = false; };
+	// button, the one taken now lit; Hide when it's made (FChoice: further up)
 	void ShowChoice(const FString& Title, const FString& Small, const TArray<FChoice>& Options);
 	void HideChoice();
 	void HidePause();
 	TSharedPtr<SOTGMinimap> Minimap() const { return Map; }
 	TSharedPtr<SOTGWind> Wind() const { return WindBox; }
+	// (the course screen's and the second screen's: set both alike)
+	TArray<TSharedPtr<SOTGMinimap>> Minimaps() const { return { Map, Map2 }; }
+	TArray<TSharedPtr<SOTGWind>> Winds() const { return { WindBox, Wind2 }; }
+	// What the second screen's own parts are made from (SOTGSecondPanels): the round as kept, the hole,
+	// who's up and their club - given whenever it changes
+	void SetSecondContext(const FOTGSecondContext& C);
+	void TestSecondPose(double TracerT, double SwingT);   // (testing: the tracer and the swing replay held still)
+	// The launch monitor, for the second screen's part: its name, how it is, its battery (-1: not known)
+	void SetLaunchMonitor(const FString& Device, const FString& Text, bool bConnected, bool bReady, int32 Battery);
 	TSharedPtr<SOTGShotPanel> ShotPanel() const { return Shots; }
 	void ShowShotPanel(bool bShow);
 	bool IsShotPanelShown() const;
@@ -134,12 +162,16 @@ public:
 	bool IsPerfShown() const;
 	// The driving range: its panel where the minimap is, and its own keys along the bottom
 	void SetPractice(const TSharedRef<SWidget>& Content, const FString& KeysText);
+	// Practice on a course: its bar of buttons at the top in the middle (null: none)
+	void SetPracticeBar(TSharedPtr<SWidget> Content);
 
 private:
 	TSharedPtr<STextBlock> Info1, Info2, ClubText, Shot1, Shot2, Status, BannerTitle, BannerSmall, ToastText, Keys;
 	TSharedPtr<SBorder> BannerBox, ToastBox, ShotBox, StandBox;
 	TSharedPtr<SVerticalBox> StandList, PlayerList;
-	TSharedPtr<SBox> CardSlot, PauseSlot, MapBox, ChoiceSlot;
+	TSharedPtr<SBox> CardSlot, PauseSlot, MapBox, ChoiceSlot, VoteSlot;
+	TSharedPtr<SWidget> MenuButton;
+	TSharedPtr<SBox> PracticeBarBox;
 	float BannerLeft = 0, ToastLeft = 0;
 	TSharedPtr<SOTGMinimap> Map;
 	TSharedPtr<SOTGWind> WindBox;
@@ -182,4 +214,19 @@ private:
 	void SaveShotSettings() const;
 	void BuildTiles();
 	void BuildShotSettings();
+
+	// the second screen's copies of the parts, and what it shows
+	TSharedPtr<SOTGMinimap> Map2;
+	TSharedPtr<SOTGWind> Wind2;
+	TSharedPtr<SBorder> StandBox2;
+	TSharedPtr<SVerticalBox> StandList2, PlayerList2;
+	TSharedPtr<SBox> Tiles2, StatusBox;
+	TSharedPtr<SWidget> Hole2, Lm2;
+	FString LmDevice, LmText;
+	bool bLmConnected = false, bLmReady = false, bPractice = false, bGaveSecond = false;
+	int32 LmBattery = -1;
+	TSharedPtr<FOTGSecondPanels> Panels2;          // (the second screen's own parts)
+	TSharedRef<SWidget> SecondPart(const FString& Id) const;
+	void BuildSecondTiles();
+	void SyncSecond();                              // (the second screen's parts as the settings have them)
 };

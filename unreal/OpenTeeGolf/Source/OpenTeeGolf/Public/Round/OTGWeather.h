@@ -29,6 +29,11 @@ struct OPENTEEGOLF_API FOTGWeather
 		const double Storm = FMath::Clamp((RainMm - 0.05) / 6.0, 0.0, 1.0);
 		return 0.06 + 0.1 * Storm + 0.5 * FMath::SmoothStep(0.3, 1.0, Storm);
 	}
+	// How far to thicken the far haze (the height fog / the sky's fog) towards full fog, 0..1. The fog
+	// slider squared, so a storm's 30% fog is a haze and not a wall, and only a share of the rain's
+	// mist: summing them put a storm at 0.96 - nearly the Fog preset - and the ground vanished a few
+	// yards out. A storm now ~0.29: the hole's far end greyed, the fairway in front still there.
+	double Haze() const { return FMath::Min(1.0, Fog * Fog + 0.3 * RainMist()); }
 	// A gust for one shot: between the steady wind and the gust speed, its direction wobbling a bit
 	void Gust(double& OutMph, double& OutWobbleDeg) const;
 
