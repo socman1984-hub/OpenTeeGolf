@@ -60,6 +60,9 @@ Square Golf            Turn it on; the game runs its bridge program (bridges\all
 rela                   rela (docs.rela.golf) connects many launch monitors (SkyTrak, GC2, FlightScope,
                        Nova, Mevo+, R10, Square ...). In rela's Settings > Simulator Connection,
                        send to this PC (127.0.0.1) and port 921.
+                       If rela (or FS Golf, the MLM2PRO Connector, VX Connector) connects but no
+                       shots come, send us %LOCALAPPDATA%\OpenTeeGolf\Saved\Logs\port921-log.txt
+                       (everything it sent the game, started afresh each time the game starts).
 Rapsodo MLM2PRO        Through the free MLM2PRO Connector. Set it up as its own instructions say
                        (including the authorisation in the Rapsodo app, which expires: redo it
                        when the Connector says so), send to this PC (127.0.0.1) and port 921,

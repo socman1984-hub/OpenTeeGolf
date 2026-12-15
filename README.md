@@ -78,7 +78,8 @@ Pick yours in the game's **Launch monitor** panel.
   open [Flight Relay Protocol](https://github.com/flightrelay/spec).
 
 If the R10, Square Golf or an FRP device connects but no shots come through, send us
-`bridge-log.txt` on the Discord. It's in
+`bridge-log.txt` on the Discord. If rēlā, FS Golf or another connector on port 921 connects but
+no shots come, send `port921-log.txt` instead: everything the connector sent the game. Both are in
 `%LOCALAPPDATA%\Programs\OpenTeeGolf\OpenTeeGolf\Saved\Logs\`.
 
 ## What's in it

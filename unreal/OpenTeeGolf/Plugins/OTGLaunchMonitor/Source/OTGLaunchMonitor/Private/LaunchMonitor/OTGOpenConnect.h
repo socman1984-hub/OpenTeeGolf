@@ -2,6 +2,9 @@
 // server.js. Back-to-back JSON messages; each is answered (200 received, 501 no ball speed), and on
 // connecting (and when the player changes) the connector is told the player's club and handedness.
 // It keeps trying the port while another program has it.
+// Saved/Logs/port921-log.txt (started afresh each run): the port, every connector that connects or
+// leaves, every message both ways (identical heartbeats counted, not repeated) - release builds keep
+// no log, so this is what a player sends when a connector says connected but no shots come.
 
 #pragma once
 
@@ -38,6 +41,9 @@ private:
 	void SendJson(FClient& C, const FString& Json);
 	FString PlayerJson();
 	void Publish();
+	void Log(const FString& Line);
+	void LogIn(const FClient& C, const FString& Json);
+	void FlushRepeats();
 
 	int32 Port;
 	TSharedRef<FOTGLMOutbox> Out;
@@ -55,4 +61,8 @@ private:
 	FString Device;
 	FString LastKey;
 	double LastKeyAt = 0;
+
+	TUniquePtr<FArchive> LogFile;
+	FString LastIn;
+	int32 Repeats = 0;
 };
