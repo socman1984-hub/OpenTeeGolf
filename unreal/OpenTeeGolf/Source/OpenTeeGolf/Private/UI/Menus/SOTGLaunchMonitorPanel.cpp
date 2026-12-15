@@ -164,7 +164,11 @@ void SOTGLaunchMonitorPanel::Rebuild()
 			static const FSlateRoundedBoxBrush GuideBox(FLinearColor::Transparent, 5.f, FLinearColor(1.f, 0.82f, 0.35f, 0.9f), 2.f);
 			const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
 			const float Sx = 520.f / 1024.f, Sy = 390.f / 768.f;
-			K.Wide(SNew(SBox).WidthOverride(520).HeightOverride(390)
+			// (centred, the picture and its guide scaled together: in the card's full width it was
+			// stretched wide, the box left behind at the left)
+			K.Wide(SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly).HAlign(HAlign_Center)
+				[
+				SNew(SBox).WidthOverride(520).HeightOverride(390)
 				[
 					SNew(SOverlay)
 					+ SOverlay::Slot()[SNew(SBorder).BorderImage(White).BorderBackgroundColor(FLinearColor(0, 0, 0, 0.6f))]
@@ -182,6 +186,7 @@ void SOTGLaunchMonitorPanel::Rebuild()
 					[
 						SAssignNew(LiveText, STextBlock).Font(Font(14)).ColorAndOpacity(Ink).AutoWrapText(true).Justification(ETextJustify::Center)
 					]
+				]
 				]);
 		}
 		Cards.Add(K.Make(TEXT("Camera"), TEXT("Place the ball inside the box, on the centre line, and aim the Mevo+ straight down your target line. The box is a guide only."),

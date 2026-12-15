@@ -461,6 +461,46 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			}
 		}));
 	}
+	// (testing, -roundmenutest: once the round is ready, the HUD photographed with its keys along the
+	// bottom (roundmenu_hud), the flyover's key pressed (roundmenu_flyover) and again to skip it, then the
+	// menu's three tabs (roundmenu_round, _settings, _lm - in a small window the launch monitor's runs
+	// taller than it: it scrolls) and the keys hidden from the menu (roundmenu_nokeys, put back after);
+	// the game closed)
+	if (Hud && FParse::Param(FCommandLine::Get(), TEXT("roundmenutest")))
+	{
+		TWeakObjectPtr<AOTGRound> Weak(this);
+		TSharedRef<int32> Step = MakeShared<int32>(0);
+		TSharedRef<double> At = MakeShared<double>(FPlatformTime::Seconds() + 12);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak, Step, At](float) {
+			AOTGRound* R = Weak.Get();
+			if (!R || !R->Hud) return false;
+			if (FPlatformTime::Seconds() < *At) return true;
+			auto Wait = [At](double S) { *At = FPlatformTime::Seconds() + S; };
+			auto Shot = [R](const TCHAR* Name) { if (GEngine) GEngine->Exec(R->GetWorld(), *FString::Printf(TEXT("OTG.Shot %s"), Name)); };
+			static const FString KeysWas = otg::prefs::HudPlace(TEXT("keys"), TEXT("bc"));
+			switch ((*Step)++)
+			{
+			case 0: if (R->IsHeld() || R->Phase != AOTGRound::EPhase::Ready) { (*Step)--; Wait(1); return true; } if (R->Flyover.bOn) R->Flyover.Stop(true); Wait(3); return true;
+			case 1: Shot(TEXT("roundmenu_hud")); Wait(1); return true;
+			case 2: R->FlyoverKey(); Wait(3); return true;
+			case 3: UE_LOG(LogTemp, Display, TEXT("roundmenutest: flyover %s"), R->Flyover.bOn ? TEXT("flying") : TEXT("not flying")); Shot(TEXT("roundmenu_flyover")); Wait(1); return true;
+			case 4: R->FlyoverKey(); UE_LOG(LogTemp, Display, TEXT("roundmenutest: after the key again, flyover %s"), R->Flyover.bOn ? TEXT("flying") : TEXT("stopped")); Wait(3); return true;
+			case 5: if (!R->bPaused) R->TogglePause(); R->ShowMenu(0); Wait(1.5); return true;
+			case 6: Shot(TEXT("roundmenu_round")); Wait(1); return true;
+			case 7: R->ShowMenu(1); Wait(1.5); return true;
+			case 8: Shot(TEXT("roundmenu_settings")); Wait(1); return true;
+			case 9: R->ShowMenu(2); Wait(1.5); return true;
+			case 10: Shot(TEXT("roundmenu_lm")); Wait(1); return true;
+			case 11: otg::prefs::SetHudPlace(TEXT("keys"), TEXT("off")); R->Hud->LayoutHud(); R->TogglePause(); Wait(1.5); return true;
+			case 12: Shot(TEXT("roundmenu_nokeys")); Wait(1); return true;
+			default:
+				otg::prefs::SetHudPlace(TEXT("keys"), KeysWas);
+				UE_LOG(LogTemp, Display, TEXT("roundmenutest: done"));
+				FPlatformMisc::RequestExit(false, TEXT("roundmenutest"));
+				return false;
+			}
+		}));
+	}
 	// the driving range's mats, flags and distance boards, and a mark where each of the club's last
 	// shots stopped
 	// (a game on a course: the same props actor, built with nothing, for the balls' marks)

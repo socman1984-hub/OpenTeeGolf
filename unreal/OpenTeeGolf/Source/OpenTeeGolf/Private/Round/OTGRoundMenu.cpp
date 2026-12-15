@@ -6,6 +6,7 @@
 
 #include "Round/OTGRound.h"
 #include "App/OTGNetSubsystem.h"
+#include "App/OTGKeys.h"
 #include "App/OTGPrefs.h"
 #include "UI/OTGUi.h"
 #include "UI/OTGUnits.h"
@@ -72,7 +73,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 			];
 			// ---- this hole
 			Section(TEXT("This hole"));
-			if (!bMini) Btn(TEXT("Watch the hole's flyover"), Closed([](AOTGRound& R) { R.WatchFlyover(); }), Phase == EPhase::Ready);
+			if (!bMini) Btn(otg::keys::Get(TEXT("flyover")).Num() ? FString::Printf(TEXT("Watch the hole's flyover (%s)"), *otg::keys::Names(TEXT("flyover"))) : FString(TEXT("Watch the hole's flyover")), Closed([](AOTGRound& R) { R.WatchFlyover(); }), Phase == EPhase::Ready);
 			// finishing it: the strokes it would likely take from here, and a penalty stroke (practice: nothing to score)
 			if (!bPractice)
 			{
@@ -166,6 +167,12 @@ void AOTGRound::ShowMenu(int32 Tab)
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },
 			[Again](const FString& M) { otg::prefs::SetBallMarker(M); Again(); }, 14));
 		Row(TEXT("Trees in the way"), Check(TEXT("See through them"), otg::prefs::SeeThrough(), [Again](bool b) { otg::prefs::SetSeeThrough(b); Again(); }, 14));
+		// (the keys along the bottom: the same as the shot data settings' "keys" part, Shown or Hidden)
+		Row(TEXT("Keys along the bottom"), Check(TEXT("Show them"), otg::prefs::HudPlace(TEXT("keys"), TEXT("bc")) != TEXT("off"), [Self, Again](bool b) {
+			otg::prefs::SetHudPlace(TEXT("keys"), b ? TEXT("bc") : TEXT("off"));
+			if (Self.IsValid() && Self->Hud) Self->Hud->LayoutHud();
+			Again();
+		}, 14));
 		Row(TEXT("Club suggestions"), Check(TEXT("The caddie picks"), otg::prefs::Caddie(), [Self, Again](bool b) {
 			otg::prefs::SetCaddie(b);
 			if (Self.IsValid() && Self->Phase == EPhase::Ready) Self->AutoClub();
@@ -316,6 +323,12 @@ void AOTGRound::WatchFlyover()
 	if (bRange || bMini || Phase != EPhase::Ready) return;
 	if (Camera.bFreeView) Camera.ToggleFreeView();
 	if (!Flyover.Start()) HudView.Toast(TEXT("This hole has no flyover"), 2.f);
+}
+
+void AOTGRound::FlyoverKey()
+{
+	if (Flyover.bOn) { Flyover.Stop(true); return; }   // (flying: skipped, to the ball)
+	WatchFlyover();
 }
 
 void AOTGRound::EditFlyover()

@@ -24,6 +24,7 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("replay"), TEXT("Replay the last shot"), { EKeys::V } },
 		{ TEXT("save_shot"), TEXT("Save the last shot"), { EKeys::K } },
 		{ TEXT("replays"), TEXT("Replays on this course"), { EKeys::H } },
+		{ TEXT("flyover"), TEXT("Watch the hole's flyover (again: skip it)"), { EKeys::O } },
 		{ TEXT("unplayable"), TEXT("Unplayable: drop (+1 stroke)"), { EKeys::U } },
 		{ TEXT("caddie_talk"), TEXT("Talk to the caddie (hold)"), { EKeys::C }, true, true },
 		{ TEXT("menu"), TEXT("Menu (and out of the free view)"), { EKeys::Escape }, false, true },
@@ -145,7 +146,7 @@ namespace
 FString otg::keys::HudLine()
 {
 	return Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("continue"), TEXT("skip / continue") },
-		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("replay"), TEXT("replay") }, { TEXT("save_shot"), TEXT("save shot") }, { TEXT("replays"), TEXT("replays") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("slope_grid"), TEXT("slope grid") },
+		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("replay"), TEXT("replay") }, { TEXT("save_shot"), TEXT("save shot") }, { TEXT("replays"), TEXT("replays") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("flyover"), TEXT("flyover") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("slope_grid"), TEXT("slope grid") },
 		{ TEXT("weather"), TEXT("weather") }, { TEXT("designer"), TEXT("designer") }, { TEXT("shot_data"), TEXT("shot data") }, { TEXT("perf"), TEXT("frame rate") }, { TEXT("menu"), TEXT("menu") } },
 		TEXT("Click the ground or the map to aim     ") + AimAndClubs(TEXT("fine aim")));
 }

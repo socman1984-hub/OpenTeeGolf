@@ -1450,8 +1450,11 @@ void SOTGHud::ShowMenu(const TSharedRef<SWidget>& Content)
 {
 	PauseSlot->SetContent(
 		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0, 0, 0, 0.45f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		.Padding(FMargin(24, 24))
 		[
-			Box(Content, FMargin(28, 22), Solid)
+			// (taller than the window - the launch monitor's tab, a small screen - it scrolls, its
+			// bottom never cut off)
+			Box(SNew(SScrollBox) + SScrollBox::Slot()[Content], FMargin(28, 22), Solid)
 		]);
 	PauseSlot->SetVisibility(EVisibility::Visible);
 }

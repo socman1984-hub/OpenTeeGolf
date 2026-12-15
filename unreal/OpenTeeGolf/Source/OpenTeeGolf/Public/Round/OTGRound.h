@@ -162,6 +162,7 @@ public:
 	void PickTurn(int32 Side);         // (a click on a player's name: their turn now - taking turns)
 	void SwitchTurn(int32 Side);       // (done: the side's ball, the view behind it)
 	void WatchFlyover();               // (the hole's flyover again)
+	void FlyoverKey();                 // (its key: the flyover again, or, while it flies, skipped to the ball)
 	void EditFlyover();                // (the course designer open on its Flyover tab)
 	FOTGRoundFlyover& Flyovers() { return Flyover; }
 	FOTGRoundHoleVote& Votes() { return HoleVote; }
