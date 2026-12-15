@@ -436,7 +436,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 		{ TEXT("Sink the boats"), TEXT("Boats sail to and fro across a pond on the range: hit them to sink them. The small, quick ones score most."), nullptr },
 		{ TEXT("Exactly 21"), TEXT("Everyone picked on the Play page takes turns at the rings round every green: 10, 5, 3 and 1. Make exactly 21 to win - go over and it's back to 11."), nullptr },
 		{ TEXT("Golf bocce"), TEXT("A par 3 played in ends: everyone hits their balls in turn, and the closest on the green scores a point for each of theirs closer than everyone else's. First to 11 wins."), nullptr },
-		{ TEXT("Putt-putt"), TEXT("A short course of fun putting holes, for a few minutes or a whole evening."), nullptr },
+		{ TEXT("Putt-putt"), TEXT("Nine fun putting holes, for a few minutes or a whole evening: three courses - the garden, lakeside's water and bridges, and the gauntlet's posts and humps."), nullptr },
 		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
 	};
 	// (their starts: the range on your own; the putt-putt with the players picked on the Play tab)
@@ -595,14 +595,22 @@ void SOTGMainMenu::Construct(const FArguments&)
 				G.Players.Add({ P->Name, P->Colour });
 		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&G);
 	});
+	if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("PuttCourse"), PuttCourse, GGameUserSettingsIni);
+	PuttCourse = FMath::Clamp(PuttCourse, 0, AOTGMiniGolf::LayoutNames().Num() - 1);
 	SetPracticeMode(TEXT("Putt-putt"), [this]() {
 		UOTGCourseSubsystem* C = Courses();
 		if (!C) return;
 		Remember();
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("PuttCourse"), PuttCourse, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		const FString Id = AOTGMiniGolf::IdOf(PuttCourse);
 		C->PendingSetup = Setup;
-		C->PendingSetup.CourseId = AOTGMiniGolf::CourseId;
+		C->PendingSetup.CourseId = Id;
 		C->bHasPendingSetup = true;
-		C->PlayCourse(AOTGMiniGolf::CourseId);
+		C->PlayCourse(Id);
 	});
 	// (practice on a course: the one picked on its card - or the Play page's - one player, nothing scored)
 	SetPracticeMode(TEXT("On a course"), [this]() {

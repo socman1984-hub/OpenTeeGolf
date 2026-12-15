@@ -28,13 +28,32 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGMiniGolf, Log, All);
 #include "Round/OTGMiniGolfLayout.h"
 
 const TCHAR* AOTGMiniGolf::CourseId = TEXT("minigolf");
+int32 AOTGMiniGolf::Layout = 0;
+
+const TArray<FString>& AOTGMiniGolf::LayoutNames()
+{
+	static const TArray<FString> N = { TEXT("The garden"), TEXT("Lakeside"), TEXT("The gauntlet") };
+	return N;
+}
+
+FString AOTGMiniGolf::IdOf(int32 L)
+{
+	return L == 1 ? FString(TEXT("minigolf_lakeside")) : L == 2 ? FString(TEXT("minigolf_gauntlet")) : FString(CourseId);
+}
+
+int32 AOTGMiniGolf::LayoutOf(const FString& Id)
+{
+	for (int32 L = 0; L < 3; L++) if (Id == IdOf(L)) return L;
+	return -1;
+}
 
 namespace
 {
 	FAutoConsoleCommandWithWorldAndArgs MiniGolfCmd(TEXT("OTG.MiniGolf"), TEXT("Play the putt-putt (nine holes of mini golf)"),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) {
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 			UGameInstance* GI = World ? World->GetGameInstance() : nullptr;
-			if (UOTGCourseSubsystem* S = GI ? GI->GetSubsystem<UOTGCourseSubsystem>() : nullptr) S->PlayCourse(AOTGMiniGolf::CourseId);
+			if (UOTGCourseSubsystem* S = GI ? GI->GetSubsystem<UOTGCourseSubsystem>() : nullptr)
+				S->PlayCourse(Args.Num() && AOTGMiniGolf::IsId(TEXT("minigolf_") + Args[0]) ? TEXT("minigolf_") + Args[0] : FString(AOTGMiniGolf::CourseId));
 		}));
 
 }

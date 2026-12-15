@@ -28,13 +28,14 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGMiniGolf, Log, All);
 
 // ------------------------------------------------------------------ the play data
 
-UOTGCourseData* AOTGMiniGolf::MakeCourse(UObject* Outer)
+UOTGCourseData* AOTGMiniGolf::MakeCourse(UObject* Outer, const FString& Id)
 {
 	const double T0 = FPlatformTime::Seconds();
+	Layout = FMath::Max(0, LayoutOf(Id));
 	Holes();   // (made here, before the heights and surfaces are worked out on several threads)
 	UOTGCourseData* D = NewObject<UOTGCourseData>(Outer);
-	D->CourseId = CourseId;
-	D->CourseName = TEXT("Putt-Putt");
+	D->CourseId = IdOf(Layout);
+	D->CourseName = Layout == 0 ? FString(TEXT("Putt-Putt")) : FString::Printf(TEXT("Putt-Putt: %s"), *LayoutNames()[Layout]);
 	D->Location = TEXT("Nine holes of mini golf");
 	D->DefaultStimp = 9;
 	D->Generated = CourseId;

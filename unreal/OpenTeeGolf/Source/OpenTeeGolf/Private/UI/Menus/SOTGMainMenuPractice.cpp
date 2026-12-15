@@ -269,6 +269,14 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 		}
 		return StaticCastSharedRef<SWidget>(V);
 	};
+	// (putt-putt: which course)
+	TSharedRef<SWidget> PuttPick = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(TEXT("Course"), 14, Soft)]]
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+		[
+			Dropdown(AOTGMiniGolf::LayoutNames(), AOTGMiniGolf::LayoutNames()[FMath::Clamp(PuttCourse, 0, AOTGMiniGolf::LayoutNames().Num() - 1)], [](const FString& X) { return X; },
+				[this](const FString& X) { PuttCourse = FMath::Max(0, AOTGMiniGolf::LayoutNames().IndexOfByKey(X)); Rebuild(); }, 14)
+		];
 	const TSharedRef<SWidget> BalloonPick = ShotsPick(BalloonGame, false), HoopPick = ShotsPick(HoopGame, false), BoatPick = ShotsPick(BoatGame, false), TwentyOnePick = ShotsPick(TwentyOneGame, true);
 	// (knock-down: a little castle of blocks, two knocked off)
 	auto KnockArt = []() {
@@ -555,7 +563,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
 					// (on a course: which one)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : SNullWidget::NullWidget]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : M.Name == TEXT("Putt-putt") ? PuttPick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)

@@ -101,7 +101,12 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// (-course=<id>: straight onto it, once the game is up)
 	// (-minigolf: the putt-putt)
 	FString Id;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("course="), Id) && FParse::Param(FCommandLine::Get(), TEXT("minigolf"))) Id = AOTGMiniGolf::CourseId;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("course="), Id) && FParse::Param(FCommandLine::Get(), TEXT("minigolf")))
+	{
+		// (-minigolfcourse=lakeside or gauntlet: that one of its courses)
+		FString Which;
+		Id = FParse::Value(FCommandLine::Get(), TEXT("minigolfcourse="), Which) && AOTGMiniGolf::IsId(TEXT("minigolf_") + Which) ? TEXT("minigolf_") + Which : FString(AOTGMiniGolf::CourseId);
+	}
 	if (!Id.IsEmpty())
 	{
 		FTimerDelegate Open = FTimerDelegate::CreateWeakLambda(this, [this, Id]() { PlayCourse(Id); });
@@ -325,9 +330,11 @@ TArray<FOTGCourseInfo> UOTGCourseSubsystem::ListCourses() const
 UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 {
 	// the putt-putt: made by the game itself
-	if (Id == AOTGMiniGolf::CourseId)
+	if (AOTGMiniGolf::IsId(Id))
 	{
-		if (!MiniGolf) MiniGolf = AOTGMiniGolf::MakeCourse(const_cast<UOTGCourseSubsystem*>(this));
+		// (one of its courses at a time: another made in its place)
+		if (!MiniGolf || MiniGolf->CourseId != Id) MiniGolf = AOTGMiniGolf::MakeCourse(const_cast<UOTGCourseSubsystem*>(this), Id);
+		AOTGMiniGolf::Layout = AOTGMiniGolf::LayoutOf(Id);
 		return MiniGolf;
 	}
 	// an exported course: its play data read from the folder, built in the template level

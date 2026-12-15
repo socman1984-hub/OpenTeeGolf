@@ -2,6 +2,7 @@
 // and a saved shot watched from the main menu.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGMiniGolf.h"
 #include "Course/OTGCourseData.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "Components/StaticMeshComponent.h"
@@ -39,7 +40,7 @@ void FOTGRoundReplay::Record()
 	if (!R->Data || !R->bHasRes || bOn || bWatch) return;
 	FOTGShotRecord S;
 	S.CourseId = R->Data->CourseId;
-	S.CourseName = R->bMini ? FString(TEXT("Putt-putt")) : !R->Data->CourseName.IsEmpty() ? R->Data->CourseName : R->Data->CourseId.Replace(TEXT("_"), TEXT(" "));
+	S.CourseName = R->bMini ? (AOTGMiniGolf::Layout > 0 ? TEXT("Putt-putt: ") + AOTGMiniGolf::LayoutNames()[AOTGMiniGolf::Layout] : FString(TEXT("Putt-putt"))) : !R->Data->CourseName.IsEmpty() ? R->Data->CourseName : R->Data->CourseId.Replace(TEXT("_"), TEXT(" "));
 	S.Player = R->Turns.Game && !R->Turns.Game->Single() ? R->Turns.Game->SideLabel(R->Turns.SideIdx) : FString();
 	S.Club = Clubs[ClubIndex(R->Club)].Name;
 	S.Lie = SurfaceDisplay(R->Lie);

@@ -575,7 +575,7 @@ FString FOTGTargetGame::Describe() const
 	{
 		const FString Where = Targets == TEXT("random") ? FString(TEXT("on a green picked at random")) : Targets == TEXT("ladder") ? FString(TEXT("up and down the range"))
 			: FString::Printf(TEXT("at %s"), *otg::units::Distance(FCString::Atoi(*Targets) / 1.0936133));
-		return FString::Printf(TEXT("%d shots, %s %s"), Shots, *(Structure == TEXT("random") ? FString(TEXT("structures")) : Structure.ToLower() + TEXT("s")), *Where);
+		return FString::Printf(TEXT("%d shots, %s %s"), Shots, *(Structure == TEXT("random") ? FString(TEXT("structures")) : (Structure == TEXT("city") ? FString(TEXT("city blocks")) : Structure.ToLower() + TEXT("s"))), *Where);
 	}
 	if (UsesTargets()) return FString::Printf(TEXT("%d shots"), Shots);
 	if (IsTwentyOne()) return FString::Printf(TEXT("first to exactly 21 (over goes back to 11), up to %d shots each"), Shots);

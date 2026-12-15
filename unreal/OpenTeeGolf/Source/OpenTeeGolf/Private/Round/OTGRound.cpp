@@ -345,7 +345,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			Hud->SetPractice(RangeMode.RangePanel.ToSharedRef(), otg::keys::RangeLine());
 		}
 		// (the course's name over the hole's)
-		else Hud->SetCourseName(bMini ? FString(TEXT("Putt-putt")) : !Data->CourseName.IsEmpty() ? Data->CourseName : Data->CourseId.Replace(TEXT("_"), TEXT(" ")));
+		else Hud->SetCourseName(bMini ? (AOTGMiniGolf::Layout > 0 ? TEXT("Putt-putt: ") + AOTGMiniGolf::LayoutNames()[AOTGMiniGolf::Layout] : FString(TEXT("Putt-putt"))) : !Data->CourseName.IsEmpty() ? Data->CourseName : Data->CourseId.Replace(TEXT("_"), TEXT(" ")));
 	}
 	// (testing, -secondscreentest: the second screen on - the hole on the course screen only, the wind,
 	// the shot data and the launch monitor on the second only, the minimap and who's winning on both - a
