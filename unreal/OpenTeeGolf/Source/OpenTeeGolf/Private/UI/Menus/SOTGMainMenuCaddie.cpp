@@ -11,6 +11,12 @@
 #include "App/OTGAudioDevices.h"
 #include "AudioCaptureCore.h"
 #include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Misc/FileHelper.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "DynamicRHI.h"
 #include "RHI.h"
 #include "HAL/PlatformMemory.h"
@@ -335,7 +341,20 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Text(TEXT("Microphone"), 14, Ink)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[MicPicker()]
 		];
-		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(bSay ? CadGood : CadBad, bSay ? FString(TEXT("The caddie's voice is ready. The first time it's used it downloads its speech models (about 170 MB).")) : FString(TEXT("Part of the game is missing: the caddie's voice, so its answers are shown on screen only.")))];
+		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(bSay ? CadGood : CadBad, bSay ? FString(TEXT("The caddie's voice is ready. The first time a voice is used it downloads its speech model (90 MB or more).")) : FString(TEXT("Part of the game is missing: the caddie's voice, so its answers are shown on screen only.")))];
+		// (which voice, and a line in it to hear: the natural ones take longer to start speaking than the fast)
+		if (bSay)
+		{
+			W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Text(TEXT("Voice"), 14, Ink)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[VoicePicker()]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(bVoiceTrying ? FString(TEXT("Getting it ready...")) : FString(TEXT("Hear it")), [this]() { VoiceTry(); }, 13)]
+			];
+			if (!VoiceNote.IsEmpty()) W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(VoiceNote, 12, Dim)];
+			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Voices marked fast start speaking sooner; the natural ones sound a little more human. In a round, the menu's Settings has the same choice."), 12, Dim)];
+		}
 		if (!bHear || !bSay)
 			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Both come with the game and run on this computer, free. Run the OpenTeeGolf installer again to repair them.")), 12, Dim)];
 		W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadCheck(TEXT("Listen for \"Hey Caddie\" (the microphone stays on during a round)"), []() { return otg::prefs::CaddieWake(); }, [this](bool b) { otg::prefs::SetCaddieWake(b); Rebuild(); })];
@@ -345,6 +364,102 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 		Section(TEXT("Listening and the voice"), W);
 	}
 	return Done();
+}
+
+// ------------------------------------------------------------------ the voice
+
+TSharedRef<SWidget> SOTGMainMenu::VoicePicker()
+{
+	// ("" the helper's own choice; else one of its voices: lib/voice.js)
+	TArray<FString> Ids = { FString() };
+	TMap<FString, FString> Names;
+	FString Usual;
+	if (CaddieState.IsValid())
+	{
+		CaddieState->TryGetStringField(TEXT("voice"), Usual);
+		const TArray<TSharedPtr<FJsonValue>>* Vs = nullptr;
+		if (CaddieState->TryGetArrayField(TEXT("voices"), Vs))
+			for (const TSharedPtr<FJsonValue>& V : *Vs)
+			{
+				const TSharedPtr<FJsonObject>* O = nullptr;
+				FString Id, Label;
+				if (V.IsValid() && V->TryGetObject(O) && (*O)->TryGetStringField(TEXT("id"), Id) && (*O)->TryGetStringField(TEXT("label"), Label)) { Ids.Add(Id); Names.Add(Id, Label); }
+			}
+	}
+	const FString Cur = otg::prefs::CaddieVoice();
+	const FString* UsualName = Names.Find(Usual);
+	const FString First = UsualName ? FString::Printf(TEXT("The usual one: %s"), **UsualName) : FString(TEXT("The usual one"));
+	return otg::ui::Dropdown(Ids, Ids.Contains(Cur) ? Cur : FString(),
+		[Names, First](const FString& Id) { const FString* N = Names.Find(Id); return N ? *N : First; },
+		[this](const FString& Id) {
+			otg::prefs::SetCaddieVoice(Id);
+			VoiceNote.Reset();
+			Rebuild();
+		}, 14);
+}
+
+// A line said in the voice picked: made by the helper (the first time, after the voice's download),
+// played here
+void SOTGMainMenu::VoiceTry()
+{
+	UGameInstance* G = GameInstance();
+	UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
+	if (!H || bVoiceTrying) return;
+	bVoiceTrying = true;
+	VoiceNote = TEXT("The first time a voice is used it's downloaded: a minute or more. After that, a second or two.");
+	Rebuild();
+	FString Asked;
+	{
+		TSharedRef<FJsonObject> J = MakeShared<FJsonObject>();
+		J->SetStringField(TEXT("text"), TEXT("A hundred and fifty-two to the pin, a little wind helping. It's a smooth seven iron."));
+		J->SetStringField(TEXT("voice"), otg::prefs::CaddieVoice());
+		const TSharedRef<TJsonWriter<>> Wr = TJsonWriterFactory<>::Create(&Asked);
+		FJsonSerializer::Serialize(J, Wr);
+	}
+	const double T0 = FPlatformTime::Seconds();
+	TWeakPtr<SOTGMainMenu> Weak = StaticCastSharedRef<SOTGMainMenu>(AsShared());
+	H->Request(TEXT("POST"), TEXT("/api/helper/caddie/say"), Asked, [Weak, T0](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+		const TSharedPtr<SOTGMainMenu> Me = Weak.Pin();
+		if (!Me.IsValid()) return;
+		Me->bVoiceTrying = false;
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		FString File;
+		TArray<uint8> B;
+		UGameInstance* GI = GameInstance();
+		UWorld* World = GI ? GI->GetWorld() : nullptr;
+		if (Code != 200 || !Json.IsValid() || !Json->TryGetObject(O) || !(*O)->TryGetStringField(TEXT("file"), File))
+		{
+			FString Why;
+			if (Json.IsValid() && Json->TryGetObject(O)) (*O)->TryGetStringField(TEXT("error"), Why);
+			Me->VoiceNote = TEXT("That voice couldn't be made: ") + (Why.IsEmpty() ? (Code ? FString::Printf(TEXT("the game's helper answered %d"), Code) : Raw.Left(160)) : Why);
+		}
+		// (a 16-bit mono WAV, its 44-byte header first: lib/voice.js writes it so)
+		else if (!World || !FFileHelper::LoadFileToArray(B, *File) || B.Num() <= 44) Me->VoiceNote = TEXT("The voice was made, but its sound couldn't be played.");
+		else
+		{
+			uint32 Rate = 24000;
+			FMemory::Memcpy(&Rate, B.GetData() + 24, 4);
+			const int32 Bytes = (B.Num() - 44) & ~1;
+			if (Me->VoiceSound.IsValid()) Me->VoiceSound->Stop();
+			USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(World);
+			Wave->SetSampleRate(Rate);
+			Wave->NumChannels = 1;
+			Wave->Duration = INDEFINITELY_LOOPING_DURATION;
+			Wave->SoundGroup = SOUNDGROUP_Voice;
+			Wave->bLooping = false;
+			Wave->QueueAudio(B.GetData() + 44, Bytes);
+			UAudioComponent* Sound = UGameplayStatics::CreateSound2D(World, Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false);
+			Me->VoiceWave.Reset(Wave);
+			Me->VoiceSound.Reset(Sound);
+			if (Sound) { Sound->bIsUISound = true; Sound->Play(); }
+			bool bKept = false;
+			(*O)->TryGetBoolField(TEXT("kept"), bKept);
+			Me->VoiceNote = !Sound ? FString(TEXT("The voice was made, but its sound couldn't be played."))
+				: bKept ? FString(TEXT("Said before, so kept: no wait."))
+				: FString::Printf(TEXT("Made in %.1f seconds, for %.1f seconds of speech."), FPlatformTime::Seconds() - T0, double(Bytes) / 2 / FMath::Max(1u, Rate));
+		}
+		if (Me->Page == EPage::Caddie) Me->Rebuild();
+	});
 }
 
 // ------------------------------------------------------------------ the sound devices

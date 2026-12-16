@@ -25,6 +25,8 @@
 #include "Course/OTGCourseSubsystem.h"
 #include "Round/OTGHistory.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWaveProcedural.h"
 
 class SBox;
 class STextBlock;
@@ -175,6 +177,13 @@ private:
 	bool bCaddieAsked = false, bCaddieWaiting = false, bCaddieTesting = false, bCaddieSteps = false;
 	int32 CaddieTestGrade = 0;               // (1 quick, 2 fair, 3 too slow or no model answered)
 	double CaddieNextPoll = 0;               // (a download going: asked again each second)
+	// The caddie's voice picked from the helper's list, and a line said in it to hear (Hear it)
+	TSharedRef<SWidget> VoicePicker();
+	void VoiceTry();
+	TStrongObjectPtr<USoundWaveProcedural> VoiceWave;
+	TStrongObjectPtr<UAudioComponent> VoiceSound;
+	FString VoiceNote;                       // (what Hear it is doing, or why it couldn't)
+	bool bVoiceTrying = false;
 	TSharedRef<SWidget> UpdateBar();
 	// The scenery (pakchunk1 on) missing from the installed game: every course would load bare, with
 	// no trees, turf or water. A bar on the menu says so (Download the scenery), and Start the round

@@ -201,6 +201,22 @@ void AOTGRound::ShowMenu(int32 Tab)
 			if (Self.IsValid()) { if (b) Self->CaddieWarm(); else Self->CaddieHush(); }
 			Again();
 		}, 14));
+		// (which voice: the helper's list, once it's said what there is - the quicker ones marked fast.
+		// What's being said stops; the next answer is in the new voice, readied now)
+		if (CaddieVoices().Num() && otg::prefs::CaddieSpeak())
+		{
+			TArray<FString> Ids = { FString() };
+			TMap<FString, FString> VoiceNames;
+			for (const TPair<FString, FString>& V : CaddieVoices()) { Ids.Add(V.Key); VoiceNames.Add(V.Key, V.Value); }
+			const FString Cur = otg::prefs::CaddieVoice();
+			Row(TEXT("Which voice"), Dropdown(Ids, Ids.Contains(Cur) ? Cur : FString(),
+				[VoiceNames](const FString& V) { const FString* N = VoiceNames.Find(V); return N ? *N : FString(TEXT("The usual one")); },
+				[Self, Again](const FString& V) {
+					otg::prefs::SetCaddieVoice(V);
+					if (Self.IsValid()) { Self->CaddieHush(); Self->CaddieWarm(); }
+					Again();
+				}, 14));
+		}
 		Section(TEXT("More"));
 		{
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);

@@ -433,6 +433,7 @@ void FOTGRoundCaddieTalk::SayNext()
 	if (!HS || bSaying || !SayQueue.Num()) return;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("text"), SayQueue[0]);
+	Body->SetStringField(TEXT("voice"), otg::prefs::CaddieVoice());   // (the one picked; "" the helper's own)
 	SayQueue.RemoveAt(0);
 	bSaying = true;
 	const int32 Gen = SayGen;
@@ -501,7 +502,9 @@ void FOTGRoundCaddieTalk::Warm()
 	if (!HS || Checked != 2) return;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("brain"), otg::prefs::CaddieBrain());
-	Body->SetBoolField(TEXT("voice"), bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound")));
+	// (the voice picked, to be loaded - a newly picked one too; false for none)
+	if (bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound"))) Body->SetStringField(TEXT("voice"), otg::prefs::CaddieVoice());
+	else Body->SetBoolField(TEXT("voice"), false);
 	TWeakObjectPtr<AOTGRound> Weak(Round);
 	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/warm"), TalkJson(Body), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString&) {
 		const TSharedPtr<FJsonObject>* O = nullptr;
@@ -530,6 +533,16 @@ void FOTGRoundCaddieTalk::Check()
 			(*O)->TryGetBoolField(TEXT("hear"), T.bCanHear);
 			(*O)->TryGetBoolField(TEXT("say"), T.bCanSay);
 			(*O)->TryGetBoolField(TEXT("ask"), bAsk);
+			// (the voices to pick from: the round menu's drop-down)
+			const TArray<TSharedPtr<FJsonValue>>* Vs = nullptr;
+			T.Voices.Reset();
+			if ((*O)->TryGetArrayField(TEXT("voices"), Vs))
+				for (const TSharedPtr<FJsonValue>& V : *Vs)
+				{
+					const TSharedPtr<FJsonObject>* VO = nullptr;
+					FString Id, Label;
+					if (V.IsValid() && V->TryGetObject(VO) && (*VO)->TryGetStringField(TEXT("id"), Id) && (*VO)->TryGetStringField(TEXT("label"), Label)) T.Voices.Add({ Id, Label });
+				}
 		}
 		T.Warm();
 		UE_LOG(LogOTGRound, Display, TEXT("Caddie: it can %s, %s and %s%s"), T.bCanHear ? TEXT("listen") : TEXT("not listen (speech packages not installed)"), T.bCanSay ? TEXT("speak") : TEXT("not speak"),

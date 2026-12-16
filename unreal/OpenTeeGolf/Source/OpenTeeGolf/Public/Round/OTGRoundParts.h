@@ -594,6 +594,7 @@ struct FOTGRoundCaddieTalk
 	void Stop();                         // (the round ending: the microphone closed)
 	void Warm();                         // (the helper readies what will answer: its voice, the local model)
 	void Hush();                         // (the voice turned off: what it's saying stopped, the answer stays up)
+	TArray<TPair<FString, FString>> Voices;   // (the voices there are to pick from - id, name - once the helper's said)
 
 private:
 	void Check();                        // (what the helper can do: asked once)

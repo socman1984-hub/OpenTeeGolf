@@ -160,6 +160,20 @@ namespace otg::prefs
 		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("CaddieBrain"), *S, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	// The voice the caddie speaks in: one of the helper's ("kokoro:am_michael", "supertonic:M1" -
+	// lib/voice.js lists them), or "" for the helper's own choice
+	inline FString CaddieVoice()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CaddieVoice"), S, GGameUserSettingsIni);
+		return S;
+	}
+	inline void SetCaddieVoice(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("CaddieVoice"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 
 	// The caddie listening all round for "Hey Caddie" (FOTGRoundCaddieTalk): the microphone stays open
 	// during a round. Off as the game comes: the talk key (C, held) opens it only while it's down
