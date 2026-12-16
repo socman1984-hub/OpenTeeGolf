@@ -203,6 +203,23 @@ UTexture2D* otg::LoadTexture(const FString& File, ETexKind Kind, int32 MaxSize, 
 	return T;
 }
 
+bool otg::LoadMaskPixels(const FString& File, int32 MaxSize, FPicture& OutPixels)
+{
+	TArray<uint8> Top;
+	int32 W = 0, H = 0;
+	if (!Decode(File, true, Top, W, H)) return false;
+	// (no bigger than MaxSize: halved until it fits, as LoadTexture does)
+	while (W > MaxSize || H > MaxSize)
+	{
+		int32 NW, NH;
+		Top = Halve(Top, W, H, 1, NW, NH);
+		W = NW; H = NH;
+	}
+	OutPixels.W = W; OutPixels.H = H; OutPixels.Channels = 1; OutPixels.Pixels = MoveTemp(Top);
+	UE_LOG(LogOTGTextures, Display, TEXT("%s: %d x %d, packed"), *FPaths::GetCleanFilename(File), W, H);
+	return true;
+}
+
 UTexture2D* otg::LoadPhotoThumb(const FString& PhotoFile, const FString& CacheFile, int32 Size, UObject* Outer)
 {
 	if (FPaths::FileExists(CacheFile))

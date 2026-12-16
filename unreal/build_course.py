@@ -107,6 +107,13 @@ BED_SAND_TINT = (0.55, 0.52, 0.45)
 BANK_SAND_TINT = (0.8, 0.77, 0.7)
 BANK_STONE_TINT = (0.55, 0.55, 0.5)
 BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAME_TEXTURES)), "unreal", "textures"))
+# GROUND TEXTURES: a shader can bind 64 textures (D3D12), and the ground's Nanite base pass has 62 - its
+# own 51 (37 the game sets: the photo, the 2 mask packs and 4 masks, the mowing, water look, forest floor
+# and terrain margin maps, the turf slots' 24 and the bunker's 2; and 14 fixed ones) and 11 of the
+# engine's. Past 64 the whole ground fails to compile when the game is cooked - only a warning in the
+# cook's log - and draws as Unreal's grey checkerboard in the packaged game (0.39.0 at 67, and 0.43.0
+# at 67 again, when each of the 11 masks was a texture). Count before adding a texture read to
+# build_ground; MASK_PACKS has an alpha channel free. make_release.ps1 stops on that warning.
 # The car parks' asphalt (Content/AsphaltMat's set 4: fine stones, even wear) and the cart paths'
 # (Content/Asphalt_Rough_01: newer, finer, even - set 4 read as a dusty dirt track close up), at 2048 and
 # as light on average as the web version's asphalt_color.jpg was, so PATH_TINT and ROAD_TINT (and the
@@ -371,14 +378,15 @@ CONTENT = os.environ.get("OTG_CONTENT") or ("/Game/OpenTeeGolf/Game/Runtime" if 
 
 
 def tiny_png(path, w, h, rgb):
-    """A small one-colour PNG (8-bit grey when rgb is a number, else RGB): parameter defaults."""
+    """A small one-colour PNG (8-bit grey when rgb is a number, else RGB, or RGBA of four): parameter defaults."""
     import struct, zlib
     grey = isinstance(rgb, (int, float))
+    colour_type = 0 if grey else 6 if len(rgb) == 4 else 2
     row = bytes([int(rgb)] * w) if grey else bytes(list(rgb) * w)
     raw = b"".join(b"\0" + row for _ in range(h))
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0 if grey else 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, colour_type, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
     open(path, "wb").write(png)
 
 
@@ -391,8 +399,9 @@ def default_texture(kind):
         return _defaults[kind]
     import tempfile
     path = os.path.join(tempfile.gettempdir(), "OTG_Default_%s.png" % kind)
-    tiny_png(path, 4, 4, {"mask": 0, "photo": (70, 90, 50), "data": (255, 128, 128), "masks": (255, 128, 0), "waterlook": (0, 0, 0)}[kind])
-    t = import_texture(path, "T_Default_" + kind, "data" if kind == "waterlook" else kind if kind not in ("photo", "masks") else "color")
+    tiny_png(path, 4, 4, {"mask": 0, "photo": (70, 90, 50), "data": (255, 128, 128), "masks": (255, 128, 0), "waterlook": (0, 0, 0),
+                           "maskpack": (0, 0, 0, 0)}[kind])
+    t = import_texture(path, "T_Default_" + kind, "data" if kind in ("waterlook", "maskpack") else kind if kind not in ("photo", "masks") else "color")
     if kind == "masks":
         # (packed masks - red, green, blue each a mask - as the tree packs' Mask textures are)
         t.set_editor_property("srgb", False)
@@ -402,8 +411,43 @@ def default_texture(kind):
     return t
 
 
+# The masks the game hands its materials four to a texture, a mask a channel (OTGCourseShared.h
+# MaskPacks, AOTGRuntimeCourse::PackMasks: keep the two the same) - with a texture a mask the ground was
+# past a shader's 64 textures (GROUND TEXTURES, above). The other four masks - water, rough, native,
+# stream - are a texture each, Mask_<key>. A pack's pixels are a mask's own, 8 bits a channel, so a
+# packed mask reads exactly as its own texture did.
+MASK_PACKS = {"Masks_A": ("fairway", "green", "tee", "bunker"), "Masks_B": ("path", "fringe", "road")}
+PACKED_MASK = {"Mask_" + k: (pack, "RGBA"[i]) for pack, keys in MASK_PACKS.items() for i, k in enumerate(keys)}
+_pack_reads = []      # (material, pack, uv, the read): one read of a pack at a uv, while a material is made
+_mask_channels = []   # (the packed masks' nodes: see _Mel)
+
+
+def packed_mask(mat, name, uv, x, y):
+    """A packed mask (PACKED_MASK) read at uv: its channel of its pack, as a node of its own with the one
+    output - which connects where the code names a mask texture's red, "R" (_Mel)."""
+    pack, channel = PACKED_MASK[name]
+    read = next((r[3] for r in _pack_reads if r[0] == mat and r[1] == pack and r[2] == uv), None)
+    if read is None:
+        read = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, x - 260, y)
+        read.set_editor_property("parameter_name", pack)
+        read.set_editor_property("texture", default_texture("maskpack"))
+        read.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        read.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+        mel.connect_material_expressions(uv, "", read, "UVs")
+        _pack_reads.append((mat, pack, uv, read))
+    n = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, x, y)
+    for ch in "rgba":
+        n.set_editor_property(ch, ch == "r")
+    if not mel.connect_material_expressions(read, channel, n, ""):
+        raise RuntimeError("Packed mask %s: %s's %s not connected" % (name, pack, channel))
+    _mask_channels.append(n)
+    return n
+
+
 def param_sample(mat, name, uv, x, y, sampler):
     """A texture parameter (the course's picture, set at run time) read at uv."""
+    if RUNTIME and name in PACKED_MASK:
+        return packed_mask(mat, name, uv, x, y)
     kind = {unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE: "mask", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR: "data"}.get(sampler, "photo")
     if name == "WaterLook":
         kind = "waterlook"   # (black: the game's own edge and bottom everywhere)
@@ -416,7 +460,19 @@ def param_sample(mat, name, uv, x, y, sampler):
     return n
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-mel = unreal.MaterialEditingLibrary
+class _Mel(object):
+    """unreal.MaterialEditingLibrary, with one change: a packed mask's node (packed_mask) has one output,
+    so where the code connects a mask by its texture's red, "R", it connects by that."""
+    def __getattr__(self, name):
+        return getattr(unreal.MaterialEditingLibrary, name)
+
+    def connect_material_expressions(self, a, a_out, b, b_in):
+        if a_out == "R" and any(a == n for n in _mask_channels):
+            a_out = ""
+        return unreal.MaterialEditingLibrary.connect_material_expressions(a, a_out, b, b_in)
+
+
+mel = _Mel()
 
 
 def log(msg):
@@ -575,6 +631,7 @@ def new_material(name):
     """An empty material: an existing one cleared and set back to plain lit and opaque (an existing
     one can't be deleted while the level uses it), or a new one"""
     path = CONTENT + "/" + name
+    del _pack_reads[:], _mask_channels[:]   # (the last material's nodes)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         mat = unreal.load_asset(path)
         if isinstance(mat, unreal.Material):
@@ -1006,7 +1063,7 @@ def build_ground(land):
     # course's). Red, green: the edge as a point on a square - mud (0, 0), grass (1, 0), sand (0, 1),
     # stones (1, 1); blue, 1 - alpha: the bottom - silt, mud, gravel, sand the same way. Black (alpha 1):
     # the game's own, mud and silt. Each of Bank_* and Bed_* worked out from it, as
-    # FOTGWaterDesign::MaterialParams has them for each look (one texture read: 61 of the shader's 64)
+    # FOTGWaterDesign::MaterialParams has them for each look (one texture read: see GROUND TEXTURES)
     water_look = {}
     WL_CODE = {
         "Bank_Width":  "1.0 - 0.5*g + 2.0*s + 0.8*t",

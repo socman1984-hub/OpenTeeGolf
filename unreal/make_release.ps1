@@ -37,9 +37,15 @@ Write-Host "OpenTeeGolf $version"
 & (Join-Path $Here 'make_assets.ps1')
 $out = Join-Path $Here 'OpenTeeGolf\Release'
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+$cookLog = Join-Path $Here 'OpenTeeGolf\Saved\release_cook.log'
 & (Join-Path $Engine 'Build\BatchFiles\RunUAT.bat') BuildCookRun "-project=$Project" -platform=Win64 -clientconfig=Shipping `
-  -build -cook -stage -pak -iostore -archive "-archivedirectory=$out" -prereqs -nodebuginfo -unattended -utf8output -nop4 -noP4
+  -build -cook -stage -pak -iostore -archive "-archivedirectory=$out" -prereqs -nodebuginfo -unattended -utf8output -nop4 -noP4 | Tee-Object -FilePath $cookLog
 if ($LASTEXITCODE -ne 0) { throw "Packaging failed ($LASTEXITCODE)" }
+# (a material that fails to compile is only a warning in the cook - and draws as Unreal's grey checkerboard in
+# the packaged game: the whole ground in 0.39.0 and 0.43.0, over a shader's 64 textures - build_course.py
+# GROUND TEXTURES. So the cook's output is kept and read, and a release with one stops here)
+$bad = @(Select-String -Path $cookLog -SimpleMatch 'Default Material will be used in game' | ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique)
+if ($bad.Count) { throw "Packaging: $($bad.Count) material(s) failed to compile and would draw as a grey checkerboard (see $cookLog):`n$($bad -join "`n")" }
 # (the root certificates the updater needs: without them only Windows' own, and on some PCs GitHub's
 # release files won't download - see n.VerifyPeer in DefaultEngine.ini)
 if (-not (Select-String -Quiet -SimpleMatch 'cacert.pem' (Join-Path $out 'Windows\Manifest_UFSFiles_Win64.txt'))) { throw 'cacert.pem was not packaged: the game could not download updates or the scenery on some PCs.' }

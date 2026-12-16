@@ -285,6 +285,9 @@ private:
 	FString WallMarkKey;   // (the wall the beads are along now)
 	double WallMarkAt = 0;
 	void SetPictures(UMaterialInstanceDynamic* M) const;
+	// The packed masks' textures (OTGCourseShared.h MaskPacks) made from MaskPixels, into Textures and the
+	// ground's material: all of them, or after a change to one mask the one it's in
+	void PackMasks(const TCHAR* Changed = nullptr);
 	class UHierarchicalInstancedStaticMeshComponent* Instances(class UStaticMesh* Mesh, const TArray<FTransform>& Xfs, int32 CullFrom, int32 CullTo, int32 CustomFloats = 0);
 
 	UPROPERTY() TObjectPtr<UOTGCourseData> Data;

@@ -41,6 +41,22 @@ namespace
 {
 	const TCHAR* Runtime = TEXT("/Game/OpenTeeGolf/Game/Runtime");
 	const TCHAR* MaskKeys[] = { TEXT("fairway"), TEXT("green"), TEXT("tee"), TEXT("bunker"), TEXT("water"), TEXT("rough"), TEXT("native"), TEXT("stream"), TEXT("path"), TEXT("fringe"), TEXT("road") };
+	// The masks the materials read four to a texture, a mask a channel - red, green, blue, alpha in this
+	// order (AOTGRuntimeCourse::PackMasks makes them; build_course.py MASK_PACKS reads them: keep the two
+	// the same). A shader binds 64 textures at most and the ground's was past it with a texture a mask
+	// (0.43.0's grey checkerboard): these seven take two. The other four - water, rough, native, stream,
+	// redrawn as the rough is painted and the ponds shaped - stay a texture each, Mask_<key>
+	struct FMaskPack { const TCHAR* Name; const TCHAR* Keys[4]; };
+	const FMaskPack MaskPacks[] = {
+		{ TEXT("Masks_A"), { TEXT("fairway"), TEXT("green"), TEXT("tee"), TEXT("bunker") } },
+		{ TEXT("Masks_B"), { TEXT("path"), TEXT("fringe"), TEXT("road"), nullptr } } };
+	inline bool IsPackedMask(const TCHAR* Key)
+	{
+		for (const FMaskPack& P : MaskPacks)
+			for (const TCHAR* K : P.Keys)
+				if (K && FCString::Strcmp(K, Key) == 0) return true;
+		return false;
+	}
 	// The pictures' sizes in the game (the masks are smooth distance fields: 4096 keeps their edges;
 	// the mowing directions change only between holes)
 	constexpr int32 PictureMax = 4096, MowMax = 2048;

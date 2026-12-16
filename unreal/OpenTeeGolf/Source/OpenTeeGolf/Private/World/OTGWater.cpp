@@ -1049,11 +1049,7 @@ void FOTGCourseWater::AddBeach(const TArray<float>& FromWater, const TArray<doub
 			if (V > Px) Px = V;
 		}
 	});
-	if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, Course))
-	{
-		Course->Textures.Add(TEXT("Mask_bunker"), T);
-		Course->GroundMat->SetTextureParameterValue(TEXT("Mask_bunker"), T);
-	}
+	Course->PackMasks(TEXT("bunker"));
 	UE_LOG(LogOTGWater, Display, TEXT("Sea: a beach along it (the bunkers' mask, %d x %d)"), P->W, P->H);
 }
 

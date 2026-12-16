@@ -115,11 +115,7 @@ void FOTGCourseProps::RedrawPathMask(const otg::FGlbMesh& G, const otg::architec
 				}
 		}
 		for (int32 q = 0; q < W * H; q++) P->Pixels[q] = uint8(FMath::Clamp(0.5 + Sd[q] / 600.0, 0.0, 1.0) * 255.0 + 0.5);
-		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, Course))
-		{
-			Course->Textures.Add(TEXT("Mask_path"), T);
-			Course->GroundMat->SetTextureParameterValue(TEXT("Mask_path"), T);
-		}
+		Course->PackMasks(TEXT("path"));
 		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Paths: the mask drawn from the course editor's %d paths"), Edited.Num());
 		return;
 	}
@@ -179,11 +175,7 @@ void FOTGCourseProps::RedrawPathMask(const otg::FGlbMesh& G, const otg::architec
 		P->Pixels[q]=bAppend ? FMath::Max(P->Pixels[q],Value) : Value;
 	}
 	Site.PaintWalks(P->Pixels,W,H,Course->LandCm*.01);
-	if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, Course))
-	{
-		Course->Textures.Add(TEXT("Mask_path"), T);
-		Course->GroundMat->SetTextureParameterValue(TEXT("Mask_path"), T);
-	}
+	Course->PackMasks(TEXT("path"));
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Paths: the mask drawn from their mesh (%d outline edges)"), Outline);
 }
 
