@@ -4,6 +4,9 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.43.1 - 16 December 2026
+- Fixed: in 0.43.0 the course's ground drew as a grey checkerboard. The ground's material used more textures than the graphics card allows; it now packs the fairway, green, tee, bunker, path, fringe and road into two.
+
 ## 0.43.0 - 16 December 2026
 - Games on the driving range (Practice): Target practice (rings round the target greens, 10 for the bullseye, a set number of shots), Closest to the pin and Long drive (players take turns, every ball marked in its player's colour, the best kept), Golf bocce (a par 3 played in ends, on the range or any course's par 3, first to 11, 15 or 21), Knock-down (towers, walls, pyramids, castles and a city block of physics blocks to knock over), Balloon pop, Hoops, Sink the boats (a pond with boats sailing across the range) and Exactly 21. Each card shows a picture of its game, and every game you finish is kept in History's new Range games view.
 - Swing coach on the driving range: each shot read for face, path and strike (from club data when your launch monitor gives it, else from the ball's start and curve), the faults ranked by the yards they cost you, eight drills graded ball by ball at three levels, a 12-ball skills test out of 100, your tempo, and Ask the coach or Look at my swing for Claude's view of it.
