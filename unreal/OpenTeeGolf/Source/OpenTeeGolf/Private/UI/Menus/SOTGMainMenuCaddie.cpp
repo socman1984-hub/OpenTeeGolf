@@ -155,7 +155,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 		];
 	};
 	// (the page: no wider than reads well)
-	auto Done = [&V]() { return SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SBox).MaxDesiredWidth(1100)[V]]; };
+	auto Done = [this, &V]() { return SAssignNew(CaddieScroll, SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SBox).MaxDesiredWidth(1100)[V]]; };
 
 	// ---- on and off
 	{
@@ -177,14 +177,13 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 	const bool bClaude = Has(TEXT("claude")), bLocal = !Str(TEXT("local")).IsEmpty();
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		TSharedRef<SWrapBox> Chips = SNew(SWrapBox).UseAllottedSize(true);
-		const TPair<const TCHAR*, const TCHAR*> Choices[] = { { TEXT("auto"), TEXT("Best there is") }, { TEXT("claude"), TEXT("Claude") }, { TEXT("local"), TEXT("A model on this computer") }, { TEXT("plain"), TEXT("The game's own words") } };
-		for (const auto& C : Choices)
-		{
-			const FString Id = C.Key;
-			Chips->AddSlot().Padding(0, 0, 8, 6)[Chip(C.Value, [this, Id]() { otg::prefs::SetCaddieBrain(Id); CaddieTestLine.Reset(); Rebuild(); }, Brain == Id)];
-		}
-		W->AddSlot().AutoHeight()[Chips];
+		const TMap<FString, FString> Choices = { { TEXT("auto"), TEXT("Best there is") }, { TEXT("claude"), TEXT("Claude") }, { TEXT("local"), TEXT("A model on this computer") }, { TEXT("plain"), TEXT("The game's own words") } };
+		W->AddSlot().AutoHeight().HAlign(HAlign_Left)
+		[
+			otg::ui::Dropdown({ TEXT("auto"), TEXT("claude"), TEXT("local"), TEXT("plain") }, Brain,
+				[Choices](const FString& Id) { const FString* N = Choices.Find(Id); return N ? *N : Id; },
+				[this](const FString& Id) { otg::prefs::SetCaddieBrain(Id); CaddieTestLine.Reset(); Rebuild(); }, 14)
+		];
 		if (S.IsValid())
 		{
 			// (what will answer as things stand)
@@ -376,11 +375,14 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 		auto PickRow = [&](const FString& Label, const TArray<TPair<FString, FString>>& Choices, const FString& Cur, TFunction<void(const FString&)> Set) {
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).MinDesiredWidth(120)[Text(Label, 14, Ink)]];
-			for (const TPair<FString, FString>& C : Choices)
-			{
-				const FString Id = C.Key;
-				Line->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Chip(C.Value, [this, Id, Set]() { Set(Id); Rebuild(); }, Cur == Id)];
-			}
+			TArray<FString> Ids;
+			TMap<FString, FString> Names;
+			for (const TPair<FString, FString>& C : Choices) { Ids.Add(C.Key); Names.Add(C.Key, C.Value); }
+			Line->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				otg::ui::Dropdown(Ids, Cur, [Names](const FString& Id) { const FString* N = Names.Find(Id); return N ? *N : Id; },
+					[this, Set](const FString& Id) { Set(Id); Rebuild(); }, 14)
+			];
 			W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Line];
 		};
 		PickRow(TEXT("How much"), { { TEXT("off"), TEXT("Off") }, { TEXT("highlights"), TEXT("Highlights only") }, { TEXT("all"), TEXT("Every shot") } }, Level, [](const FString& V) { otg::prefs::SetCommentary(TEXT("Commentary"), V); });

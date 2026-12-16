@@ -6,8 +6,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { initVoice, setVoiceEngine, voiceId, voiceList, voiceSay, voiceWarm, voiceReady } from '../lib/voice.js';
+import { initVoice, setVoiceEngine, voiceId, voiceList, voiceSay, voiceWarm, voiceReady, speakable, voiceName } from '../lib/voice.js';
 import { caddieSay, caddieStatus, caddieWarm, initCaddie } from '../lib/caddie.js';
+
+// units written short are said in full (a voice reads "yd" as "Y D"); words that look alike are left
+assert.equal(speakable('Lob Wedge, land it 27 yd.'), 'Lob Wedge, land it 27 yards.');
+assert.equal(speakable('1 yd, 12 ft, 8 mph, 137 m, 1 m, 40 cm, 4 m/s, 10 km/h, 75%'), '1 yard, 12 feet, 8 miles an hour, 137 metres, 1 metre, 40 centimetres, 4 metres a second, 10 kilometres an hour, 75 percent');
+assert.equal(speakable('2 in the bunker, 3 min, par 4, the ft line'), '2 in the bunker, 3 min, par 4, the ft line');
+// a voice's name, for the commentators: none for one without a real one
+assert.equal(voiceName('kokoro:bm_george'), 'George');
+assert.equal(voiceName('supertonic:M1'), '');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'otg-voice-'));
 initVoice(dir);

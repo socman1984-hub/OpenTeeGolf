@@ -653,6 +653,10 @@ private:
 		EWhen When = EWhen::Now;
 		double Since = 0;                // (when it was asked for)
 		int32 AskId = 0, Who = 0;        // (which shot's or hole's; the lead 0 or the analyst 1)
+		int32 Excite = 0;                // (0 level, 1 up, 2 a big moment: a touch higher and louder)
+		float Speed = 1.f;               // (how quick the voice says it)
+		float Gap = 0.3f;                // (seconds after the line before ends: a quick reply, or a beat)
+		bool bExchange = false;          // (a turn of a written exchange: a model's line never takes its place)
 		bool bFailed = false;
 	};
 	bool Wanted() const;

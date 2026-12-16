@@ -73,6 +73,7 @@ private:
 	bool bHistoryFullSwings = true;   // (Trends' launch monitor averages: full swings only)
 	TSet<FString> HistoryTicked;
 	TSharedPtr<class SScrollBox> HistoryScroll;
+	TSharedPtr<class SScrollBox> CaddieScroll;     // (its choices rebuild the page: it stays where it was scrolled to)
 	TSharedPtr<class SScrollBox> PracticeScroll;   // (a dropdown's choice rebuilds the page: it stays where it was scrolled to)
 	void Rebuild();
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)

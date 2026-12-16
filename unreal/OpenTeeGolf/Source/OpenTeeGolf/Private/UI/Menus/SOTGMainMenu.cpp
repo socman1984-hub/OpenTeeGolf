@@ -1080,7 +1080,13 @@ void SOTGMainMenu::Rebuild()
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
 	else if (Page == EPage::Keys) Body->SetContent(KeysPage());
-	else if (Page == EPage::Caddie) Body->SetContent(CaddiePage());
+	else if (Page == EPage::Caddie)
+	{
+		// (a choice rebuilds the page: it stays where it was scrolled to)
+		const float At = CaddieScroll ? CaddieScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(CaddiePage());
+		if (CaddieScroll && At > 0.f) CaddieScroll->SetScrollOffset(At);
+	}
 	else if (Page == EPage::WhatsNew) Body->SetContent(WhatsNewPage());
 	else if (Page == EPage::Online) Body->SetContent(OnlinePage());
 	else if (Page == EPage::Guide) Body->SetContent(GuidePage());

@@ -12,6 +12,9 @@
 // after the lead's, with one commentator) - too late, it's dropped and the stock lines stand.
 // The caddie and the commentators take turns: a commentator waits for the caddie to finish, the
 // caddie's unasked thoughts wait for the commentators, and a question of the player's own quiets them.
+// Two commentators answer each other: each line says how soon after the one before it comes (a quick
+// reply, a beat before a punchline, cutting straight in) and how big a moment it is - the big ones said
+// quicker by the voice, and played a touch higher and louder here.
 
 #include "Round/OTGRound.h"
 #include "App/OTGPrefs.h"
@@ -164,6 +167,10 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 			FLine Line;
 			if (!V.IsValid() || !V->TryGetObject(L) || !(*L)->TryGetStringField(TEXT("text"), Line.Text) || Line.Text.IsEmpty()) continue;
 			(*L)->TryGetStringField(TEXT("voice"), Line.Voice);
+			double N = 0;
+			if ((*L)->TryGetNumberField(TEXT("excite"), N)) Line.Excite = FMath::Clamp(int32(N), 0, 2);
+			if ((*L)->TryGetNumberField(TEXT("speed"), N)) Line.Speed = FMath::Clamp(float(N), 0.7f, 1.4f);
+			if ((*L)->TryGetNumberField(TEXT("gap"), N)) Line.Gap = FMath::Clamp(float(N), 0.f, 2.f);
 			FString At;
 			(*L)->TryGetStringField(TEXT("at"), At);
 			Line.When = At == TEXT("flight") ? EWhen::Flight : At == TEXT("rest") ? EWhen::Rest : EWhen::Now;
@@ -172,6 +179,7 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 			double Who = 0;
 			(*L)->TryGetNumberField(TEXT("who"), Who);
 			Line.Who = Who > 0.5 ? 1 : 0;
+			(*L)->TryGetBoolField(TEXT("exchange"), Line.bExchange);
 			C.Lines.Add(MoveTemp(Line));
 		}
 		C.MakeNext();
@@ -195,10 +203,11 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 		Line.When = bShot ? EWhen::Rest : EWhen::Now;
 		Line.Since = FPlatformTime::Seconds();
 		Line.AskId = Id;
-		// (where it goes: in place of the analyst's stock word on this, if that's still to be said; else after
+		// (where it goes: in place of the analyst's stock word on this, if that's still to be said - never a
+		// turn of a written exchange, whose next turn answers it; else after
 		// the last line on this still to be said; else straight after the lead's, if that's only just been
 		// said - and otherwise its moment has gone)
-		const int32 Stock = C.Lines.IndexOfByPredicate([Id](const FLine& X) { return X.AskId == Id && X.Who == 1; });
+		const int32 Stock = C.Lines.IndexOfByPredicate([Id](const FLine& X) { return X.AskId == Id && X.Who == 1 && !X.bExchange; });
 		const int32 Last = C.Lines.FindLastByPredicate([Id](const FLine& X) { return X.AskId == Id; });
 		if (Line.Who == 1 && Stock != INDEX_NONE) C.Lines[Stock] = Line;
 		else if (Last != INDEX_NONE) C.Lines.Insert(Line, Last + 1);
@@ -219,6 +228,7 @@ void FOTGRoundCommentary::MakeNext()
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("text"), Next->Text);
 	Body->SetStringField(TEXT("voice"), Next->Voice);
+	Body->SetNumberField(TEXT("speed"), Next->Speed);
 	bMaking = true;
 	const int32 Ev = Event;
 	const FString Text = Next->Text;
@@ -254,12 +264,15 @@ void FOTGRoundCommentary::Tick(float Dt)
 	// (the ball stopped, or holed: what waits on that can be said; what was for its flight is too late)
 	if (bFlying && R->Phase != AOTGRound::EPhase::Flying) { bFlying = false; bStopped = true; StoppedAt = Now; }
 	// (a sound made as it plays never ends by itself: let go when its samples have run out)
-	if (Sound && PlayUntil > 0 && Now > PlayUntil + 0.5) { Sound->Stop(); Sound = nullptr; Wave = nullptr; PlayUntil = 0; }
+	if (Sound && PlayUntil > 0 && Now > PlayUntil + 0.5) { Sound->Stop(); Sound = nullptr; Wave = nullptr; }   // (PlayUntil kept: the next line's gap counts from it)
 	if (!Lines.Num() || Now < PlayUntil) return;
 	FLine& L = Lines[0];
+	// (its moment after the line before: a reply comes quick, a punchline after a beat)
+	if (Now < PlayUntil + L.Gap && PlayUntil > 0 && !L.bFailed) return;
 	// (too late to say: a flight's line with the ball down, a line the voice couldn't make, one that's waited
-	// its moment away - a slow voice on a slow computer)
-	const bool bLate = L.When == EWhen::Flight ? !bFlying : L.When == EWhen::Rest ? (bStopped && Now > StoppedAt + 6.0) : Now > L.Since + 12.0;
+	// its moment away - a slow voice on a slow computer. Counted from the line before, if that came since:
+	// an exchange under way is heard to its end)
+	const bool bLate = L.When == EWhen::Flight ? !bFlying : L.When == EWhen::Rest ? (bStopped && Now > FMath::Max(StoppedAt, PlayUntil) + 6.0) : Now > FMath::Max(L.Since, PlayUntil) + 12.0;
 	if (L.bFailed || bLate || !Wanted()) { Lines.RemoveAt(0); return; }
 	const bool bDue = L.When == EWhen::Flight ? Now > ShotAt + 1.0 : L.When == EWhen::Rest ? bStopped : true;
 	// (its turn: not over the caddie, and not while the player's talking to it)
@@ -287,13 +300,16 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	Wave->SoundGroup = SOUNDGROUP_Voice;
 	Wave->bLooping = false;
 	Wave->QueueAudio(B.GetData() + 44, Bytes);
-	Sound = UGameplayStatics::CreateSound2D(R, Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false);
+	// (a big moment a touch higher and louder: more than that and it stops sounding like the same person)
+	static const float Pitch[] = { 1.f, 1.025f, 1.05f }, Volume[] = { 1.f, 1.08f, 1.15f };
+	const int32 E = FMath::Clamp(L.Excite, 0, 2);
+	Sound = UGameplayStatics::CreateSound2D(R, Wave, Volume[E], Pitch[E], 0.0f, nullptr, false, false);
 	if (!Sound) { Wave = nullptr; return; }
 	Sound->bIsUISound = true;
 	Sound->Play();
 	LastPlayedAsk = L.AskId;
-	// (a breath before the next: longer when the other commentator answers)
-	PlayUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate) + 0.3;
+	// (when it ends - higher is quicker too; the next line's own gap comes after)
+	PlayUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate) / Pitch[E];
 	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\""), *L.Text);
 }
 
