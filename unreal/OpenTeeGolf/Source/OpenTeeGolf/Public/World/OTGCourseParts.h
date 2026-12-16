@@ -33,6 +33,7 @@ class AActor;
 class ATidewrightWater;
 class ATidewrightRiver;
 namespace otg { struct FGlbMesh; }
+namespace otg::architecture { struct FGrounds; }
 
 // A tree or rock picked on the course (AOTGRuntimeCourse::Pick): where it stands, as its edit in
 // the tree design is keyed (FOTGTreeDesign::TreeEdit, RockEdit), and what it is
@@ -300,8 +301,12 @@ struct FOTGCourseProps
 	// fitting foundations, before the temporary survey grid is released.
 	TFunction<double(FVector2D)> SurroundingHeight;
 	double BuildingGroundAt(FVector2D P) const;
-	void BuildArchitecture(otg::FGlbMesh& Mesh);
-	void RedrawPathMask(const otg::FGlbMesh& G);
+	void BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::FGrounds& Site);
+	void RedrawPathMask(const otg::FGlbMesh& G, const otg::architecture::FGrounds& Site, bool bAppend);
+	// Temporary planting candidates from the original aerial (east, south, canopy weight).
+	TArray<FVector3f> GardenSites;
+	TSharedPtr<otg::architecture::FGrounds> BuildingYards;
+	void BuildGrounds(const otg::architecture::FGrounds& Site);
 	// (the parked cars: a car pack's on the export's box cars' spots, or none - OTGCars.cpp. False: draw the boxes)
 	bool PlaceCars(const otg::FGlbMesh& G);
 	void DrawBayLines(const TArray<FVector4>& Lines, bool bExport);   // (the car parks' white bay lines: OTGCars.cpp)

@@ -513,11 +513,19 @@ bool FOTGCourseProps::UnderHouse(const FVector2D& GlbXZ) const
 	return false;
 }
 
-void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh)
+void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::FGrounds& Site)
 {
 	const auto& Data=*Course->Data;
 	const bool Banff=Data.CourseId.Contains(TEXT("Banff_Springs")) || Data.CourseName.Contains(TEXT("Banff Springs"));
 	const int32 Homes=HouseFeet.Num();
+	// Hearthline houses are already fitted. Reserve their full oriented
+	// envelope as well as the mapped footprint when placing plants.
+	if (BuildingYards)
+		for (const auto& Foot : HouseFeet)
+		{
+			const FRect R=MinRect(Foot.Pts);
+			BuildingYards->Wings.Add({R.C,R.U,R.HalfU,R.HalfV});
+		}
 	int32 Lodges=0;
 	for (const FOTGSolid& Solid : Data.Solids)
 	{
@@ -527,7 +535,9 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh)
 			F.Pts.Emplace(P.X-Data.HeightX0,Data.HeightZ1-P.Y);
 		if (F.Pts[0].Equals(F.Pts.Last(),.001)) F.Pts.Pop();
 		Info(F);
-		if (F.Area<15 || F.Area>24000 || Mesh.Indices.Num()>750000) continue;
+		// Even the little service buildings need foundations. Their exported
+		// bases may be many metres above the lower-resolution hillside.
+		if (F.Area<3 || F.Area>24000 || Mesh.Indices.Num()>750000) continue;
 		// Preserve houses already built by Hearthline, including concave ones.
 		if (UnderHouse(F.Pts[0]) && UnderHouse(F.Pts[F.Pts.Num()/2])) continue;
 		const FBox2D Bounds(F.Pts);
@@ -535,15 +545,21 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh)
 		const int32 Start=Mesh.Indices.Num();
 		otg::architecture::FBuilder B{Mesh,*this};
 		const FVector2D NW=Bounds.Min;
-		if (Banff && F.Area>11000 && F.Area<14000 && FMath::Abs(Size.X-217)<8 && FMath::Abs(Size.Y-247)<8)
+		if (Banff && F.Area>11000 && F.Area<14000 && otg::architecture::FGrounds::HotelSize(Size))
 		{
+			if (!GardenSites.IsEmpty())
+			{
+				B.Grounds=&Site;
+				Site.Layout(Bounds);
+			}
 			B.Banff(NW);
 			++Lodges;
 		}
 		else
 		{
+			B.Grounds=BuildingYards.Get();
 			const FRect R=MinRect(F.Pts);
-			if (FMath::Min(R.HalfU,R.HalfV)<1.4 || FMath::Max(R.HalfU,R.HalfV)>120.) continue;
+			if (FMath::Min(R.HalfU,R.HalfV)<.8 || FMath::Max(R.HalfU,R.HalfV)>120.) continue;
 			const uint32 Seed=GetTypeHash(FIntPoint(FMath::RoundToInt(F.Centroid.X),FMath::RoundToInt(F.Centroid.Y)));
 			B.Seed.Initialize(Seed);
 			const float Warm=B.Seed.FRand();
@@ -551,7 +567,10 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh)
 			B.Roof=FMath::Lerp(FLinearColor(.028f,.044f,.053f),FLinearColor(.078f,.052f,.041f),B.Seed.FRand());
 			const bool Residence=Solid.Kind==TEXT("hotel") || Solid.Kind==TEXT("dormitory");
 			B.bGrand=Residence || (Banff && F.Area>1100);
-			const double Height=FMath::Clamp(double(Solid.Height),2.8,60.);
+			// Small unlabelled structures often have the export's default
+			// two-storey height, even when the footprint fits a single room.
+			const bool Shed=Solid.Kind==TEXT("shed") || (F.Area<32 && !Residence && FMath::IsNearlyEqual(Solid.Height,6.5f));
+			const double Height=FMath::Clamp(double(Solid.Height),2.8,Shed ? 3.15 : 60.);
 			const int32 Floors=FMath::Clamp(FMath::RoundToInt(Height/3.35),1,16);
 			// On the Banff hillside some long multi-wing buildings span more
 			// than one grade. Give each arm a separate floor and ridge level.
@@ -577,8 +596,11 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh)
 				if (Fill<.82) Wings=OutlineBoxes(F.Pts,R.C,R.U,R.V);
 				if (!Wings.Num())
 				{
-					if (Fill<.65) continue;
-					Wings.Add({-R.HalfU,R.HalfU,-R.HalfV,R.HalfV});
+					// A small offset wing can be too narrow for OutlineBoxes.
+					// Tuck the main volume inside its bounds at the same area.
+					if (Fill<.48 || (Fill<.65 && F.Area>350)) continue;
+					const double Scale=Fill<.65 ? FMath::Sqrt(Fill) : 1.;
+					Wings.Add({-R.HalfU*Scale,R.HalfU*Scale,-R.HalfV*Scale,R.HalfV*Scale});
 				}
 				int32 K=0;
 				for (const auto& Box : Wings)
@@ -598,7 +620,7 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh)
 		Replaced.Pts=MoveTemp(F.Pts);
 		Replaced.Box=Bounds.ExpandBy(2.);
 	}
-	UE_LOG(LogOTGHouses,Display,TEXT("Architecture: %d mapped buildings (%d hotel landmarks), %d triangles"),
+	UE_LOG(LogOTGHouses,Display,TEXT("Architecture: %d mapped buildings, Banff hotels: %d, %d triangles"),
 		HouseFeet.Num()-Homes,Lodges,Mesh.Indices.Num()/3);
 }
 

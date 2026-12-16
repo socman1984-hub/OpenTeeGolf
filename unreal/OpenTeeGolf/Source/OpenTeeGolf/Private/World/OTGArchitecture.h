@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Glb/OTGGlb.h"
+#include "World/OTGHotelGrounds.h"
 
 namespace otg::architecture
 {
@@ -13,6 +14,7 @@ namespace otg::architecture
 		FLinearColor Stone{.19f,.152f,.116f}, Roof{.045f,.054f,.061f};
 		const FLinearColor Limestone{.32f,.276f,.209f}, Shadow{.028f,.022f,.018f};
 		bool bGrand = false;
+		FGrounds* Grounds = nullptr;
 
 		static FVector Point(FVector2D P, double H) { return FVector(P.X,H,P.Y); }
 
@@ -78,7 +80,7 @@ namespace otg::architecture
 			}
 			Panel(A+Out*.04,B+Out*.04,Top-.51,Top,Shadow);
 			Panel(A+Out*.07,B+Out*.07,Top-.68,Top-.5,Limestone);
-			const int32 Bays=FMath::FloorToInt(Width/(bGrand ? 3.05 : 3.55));
+			const int32 Bays=FMath::Max(Entry && Width>2.05 ? 1 : 0,FMath::FloorToInt(Width/(bGrand ? 3.05 : 3.55)));
 			if (Bays<1) return;
 			for (int32 F=0; F<Floors; ++F)
 			{
@@ -90,7 +92,7 @@ namespace otg::architecture
 					const FVector2D P=FMath::Lerp(A,B,(I+.5)/Bays);
 					const bool Door=Entry && I==Bays/2 && F==0;
 					if (H+.32<Props.BuildingGroundAt(P)) continue;
-					Window(P,U,Out,H+(Door ? .02 : .72),Door ? 2.25 : 1.39,Storey-(Door ? .86 : 1.57),Door);
+					Window(P,U,Out,H+(Door ? .02 : .72),Door ? FMath::Min(2.25,Width*.55) : 1.39,Storey-(Door ? .86 : 1.57),Door);
 				}
 			}
 		}
@@ -131,7 +133,8 @@ namespace otg::architecture
 		{
 			const FVector2D U=(B-A).GetSafeNormal(), V(-U.Y,U.X), Mid=(A+B)*.5;
 			const double L=(B-A).Size()*.5, W=Width*.5;
-			if (L<1. || W<1.) return;
+			if (L<.8 || W<.8) return;
+			if (Grounds) Grounds->Wings.Add({Mid,U,L,W});
 			const double Storey=Height>0 ? Height/Floors : 3.55;
 			double Base=Props.BuildingGroundAt(Mid);
 			// Follow the uphill end on steep sites. Keep the downhill
@@ -178,6 +181,7 @@ namespace otg::architecture
 		// Octagonal corner towers, stone cornices and a flared metal cap.
 		void Turret(FVector2D P,double Radius,int32 Floors,double Spire)
 		{
+			if (Grounds) Grounds->Wings.Add({P,FVector2D(1,0),Radius,Radius});
 			const double Top=Props.BuildingGroundAt(P)+Floors*3.55+.6;
 			auto Radial=[](int32 I){return FVector2D(1,0).GetRotated(-45.*I);};
 			for (int32 I=0; I<8; ++I)

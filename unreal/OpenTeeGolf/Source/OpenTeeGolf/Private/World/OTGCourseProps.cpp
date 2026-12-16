@@ -2,6 +2,7 @@
 // the path mask drawn again under the paths as built. (Houses: OTGHouses.cpp; cars: OTGCars.cpp.)
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGHotelGrounds.h"
 
 #include "Course/OTGCourseData.h"
 #include "Glb/OTGGlb.h"
@@ -87,7 +88,7 @@ namespace
 // the export's is the course's surface map, a pixel a metre or so, blurred - its edges wandered in
 // and out along a path. The mesh is the path's line at its width: straight, even edges.
 // A distance field as the export's masks are: 0.5 on the edge, 3 m = 0.5.
-void FOTGCourseProps::RedrawPathMask(const otg::FGlbMesh& G)
+void FOTGCourseProps::RedrawPathMask(const otg::FGlbMesh& G, const otg::architecture::FGrounds& Site, bool bAppend)
 {
 	otg::FPicture* P = Course->MaskPixels.Find(TEXT("path"));
 	if (!P || !P->W || !Course->GroundMat || G.Indices.Num() < 3 || FParse::Param(FCommandLine::Get(), TEXT("oldpaths"))) return;
@@ -172,8 +173,12 @@ void FOTGCourseProps::RedrawPathMask(const otg::FGlbMesh& G)
 	for (int32 q = 0; q < W * H; q++)
 	{
 		const double S = (In[q] ? 1.0 : -1.0) * Dist[q] / 600.0;
-		P->Pixels[q] = uint8(FMath::Clamp(0.5 + S, 0.0, 1.0) * 255.0 + 0.5);
+		const uint8 Value=uint8(FMath::Clamp(0.5 + S, 0.0, 1.0) * 255.0 + 0.5);
+		// Preserve complete approaches, including where they continue past
+		// the garden. Union the signed distances of successive path meshes.
+		P->Pixels[q]=bAppend ? FMath::Max(P->Pixels[q],Value) : Value;
 	}
+	Site.PaintWalks(P->Pixels,W,H,Course->LandCm*.01);
 	if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, Course))
 	{
 		Course->Textures.Add(TEXT("Mask_path"), T);
@@ -192,18 +197,18 @@ double FOTGCourseProps::BuildingGroundAt(FVector2D P) const
 void FOTGCourseProps::BuildProps()
 {
 	Course->Water.RedrawPondMasks();
+	otg::architecture::FGrounds Site;
 	if (!otg::prefs::Cartoon() && !FParse::Param(FCommandLine::Get(),TEXT("oldhouses")))
 		if (UMaterialInterface* Building = Load<UMaterialInterface>(TEXT("M_Prop_building")))
 		{
 			otg::FGlbMesh Architecture;
-			BuildArchitecture(Architecture);
+			BuildArchitecture(Architecture,Site);
 			if (Architecture.Indices.Num())
 				Course->Parts.Add(MeshFromGlb(Course,Architecture,Course->Data->LevelOrigin,0,true,Building));
 		}
-	SurroundingHeight = nullptr;
 	const TSharedPtr<FJsonValue> J = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("props.json")));
-	if (!J.IsValid()) return;
-	for (const TSharedPtr<FJsonValue>& V : J->AsArray())
+	bool bHavePath=false;
+	if (J.IsValid()) for (const TSharedPtr<FJsonValue>& V : J->AsArray())
 	{
 		const TSharedPtr<FJsonObject> P = V->AsObject();
 		const FString Kind = P->GetStringField(TEXT("kind"));
@@ -216,7 +221,8 @@ void FOTGCourseProps::BuildProps()
 		// the path's): those triangles go
 		if (bPath)
 		{
-			RedrawPathMask(G);
+			RedrawPathMask(G,Site,BuildingYards.IsValid() && bHavePath);
+			bHavePath |= G.Indices.Num()>=3;
 			const int32 Before = G.Indices.Num() / 3;
 			// (paths changed in the course editor: a bridge's deck kept only where one of them still runs)
 			const TArray<FEditedPath> Edited = EditedPaths(Course->Data);
@@ -246,9 +252,10 @@ void FOTGCourseProps::BuildProps()
 		if (Kind == TEXT("bridge")) { Course->SetMapBridges(G); continue; }   // (each its own, to take out in the designer: OTGCourseBridges.cpp)
 		if (Kind == TEXT("building") && HouseFeet.Num())
 		{
-			// (a Hearthline house stands there: OTGHouses.cpp)
+			// A fitted house or mapped building replaces the exported shell.
 			const int32 Before = G.Indices.Num() / 3;
 			TArray<int32> Keep;
+			TSet<FVector3f> Replaced;
 			for (int32 t = 0; t + 2 < G.Indices.Num(); t += 3)
 			{
 				// (its middle or any corner on it: the blocks' roofs reach well past their footprints, their eaves' triangles
@@ -257,9 +264,22 @@ void FOTGCourseProps::BuildProps()
 				bool bUnder = UnderHouse(FVector2D(Mid.X, Mid.Z));
 				for (int32 k = 0; k < 3 && !bUnder; k++) { const FVector3f& Pv = G.Positions[G.Indices[t + k]]; bUnder = UnderHouse(FVector2D(Pv.X, Pv.Z)); }
 				if (!bUnder) Keep.Append(&G.Indices[t], 3);
+				else for (int32 k=0; k<3; ++k) Replaced.Add(G.Positions[G.Indices[t+k]]);
 			}
+			// The export duplicates vertices per face. A wall corner or
+			// overhanging roof can lie entirely outside the footprint. Discard
+			// it only if every corner already belongs to a replaced face.
+			int32 Write=0;
+			for (int32 t=0; t<Keep.Num(); t+=3)
+			{
+				if (Replaced.Contains(G.Positions[Keep[t]]) &&
+					Replaced.Contains(G.Positions[Keep[t+1]]) &&
+					Replaced.Contains(G.Positions[Keep[t+2]])) continue;
+				for (int32 k=0; k<3; ++k) Keep[Write++]=Keep[t+k];
+			}
+			Keep.SetNum(Write,EAllowShrinking::No);
 			G.Indices = MoveTemp(Keep);
-			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Props: building, %d of %d triangles left (the rest Hearthline houses)"), G.Indices.Num() / 3, Before);
+			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Props: building, %d of %d original triangles left after replacements"), G.Indices.Num() / 3, Before);
 			if (!G.Indices.Num()) continue;
 		}
 		UMaterialInterface* M = Load<UMaterialInterface>(TEXT("M_Prop_") + Kind);
@@ -268,4 +288,9 @@ void FOTGCourseProps::BuildProps()
 		Course->Parts.Add(C);
 		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Props: %s, %d triangles"), *Kind, G.Indices.Num() / 3);
 	}
+	if (!Site.Wings.IsEmpty()) BuildGrounds(Site);
+	if (BuildingYards && !BuildingYards->Wings.IsEmpty()) BuildGrounds(*BuildingYards);
+	BuildingYards.Reset();
+	GardenSites.Empty();
+	SurroundingHeight = nullptr;
 }

@@ -41,6 +41,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
+#include "World/OTGHotelGrounds.h"
 #include "Round/OTGRange.h"
 #include "Physics/OTGBallPhysics.h"
 
@@ -328,6 +329,50 @@ namespace
 			if (Distance.IsEmpty()) return Reach;
 			const int32 I=FMath::FloorToInt((X+Reach)/Step), J=FMath::FloorToInt((Y+Reach)/Step);
 			return I>=0 && J>=0 && I<Size && J<Size ? Distance[J*Size+I] : Reach;
+		}
+
+		// Where the survey mesh is exposed, shade the actual triangles
+		// through their existing colour map. Extending a course tile here
+		// would put its outer edge metres above the coarser hillside.
+		void PaintYards(otg::FPicture& Map,const otg::architecture::FGrounds& Yards,
+			const FOTGCourseGround& Ground,const otg::FPicture* Roads,double Land) const
+		{
+			if (!Map.W || Step<=0.) return;
+			for (const FBox2D& Plot : Yards.Plots)
+			{
+				const int32 X0=FMath::Max(0,int32((Plot.Min.X+Reach)/Step));
+				const int32 X1=FMath::Min(Size-1,int32((Plot.Max.X+Reach)/Step));
+				const int32 Y0=FMath::Max(0,int32((Plot.Min.Y+Reach)/Step));
+				const int32 Y1=FMath::Min(Size-1,int32((Plot.Max.Y+Reach)/Step));
+				for (int32 J=Y0; J<=Y1; ++J)
+					for (int32 I=X0; I<=X1; ++I)
+					{
+						const FVector2D P((I+.5)*Step-Reach,(J+.5)*Step-Reach);
+						if (Ground.GroundDrawnAt(P.X*100.,P.Y*100.)) continue;
+						const FIntPoint K=Yards.Cell(P);
+						const auto* Site=Yards.Cover.Find(K);
+						if (!Site) continue;
+						const double Edge=FMath::Min((P-Plot.Min).GetMin(),(Plot.Max-P).GetMin());
+						const double Fade=FMath::SmoothStep(1.,32.,Edge)*FMath::SmoothStep(5.,30.,At(P.X,P.Y));
+						uint8* Out=Map.Pixels.GetData()+4*(J*Size+I);
+						const uint8 Weight=uint8(248.*Fade);
+						if (Weight<=Out[3]) continue;
+						FVector2f Cover=*Site*4.f;
+						for (const FIntPoint Offset : {FIntPoint(1,0),FIntPoint(-1,0),FIntPoint(0,1),FIntPoint(0,-1)})
+							if (const auto* V=Yards.Cover.Find(K+Offset)) Cover+=*V;
+						Cover*=.125f;
+						FLinearColor C=FMath::Lerp(FLinearColor(.082f,.078f,.059f),FLinearColor(.072f,.112f,.034f),Cover.X);
+						C=FMath::Lerp(C,FLinearColor(.013f,.028f,.012f),Cover.Y);
+						if (Roads && Roads->W && Roads->H)
+						{
+							const int32 R=int32(P.Y*Roads->H/Land)*Roads->W+int32(P.X*Roads->W/Land);
+							if (Roads->Pixels.IsValidIndex(R))
+								C=FMath::Lerp(C,FLinearColor(.12f,.114f,.099f),FMath::SmoothStep(40.f,190.f,float(Roads->Pixels[R])));
+						}
+						Out[0]=uint8(1020*C.B); Out[1]=uint8(1020*C.G); Out[2]=uint8(1020*C.R);
+						Out[3]=Weight;
+					}
+			}
 		}
 
 		// RGB is a common ground colour from the ungraded aerial, stored
@@ -957,7 +1002,8 @@ namespace
 	UStaticMeshComponent* BuildWoodland(AOTGRuntimeCourse* Owner, const otg::FGlbMesh& Ground, int32 Grid,
 		FVector2D Centre, double Half, const TArray<FLandLayer>& Photos, TFunctionRef<bool(double, double)> IsCourse,
 		TFunctionRef<bool(FVector2D,FSiteGround&)> FitMargin,
-		otg::FPicture& Canopy, const FOTGForestMix& Forest, const FPeakDetail& Peaks,const FSiteMap& Sites)
+		otg::FPicture& Canopy, const FOTGForestMix& Forest, const FPeakDetail& Peaks,const FSiteMap& Sites,
+		const FBox2D& Gardens,const otg::architecture::FGrounds* Yards)
 	{
 		UMaterialInterface* Mat = Load<UMaterialInterface>(TEXT("M_FarWoods"));
 		if (!Mat) return nullptr;
@@ -1047,9 +1093,18 @@ namespace
 		Canopy.Channels = 1;
 		Canopy.Pixels.SetNumZeroed(Resolution * Resolution);
 		int32 Beyond = 0;
+		int32 Write=0;
 		for (int32 I = 0; I < Woods.Positions.Num(); I += 4)
 		{
 			const FVector3f Mid = (Woods.Positions[I] + Woods.Positions[I+1]) * .5f;
+			// Keep the forest-floor shading and the random sequence elsewhere.
+			// Omit flat strips only where buildings have individual trees.
+			const FVector2D P(Mid.X,Mid.Z);
+			if ((Gardens.bIsValid || Yards) && !(Gardens.bIsValid && Gardens.IsInside(P)) && !(Yards && Yards->InYard(P)))
+			{
+				const int32 From=(I/4)*6;
+				for (int32 K=0; K<6; ++K) Woods.Indices[Write++]=Woods.Indices[From+K];
+			}
 			const FVector2D Offset = FVector2D(Mid.X,Mid.Z)-Centre;
 			if (Offset.SizeSquared() > 5100.*5100.) ++Beyond;
 			const FVector2D Texel = Offset * TexelsPerMetre + FVector2D(1, 1) * ((Resolution - 1) * .5);
@@ -1064,12 +1119,77 @@ namespace
 					Pixel = uint8(FMath::Min(255, int32(Pixel) + Shade));
 				}
 		}
+		if (Gardens.bIsValid || Yards) Woods.Indices.SetNum(Write,EAllowShrinking::No);
 		UStaticMeshComponent* Comp = MeshFromGlb(Owner, Woods, Owner->CourseData()->LevelOrigin, 0, true, Mat);
 		Comp->SetCastShadow(false);
 		Comp->bUseAsOccluder = false;
-		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Distant woodland: %d groups of crowns, %d beyond 5.1 km"), Woods.Positions.Num()/4, Beyond);
+		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Distant woodland: %d groups of crowns, %d beyond 5.1 km"), Woods.Indices.Num()/6, Beyond);
 		return Comp;
 	}
+}
+
+// Read the local colour before applying the course turf palette. A light
+// green lawn can support a low border, but needs darker neighbouring crowns
+// for trees. Pale paving, roofs and the dark paths in the export stay bare.
+static void PlanBuildingYards(otg::architecture::FGrounds& Yards,const UOTGCourseData& Data,
+	const otg::FPicture& Photo,double Land,const otg::FPicture* Paths)
+{
+	FBox2D Hotel(ForceInit);
+	for (const FOTGSolid& Solid : Data.Solids)
+	{
+		if (Solid.Height<2.5 || Solid.Footprint.Num()<3) continue;
+		const FBox2D Foot(Solid.Footprint);
+		const FVector2D Size=Foot.GetSize(), NW(Foot.Min.X-Data.HeightX0,Data.HeightZ1-Foot.Max.Y);
+		if (otg::architecture::FGrounds::HotelSize(Size))
+		{
+			Hotel=FBox2D(NW,NW+Size).ExpandBy(67.);
+			continue;
+		}
+		// Leave a short margin at sheds, with a wider woodland transition
+		// around the lodges. Bound work even if a footprint is malformed.
+		if (Size.GetMax()>180.) continue;
+		const double Margin=FMath::Clamp(2.2*Size.GetMax(),12.,146.);
+		const FBox2D B=FBox2D(NW,NW+Size).ExpandBy(Margin);
+		Yards.Plots.Add(B);
+		const FIntPoint Lo=Yards.Cell(B.Min), Hi=Yards.Cell(B.Max);
+		for (int32 Y=Lo.Y; Y<=Hi.Y; ++Y)
+			for (int32 X=Lo.X; X<=Hi.X; ++X)
+			{
+				const FIntPoint Cell(X,Y);
+				const FVector2D P(X*2.+1.,Y*2.+1.);
+				if (P.X<4 || P.Y<4 || P.X>Land-4 || P.Y>Land-4 || Yards.Cover.Contains(Cell)) continue;
+				FVector2f& V=Yards.Cover.Add(Cell,FVector2f::ZeroVector);
+				// RedrawPathMask later replaces the original map. Keep both
+				// checks so a gravel-path pass can't erase a paved approach.
+				if (Paths && Paths->W && Paths->H &&
+					Paths->Pixels[int32(P.Y*Paths->H/Land)*Paths->W+int32(P.X*Paths->W/Land)]>72) continue;
+				for (double Dx : {-1.,0.,1.})
+					for (double Dy : {-1.,0.,1.})
+					{
+						const int32 U=int32((P.X+Dx)*Photo.W/Land), J=int32((P.Y+Dy)*Photo.H/Land);
+						const uint8* C=Photo.Pixels.GetData()+4*(J*Photo.W+U);
+						const double G=C[1];
+						const double Leaf=FMath::SmoothStep(.018,.14,(G-FMath::Max(C[0],C[2]))/FMath::Max(G,28.))
+							*FMath::SmoothStep(5.,31.,G-C[0])*(1.-FMath::SmoothStep(176.,226.,G));
+						V.X+=Leaf/9.;
+						V.Y+=Leaf*(1.-FMath::SmoothStep(68.,151.,G))/9.;
+					}
+			}
+	}
+	FRandomStream Seed(326492);
+	for (const auto& Entry : Yards.Cover)
+	{
+		const FIntPoint K=Entry.Key;
+		if (Entry.Value.X<.20f || Seed.FRand()>.33f) continue;
+		const FVector2D P(2.*K.X+Seed.FRand()*2.,2.*K.Y+Seed.FRand()*2.);
+		if (Hotel.bIsValid && Hotel.IsInside(P)) continue;
+		float Stand=0;
+		for (const FIntPoint D : {FIntPoint(2,0),FIntPoint(-2,0),FIntPoint(0,2),FIntPoint(0,-2)})
+			if (const auto* Neighbour=Yards.Cover.Find(K+D)) Stand+=Neighbour->Y;
+		Yards.Candidates.Emplace(P.X,P.Y,Entry.Value.Y*(.25f+.75f*FMath::SmoothStep(.35f,2.4f,Stand)));
+	}
+	// Share the instance budget fairly among sites of different sizes.
+	for (int32 I=Yards.Candidates.Num()-1; I>0; --I) Yards.Candidates.Swap(I,Seed.RandRange(0,I));
 }
 
 // The detailed mesh extends several tiles beyond the playing boundary. Read
@@ -1078,12 +1198,55 @@ void FOTGCourseFarLand::PlanHills(const otg::FPicture& Photo)
 {
 	HillSites.Reset();
 	RockCells.Reset();
+	auto& Garden=Course->Props.GardenSites;
+	Garden.Reset();
+	auto& Yards=Course->Props.BuildingYards;
+	Yards.Reset();
 	const UOTGCourseData* D = Course->Data;
 	const double LandM = Course->LandCm * .01;
 	if (!CVarFarDetail.GetValueOnGameThread() || otg::prefs::Cartoon() || !D || otg::range::IsRange(D)
 		|| LandM < 64 || Photo.W < 16 || Photo.H < 16 || Photo.Channels != 4
 		|| D->SurfaceRes <= 0 || D->Surfaces.IsEmpty() || D->Surfaces.Num() != int64(D->SurfaceW) * D->SurfaceH
 		|| !FPaths::FileExists(FPaths::Combine(D->ExportDir, TEXT("farland.json")))) return;
+
+	// The tree survey stops midway across the hotel. Sample the original
+	// photo on both sides of that line before the turf palette is applied.
+	if ((D->CourseId.Contains(TEXT("Banff_Springs")) || D->CourseName.Contains(TEXT("Banff Springs")))
+		&& !FParse::Param(FCommandLine::Get(),TEXT("oldhouses")))
+	{
+		Yards=MakeShared<otg::architecture::FGrounds>();
+		PlanBuildingYards(*Yards,*D,Photo,LandM,Course->MaskPixels.Find(TEXT("path")));
+		for (const FOTGSolid& Solid : D->Solids)
+		{
+			const FBox2D Foot(Solid.Footprint);
+			if (!Foot.bIsValid || !otg::architecture::FGrounds::HotelSize(Foot.GetSize())) continue;
+			const FVector2D NW(Foot.Min.X-D->HeightX0,D->HeightZ1-Foot.Max.Y);
+			FRandomStream Seed(37921);
+			for (int32 I=0; I<9500; ++I)
+			{
+				const double X=NW.X+Seed.FRandRange(-113.f,326.f);
+				const double Y=NW.Y+Seed.FRandRange(-129.f,347.f);
+				if (X<6 || X>LandM-6 || Y<6 || Y>LandM-6) continue;
+				double Green=0., Wood=0.;
+				for (double Dx : {-3.,0.,3.})
+					for (double Dy : {-3.,0.,3.})
+					{
+						const int32 U=int32((X+Dx)*Photo.W/LandM), V=int32((Y+Dy)*Photo.H/LandM);
+						const uint8* C=Photo.Pixels.GetData()+4*(V*Photo.W+U);
+						const double G=C[1];
+						const double Leaf=FMath::SmoothStep(.04,.20,(G-FMath::Max(C[0],C[2]))/FMath::Max(24.,G));
+						Green+=Leaf;
+						Wood+=Leaf*(1.-FMath::SmoothStep(62.,137.,G));
+					}
+				// Keep a few lighter sites for shrubs on the garden margins.
+				// Taper the extra planting into the surrounding forest.
+				const double Edge=FMath::Max(FMath::Abs(X-NW.X-106.)/219.,FMath::Abs(Y-NW.Y-109.)/238.);
+				if (Green>1.15 && Seed.FRand()>FMath::SmoothStep(.73,1.,Edge))
+					Garden.Emplace(X,Y,Wood/9.);
+			}
+			break;
+		}
+	}
 
 	// Block an entire cell if any of its samples are playable, including rough,
 	// or a path, bunker or water. Two extra cells protect the full canopy.
@@ -1349,6 +1512,7 @@ void FOTGCourseFarLand::BuildHillWoods(const FOTGForestMix& Forest)
 	for (const FVector3f& Site : HillSites)
 	{
 		const double X = Site.X, Z = Site.Y;
+		if (Course->Props.BuildingYards && Course->Props.BuildingYards->InYard(FVector2D(X,Z))) continue;
 		if (!Course->Ground.GroundDrawnAt(X * 100., Z * 100.)) continue;
 		if (Existing && Existing->W)
 		{
@@ -1485,6 +1649,164 @@ void FOTGCourseFarLand::BuildHillWoods(const FOTGForestMix& Forest)
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Hillside understory: %d shrubs, %d grass clumps and %d stones"), BushCount, GrassCount, StoneCount);
 }
 
+// Plant once the buildings, paths and both terrain surfaces are available.
+// These instances are scenery only, separate from editable trees and ball collision.
+void FOTGCourseProps::BuildGrounds(const otg::architecture::FGrounds& Site)
+{
+	const bool Hotel=Site.HotelBounds.bIsValid;
+	const auto& Samples=Hotel ? GardenSites : Site.Candidates;
+	const int32 TreeLimit=Hotel ? 950 : 1800;
+	const int32 ShrubLimit=Hotel ? 1200 : 2100;
+	const auto& Trees=Course->Trees;
+	const auto& D=*Course->Data;
+	const double Land=Course->LandCm*.01;
+	const FOTGForestMix Forest(Trees);
+	FRandomStream Rand(Hotel ? 81929 : 18891);
+	const auto& Masks=Course->MaskPixels;
+	const otg::FPicture* KeepClear[]={Masks.Find(TEXT("path")),Masks.Find(TEXT("road")),
+		Masks.Find(TEXT("water")),Masks.Find(TEXT("stream")),Masks.Find(TEXT("fairway")),
+		Masks.Find(TEXT("green")),Masks.Find(TEXT("tee")),Masks.Find(TEXT("bunker"))};
+	auto Free=[&](FVector2D P,double Buffer,bool Tree,double Wall)
+	{
+		if (P.X<4 || P.Y<4 || P.X>Land-4 || P.Y>Land-4 || Course->Pools.PavedAt(P.X*100.,P.Y*100.)) return false;
+		// Inside the hotel bounds the fitted wings supersede the old shell.
+		if ((!Hotel || !Site.HotelBounds.IsInside(P)) && UnderHouse(P)) return false;
+		if (!SurroundingHeight && !Course->Ground.GroundDrawnAt(P.X*100.,P.Y*100.)) return false;
+		const otg::Surface S=otg::Surface(D.SurfaceCodeAt(D.HeightX0+P.X,D.HeightZ1-P.Y));
+		// The clubhouse and maintenance buildings are tagged as rough.
+		// Allow only a narrow ornamental border right at their foundations.
+		const bool Rough=S==otg::Surface::Rough || S==otg::Surface::DeepRough;
+		if (S!=otg::Surface::None && S!=otg::Surface::Oob && (Hotel || Tree || !Rough || Wall>4.5)) return false;
+		if (!Hotel)
+		{
+			const FVector2f* Evidence=Site.Cover.Find(Site.Cell(P));
+			if (!Evidence || Evidence->X<(Rough ? .18f : .12f)) return false;
+			if (Rough) Buffer=2.1;
+		}
+		for (const otg::FPicture* M : KeepClear)
+		{
+			if (!M || !M->W || !M->H) continue;
+			const int32 K=int32(P.Y*M->H/Land)*M->W+int32(P.X*M->W/Land);
+			if (M->Pixels.IsValidIndex(K) && M->Pixels[K]>127.-42.*Buffer) return false;
+		}
+		return true;
+	};
+
+	// Space the new crowns around the existing survey and hillside woods.
+	TArray<FVector2D> Roots;
+	const FVector2D Centre=Site.Wings[0].Mid;
+	for (const auto& T : Trees.DrawnTrees)
+	{
+		const FVector2D P=FVector2D(T.Base-D.LevelOrigin)*.01;
+		if (Hotel ? (P-Centre).SizeSquared()<400.*400. : Site.InYard(P)) Roots.Add(P);
+	}
+	TMap<UStaticMesh*,TArray<FTransform>> Groups;
+	const otg::FPicture* HillFloor=Masks.Find(TEXT("HillFloor"));
+	int32 Planted=0,Bushes=0;
+	for (const FVector3f& SitePoint : Samples)
+	{
+		const FVector2D P(SitePoint.X,SitePoint.Y);
+		const double Cover=SitePoint.Z;
+		if (Rand.FRand()>.84*Cover || !Free(P,2.3,true,0.)) continue;
+		if (HillFloor && HillFloor->W && HillFloor->H &&
+			HillFloor->Pixels[int32(P.Y*HillFloor->H/Land)*HillFloor->W+int32(P.X*HillFloor->W/Land)]>62) continue;
+		const double Wall=Site.Clearance(P);
+		if (Wall<6.) continue;
+		const double Height=Rand.FRandRange(10.f,20.f)*(.55+.5*Cover)*FMath::SmoothStep(-8.,22.,Wall);
+		const double Spacing=FMath::Clamp(.32*Height,4.1,6.5);
+		if (Roots.ContainsByPredicate([&](FVector2D R){return (P-R).SizeSquared()<Spacing*Spacing;})) continue;
+		const double H=BuildingGroundAt(P);
+		int32 Shape=Forest.At(P,H).Shape;
+		// Smaller deciduous specimens soften the edge of the conifer stands.
+		if (Wall<22 && Rand.FRand()<.55f) Shape=FOTGForestMix::Broad;
+		for (int32 I=0; I<FOTGForestMix::NumShapes && Forest.Models[Shape].IsEmpty(); ++I)
+			Shape=(Shape+1)%FOTGForestMix::NumShapes;
+		const auto& Pool=Forest.Models[Shape];
+		if (Pool.IsEmpty()) break;
+		const auto& Model=Pool[Rand.RandRange(0,Pool.Num()-1)];
+		const double Scale=FMath::Clamp(Height/FMath::Max(.1,Model.HeightM),.29,1.43);
+		const double Width=Scale*Rand.FRandRange(.78f,1.02f);
+		const FVector Root=D.LevelOrigin+FVector(P.X,P.Y,H-.28)*100.;
+		Groups.FindOrAdd(Model.Mesh).Emplace(FRotator(0,Rand.FRand()*360.,0),Root,FVector(Width,Width,Scale));
+		Roots.Add(P);
+		if (++Planted>=TreeLimit) break;
+	}
+	for (const auto& Group : Groups)
+	{
+		const auto* Source=Trees.MeshComps.FindRef(Group.Key).Get();
+		auto* C=Course->Instances(Group.Key,Group.Value,TreeCull[0],TreeCull[1],4);
+		for (int32 I=0; I<Source->GetNumMaterials(); ++I) C->SetMaterial(I,Source->GetMaterial(I));
+	}
+	Groups.Reset();
+
+	TArray<UStaticMesh*> Shrubs;
+	if (CVarUndergrowth.GetValueOnGameThread())
+		if (const auto* Plants=otgkite::Plant(TEXT("gv_shrubs")))
+			for (const TCHAR* Path : Plants->Meshes)
+				if (auto* Mesh=LoadObject<UStaticMesh>(nullptr,Path)) Shrubs.Add(Mesh);
+
+	// Sweeps of low shrubs along the facade with openings at the doors,
+	// looser groups on the transition between lawn and woodland.
+	int32 Borders=0, RoughBorders=0;
+	TArray<FVector2D> BushSites;
+	auto Bed=[&](FVector2D Anchor,FVector2D Axis,int32 Count,double Size)
+	{
+		if (Shrubs.IsEmpty() || Bushes>=ShrubLimit) return;
+		const FVector2D Across(-Axis.Y,Axis.X);
+		auto* Model=Shrubs[Rand.RandRange(0,Shrubs.Num()-1)];
+		const double ModelH=FMath::Max(1.,Model->GetBoundingBox().GetSize().Z);
+		for (int32 I=0; I<Count && Bushes<ShrubLimit; ++I)
+		{
+			const double T=I-.5*(Count-1);
+			const FVector2D P=Anchor+Axis*(T*Size)+Across*(Rand.FRandRange(-.65f,.65f)+.055*T*T);
+			const double Wall=Site.Clearance(P);
+			if (Wall<1.65 || !Free(P,1.35,false,Wall)) continue;
+			if (!Hotel)
+			{
+				if (BushSites.ContainsByPredicate([&](FVector2D Q){ return (P-Q).SizeSquared()<.85; })) continue;
+				BushSites.Add(P);
+			}
+			const bool Border=!Hotel && Wall<=4.5;
+			if (Border)
+			{
+				++Borders;
+				const auto Lie=otg::Surface(D.SurfaceCodeAt(D.HeightX0+P.X,D.HeightZ1-P.Y));
+				if (Lie==otg::Surface::Rough || Lie==otg::Surface::DeepRough) ++RoughBorders;
+			}
+			const double Scale=(Border ? .91 : Size)*Rand.FRandRange(82.f,132.f)/ModelH;
+			const FVector Root=D.LevelOrigin+FVector(P.X,P.Y,BuildingGroundAt(P)-.11)*100.;
+			Groups.FindOrAdd(Model).Emplace(FRotator(0,Rand.FRand()*360.,0),Root,FVector(Scale,Scale,Scale*.87));
+			++Bushes;
+		}
+	};
+	for (const auto& W : Site.Wings)
+	{
+		const FVector2D Normal(-W.Axis.Y,W.Axis.X);
+		for (double Sign : {-1.,1.})
+		{
+			if (W.HalfWidth>5.)
+			{
+				const FVector2D End=W.Mid+W.Axis*(Sign*(W.HalfLength+3.));
+				for (double Side : {-1.,1.}) Bed(End+Normal*(Side*W.HalfWidth*.62),Normal,5,1.45);
+			}
+			for (double T=-W.HalfLength+3.; T<W.HalfLength; T+=Rand.FRandRange(9.f,15.f))
+				Bed(W.Mid+W.Axis*T+Normal*(Sign*(W.HalfWidth+3.6)),W.Axis,8,1.35);
+		}
+	}
+	for (const auto& P : Samples)
+	{
+		if (Bushes>=ShrubLimit || Shrubs.IsEmpty()) break;
+		const FVector2D Q(P.X,P.Y);
+		const double Wall=Site.Clearance(Q);
+		if (Wall<5. || Wall>76. || Rand.FRand()>(Wall<27. ? .27 : .08)) continue;
+		Bed(Q,FVector2D(1,0).GetRotated(Rand.FRand()*360.),Rand.RandRange(3,7),Rand.FRandRange(.95f,2.2f));
+	}
+	for (const auto& Group : Groups)
+		Course->Instances(Group.Key,Group.Value,39000,59000,4)->SetEvaluateWorldPositionOffset(false);
+	UE_LOG(LogOTGRuntimeCourse,Display,TEXT("%s grounds: %d aerial samples, %d trees, %d shrubs (%d low border plants, %d on rough)"),
+		Hotel ? TEXT("Hotel") : TEXT("Building"),Samples.Num(),Planted,Bushes,Borders,RoughBorders);
+}
+
 // The land beyond the course, out to the horizon: the course is a square a couple of km across,
 // and past its edge there was nothing - the sky's own blue showed below the horizon, a band of it
 // over the trees. Rings round the square, out to 12 km, start at the course's edge heights (just
@@ -1555,6 +1877,8 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 			{
 				Margin.Measure(Course->Ground,*Course->Data,Course->LandCm*.01);
 				MarginMap=Margin.Paint(Pixels,Photos[0],FVector2D(Cx,Cz),*Course->Data);
+				if (Course->Props.BuildingYards)
+					Margin.PaintYards(MarginMap,*Course->Props.BuildingYards,Course->Ground,Course->MaskPixels.Find(TEXT("road")),Course->LandCm*.01);
 			}
 		}
 	if (!Photos.Num() || !Base)
@@ -1718,7 +2042,14 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 			}
 			return true;
 		};
-		if (UStaticMeshComponent* Trees = BuildWoodland(Course, G, Grid, FVector2D(Cx, Cz), Half, Photos, IsCourse, FitMargin, Canopy, Forest, PeakDetail, Sites))
+		FBox2D Gardens(ForceInit);
+		if (!Course->Trees.MeshComps.IsEmpty() && Course->Props.GardenSites.Num()>500)
+		{
+			for (const auto& P : Course->Props.GardenSites) Gardens+=FVector2D(P.X,P.Y);
+			Gardens=Gardens.ExpandBy(-45.);
+		}
+		const auto* Yards=Course->Trees.MeshComps.IsEmpty() ? nullptr : Course->Props.BuildingYards.Get();
+		if (UStaticMeshComponent* Trees = BuildWoodland(Course, G, Grid, FVector2D(Cx, Cz), Half, Photos, IsCourse, FitMargin, Canopy, Forest, PeakDetail, Sites,Gardens,Yards))
 		{
 			if (Horizons[0] && Horizons[1])
 				if (UMaterialInstanceDynamic* Woods = Trees->CreateDynamicMaterialInstance(0)) SetHorizons(Woods);
