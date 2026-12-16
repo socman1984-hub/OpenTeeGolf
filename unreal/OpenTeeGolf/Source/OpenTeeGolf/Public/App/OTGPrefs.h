@@ -181,6 +181,14 @@ namespace otg::prefs
 		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CommentaryMood"), S, GGameUserSettingsIni);
 		return S == TEXT("funny") || S == TEXT("mean") ? S : FString(TEXT("serious"));
 	}
+	// (a line of the moment written by the caddie's model - Claude, or one on this computer - on top of the
+	// stock ones: on as the game comes, and nothing's asked with no model there. SetCaddieBool sets it)
+	inline bool CommentaryColour()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CommentaryColour"), b, GGameUserSettingsIni);
+		return b;
+	}
 	inline void SetCommentary(const TCHAR* Key, const FString& S)   // ("Commentary", "CommentaryMood")
 	{
 		if (!GConfig) return;

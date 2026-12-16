@@ -236,6 +236,12 @@ void AOTGRound::ShowMenu(int32 Tab)
 				Row(TEXT("Their mood"), Dropdown({ TEXT("serious"), TEXT("funny"), TEXT("mean") }, otg::prefs::CommentaryMood(),
 					[](const FString& V) { return V == TEXT("funny") ? FString(TEXT("Funny")) : V == TEXT("mean") ? FString(TEXT("Mean")) : FString(TEXT("Serious")); },
 					[Again](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryMood"), V); Again(); }, 14));
+				// (a line about this round, written by whoever answers the caddie: none with "the game's own words")
+				if (otg::prefs::CaddieBrain() != TEXT("plain"))
+					Row(TEXT("Lines about your round"), Check(TEXT("Written as you play, by the caddie's model"), otg::prefs::CommentaryColour(), [Again](bool b) {
+						otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b);
+						Again();
+					}, 14));
 			}
 		}
 		Section(TEXT("More"));

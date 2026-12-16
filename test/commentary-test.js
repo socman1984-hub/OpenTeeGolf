@@ -3,7 +3,7 @@
 //   node test/commentary-test.js
 
 import assert from 'node:assert/strict';
-import { commentaryScript, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
+import { commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
 
 const { LEAD, ANALYST, MOODS } = commentaryBank;
 
@@ -120,5 +120,80 @@ const heard = [];
 for (let i = 0; i < 12; i++) heard.push(commentaryScript({ event: 'shot', round: 'again', mood: 'serious', count: 1, level: 'all', facts: { ...drive, total: 190, carry: 180, flightSeconds: 2 } }).lines[0].text);
 for (let i = 1; i < heard.length; i++) assert.notEqual(heard[i], heard[i - 1]);
 assert.equal(new Set(heard.slice(0, 3)).size, 3);
+
+// ---- the line of the moment
+
+// what a model wrote, made safe to say
+assert.equal(colourLine('  "That is the third fairway missed left today."  '), 'That is the third fairway missed left today.');
+assert.equal(colourLine('Analyst: **Brutal.** Three balls in the water now.'), 'Brutal. Three balls in the water now.');
+assert.equal(colourLine('<think>hmm</think>A birdie at last'), 'A birdie at last.');
+assert.equal(colourLine('Brutal stuff. Two is a much longer sentence that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on.'), 'Brutal stuff.');
+assert.equal(colourLine(''), '');
+assert.equal(colourLine('Ok'), '');
+assert.equal(colourLine('See https://example.com for more.'), '');
+assert.equal(colourLine('x'.repeat(200) + '.'), '');
+
+// the round as the model is told it
+const R = 'colour-round';
+const play = (id, event, facts) => commentaryScript({ event, round: R, id, mood: 'serious', count: 2, level: 'all', facts, random: first });
+play(1, 'intro', { hole: 1, par: 4, length: 380, first: true });
+play(2, 'shot', { ...drive, hole: 1, result: 'water' });
+play(3, 'shot', { ...approach, hole: 1, from: 'Rough', toPinAfter: 9 });
+play(4, 'shot', { ...putt, hole: 1, toPinAfter: 2 });
+play(5, 'shot', { ...putt, hole: 1, toPinBefore: 2, toPinAfter: 0.5, total: 1.6 });
+play(6, 'shot', { ...putt, hole: 1, toPinBefore: 0.5, total: 0.5, result: 'holed' });
+play(7, 'holed', { hole: 1, par: 4, strokes: 6, fromGreen: true, lastShot: 0.5 });
+play(8, 'shot', { ...drive, hole: 2 });
+const so = roundSoFar(R);
+assert.match(so, /Score: 2 over par after 1 hole/);
+assert.match(so, /hole 1 \(par 4\) 6/);
+assert.match(so, /1 of 2 fairways hit/);
+assert.match(so, /1 in the water/);
+assert.match(so, /1 hole with three putts or more/);
+assert.match(so, /This hole \(2, par 4\), shot by shot: 1\. drive of 254 yards from the tee, finishing in fairway, 164 yards from the hole/);
+assert.equal(roundSoFar('another round'), '');
+// (the same thing told twice - the same id: counted once, and the same lines back)
+const again = play(8, 'shot', { ...drive, hole: 2 });
+assert.equal(roundSoFar(R), so);
+assert.deepEqual(again.lines, play(8, 'shot', { ...drive, hole: 2 }).lines);
+
+// asked of a model: told the round, what happened and what the lead said; its sentence in the analyst's voice
+let asked = null;
+const model = (text, ms = 0) => async (q) => { asked = q; if (ms) await new Promise((r) => setTimeout(r, ms)); return { text, source: 'claude', model: 'test' }; };
+const base = { round: R, mood: 'mean', count: 2, level: 'all', voices: ['supertonic:M1', 'supertonic:F1'], brain: 'auto', random: first };
+let c = await commentaryColour({ ...base, event: 'shot', id: 9, facts: { ...approach, hole: 2, result: 'water' }, write: model('"Two balls in the water in two holes, a pace nobody can afford."') });
+assert.deepEqual([c.text, c.who, c.voice, c.source], ['Two balls in the water in two holes, a pace nobody can afford.', 1, 'supertonic:F1', 'claude']);
+assert.match(asked.system, /the analyst, the second of two commentators/);
+assert.match(asked.system, /merciless/);
+assert.match(asked.user, /Score: 2 over par after 1 hole/);
+assert.match(asked.user, /Just now: an approach of 153 yards from the fairway.*It finished in water.*penalty stroke/s);
+assert.match(asked.user, /The lead commentator says: "/);
+assert.equal(asked.brain, 'auto');
+// (one commentator: their own next line, in their own voice)
+c = await commentaryColour({ ...base, count: 1, mood: 'funny', event: 'holed', id: 10, facts: { hole: 2, par: 4, strokes: 3, fromGreen: true, lastShot: 2 }, write: model('That is the bounce back of the day.') });
+assert.deepEqual([c.who, c.voice], [0, 'supertonic:M1']);
+assert.match(asked.system, /You are the commentator/);
+assert.match(asked.user, /3 strokes on hole 2, a par 4: a birdie/);
+assert.match(asked.user, /You have just said: "/);
+// (nobody asked: no model wanted, commentary off, a hole's introduction, an ordinary shot with only highlights
+// wanted, and one in three ordinary shots anyway)
+asked = null;
+const ordinary = { ...drive, hole: 3, total: 190, finish: 'Rough' };
+assert.deepEqual(await commentaryColour({ ...base, brain: 'plain', event: 'shot', id: 11, facts: ordinary, write: model('No.') }), {});
+assert.deepEqual(await commentaryColour({ ...base, level: 'off', event: 'shot', id: 11, facts: ordinary, write: model('No.') }), {});
+assert.deepEqual(await commentaryColour({ ...base, event: 'intro', id: 12, facts: { hole: 3, par: 4, length: 300 }, write: model('No.') }), {});
+assert.deepEqual(await commentaryColour({ ...base, level: 'highlights', event: 'shot', id: 11, facts: ordinary, write: model('No.') }), {});
+assert.deepEqual(await commentaryColour({ ...base, random: () => 0.9, event: 'shot', id: 11, facts: ordinary, write: model('No.') }), {});
+assert.equal(asked, null);
+assert.ok((await commentaryColour({ ...base, level: 'highlights', event: 'shot', id: 13, facts: { ...drive, hole: 3, result: 'oob' }, write: model('That one needed a passport and did not have one.') })).text);
+// (nothing sayable, the model failing, and one too slow: none, and why)
+assert.match((await commentaryColour({ ...base, event: 'shot', id: 14, facts: ordinary, write: model('**') })).why, /nothing sayable/);
+assert.match((await commentaryColour({ ...base, event: 'shot', id: 14, facts: ordinary, write: async () => { throw new Error('offline'); } })).why, /offline/);
+assert.match((await commentaryColour({ ...base, event: 'shot', id: 14, facts: ordinary, write: async () => ({ why: 'Claude: rate limited for now' }) })).why, /rate limited/);
+assert.match((await commentaryColour({ ...base, event: 'shot', id: 14, facts: ordinary, waitMs: 30, write: model('Far too late to matter.', 200) })).why, /too slow/);
+// (asked before its script: the script's lines are the same when it comes)
+c = await commentaryColour({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 }, write: model('A birdie chance, which is new.') });
+const leadSaid = asked.user.match(/The lead commentator says: "([^"]+)"/)[1];
+assert.equal(commentaryScript({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 } }).lines.filter((l) => l.who === 0).map((l) => l.text).join(' '), leadSaid);
 
 console.log(`commentary-test: passed (${count} lines)`);

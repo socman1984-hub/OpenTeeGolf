@@ -652,6 +652,7 @@ private:
 		FString Text, Voice, File;       // (File: its speech, once made)
 		EWhen When = EWhen::Now;
 		double Since = 0;                // (when it was asked for)
+		int32 AskId = 0, Who = 0;        // (which shot's or hole's; the lead 0 or the analyst 1)
 		bool bFailed = false;
 	};
 	bool Wanted() const;
@@ -664,6 +665,7 @@ private:
 	TObjectPtr<class UAudioComponent> Sound;
 	int32 Event = 0;                     // (which shot or hole: lines come back for an older one are dropped)
 	int32 Asking = 0;                    // (scripts asked for and not yet back)
+	int32 AskSeq = 0, LastPlayedAsk = 0; // (each thing asked about numbered; whose line was last said)
 	bool bMaking = false;                // (a line with the helper's voice now)
 	bool bFlying = false, bStopped = false;
 	double ShotAt = 0, StoppedAt = 0, PlayUntil = 0;

@@ -6,6 +6,10 @@
 // (/api/helper/caddie/say, lib/voice.js) and said on time. One commentator or two, serious, funny or
 // mean, every shot or only the ones worth a word: the menu's Caddie page and the round menu's Settings.
 // A round on a course only - not the driving range, the putt-putt, or a shot watched again.
+// On top of the stock lines, a line of the moment (/api/helper/commentary/colour): the caddie's model is
+// told the round so far and writes a sentence about what's just happened. It's asked for with the stock
+// lines; if it's back before its place has gone by it's said in the analyst's stock line's place (or
+// after the lead's, with one commentator) - too late, it's dropped and the stock lines stand.
 // The caddie and the commentators take turns: a commentator waits for the caddie to finish, the
 // caddie's unasked thoughts wait for the commentators, and a question of the player's own quiets them.
 
@@ -129,6 +133,8 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("event"), What);
 	Body->SetStringField(TEXT("round"), FString::Printf(TEXT("%u"), R->GetUniqueID()));
+	const int32 Id = ++AskSeq;
+	Body->SetStringField(TEXT("id"), FString::FromInt(Id));
 	Body->SetStringField(TEXT("mood"), otg::prefs::CommentaryMood());
 	Body->SetNumberField(TEXT("count"), otg::prefs::CommentaryCount());
 	Body->SetStringField(TEXT("level"), otg::prefs::Commentary());
@@ -139,7 +145,7 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 	const double Asked = FPlatformTime::Seconds();
 	Asking++;
 	TWeakObjectPtr<AOTGRound> Weak(R);
-	HS->Request(TEXT("POST"), TEXT("/api/helper/commentary/script"), CommentaryJson(Body), [Weak, Ev, Asked](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+	HS->Request(TEXT("POST"), TEXT("/api/helper/commentary/script"), CommentaryJson(Body), [Weak, Ev, Asked, Id](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
 		AOTGRound* R = Weak.Get();
 		if (!R) return;
 		FOTGRoundCommentary& C = R->Commentary;
@@ -162,8 +168,42 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 			(*L)->TryGetStringField(TEXT("at"), At);
 			Line.When = At == TEXT("flight") ? EWhen::Flight : At == TEXT("rest") ? EWhen::Rest : EWhen::Now;
 			Line.Since = Asked;
+			Line.AskId = Id;
+			double Who = 0;
+			(*L)->TryGetNumberField(TEXT("who"), Who);
+			Line.Who = Who > 0.5 ? 1 : 0;
 			C.Lines.Add(MoveTemp(Line));
 		}
+		C.MakeNext();
+	});
+
+	// A line of the moment, from the caddie's model - a shot's said as the ball stops, a holed ball's at once
+	const bool bShot = FCString::Strcmp(What, TEXT("shot")) == 0;
+	if ((!bShot && FCString::Strcmp(What, TEXT("holed")) != 0) || !otg::prefs::CommentaryColour() || otg::prefs::CaddieBrain() == TEXT("plain")) return;
+	Body->SetStringField(TEXT("brain"), otg::prefs::CaddieBrain());
+	HS->Request(TEXT("POST"), TEXT("/api/helper/commentary/colour"), CommentaryJson(Body), [Weak, Ev, Id, bShot](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+		AOTGRound* R = Weak.Get();
+		if (!R) return;
+		FOTGRoundCommentary& C = R->Commentary;
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		FLine Line;
+		if (C.Event != Ev || Code != 200 || !Json.IsValid() || !Json->TryGetObject(O) || !(*O)->TryGetStringField(TEXT("text"), Line.Text) || Line.Text.IsEmpty()) return;
+		(*O)->TryGetStringField(TEXT("voice"), Line.Voice);
+		double Who = 0;
+		(*O)->TryGetNumberField(TEXT("who"), Who);
+		Line.Who = Who > 0.5 ? 1 : 0;
+		Line.When = bShot ? EWhen::Rest : EWhen::Now;
+		Line.Since = FPlatformTime::Seconds();
+		Line.AskId = Id;
+		// (where it goes: in place of the analyst's stock word on this, if that's still to be said; else after
+		// the last line on this still to be said; else straight after the lead's, if that's only just been
+		// said - and otherwise its moment has gone)
+		const int32 Stock = C.Lines.IndexOfByPredicate([Id](const FLine& X) { return X.AskId == Id && X.Who == 1; });
+		const int32 Last = C.Lines.FindLastByPredicate([Id](const FLine& X) { return X.AskId == Id; });
+		if (Line.Who == 1 && Stock != INDEX_NONE) C.Lines[Stock] = Line;
+		else if (Last != INDEX_NONE) C.Lines.Insert(Line, Last + 1);
+		else if (C.LastPlayedAsk == Id && C.PlayUntil > 0 && Line.Since < C.PlayUntil + 2.5) C.Lines.Insert(Line, 0);
+		else { UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: a line of the moment came too late (\"%s\")"), *Line.Text); return; }
 		C.MakeNext();
 	});
 }
@@ -251,6 +291,7 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	if (!Sound) { Wave = nullptr; return; }
 	Sound->bIsUISound = true;
 	Sound->Play();
+	LastPlayedAsk = L.AskId;
 	// (a breath before the next: longer when the other commentator answers)
 	PlayUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate) + 0.3;
 	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\""), *L.Text);

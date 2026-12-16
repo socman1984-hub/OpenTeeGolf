@@ -405,6 +405,11 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 			};
 			Who(Count == 2 ? TEXT("The lead") : TEXT("Their voice"), TEXT("CommentaryVoice1"), LeadLine);
 			if (Count == 2) Who(TEXT("The analyst"), TEXT("CommentaryVoice2"), AnalystLine);
+			// (a line of the moment from whoever answers the caddie's questions: the choice at the top of this page)
+			W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadCheck(TEXT("Lines about your round, written as you play"), []() { return otg::prefs::CommentaryColour(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b); Rebuild(); })];
+			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(otg::prefs::CaddieBrain() == TEXT("plain")
+				? TEXT("Needs a model: with \"the game's own words\" chosen above for the caddie's answers, the commentators keep to their stock lines.")
+				: TEXT("Whoever answers the caddie (chosen above) is told how the round has gone and writes a sentence about what's just happened: the third fairway missed, what a putt does to the score. Asked on the shots worth a word and about two in three of the rest; with Claude, that's a small request each time. If it isn't written before its moment has passed, a stock line is said instead."), 12, Dim)];
 			W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Para(TEXT("In a round, the menu's Settings turns them off or changes how much they say, how many there are and their mood."), 12, Dim)];
 		}
 		Section(TEXT("Commentary"), W);
