@@ -277,6 +277,12 @@ private:
 	// Auto-putt (the round's setup): on the green, the putts counted - 1 inside the circle, 2 outside - and the hole done
 	bool AutoPutting() const { return Setup_.bAutoPutt && !bMini && !bRange; }
 	double AutoPuttRadiusM() const { return FMath::Max(0.3, Setup_.AutoPuttFt * 0.3048); }
+	// Gimmes (the round's setup): putting on, and stopped on the green inside the circle the next putt's given
+	bool Gimmes() const { return Setup_.bGimmes && !Setup_.bAutoPutt && !bMini && !bRange; }
+	double GimmeRadiusM() const { return FMath::Max(0.15, Setup_.GimmeFt * 0.3048); }
+	// (the circle round the hole: auto-putt's or the gimme's)
+	bool PuttCircleOn() const { return AutoPutting() || Gimmes(); }
+	double PuttCircleRadiusM() const { return AutoPutting() ? AutoPuttRadiusM() : GimmeRadiusM(); }
 	void AutoPutt();
 	void ShowPuttCircle();
 	void SetPuttCircleIn(bool bIn);

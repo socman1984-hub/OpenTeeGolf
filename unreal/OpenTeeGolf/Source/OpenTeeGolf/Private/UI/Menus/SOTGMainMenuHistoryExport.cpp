@@ -99,7 +99,7 @@ namespace
 		O->SetStringField(TEXT("start"), R.Start.ToIso8601()); O->SetStringField(TEXT("end"), R.End.ToIso8601());
 		O->SetStringField(TEXT("format"), R.FormatName); O->SetStringField(TEXT("tees"), R.Tee); O->SetStringField(TEXT("pins"), R.Pin);
 		O->SetNumberField(TEXT("holesPlanned"), R.HolesPlanned); O->SetBoolField(TEXT("finished"), R.bFinished); O->SetBoolField(TEXT("online"), R.bOnline);
-		O->SetBoolField(TEXT("handicaps"), R.bHandicaps); O->SetBoolField(TEXT("autoPutt"), R.bAutoPutt); O->SetBoolField(TEXT("clubBoost"), R.bBoost);
+		O->SetBoolField(TEXT("handicaps"), R.bHandicaps); O->SetBoolField(TEXT("autoPutt"), R.bAutoPutt); O->SetBoolField(TEXT("gimmes"), R.bGimmes); O->SetBoolField(TEXT("clubBoost"), R.bBoost);
 		O->SetStringField(TEXT("weather"), R.WeatherLabel); O->SetNumberField(TEXT("windMph"), R.WindMph); O->SetNumberField(TEXT("tempC"), R.TempC);
 		TArray<TSharedPtr<FJsonValue>> Ps;
 		for (const FOTGHistoryPlayer& P : R.Players)

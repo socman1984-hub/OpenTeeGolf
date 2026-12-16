@@ -89,6 +89,7 @@ void FOTGRoundHistory::OnHoleStart()
 		Rec.bOnline = R->Online.bOn;
 		Rec.bBoost = R->Online.bOn && R->Online.bAnyBoost;
 		Rec.bAutoPutt = R->AutoPutting();
+		Rec.bGimmes = R->Gimmes();
 		Rec.Start = Rec.End = FDateTime::Now();
 		Rec.HolesPlanned = FMath::Max(1, R->LastHole - R->HoleIndex);
 		for (int32 i = 0; i < G.Players.Num(); i++)

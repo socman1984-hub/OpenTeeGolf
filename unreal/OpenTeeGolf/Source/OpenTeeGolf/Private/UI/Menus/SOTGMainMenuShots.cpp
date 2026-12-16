@@ -139,6 +139,7 @@ void SOTGMainMenu::WatchShot(const FString& Path)
 	S.Format = TEXT("stroke");
 	S.Weather = TEXT("calm");
 	S.bAutoPutt = false;
+	S.bGimmes = false;
 	C->PendingSetup = S;
 	C->bHasPendingSetup = true;
 	C->PendingReplay = Path;
