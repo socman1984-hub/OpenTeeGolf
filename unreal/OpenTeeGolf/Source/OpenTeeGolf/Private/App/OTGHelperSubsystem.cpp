@@ -213,6 +213,9 @@ void UOTGHelperSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	if (FParse::Value(FCommandLine::Get(), TEXT("helperexport="), Test) && !Test.IsEmpty())
 	{
 		OnJobDone.AddWeakLambda(this, [this](const FOTGHelperJob& J) {
+			// (only its own: courses left in the queue from before finish first, and told as done too.
+			//  No queue id: it wasn't added at all)
+			if (!J.QueueId.IsEmpty() && J.QueueId != FocusId) return;
 			UE_LOG(LogOTGHelper, Display, TEXT("-helperexport: %s %s (%s, %d s)"), *J.Id, *J.State, *J.Message, J.Seconds);
 			FPlatformMisc::RequestExit(false, TEXT("helperexport"));
 		});
