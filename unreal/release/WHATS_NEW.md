@@ -4,6 +4,28 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.43.0 - 16 December 2026
+- Games on the driving range (Practice): Target practice (rings round the target greens, 10 for the bullseye, a set number of shots), Closest to the pin and Long drive (players take turns, every ball marked in its player's colour, the best kept), Golf bocce (a par 3 played in ends, on the range or any course's par 3, first to 11, 15 or 21), Knock-down (towers, walls, pyramids, castles and a city block of physics blocks to knock over), Balloon pop, Hoops, Sink the boats (a pond with boats sailing across the range) and Exactly 21. Each card shows a picture of its game, and every game you finish is kept in History's new Range games view.
+- Swing coach on the driving range: each shot read for face, path and strike (from club data when your launch monitor gives it, else from the ball's start and curve), the faults ranked by the yards they cost you, eight drills graded ball by ball at three levels, a 12-ball skills test out of 100, your tempo, and Ask the coach or Look at my swing for Claude's view of it.
+- The caddie can give its thoughts before each shot without being asked: turn on Before each shot in the round's menu or Settings > Caddie. The answer is worked out the moment the shot is ready, so it's there as you set up, and waits for the hole's flyover to finish.
+- The round's menu (Settings) now chooses who the caddie's answers come from (the best there is, Claude, a model on this computer or the game's own words) and turns its voice on or off, mid-round.
+- A caddie model on your own computer is much quicker: it runs on the processor, where it answers in seconds, instead of waiting for the graphics card the game is using. Settings > Caddie picks the model that fits your PC (Gemma 4, the larger one on 12 threads and 16 GB of memory or more), downloads it with one button and uses it straight away.
+- The caddie is its own part of the screen layout: its club, why, and what you asked, on the course screen, the second screen, both or neither.
+- Putt-putt: two more courses of nine holes, Lakeside (water, narrow bridges, a volcano, a mill race) and The gauntlet (a post slalom, a tunnel, a windmill behind a hump, a moat), picked on the Putt-putt card.
+- Recreate a lost course: in the Course builder, rebuild a course that's gone from an old aerial photo. Pin a few spots that haven't changed, click each hole's line, and the greens, tees, fairways, bunkers, ponds and trees come from the old photo.
+- Distant land: woodland all the way out to 9.6 km and denser near the course, mixed pine, spruce and broadleaf woods on the hills, a treeline and snow on the summits, a forest floor under the trees, rock ledges and ridges on the mountains, and shading along the ridges. Beyond the course, streams, roads and the roofs of valley towns, and the course blends into the land round it without a seam. Clouds sit above the mountains instead of across them.
+- Mapped buildings near the course get their own architecture.
+- Tees, greens and fairways have smooth, rounded edges instead of corners, the trees' shadows in the aerial photo no longer show as a dark rim along their edges, and tee grass stays on the tee's flat top instead of running down its bank. Rebuild a course in the Course builder to get these.
+- Where the map gives no hole locations, the pins go where a greenkeeper would cut them: well in from the edge, on flat ground away from tiers and banks, and spread front, back, left and right over the days.
+- New Zealand courses are built on the national 1 m lidar.
+- Putts skid before they roll, as a struck putt does, so a putt hit for 4 m goes about 4 m instead of running nearly twice as far. The slope grid's colours read like a real green (red from 4%), and its dots move at a calmer pace.
+- O watches the hole's flyover again. The round's menu has a tick box for the keys along the bottom, and scrolls on small screens.
+- The Ground tab has an overhead view, straight down over the ground (W A S D to slide across, Q and E lower and higher), for shaping a bunker or hollow from above.
+- The minimap's Front / Pin / Back line always fits, with the numbers beside their marks on the map.
+- The Mevo+ live view keeps its shape, centred with its guide box.
+- A log of everything that connects on port 921 (Saved\Logs\port921-log.txt), to send if a connector says it's connected but no shots come through.
+- Every fourth "Did you know?" on the loading screen is a Chuck Norris golf fact.
+
 ## 0.42.1 - 14 December 2026
 - Fixed: on some PCs the scenery and updates wouldn't download, and Download the scenery and Check for updates did nothing ("the release's file list didn't download"). The game now carries its own list of trusted certificates instead of relying on the ones Windows happens to have, and if GitHub can't be asked about updates, missing scenery still downloads.
 
