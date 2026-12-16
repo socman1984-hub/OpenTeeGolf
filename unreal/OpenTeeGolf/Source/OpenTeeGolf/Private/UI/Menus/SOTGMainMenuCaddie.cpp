@@ -30,13 +30,14 @@ namespace
 	const TCHAR* OllamaUrl = TEXT("https://ollama.com/download");
 	const TCHAR* ConsoleUrl = TEXT("https://console.anthropic.com/");
 
-	// Whether this computer can run a small local model (about 2 GB on disk, 3 GB or so in memory
-	// while it answers) next to the game: on the graphics card it's quick, on the processor slow
+	// Whether this computer can run the caddie's local model next to the game. It runs on the processor
+	// (lib/caddie.js: the game keeps the graphics card busy, and a model there waited 45 s for a turn),
+	// so it's the processor and memory that count, and the helper picks the model to fit them: the
+	// larger Gemma 4 E4B (6 GB) on 12 threads and 16 GB or more, else E2B (4 GB)
 	struct FCadPc
 	{
-		int32 RamGB = 0, Cores = 0;
-		double VramGB = 0, DiskGB = 0;
-		FString Gpu;
+		int32 RamGB = 0, Cores = 0, Threads = 0;
+		double DiskGB = 0;
 		int32 Grade = 3;          // (1 should run well, 2 will run but slowly, 3 not recommended)
 		FString Verdict;
 	};
@@ -45,29 +46,23 @@ namespace
 		FCadPc P;
 		P.RamGB = int32(FPlatformMemory::GetConstants().TotalPhysicalGB);
 		P.Cores = FPlatformMisc::NumberOfCores();
-		P.Gpu = GRHIAdapterName;
-		if (GDynamicRHI)
-		{
-			FTextureMemoryStats S;
-			RHIGetTextureMemoryStats(S);
-			P.VramGB = FMath::Max<int64>(0, S.DedicatedVideoMemory) / 1073741824.0;
-		}
+		P.Threads = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
 		// (Ollama keeps its models in the user's own folder)
 		uint64 Total = 0, Free = 0;
 		if (FPlatformMisc::GetDiskTotalAndFreeSpace(FPlatformProcess::UserDir(), Total, Free)) P.DiskGB = Free / 1073741824.0;
 		if (P.RamGB < 8) P.Verdict = TEXT("Not recommended: this computer has too little memory to run a model next to the game. Use Claude, or the game's own words.");
-		else if (P.DiskGB > 0 && P.DiskGB < 5) P.Verdict = TEXT("Not for now: the model needs about 2 GB of disk and Ollama about 2 GB more, and there's less than 5 GB free.");
-		else if (P.VramGB >= 5.5 && P.RamGB >= 12)
+		else if (P.DiskGB > 0 && P.DiskGB < 10) P.Verdict = TEXT("Not for now: the model needs 4 to 6 GB of disk and Ollama about 4 GB more, and there's less than 10 GB free.");
+		else if (P.Threads >= 12 && P.RamGB >= 16)
 		{
 			P.Grade = 1;
-			P.Verdict = TEXT("Should run well: the graphics card has room for the model beside the game. Expect an answer in a second or two.");
+			P.Verdict = TEXT("Should run well: the model runs on the processor, beside the game, and this one has the room for the larger model and its better advice. Expect an answer in a few seconds - ask before each shot and it's ready as you set up.");
 		}
-		else if (P.RamGB >= 16 && P.Cores >= 6)
+		else if (P.Threads >= 4)
 		{
 			P.Grade = 2;
-			P.Verdict = TEXT("It will run, but slowly: the graphics card hasn't the room, so the model runs on the processor. Expect several seconds an answer, and perhaps a lower frame rate while it thinks. Claude would be much quicker.");
+			P.Verdict = TEXT("It will run, a little slowly: the smaller model, on the processor beside the game. Expect several seconds an answer, and plainer advice than the larger model's. Claude would be quicker.");
 		}
-		else P.Verdict = TEXT("Not recommended: without more graphics memory the model would run on the processor, and this one is short of cores or memory for that next to the game. Use Claude, or the game's own words.");
+		else P.Verdict = TEXT("Not recommended: this processor is short of cores to run a model next to the game. Use Claude, or the game's own words.");
 		return P;
 	}
 
@@ -272,6 +267,9 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
 		const FString Want = Str(TEXT("localSuggested"));
+		double WantGB = 0;
+		S->TryGetNumberField(TEXT("localSuggestedGB"), WantGB);
+		const FString WantSize = WantGB > 0 ? FString::Printf(TEXT(" (%.0f GB)"), WantGB) : FString();
 		const TSharedPtr<FJsonObject>* Pull = nullptr;
 		const bool bHasPull = S->TryGetObjectField(TEXT("pull"), Pull);
 		const FString PullState = bHasPull ? (*Pull)->GetStringField(TEXT("state")) : FString();
@@ -282,8 +280,8 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 			const FCadPc Pc = CadCheckPc();
 			W->AddSlot().AutoHeight()[Text(TEXT("Can this computer run one?"), 14, Ink, "Bold")];
 			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[CadLine(Pc.Grade == 1 ? CadGood : Pc.Grade == 2 ? CadFair : CadBad, Pc.Verdict)];
-			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Graphics: %s, %.0f GB of its own memory   ·   Memory: %d GB   ·   Processor: %d cores   ·   Free disk: %.0f GB\nAn estimate from this computer's parts. The test question above is the real measure once it's installed."),
-				Pc.Gpu.IsEmpty() ? TEXT("unknown") : *Pc.Gpu, Pc.VramGB, Pc.RamGB, Pc.Cores, Pc.DiskGB), 12, Dim)];
+			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Processor: %d cores, %d threads   ·   Memory: %d GB   ·   Free disk: %.0f GB\nAn estimate from this computer's parts. The test question above is the real measure once it's installed."),
+				Pc.Cores, Pc.Threads, Pc.RamGB, Pc.DiskGB), 12, Dim)];
 			if (Pc.Grade == 3 && !bCaddieSteps && !Has(TEXT("localRunning")))
 				W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[Ghost(TEXT("Show me how to install one anyway"), [this]() { bCaddieSteps = true; Rebuild(); }, 12)];
 			else
@@ -305,9 +303,11 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 				else
 				{
 					W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(PullState == TEXT("failed") ? CadBad : CadFair, PullState == TEXT("failed") ? FString::Printf(TEXT("Step 2: the model's download stopped: %s"), *(*Pull)->GetStringField(TEXT("message")))
-						: FString::Printf(TEXT("Step 2: download the caddie's model (%s, about 2 GB - a few minutes on a fast connection). Ollama fetches and keeps it; the game only asks it to."), *Want))];
+						: FString::Printf(TEXT("Step 2: download the caddie's model, picked for this computer: %s%s. Ollama fetches and keeps it; the game only asks it to, and uses it as soon as it's there."), *Want, *WantSize))];
+					if (PullState != TEXT("failed") && !Str(TEXT("localSuggestedWhy")).IsEmpty())
+						W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(TEXT("Why this one: ") + Str(TEXT("localSuggestedWhy")) + TEXT("."), 12, Dim)];
 					if (bRunning)
-						W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(19, 6, 0, 0)[Button(PullState == TEXT("failed") ? TEXT("Try the download again") : TEXT("Download the model (about 2 GB)"), [this, H, Weak]() {
+						W->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(19, 6, 0, 0)[Button(PullState == TEXT("failed") ? FString(TEXT("Try the download again")) : FString(TEXT("Download the model")) + WantSize, [this, H, Weak]() {
 							if (!H) return;
 							H->Request(TEXT("POST"), TEXT("/api/helper/caddie/pull"), TEXT("{}"), [Weak](int32, TSharedPtr<FJsonValue>, const FString&) {
 								if (const TSharedPtr<SOTGMainMenu> Me = Weak.Pin()) Me->CaddieRefresh();
