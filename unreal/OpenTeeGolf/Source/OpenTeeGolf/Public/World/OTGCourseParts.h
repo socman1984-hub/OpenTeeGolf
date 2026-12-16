@@ -296,6 +296,11 @@ struct FOTGCourseProps
 	AOTGRuntimeCourse* Course = nullptr;
 
 	void BuildProps();
+	// The terrain visible in gaps between course tiles. Needed only while
+	// fitting foundations, before the temporary survey grid is released.
+	TFunction<double(FVector2D)> SurroundingHeight;
+	double BuildingGroundAt(FVector2D P) const;
+	void BuildArchitecture(otg::FGlbMesh& Mesh);
 	void RedrawPathMask(const otg::FGlbMesh& G);
 	// (the parked cars: a car pack's on the export's box cars' spots, or none - OTGCars.cpp. False: draw the boxes)
 	bool PlaceCars(const otg::FGlbMesh& G);

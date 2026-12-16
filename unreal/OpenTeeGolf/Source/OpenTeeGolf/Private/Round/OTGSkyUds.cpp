@@ -207,6 +207,8 @@ bool FOTGRoundScene::EnsureUds()
 		SetNum(S,TEXT("CloudShadowsSoftness"),.27);
 		SetNum(S,TEXT("CloudShadowsIntensityWhenSunny"),.50);
 		SetNum(S,TEXT("CloudShadowsIntensityWhenOvercast"),.78);
+		// Let the actual moving formation modulate the rays.
+		SetBool(S,TEXT("EnableVolumetricCloudLightRays"),true);
 	}
 	// Repeatable formation for matching camera captures. Wind still moves it.
 	if (FParse::Param(FCommandLine::Get(),TEXT("fixedclouds")))
@@ -233,6 +235,12 @@ bool FOTGRoundScene::EnsureUds()
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
 		Sun->bUseRayTracedDistanceFieldShadows = bLevelDfShadows;
+		if (BaseKm>0.f)
+		{
+			Sun->bEnableLightShaftOcclusion=true;
+			Sun->OcclusionMaskDarkness=.83f;
+			Sun->OcclusionDepthRange=420000.f;
+		}
 		Sun->ContactShadowLength = 0.04f;
 		Sun->ContactShadowLengthInWS = false;
 		if (LevelShadowDist > 0) Sun->DynamicShadowDistanceMovableLight = LevelShadowDist;

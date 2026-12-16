@@ -167,6 +167,12 @@ bool FOTGRoundScene::EnsureSky()
 		// (the clouds' shadows 30 km round the camera, as ours were - not 150)
 		Sun->CloudShadowExtent = 30.f;
 		Sun->CloudShadowOnSurfaceStrength = CloudBaseKm > 0.f ? .62f : .85f;
+		if (CloudBaseKm>0.f && !bCartoon)
+		{
+			Sun->bEnableLightShaftOcclusion=true;
+			Sun->OcclusionMaskDarkness=.83f;
+			Sun->OcclusionDepthRange=420000.f;
+		}
 		Sun->CloudShadowMapResolutionScale = 0.5f;   // (soft shadows anyway: a quarter of the cost)
 		Sun->bUseRayTracedDistanceFieldShadows = bDfShadows;
 		// (contact shadows: the grass's blades shading each other and the ground at their roots - it casts

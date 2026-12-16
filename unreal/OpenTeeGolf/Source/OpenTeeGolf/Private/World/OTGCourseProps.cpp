@@ -182,9 +182,25 @@ void FOTGCourseProps::RedrawPathMask(const otg::FGlbMesh& G)
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Paths: the mask drawn from their mesh (%d outline edges)"), Outline);
 }
 
+double FOTGCourseProps::BuildingGroundAt(FVector2D P) const
+{
+	if (SurroundingHeight && !Course->Ground.GroundDrawnAt(P.X*100.,P.Y*100.))
+		return SurroundingHeight(P);
+	return Course->Ground.GroundAt(P.X*100.,P.Y*100.)*.01;
+}
+
 void FOTGCourseProps::BuildProps()
 {
 	Course->Water.RedrawPondMasks();
+	if (!otg::prefs::Cartoon() && !FParse::Param(FCommandLine::Get(),TEXT("oldhouses")))
+		if (UMaterialInterface* Building = Load<UMaterialInterface>(TEXT("M_Prop_building")))
+		{
+			otg::FGlbMesh Architecture;
+			BuildArchitecture(Architecture);
+			if (Architecture.Indices.Num())
+				Course->Parts.Add(MeshFromGlb(Course,Architecture,Course->Data->LevelOrigin,0,true,Building));
+		}
+	SurroundingHeight = nullptr;
 	const TSharedPtr<FJsonValue> J = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("props.json")));
 	if (!J.IsValid()) return;
 	for (const TSharedPtr<FJsonValue>& V : J->AsArray())

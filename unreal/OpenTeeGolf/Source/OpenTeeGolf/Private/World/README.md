@@ -13,7 +13,7 @@ Each part is a class of its own (`Public/World/OTGCourseParts.h`):
 | `FOTGCourseWater` | `OTGCourseWater.cpp`, `OTGWater.cpp`, `OTGRiverRocks.cpp` | Ponds, creeks and the sea, as Tidewright water or the game's own; the water's height over a point. |
 | `FOTGCourseTrees` | `OTGCourseTrees.cpp` | Trees and rocks as the tree design has them, and picking them in the tree designer. |
 | `FOTGCourseFarLand` | `OTGCourseFarLand.cpp` | The land beyond the course: the real land round it, or hills made up. |
-| `FOTGCourseProps` | `OTGCourseProps.cpp`, `OTGHouses.cpp`, `OTGCars.cpp` | Cart paths, bridges, buildings (Hearthline houses) and parked cars. |
+| `FOTGCourseProps` | `OTGCourseProps.cpp`, `OTGHouses.cpp`, `OTGArchitecture.h`, `OTGCars.cpp` | Cart paths, bridges, mapped buildings, Hearthline houses and parked cars. |
 | `FOTGCourseTurf` | `OTGCourseGrass.cpp` | The grass and the turf's colours, as the grass designer has them, and the `OTG.Grass.*` commands. |
 
 Each part reaches the course through its `Course` pointer. The parts are plain structs; the course
@@ -35,6 +35,53 @@ The shader reads a coarse mip of each photo for local exposure, using the same
 crossfade as the sharp samples. A soft brightness curve lifts baked shadows and
 compresses bright, yellowish patches on dry ground. Water and rock receive less
 correction. Snow and land cover are determined from the original pixels.
+
+### Where the course meets the surrounding terrain
+
+`FTerrainMargin` measures distance on both sides of the exposed edges of
+the drawn ground tiles, including gaps inside the course. It ignores seams
+between adjacent drawn tiles. On detailed courses the ground and far land
+materials share a 1024² world-space map with padding around the course.
+RGB holds satellite-derived ground colour at four times linear intensity.
+Alpha blends that colour and shared surface detail across a varying width
+of 52–112 m. The lie map protects playable ground and mapped water.
+Where the photo shows forest, short crown strips can cross the join
+within the existing woodland budget. Their roots follow the drawn mesh.
+Only the scenery mesh eases toward the course elevations at the join.
+This adjustment fades out when the surveys disagree by more than 1 m
+after accounting for the export offset, reaching zero at 4 m.
+The course heightfield and collisions are unchanged.
+
+Rebuild `M_CourseGround_Runtime` and `M_FarLand` together using
+`OTG_RUNTIME=1` and `OTG_ONLY=forest`. If either material lacks the
+`MarginUV` parameter, the original terrain placement is used.
+
+### Valley floor and settlement detail
+
+On detailed courses `FSiteMap` reads the innermost original photo, at up to
+2048². Its `LandUse` texture holds blue-green water, narrow bright corridors,
+clusters of contrasting roof-sized patches and contact shade in RGBA order.
+The map is skipped above 14 m per texel. Streams and lakes combine photo
+colour with grade, elevation, shore colour and a view-dependent sky tint.
+The wider photos still contribute water colour. These visual effects leave
+the course's actual water bodies and ball physics unchanged.
+
+Roads need continuity in both directions with darker neighbours across
+the line. Pale blocks can also pick up town coverage when strong evidence
+surrounds them on opposite sides within roughly 120 m. The search only
+uses the original detections. A patch of town needs repeated light/dark transitions, other
+possible roofs nearby, gentle slopes and room clear of the banks, roads,
+drawn course tiles and mapped building footprints. `BuildSettlement` adds
+up to 1,800 estimated roof and wall blocks between 800 m and 5.4 km from
+the centre. They share one scenery mesh, without collision. Bright fields,
+pale rock, shadows and low-resolution imagery can mislead these estimates.
+No external map data is required.
+
+The rock material separates tilted bedding from vertical fractures and
+debris in sheltered folds. The mountain light calculation adds warmer
+sunlit ribs and valley haze toward a low sun. The directional light applies
+shaft occlusion on mountain courses. Ultra Dynamic Sky also enables its
+volumetric cloud rays when the main cloud layer is raised.
 
 `BakeHorizons` samples the elevation grid along eight compass bearings on course
 load, storing maximum uphill slopes in two linear RGBA textures. `M_FarLand`
@@ -94,6 +141,14 @@ strips, each with two layers of crowns. A 1024² `Canopy` mask shades the inner
 12 km square. The terrain material gradually takes over the shade of distant
 forest using the same satellite cover maps.
 
+Tree strips use a mix of young growth, deep inner shade and occasional
+bare conifers. Marginal stands get shorter trees, grass and exposed soil.
+On the near hills field grass occupies the lightly shaded edges of the
+forest floor. Dark green patches can carry trees into flat off-course
+areas under the same clearance rules. Extra crossing strips at intermediate distances and a
+view-angle blend into the textured canopy help elevated flight cameras.
+The same terrain triangle lookup anchors distant trees and buildings.
+
 On closer hills, `PlanHills` samples the course photo before turf recolouring. It
 excludes every 12 m cell containing a playable surface, path or water, plus two cells
 around each. `BuildHillWoods` fits individual trees to drawn ground tiles, skipping
@@ -117,7 +172,8 @@ minus 90 m provides an upper bound or fallback. Trees thin and shorten
 over a roughly 360 m transition with local variation. With neither signal,
 there is no altitude cutoff. Set `OTG.FarLand.TreeVariation 0` before load
 to compare the previous model selection and colours. To rebuild just the
-two woodland materials, use `OTG_RUNTIME=1` and `OTG_ONLY=woodland`.
+three materials (`M_FarLand`, `M_FarWoods` and `M_FarBuildings`), use
+`OTG_RUNTIME=1` and `OTG_ONLY=woodland`.
 
 `BuildHillRock` uses the same exclusion area and the drawn heights. Steep, open
 slopes expose tilted ledges with broken edges that sink into the grass. Pockets of
@@ -164,6 +220,24 @@ To regenerate the source maps, run `python unreal/make_grass_textures.py` and
 Add `--cut green` to the grass command to bake just the putting surface.
 The generators need NumPy and Pillow, plus Numba for grass. Run `unreal/make_assets.ps1`
 to import the maps and rebuild the runtime material.
+
+## Mapped buildings
+
+`BuildHouses` fits Hearthline residences first. `BuildArchitecture` then
+uses the remaining mapped outlines to make wings with level eaves, hipped
+roofs, windows and stepped stone bases. The Banff Springs landmark has
+a separate approximate layout, selected by course and footprint dimensions.
+The elevations and architectural details are artistic estimates. The
+original footprint and collision height in the ball simulator stay intact.
+Only buildings with a replacement mesh are added to the list that removes
+the export's blocks. Use `-oldhouses` for the original export.
+
+`BuildingGroundAt` samples the rendered ground tiles or the triangle
+underneath each point on the surrounding survey. The temporary height
+grid is released once the buildings are placed. The distant settlement
+samples nine points per building and skips sites with excessive relief.
+Rebuild `M_Prop_building` and `M_FarBuildings` with `OTG_RUNTIME=1` and
+`OTG_ONLY=buildings` in `build_course.py`.
 
 ## House finishes
 

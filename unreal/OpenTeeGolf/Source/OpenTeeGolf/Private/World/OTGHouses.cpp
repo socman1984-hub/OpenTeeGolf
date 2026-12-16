@@ -24,6 +24,7 @@
 
 #include "World/OTGRuntimeCourse.h"
 #include "Course/OTGCourseData.h"
+#include "World/OTGArchitecture.h"
 
 #include "HearthlineHouse.h"
 #include "Components/DynamicMeshComponent.h"
@@ -512,6 +513,95 @@ bool FOTGCourseProps::UnderHouse(const FVector2D& GlbXZ) const
 	return false;
 }
 
+void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh)
+{
+	const auto& Data=*Course->Data;
+	const bool Banff=Data.CourseId.Contains(TEXT("Banff_Springs")) || Data.CourseName.Contains(TEXT("Banff Springs"));
+	const int32 Homes=HouseFeet.Num();
+	int32 Lodges=0;
+	for (const FOTGSolid& Solid : Data.Solids)
+	{
+		if (Solid.Height<MinHeightM || Solid.Footprint.Num()<3) continue;
+		FFoot F;
+		for (FVector2D P : Solid.Footprint)
+			F.Pts.Emplace(P.X-Data.HeightX0,Data.HeightZ1-P.Y);
+		if (F.Pts[0].Equals(F.Pts.Last(),.001)) F.Pts.Pop();
+		Info(F);
+		if (F.Area<15 || F.Area>24000 || Mesh.Indices.Num()>750000) continue;
+		// Preserve houses already built by Hearthline, including concave ones.
+		if (UnderHouse(F.Pts[0]) && UnderHouse(F.Pts[F.Pts.Num()/2])) continue;
+		const FBox2D Bounds(F.Pts);
+		const FVector2D Size=Bounds.GetSize();
+		const int32 Start=Mesh.Indices.Num();
+		otg::architecture::FBuilder B{Mesh,*this};
+		const FVector2D NW=Bounds.Min;
+		if (Banff && F.Area>11000 && F.Area<14000 && FMath::Abs(Size.X-217)<8 && FMath::Abs(Size.Y-247)<8)
+		{
+			B.Banff(NW);
+			++Lodges;
+		}
+		else
+		{
+			const FRect R=MinRect(F.Pts);
+			if (FMath::Min(R.HalfU,R.HalfV)<1.4 || FMath::Max(R.HalfU,R.HalfV)>120.) continue;
+			const uint32 Seed=GetTypeHash(FIntPoint(FMath::RoundToInt(F.Centroid.X),FMath::RoundToInt(F.Centroid.Y)));
+			B.Seed.Initialize(Seed);
+			const float Warm=B.Seed.FRand();
+			B.Stone=FMath::Lerp(FLinearColor(.156f,.144f,.133f),FLinearColor(.24f,.177f,.109f),Warm);
+			B.Roof=FMath::Lerp(FLinearColor(.028f,.044f,.053f),FLinearColor(.078f,.052f,.041f),B.Seed.FRand());
+			const bool Residence=Solid.Kind==TEXT("hotel") || Solid.Kind==TEXT("dormitory");
+			B.bGrand=Residence || (Banff && F.Area>1100);
+			const double Height=FMath::Clamp(double(Solid.Height),2.8,60.);
+			const int32 Floors=FMath::Clamp(FMath::RoundToInt(Height/3.35),1,16);
+			// On the Banff hillside some long multi-wing buildings span more
+			// than one grade. Give each arm a separate floor and ridge level.
+			if (Banff && F.Area>3500 && F.Area<3900 && FMath::Abs(Size.Y-121)<4)
+			{
+				const FVector2D O=NW-FVector2D(575,1955);
+				B.Wing(O+FVector2D(623,1960),O+FVector2D(601,2009),19,4,7.);
+				B.Wing(O+FVector2D(583,2001),O+FVector2D(655,2036),17,3,6.5);
+				B.Wing(O+FVector2D(601,2015),O+FVector2D(610,2073),18,3,6.);
+				B.Turret(O+FVector2D(601,2011),9.,4,8.);
+			}
+			else if (Banff && F.Area>1750 && F.Area<1950 && FMath::Abs(Size.Y-82)<4)
+			{
+				const FVector2D O=NW-FVector2D(542,1818);
+				B.Wing(O+FVector2D(548,1822),O+FVector2D(569,1855),14,3,5.);
+				B.Wing(O+FVector2D(566,1856),O+FVector2D(606,1840),15,3,5.5);
+				B.Wing(O+FVector2D(570,1854),O+FVector2D(573,1898),15,4,5.5);
+			}
+			else
+			{
+				TArray<FBoxM> Wings;
+				const double Fill=F.Area/(4*R.HalfU*R.HalfV);
+				if (Fill<.82) Wings=OutlineBoxes(F.Pts,R.C,R.U,R.V);
+				if (!Wings.Num())
+				{
+					if (Fill<.65) continue;
+					Wings.Add({-R.HalfU,R.HalfU,-R.HalfV,R.HalfV});
+				}
+				int32 K=0;
+				for (const auto& Box : Wings)
+				{
+					const FVector2D C=R.C+R.U*((Box.X0+Box.X1)*.5)+R.V*((Box.Y0+Box.Y1)*.5);
+					const double X=Box.X1-Box.X0,Y=Box.Y1-Box.Y0;
+					const FVector2D Axis=(X>Y ? R.U : R.V)*(.5*FMath::Max(X,Y));
+					const double Width=FMath::Min(X,Y);
+					const double Rise=FMath::Clamp(Width*(B.bGrand ? .34 : .22),1.,B.bGrand ? 7.8 : 4.5);
+					const int32 Levels=FMath::Max(1,Floors+(B.bGrand && Width>10 ? 1 : 0)-(K++>0 ? 1 : 0));
+					B.Wing(C-Axis,C+Axis,Width,Levels,Rise,Height*Levels/Floors);
+				}
+			}
+		}
+		if (Mesh.Indices.Num()==Start) continue;
+		auto& Replaced=HouseFeet.AddDefaulted_GetRef();
+		Replaced.Pts=MoveTemp(F.Pts);
+		Replaced.Box=Bounds.ExpandBy(2.);
+	}
+	UE_LOG(LogOTGHouses,Display,TEXT("Architecture: %d mapped buildings (%d hotel landmarks), %d triangles"),
+		HouseFeet.Num()-Homes,Lodges,Mesh.Indices.Num()/3);
+}
+
 void FOTGCourseProps::BuildHouses()
 {
 	HouseFeet.Reset();
@@ -653,7 +743,7 @@ void FOTGCourseProps::BuildHouses()
 		for (const FVector2D& P : { R.C, R.C + Ax + Ay, R.C + Ax - Ay, R.C - Ax + Ay, R.C - Ax - Ay, R.C + Ax, R.C - Ax, R.C + Ay, R.C - Ay })
 		{
 			const FVector2D L = LocalCm(P);
-			const double G = Course->Ground.GroundAt(L.X, L.Y);
+			const double G = BuildingGroundAt(L*.01)*100.;
 			Lo = FMath::Min(Lo, G); Hi = FMath::Max(Hi, G);
 		}
 		if (Hi - Lo > MaxRiseCm) { Skipped++; continue; }
@@ -724,7 +814,8 @@ void FOTGCourseProps::BuildHouses()
 			V.Depth = FMath::Max(float(V.Depth * Sx), 250.f);
 			V.Width = FMath::Max(float(V.Width * Sy), 250.f);
 		}
-		House->FoundationHeight = FMath::Clamp(float(House->FoundationHeight + (Hi - Lo)), 0.f, 300.f);
+		Lo -= 45.; // Carry the foundation below the lowest sampled corner.
+		House->FoundationHeight = FMath::Clamp(float(House->FoundationHeight + (Hi - Lo)), 0.f, 345.f);
 		House->bLot = false;
 		House->bFence = false;
 		House->LotTrees = 0;
