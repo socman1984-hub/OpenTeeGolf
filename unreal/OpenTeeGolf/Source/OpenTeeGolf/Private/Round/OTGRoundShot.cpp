@@ -190,6 +190,7 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	if (Lie != otg::Surface::Tee && FxSpeed < 1)
 		HudView.Toast(FString::Printf(TEXT("From the %s: -%d%% ball speed, -%d%% spin"), *SurfaceDisplay(Lie).ToLower(), FMath::RoundToInt((1 - FxSpeed) * 100), FMath::RoundToInt((1 - FxSpin) * 100)), 3.f);
 	HudView.UpdateHudInfo();
+	Commentary.ShotStruck();   // (where it will finish is known already: its lines made while it flies)
 }
 
 void AOTGRound::OnShotUpdate(const FOTGShot& Shot)
@@ -533,6 +534,7 @@ void AOTGRound::HoleOut(bool bPickedUp, const FString& Note)
 	Sd.Ball = Pin();
 	const FString ToPar = Total == H.Par ? TEXT("E") : FString::Printf(TEXT("%+d"), Total - H.Par);
 	const FString Who = Turns.Game->Single() ? FString() : Sd.Name + TEXT(": ");
+	if (!bPickedUp) Commentary.Holed(Total);   // (the score called)
 	const FString Title = Who + (bPickedUp ? FString(TEXT("Picked up")) : ScoreName(Total, H.Par));
 	FString Small = FString::Printf(TEXT("Hole %d: %d (%s)%s"), H.Number, Total, *ToPar, Note.IsEmpty() ? TEXT("") : *(TEXT("  ·  ") + Note));
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d: %s%d (%s)"), H.Number, *Who, Total, *ToPar);

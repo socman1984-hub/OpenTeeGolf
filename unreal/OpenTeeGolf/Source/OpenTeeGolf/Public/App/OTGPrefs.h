@@ -160,6 +160,53 @@ namespace otg::prefs
 		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("CaddieBrain"), *S, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	// The commentators (FOTGRoundCommentary): how much they say - "off" (as the game comes), "highlights"
+	// (the shots worth a word) or "all" (every shot) - whether there's one or two of them, and their mood:
+	// "serious", "funny" or "mean"
+	inline FString Commentary()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Commentary"), S, GGameUserSettingsIni);
+		return S == TEXT("highlights") || S == TEXT("all") ? S : FString(TEXT("off"));
+	}
+	inline int32 CommentaryCount()
+	{
+		int32 N = 2;
+		if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("CommentaryCount"), N, GGameUserSettingsIni);
+		return N == 1 ? 1 : 2;
+	}
+	inline FString CommentaryMood()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CommentaryMood"), S, GGameUserSettingsIni);
+		return S == TEXT("funny") || S == TEXT("mean") ? S : FString(TEXT("serious"));
+	}
+	inline void SetCommentary(const TCHAR* Key, const FString& S)   // ("Commentary", "CommentaryMood")
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), Key, *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void SetCommentaryCount(int32 N)
+	{
+		if (!GConfig) return;
+		GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("CommentaryCount"), N == 1 ? 1 : 2, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// A voice picked for someone who speaks - "CaddieVoice", "CommentaryVoice1" (the lead commentator),
+	// "CommentaryVoice2" (the analyst): one of the helper's (lib/voice.js), or "" for its own choice
+	inline FString Voice(const TCHAR* Key)
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), Key, S, GGameUserSettingsIni);
+		return S;
+	}
+	inline void SetVoice(const TCHAR* Key, const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), Key, *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 	// The voice the caddie speaks in: one of the helper's ("kokoro:am_michael", "supertonic:M1" -
 	// lib/voice.js lists them), or "" for the helper's own choice
 	inline FString CaddieVoice()

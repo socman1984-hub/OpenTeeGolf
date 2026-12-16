@@ -217,6 +217,27 @@ void AOTGRound::ShowMenu(int32 Tab)
 					Again();
 				}, 14));
 		}
+		// (the commentators: how much they say, how many, and in what mood - their voices are on the main
+		// menu's Caddie page. A change takes effect from the next shot; turned off, they stop at once)
+		if (!bRange && !bMini)
+		{
+			Row(TEXT("Commentary"), Dropdown({ TEXT("off"), TEXT("highlights"), TEXT("all") }, otg::prefs::Commentary(),
+				[](const FString& V) { return V == TEXT("all") ? FString(TEXT("Every shot")) : V == TEXT("highlights") ? FString(TEXT("Highlights only")) : FString(TEXT("Off")); },
+				[Self, Again](const FString& V) {
+					otg::prefs::SetCommentary(TEXT("Commentary"), V);
+					if (Self.IsValid() && V == TEXT("off")) Self->CommentaryHush();
+					Again();
+				}, 14));
+			if (otg::prefs::Commentary() != TEXT("off"))
+			{
+				Row(TEXT("Commentators"), Dropdown({ TEXT("1"), TEXT("2") }, FString::FromInt(otg::prefs::CommentaryCount()),
+					[](const FString& V) { return V == TEXT("1") ? FString(TEXT("One")) : FString(TEXT("Two: a lead and an analyst")); },
+					[Again](const FString& V) { otg::prefs::SetCommentaryCount(FCString::Atoi(*V)); Again(); }, 14));
+				Row(TEXT("Their mood"), Dropdown({ TEXT("serious"), TEXT("funny"), TEXT("mean") }, otg::prefs::CommentaryMood(),
+					[](const FString& V) { return V == TEXT("funny") ? FString(TEXT("Funny")) : V == TEXT("mean") ? FString(TEXT("Mean")) : FString(TEXT("Serious")); },
+					[Again](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryMood"), V); Again(); }, 14));
+			}
+		}
 		Section(TEXT("More"));
 		{
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);

@@ -178,8 +178,10 @@ private:
 	int32 CaddieTestGrade = 0;               // (1 quick, 2 fair, 3 too slow or no model answered)
 	double CaddieNextPoll = 0;               // (a download going: asked again each second)
 	// The caddie's voice picked from the helper's list, and a line said in it to hear (Hear it)
-	TSharedRef<SWidget> VoicePicker();
-	void VoiceTry();
+	// (Key: whose voice - "CaddieVoice", "CommentaryVoice1", "CommentaryVoice2": otg::prefs::Voice)
+	TSharedRef<SWidget> VoicePicker(const TCHAR* Key);
+	void VoiceTry(const TCHAR* Key, const FString& Words);
+	FString VoiceTried;                      // (whose voice Hear it was last asked for: its note goes under that one)
 	TStrongObjectPtr<USoundWaveProcedural> VoiceWave;
 	TStrongObjectPtr<UAudioComponent> VoiceSound;
 	FString VoiceNote;                       // (what Hear it is doing, or why it couldn't)

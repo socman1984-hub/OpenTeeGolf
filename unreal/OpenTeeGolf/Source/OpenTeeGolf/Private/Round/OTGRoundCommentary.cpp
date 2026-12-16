@@ -1,0 +1,270 @@
+// The commentators (FOTGRoundCommentary, OTGRoundParts.h): what's just happened in the round - a hole
+// starting, a shot struck, a ball holed - told to the course helper (lib/commentary.js:
+// /api/helper/commentary/script), which answers with the lines to say, who says each, in which voice
+// and when: at once, a second into the ball's flight, or as it stops. The game knows where a shot will
+// finish the moment it's struck, so the lines and their voices are made while the ball is in the air
+// (/api/helper/caddie/say, lib/voice.js) and said on time. One commentator or two, serious, funny or
+// mean, every shot or only the ones worth a word: the menu's Caddie page and the round menu's Settings.
+// A round on a course only - not the driving range, the putt-putt, or a shot watched again.
+// The caddie and the commentators take turns: a commentator waits for the caddie to finish, the
+// caddie's unasked thoughts wait for the commentators, and a question of the player's own quiets them.
+
+#include "Round/OTGRound.h"
+#include "App/OTGPrefs.h"
+#include "App/OTGHelperSubsystem.h"
+#include "UI/OTGUnits.h"
+#include "Sound/SoundWaveProcedural.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Misc/FileHelper.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogOTGCommentary, Log, All);
+
+#include "Round/OTGRoundShared.h"
+
+namespace
+{
+	FString CommentaryJson(const TSharedRef<FJsonObject>& J)
+	{
+		FString S;
+		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> W = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&S);
+		FJsonSerializer::Serialize(J, W);
+		return S;
+	}
+	UOTGHelperSubsystem* CommentaryHelper(const AOTGRound* R)
+	{
+		const UGameInstance* GI = R ? R->GetGameInstance() : nullptr;
+		return GI ? GI->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
+	}
+}
+
+void FOTGRoundCommentary::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(Wave);
+	Collector.AddReferencedObject(Sound);
+}
+
+// (a round on a course, the commentary wanted, and sound there to hear it)
+bool FOTGRoundCommentary::Wanted() const
+{
+	const AOTGRound* R = Round;
+	return R && R->Data && !R->bRange && !R->bMini && !R->Replay.bWatch && otg::prefs::Commentary() != TEXT("off") && !FParse::Param(FCommandLine::Get(), TEXT("nosound"));
+}
+
+bool FOTGRoundCommentary::Speaking() const { return FPlatformTime::Seconds() < PlayUntil; }
+bool FOTGRoundCommentary::Busy() const { return Speaking() || Lines.Num() > 0 || Asking > 0; }
+
+// ------------------------------------------------------------------ what's happened
+
+void FOTGRoundCommentary::HoleStart(double LengthM)
+{
+	AOTGRound* R = Round;
+	if (!Wanted() || R->bQuietStart || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
+	// (a new hole: what was still to be said of the last is left unsaid)
+	Lines.Reset();
+	Event++;
+	const FOTGHole& H = R->Hole();
+	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+	F->SetNumberField(TEXT("hole"), H.Number);
+	F->SetNumberField(TEXT("par"), H.Par);
+	F->SetNumberField(TEXT("length"), LengthM);
+	F->SetBoolField(TEXT("first"), R->HolesStarted.Num() <= 1);
+	Ask(TEXT("intro"), F);
+}
+
+void FOTGRoundCommentary::ShotStruck()
+{
+	AOTGRound* R = Round;
+	// (a new shot: whatever was being said of the last one stops)
+	Hush();
+	if (!Wanted() || !R->bHasRes || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
+	const otg::ShotResult& Res = R->Res;
+	const otg::V3 Pn = R->Pin();
+	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+	F->SetNumberField(TEXT("hole"), R->Hole().Number);
+	F->SetNumberField(TEXT("par"), R->Hole().Par);
+	F->SetStringField(TEXT("from"), SurfaceDisplay(R->Lie));
+	F->SetStringField(TEXT("finish"), SurfaceDisplay(R->Course.SurfaceAt(Res.rest.x, Res.rest.z)));
+	F->SetStringField(TEXT("result"), UTF8_TO_TCHAR(Res.result.c_str()));
+	F->SetNumberField(TEXT("toPinBefore"), Dist(R->PrevBall, Pn));
+	F->SetNumberField(TEXT("toPinAfter"), Dist(Res.rest, Pn));
+	F->SetNumberField(TEXT("carry"), Res.carry);
+	F->SetNumberField(TEXT("total"), Res.total);
+	F->SetNumberField(TEXT("flightSeconds"), Res.flightTime);
+	// (off a tree, a rock, a building: a word on it - the flagstick's its own luck)
+	bool bTree = false;
+	for (const std::string& Hit : Res.treeHits) if (Hit != "pole" && Hit != "leaves") bTree = true;
+	F->SetBoolField(TEXT("tree"), bTree);
+	ShotAt = FPlatformTime::Seconds();
+	bFlying = true;
+	bStopped = false;
+	Ask(TEXT("shot"), F);
+}
+
+void FOTGRoundCommentary::Holed(int32 Strokes)
+{
+	AOTGRound* R = Round;
+	if (!Wanted() || R->bPractice || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
+	// (holed by a shot played, or by auto-putt's counted putts: then there's no last shot to speak of)
+	const bool bShot = R->bHasRes && R->Res.result == "holed";
+	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+	F->SetNumberField(TEXT("hole"), R->Hole().Number);
+	F->SetNumberField(TEXT("par"), R->Hole().Par);
+	F->SetNumberField(TEXT("strokes"), Strokes);
+	F->SetBoolField(TEXT("fromGreen"), !bShot || R->Lie == otg::Surface::Green);
+	F->SetNumberField(TEXT("lastShot"), bShot ? Dist(R->PrevBall, R->Pin()) : 0.0);
+	bStopped = true;   // (the ball's in: anything waiting on its stopping can be said)
+	Ask(TEXT("holed"), F);
+}
+
+// The helper asked for the lines; each then made into speech, in order, while the ball's in the air
+void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& Facts)
+{
+	AOTGRound* R = Round;
+	UOTGHelperSubsystem* HS = CommentaryHelper(R);
+	if (!HS) return;
+	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("event"), What);
+	Body->SetStringField(TEXT("round"), FString::Printf(TEXT("%u"), R->GetUniqueID()));
+	Body->SetStringField(TEXT("mood"), otg::prefs::CommentaryMood());
+	Body->SetNumberField(TEXT("count"), otg::prefs::CommentaryCount());
+	Body->SetStringField(TEXT("level"), otg::prefs::Commentary());
+	Body->SetBoolField(TEXT("metric"), otg::units::Metric());
+	Body->SetArrayField(TEXT("voices"), { MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice1"))), MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice2"))) });
+	Body->SetObjectField(TEXT("facts"), Facts);
+	const int32 Ev = Event;
+	const double Asked = FPlatformTime::Seconds();
+	Asking++;
+	TWeakObjectPtr<AOTGRound> Weak(R);
+	HS->Request(TEXT("POST"), TEXT("/api/helper/commentary/script"), CommentaryJson(Body), [Weak, Ev, Asked](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+		AOTGRound* R = Weak.Get();
+		if (!R) return;
+		FOTGRoundCommentary& C = R->Commentary;
+		C.Asking = FMath::Max(0, C.Asking - 1);
+		if (C.Event != Ev) return;   // (a newer shot or hole since: this one's lines are left)
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* Ls = nullptr;
+		if (Code != 200 || !Json.IsValid() || !Json->TryGetObject(O) || !(*O)->TryGetArrayField(TEXT("lines"), Ls))
+		{
+			UE_LOG(LogOTGCommentary, Warning, TEXT("Commentary: no lines (%d: %s)"), Code, *Raw.Left(200));
+			return;
+		}
+		for (const TSharedPtr<FJsonValue>& V : *Ls)
+		{
+			const TSharedPtr<FJsonObject>* L = nullptr;
+			FLine Line;
+			if (!V.IsValid() || !V->TryGetObject(L) || !(*L)->TryGetStringField(TEXT("text"), Line.Text) || Line.Text.IsEmpty()) continue;
+			(*L)->TryGetStringField(TEXT("voice"), Line.Voice);
+			FString At;
+			(*L)->TryGetStringField(TEXT("at"), At);
+			Line.When = At == TEXT("flight") ? EWhen::Flight : At == TEXT("rest") ? EWhen::Rest : EWhen::Now;
+			Line.Since = Asked;
+			C.Lines.Add(MoveTemp(Line));
+		}
+		C.MakeNext();
+	});
+}
+
+// The first line not yet made into speech, given to the helper (one at a time: it makes one at a time)
+void FOTGRoundCommentary::MakeNext()
+{
+	AOTGRound* R = Round;
+	UOTGHelperSubsystem* HS = CommentaryHelper(R);
+	if (!HS || bMaking) return;
+	FLine* Next = Lines.FindByPredicate([](const FLine& L) { return L.File.IsEmpty() && !L.bFailed; });
+	if (!Next) return;
+	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("text"), Next->Text);
+	Body->SetStringField(TEXT("voice"), Next->Voice);
+	bMaking = true;
+	const int32 Ev = Event;
+	const FString Text = Next->Text;
+	TWeakObjectPtr<AOTGRound> Weak(R);
+	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/say"), CommentaryJson(Body), [Weak, Ev, Text](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+		AOTGRound* R = Weak.Get();
+		if (!R) return;
+		FOTGRoundCommentary& C = R->Commentary;
+		C.bMaking = false;
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		FString File;
+		const bool bOk = Code == 200 && Json.IsValid() && Json->TryGetObject(O) && (*O)->TryGetStringField(TEXT("file"), File) && !File.IsEmpty();
+		if (!bOk) UE_LOG(LogOTGCommentary, Warning, TEXT("Commentary: a line couldn't be spoken (%d: %s)"), Code, *Raw.Left(200));
+		if (C.Event == Ev)
+			if (FLine* L = C.Lines.FindByPredicate([&Text](const FLine& X) { return X.File.IsEmpty() && !X.bFailed && X.Text == Text; }))
+			{
+				if (bOk) L->File = File;
+				else L->bFailed = true;
+			}
+		// (the voice isn't there at all: nothing more asked of it this round)
+		if (Code == 501) { C.Lines.Reset(); return; }
+		C.MakeNext();
+	});
+}
+
+// ------------------------------------------------------------------ said, each in its turn
+
+void FOTGRoundCommentary::Tick(float Dt)
+{
+	AOTGRound* R = Round;
+	if (!R) return;
+	const double Now = FPlatformTime::Seconds();
+	// (the ball stopped, or holed: what waits on that can be said; what was for its flight is too late)
+	if (bFlying && R->Phase != AOTGRound::EPhase::Flying) { bFlying = false; bStopped = true; StoppedAt = Now; }
+	// (a sound made as it plays never ends by itself: let go when its samples have run out)
+	if (Sound && PlayUntil > 0 && Now > PlayUntil + 0.5) { Sound->Stop(); Sound = nullptr; Wave = nullptr; PlayUntil = 0; }
+	if (!Lines.Num() || Now < PlayUntil) return;
+	FLine& L = Lines[0];
+	// (too late to say: a flight's line with the ball down, a line the voice couldn't make, one that's waited
+	// its moment away - a slow voice on a slow computer)
+	const bool bLate = L.When == EWhen::Flight ? !bFlying : L.When == EWhen::Rest ? (bStopped && Now > StoppedAt + 6.0) : Now > L.Since + 12.0;
+	if (L.bFailed || bLate || !Wanted()) { Lines.RemoveAt(0); return; }
+	const bool bDue = L.When == EWhen::Flight ? Now > ShotAt + 1.0 : L.When == EWhen::Rest ? bStopped : true;
+	// (its turn: not over the caddie, and not while the player's talking to it)
+	if (!bDue || L.File.IsEmpty() || R->CaddieTalk.Speaking() || R->CaddieTalk.Listening()) return;
+	const FLine Say = L;
+	Lines.RemoveAt(0);
+	Play(Say);
+}
+
+void FOTGRoundCommentary::Play(const FLine& L)
+{
+	AOTGRound* R = Round;
+	// (a 16-bit mono WAV, its 44-byte header first: lib/voice.js writes it so)
+	TArray<uint8> B;
+	if (!R || !FFileHelper::LoadFileToArray(B, *L.File) || B.Num() <= 44) return;
+	uint32 Rate = 24000;
+	FMemory::Memcpy(&Rate, B.GetData() + 24, 4);
+	const int32 Bytes = (B.Num() - 44) & ~1;
+	// (each line its own sound: two commentators' voices may be made at different rates)
+	if (Sound) Sound->Stop();
+	Wave = NewObject<USoundWaveProcedural>(R);
+	Wave->SetSampleRate(Rate);
+	Wave->NumChannels = 1;
+	Wave->Duration = INDEFINITELY_LOOPING_DURATION;
+	Wave->SoundGroup = SOUNDGROUP_Voice;
+	Wave->bLooping = false;
+	Wave->QueueAudio(B.GetData() + 44, Bytes);
+	Sound = UGameplayStatics::CreateSound2D(R, Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false);
+	if (!Sound) { Wave = nullptr; return; }
+	Sound->bIsUISound = true;
+	Sound->Play();
+	// (a breath before the next: longer when the other commentator answers)
+	PlayUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate) + 0.3;
+	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\""), *L.Text);
+}
+
+// What's being said stopped, and what was to come dropped: a new shot, the player talking to the caddie,
+// the commentary turned off
+void FOTGRoundCommentary::Hush()
+{
+	Event++;
+	Lines.Reset();
+	bFlying = false;
+	if (Sound) Sound->Stop();
+	Sound = nullptr;
+	Wave = nullptr;
+	PlayUntil = 0;
+}
