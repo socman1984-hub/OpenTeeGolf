@@ -178,6 +178,18 @@ void AOTGRound::ShowMenu(int32 Tab)
 			if (Self.IsValid() && Self->Phase == EPhase::Ready) Self->AutoClub();
 			Again();
 		}, 14));
+		// (who answers when the caddie's asked: the main menu's Caddie page has the same, and how to set
+		// each up; the next question goes to the one picked)
+		Row(TEXT("The caddie's answers"), Dropdown({ TEXT("auto"), TEXT("claude"), TEXT("local"), TEXT("plain") }, otg::prefs::CaddieBrain(),
+			[](const FString& V) {
+				return V == TEXT("claude") ? FString(TEXT("Claude")) : V == TEXT("local") ? FString(TEXT("A model on this computer"))
+					: V == TEXT("plain") ? FString(TEXT("The game's own words")) : FString(TEXT("Best there is"));
+			},
+			[Self, Again](const FString& V) {
+				otg::prefs::SetCaddieBrain(V);
+				if (Self.IsValid()) Self->CaddieWarm();
+				Again();
+			}, 14));
 		Section(TEXT("More"));
 		{
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
@@ -185,7 +197,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 			Line->AddSlot().AutoWidth()[Button(TEXT("Weather and time of day"), Closed([](AOTGRound& R) { R.ToggleWeatherPanel(); }), 15)];
 			Body->AddSlot().AutoHeight().Padding(0, 3)[Line];
 		}
-		Note(TEXT("Everything else - the display, sound, keys and the caddie's voice - is in the main menu's Settings."));
+		Note(TEXT("Everything else - the display, sound, keys, the caddie's voice and setting up Claude or a local model - is in the main menu's Settings."));
 	}
 	else
 	{

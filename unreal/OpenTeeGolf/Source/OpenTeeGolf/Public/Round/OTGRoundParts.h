@@ -591,6 +591,7 @@ struct FOTGRoundCaddieTalk
 	void Key(bool bDown);                // (the talk key: listening while it's held)
 	void Tick(float Dt);
 	void Stop();                         // (the round ending: the microphone closed)
+	void Warm();                         // (the helper readies what will answer: its voice, the local model)
 
 private:
 	void Check();                        // (what the helper can do: asked once)

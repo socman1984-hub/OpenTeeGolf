@@ -463,6 +463,25 @@ void FOTGRoundCaddieTalk::SayNext()
 	});
 }
 
+// The helper readies what will answer, ahead of the first question: the voice (the first time it's
+// downloaded, a minute or more - left to the first answer, that answer came on screen and the voice
+// never did), and the local model when it's the one that answers (loaded into memory, 7 s or so).
+// Again when who answers is changed mid-round (the round menu)
+void FOTGRoundCaddieTalk::Warm()
+{
+	UOTGHelperSubsystem* HS = TalkHelper(Round);
+	if (!HS || Checked != 2) return;
+	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("brain"), otg::prefs::CaddieBrain());
+	Body->SetBoolField(TEXT("voice"), bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound")));
+	TWeakObjectPtr<AOTGRound> Weak(Round);
+	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/warm"), TalkJson(Body), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString&) {
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		if (AOTGRound* R = Weak.Get(); R && Code == 200 && Json.IsValid() && Json->TryGetObject(O))
+			(*O)->TryGetBoolField(TEXT("voice"), R->CaddieTalk.bVoiceReady);
+	});
+}
+
 // ------------------------------------------------------------------ listening
 
 void FOTGRoundCaddieTalk::Check()
@@ -484,15 +503,7 @@ void FOTGRoundCaddieTalk::Check()
 			(*O)->TryGetBoolField(TEXT("say"), T.bCanSay);
 			(*O)->TryGetBoolField(TEXT("ask"), bAsk);
 		}
-		// (the voice loaded now, while the question's being asked: the first time it's downloaded, a
-		// minute or more - left to the first answer, that answer came on screen and the voice never did)
-		if (T.bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound")))
-			if (UOTGHelperSubsystem* HS = TalkHelper(R))
-				HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/warm"), TEXT("{}"), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString&) {
-					const TSharedPtr<FJsonObject>* O = nullptr;
-					if (AOTGRound* R = Weak.Get(); R && Code == 200 && Json.IsValid() && Json->TryGetObject(O))
-						(*O)->TryGetBoolField(TEXT("voice"), R->CaddieTalk.bVoiceReady);
-				});
+		T.Warm();
 		UE_LOG(LogOTGRound, Display, TEXT("Caddie: it can %s, %s and %s%s"), T.bCanHear ? TEXT("listen") : TEXT("not listen (speech packages not installed)"), T.bCanSay ? TEXT("speak") : TEXT("not speak"),
 			bAsk ? TEXT("ask a model (Claude, or a local one)") : TEXT("not ask a model (it answers in the game's own words)"), Code == 200 ? TEXT("") : *FString::Printf(TEXT(" - the helper answered %d: %s"), Code, *Raw.Left(160)));
 	});
