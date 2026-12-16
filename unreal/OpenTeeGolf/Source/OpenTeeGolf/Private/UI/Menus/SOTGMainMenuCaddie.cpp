@@ -341,6 +341,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 		W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadCheck(TEXT("Listen for \"Hey Caddie\" (the microphone stays on during a round)"), []() { return otg::prefs::CaddieWake(); }, [this](bool b) { otg::prefs::SetCaddieWake(b); Rebuild(); })];
 		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("With this on, everything the microphone picks up is written out on this computer and dropped unless it began with \"Hey Caddie\". Only the question you ask goes any further. Off: the microphone is open only while the talk key is held."), 12, Dim)];
 		W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[CadCheck(TEXT("Say the answers out loud"), []() { return otg::prefs::CaddieSpeak(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CaddieSpeak"), b); Rebuild(); })];
+		W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[CadCheck(TEXT("Give its thoughts before each shot, unasked (off: only when I ask)"), []() { return otg::prefs::CaddieAuto(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CaddieAuto"), b); Rebuild(); })];
 		Section(TEXT("Listening and the voice"), W);
 	}
 	return Done();

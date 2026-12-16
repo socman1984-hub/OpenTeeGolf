@@ -439,6 +439,7 @@ void AOTGRound::NextShot()
 		PendingShot.Reset();
 		OnShot(S);
 	}
+	else CaddieTalk.ShotReady();   // (its thoughts on this one, if wanted unasked)
 }
 
 // The nearest point off the cart path (searching outward), not closer to the hole

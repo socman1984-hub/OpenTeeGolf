@@ -190,6 +190,17 @@ void AOTGRound::ShowMenu(int32 Tab)
 				if (Self.IsValid()) Self->CaddieWarm();
 				Again();
 			}, 14));
+		Row(TEXT("Before each shot"), Check(TEXT("The caddie gives its thoughts unasked"), otg::prefs::CaddieAuto(), [Self, Again](bool b) {
+			otg::prefs::SetCaddieBool(TEXT("CaddieAuto"), b);
+			if (Self.IsValid() && b && Self->Phase == AOTGRound::EPhase::Ready) Self->CaddieShotReady();   // (this shot's at once)
+			Again();
+		}, 14));
+		// (off: the answers only on screen; on again, the voice readied for the next one)
+		Row(TEXT("The caddie's voice"), Check(TEXT("Say the answers out loud"), otg::prefs::CaddieSpeak(), [Self, Again](bool b) {
+			otg::prefs::SetCaddieBool(TEXT("CaddieSpeak"), b);
+			if (Self.IsValid()) { if (b) Self->CaddieWarm(); else Self->CaddieHush(); }
+			Again();
+		}, 14));
 		Section(TEXT("More"));
 		{
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);

@@ -69,6 +69,8 @@ public:
 	void CaddieKey(bool bDown) { CaddieTalk.Key(bDown); }                   // (OTG.Caddie.Key: testing the talk key)
 	void CaddieTalkKey(bool bDown) { CaddieTalk.Key(bDown); }               // (the talk key, held)
 	void CaddieWarm() { CaddieTalk.Warm(); }                                // (who answers changed: readied)
+	void CaddieHush() { CaddieTalk.Hush(); }                                // (its voice turned off mid-round)
+	void CaddieShotReady() { CaddieTalk.ShotReady(); }                      // (its thoughts turned on mid-shot)
 	void AimAt(double X, double Z);    // (course metres: the minimap, a click on the ground)
 	void AimAtWorld(const FVector& W);
 	void AimAlongRay(const FVector& Origin, const FVector& Dir);   // (a click: where the line meets the ground)

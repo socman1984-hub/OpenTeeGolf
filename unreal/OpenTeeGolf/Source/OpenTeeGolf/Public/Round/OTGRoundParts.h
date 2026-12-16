@@ -587,14 +587,18 @@ struct FOTGRoundCaddieTalk
 	AOTGRound* Round = nullptr;
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
-	void Ask(const FString& Question);   // (the answer on the HUD, and spoken)
+	void Ask(const FString& Question) { AskAbout(Question, false); }   // (the answer on the HUD, and spoken)
+	void ShotReady();                    // (each shot ready: its thoughts asked for at once, if wanted unasked)
 	void Key(bool bDown);                // (the talk key: listening while it's held)
 	void Tick(float Dt);
 	void Stop();                         // (the round ending: the microphone closed)
 	void Warm();                         // (the helper readies what will answer: its voice, the local model)
+	void Hush();                         // (the voice turned off: what it's saying stopped, the answer stays up)
 
 private:
 	void Check();                        // (what the helper can do: asked once)
+	void AskAbout(const FString& Question, bool bAuto);
+	void Answer(const FString& Text, bool bAuto);   // (shown, and spoken)
 	void Listen(float Dt);
 	void Send(bool bDirect);             // (what was just said, to be written out)
 	void Speak(const FString& Text);
@@ -616,6 +620,8 @@ private:
 	bool bCanHear = false, bCanSay = false, bToldNoHear = false;
 	bool bVoiceReady = false;           // (its voice loaded in the helper: the first time, a download)
 	int32 Sent = 0;
+	int32 AutoGen = 0;                   // (which shot's unasked thoughts: an answer for an older one is dropped)
+	FString AutoHeld;                    // (... come back during the hole's flyover: given when it ends)
 };
 
 // The last shot watched again (V, or the replay bar's buttons): the ball flown along its path once

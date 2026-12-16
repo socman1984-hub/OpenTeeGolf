@@ -140,7 +140,15 @@ namespace otg::prefs
 		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CaddieBrain"), S, GGameUserSettingsIni);
 		return S == TEXT("claude") || S == TEXT("local") || S == TEXT("plain") ? S : FString(TEXT("auto"));
 	}
-	inline void SetCaddieBool(const TCHAR* Key, bool b)   // ("CaddieTalk", "CaddieSpeak")
+	// (the caddie's thoughts on each shot given unasked, as soon as the shot is ready: off as the game
+	// comes - then only when asked)
+	inline bool CaddieAuto()
+	{
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CaddieAuto"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetCaddieBool(const TCHAR* Key, bool b)   // ("CaddieTalk", "CaddieSpeak", "CaddieAuto")
 	{
 		if (!GConfig) return;
 		GConfig->SetBool(TEXT("OpenTeeGolf"), Key, b, GGameUserSettingsIni);

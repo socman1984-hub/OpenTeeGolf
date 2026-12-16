@@ -890,6 +890,7 @@ void AOTGRound::StartHole(int32 Index)
 	HudView.UpdateHudInfo();
 	if (bPractice) UpdatePracticeBar();
 	TellLaunchMonitor(true);
+	CaddieTalk.ShotReady();   // (its thoughts on the tee shot, if wanted unasked: while the flyover plays)
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d, par %d, %s"), H.Number, H.Par, *HoleLen(LenM));
 }
 
