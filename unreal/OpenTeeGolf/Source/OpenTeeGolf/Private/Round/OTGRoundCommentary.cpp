@@ -4,14 +4,15 @@
 // and when: at once, a second into the ball's flight, or as it stops. The game knows where a shot will
 // finish the moment it's struck, so the lines and their voices are made while the ball is in the air
 // (/api/helper/caddie/say, lib/voice.js) and said on time. One commentator or two, serious, funny or
-// mean, every shot or only the ones worth a word: the menu's Caddie page and the round menu's Settings.
+// mean, every shot or only the ones worth a word: the menu's Commentary page and the round menu's Settings.
 // A round on a course only - not the driving range, the putt-putt, or a shot watched again.
 // On top of the stock lines, a line of the moment (/api/helper/commentary/colour): the caddie's model is
 // told the round so far and writes a sentence about what's just happened. It's asked for with the stock
 // lines; if it's back before its place has gone by it's said in the analyst's stock line's place (or
 // after the lead's, with one commentator) - too late, it's dropped and the stock lines stand.
 // Under them, the crowd: applause for a good one, a roar for the big ones, a groan for the water - its
-// clip said with the lines (public/sounds/crowd, CC0 recordings), played on its own on its moment.
+// clip said with the lines (public/sounds/crowd, CC0 recordings), played on its own on its moment. A
+// setting of its own turns it off (the Commentary page, the round menu).
 // The caddie and the commentators take turns: a commentator waits for the caddie to finish, the
 // caddie's unasked thoughts wait for the commentators, and a question of the player's own quiets them.
 // Two commentators answer each other: each line says how soon after the one before it comes (a quick
@@ -286,7 +287,10 @@ void FOTGRoundCommentary::Tick(float Dt)
 	if (bFlying && R->Phase != AOTGRound::EPhase::Flying) { bFlying = false; bStopped = true; StoppedAt = Now; }
 	// (a sound made as it plays never ends by itself: let go when its samples have run out)
 	if (Sound && PlayUntil > 0 && Now > PlayUntil + 0.5) { Sound->Stop(); Sound = nullptr; Wave = nullptr; }   // (PlayUntil kept: the next line's gap counts from it)
-	if (CrowdSound && Now > CrowdUntil + 0.5) { CrowdSound->Stop(); CrowdSound = nullptr; CrowdWave = nullptr; }
+	// (the crowd turned off: what's to come dropped, and what's playing stopped)
+	const bool bCrowd = otg::prefs::CommentaryCrowd();
+	if (!bCrowd) Crowd.Reset();
+	if (CrowdSound && (!bCrowd || Now > CrowdUntil + 0.5)) { CrowdSound->Stop(); CrowdSound = nullptr; CrowdWave = nullptr; }
 	// (the crowd: on its moment, whatever the commentators are doing; a moment gone by, dropped)
 	for (int32 i = 0; i < Crowd.Num(); ++i)
 	{

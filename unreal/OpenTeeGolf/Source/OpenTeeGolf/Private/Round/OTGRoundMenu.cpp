@@ -218,9 +218,10 @@ void AOTGRound::ShowMenu(int32 Tab)
 				}, 14));
 		}
 		// (the commentators: how much they say, how many, and in what mood - their voices are on the main
-		// menu's Caddie page. A change takes effect from the next shot; turned off, they stop at once)
+		// menu's Commentary page. A change takes effect from the next shot; turned off, they stop at once)
 		if (!bRange && !bMini)
 		{
+			Section(TEXT("Commentary"));
 			Row(TEXT("Commentary"), Dropdown({ TEXT("off"), TEXT("highlights"), TEXT("all") }, otg::prefs::Commentary(),
 				[](const FString& V) { return V == TEXT("all") ? FString(TEXT("Every shot")) : V == TEXT("highlights") ? FString(TEXT("Highlights only")) : FString(TEXT("Off")); },
 				[Self, Again](const FString& V) {
@@ -242,6 +243,10 @@ void AOTGRound::ShowMenu(int32 Tab)
 						otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b);
 						Again();
 					}, 14));
+				Row(TEXT("The crowd"), Check(TEXT("Cheers and groans under the commentary"), otg::prefs::CommentaryCrowd(), [Again](bool b) {
+					otg::prefs::SetCaddieBool(TEXT("CommentaryCrowd"), b);
+					Again();
+				}, 14));
 			}
 		}
 		Section(TEXT("More"));

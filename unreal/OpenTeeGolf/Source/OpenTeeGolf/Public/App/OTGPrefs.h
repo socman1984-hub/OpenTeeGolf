@@ -189,6 +189,13 @@ namespace otg::prefs
 		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CommentaryColour"), b, GGameUserSettingsIni);
 		return b;
 	}
+	// (the crowd under the commentators - applause, a roar, groans: on as the game comes. SetCaddieBool sets it)
+	inline bool CommentaryCrowd()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CommentaryCrowd"), b, GGameUserSettingsIni);
+		return b;
+	}
 	inline void SetCommentary(const TCHAR* Key, const FString& S)   // ("Commentary", "CommentaryMood")
 	{
 		if (!GConfig) return;

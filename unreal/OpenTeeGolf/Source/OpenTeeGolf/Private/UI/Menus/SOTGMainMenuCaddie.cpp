@@ -3,6 +3,8 @@
 // with what each needs and whether it's there (the course helper says: lib/caddie.js); whether this
 // computer can run a local model at all, checked before anything is downloaded; the steps to install
 // one, the model itself fetched from here; listening and the voice; and a test question, timed.
+// Also the Commentary page (CommentaryPage): the commentators, their voices, the crowd - sharing the
+// caddie's voices and its helper check.
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGKeys.h"
@@ -122,7 +124,7 @@ void SOTGMainMenu::CaddieRefresh()
 			Me->CaddieState.Reset();
 			Me->CaddieProblem = Code ? FString::Printf(TEXT("The game's helper answered %d"), Code) : Raw;
 		}
-		if (Me->Page == EPage::Caddie) Me->Rebuild();
+		if (Me->Page == EPage::Caddie || Me->Page == EPage::Commentary) Me->Rebuild();
 	});
 }
 
@@ -240,7 +242,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 						Me->CaddieTestLine = Code == 200 ? FString::Printf(TEXT("No model answered, so the game's own words were used: \"%s\"%s"), *Text, Why.IsEmpty() ? TEXT("") : *(TEXT("\nWhy: ") + Why))
 							: FString::Printf(TEXT("The game's helper didn't answer (%d: %s)"), Code, *Raw.Left(160));
 					}
-					if (Me->Page == EPage::Caddie) Me->Rebuild();
+					if (Me->Page == EPage::Caddie || Me->Page == EPage::Commentary) Me->Rebuild();
 				});
 				Rebuild();
 			}, 14)
@@ -364,14 +366,58 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 		Section(TEXT("Listening and the voice"), W);
 	}
 
+	// ---- the commentators: a page of their own
+	V->AddSlot().AutoHeight().Padding(0, 14, 0, 0).HAlign(HAlign_Left)[Ghost(TEXT("The commentators and the crowd have their own page: Commentary  >"), [this]() { GoToPage(EPage::Commentary); }, 13)];
+	return Done();
+}
+
+// The commentators' page: how much they say, how many, their mood and voices; a line written by the caddie's
+// model; the crowd. Its voices are the caddie's (the helper's /api/helper/caddie answer lists them)
+TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
+{
+	if (!bCaddieAsked) { bCaddieAsked = true; CaddieRefresh(); }
+	const TSharedPtr<FJsonObject> S = CaddieState;
+	auto Has = [&](const TCHAR* K) { bool b = false; if (S.IsValid()) S->TryGetBoolField(K, b); return b; };
+
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+	[
+		SetHeader(TEXT("Commentary"), TEXT("Commentators call a round on a course as it's played: each hole introduced, where a shot is heading while it's in the air, what came of it as it stops, and the score when the ball drops - with the crowd reacting to the big moments. They and the caddie take turns."),
+			Button(bCaddieWaiting ? TEXT("Checking...") : TEXT("Check again"), [this]() { CaddieRefresh(); Rebuild(); }, 13))
+	];
+	auto Section = [&](const FString& Title, const TSharedRef<SVerticalBox>& Inside) {
+		V->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
+		[
+			Card(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Caps(Title, 12, Accent)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Divider()]
+				+ SVerticalBox::Slot().AutoHeight()[Inside], FMargin(24, 18))
+		];
+	};
+	auto Done = [this, &V]() { return SAssignNew(CommentaryScroll, SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SBox).MaxDesiredWidth(1100)[V]]; };
+
+	if (!CaddieProblem.IsEmpty())
+	{
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(CadBad, FString::Printf(TEXT("Couldn't check what's set up: %s."), *CaddieProblem))];
+		return Done();
+	}
+	if (!S.IsValid())
+	{
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(TEXT("Checking what's set up on this computer..."), 14, Soft)];
+		return Done();
+	}
+	if (!Has(TEXT("say")))
+	{
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(CadBad, TEXT("Part of the game is missing: the voices, so there's nobody to commentate. They come with the game and run on this computer, free - run the OpenTeeGolf installer again to repair them."))];
+		return Done();
+	}
+
+	const FString Level = otg::prefs::Commentary();
+	const int32 Count = otg::prefs::CommentaryCount();
+	const FString Mood = otg::prefs::CommentaryMood();
 	// ---- the commentators
-	if (S.IsValid() && Has(TEXT("say")))
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
-		const FString Level = otg::prefs::Commentary();
-		const int32 Count = otg::prefs::CommentaryCount();
-		const FString Mood = otg::prefs::CommentaryMood();
-		W->AddSlot().AutoHeight()[Para(TEXT("Commentators call a round on a course as it's played: each hole introduced, where a shot is heading while it's in the air, what came of it as it stops, and the score when the ball drops. They and the caddie take turns."), 13, Ink)];
 		auto PickRow = [&](const FString& Label, const TArray<TPair<FString, FString>>& Choices, const FString& Cur, TFunction<void(const FString&)> Set) {
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).MinDesiredWidth(120)[Text(Label, 14, Ink)]];
@@ -394,7 +440,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 				: Mood == TEXT("funny") ? TEXT("Funny: a broadcast enjoying itself.") : TEXT("Serious: a broadcast's own voice."), 12, Dim)];
 			// (a line of the mood to hear each voice by)
 			const FString LeadLine = Mood == TEXT("mean") ? TEXT("In the water. One stroke penalty, plus the cost of the ball.") : Mood == TEXT("funny") ? TEXT("Oh dear. That one has packed a swimsuit.") : TEXT("On the green, 12 feet away. A real chance.");
-			const FString AnalystLine = Mood == TEXT("mean") ? TEXT("It was never in doubt.") : Mood == TEXT("funny") ? TEXT("I could hole that from here. I will not be asked to.") : TEXT("Perfectly judged. That is the shot of the hole.");
+			const FString AnalystLine = Mood == TEXT("mean") ? TEXT("It was never in doubt.") : Mood == TEXT("funny") ? TEXT("I could hole that from here. I won't be asked to.") : TEXT("Perfectly judged. That's the shot of the hole.");
 			auto Who = [&](const FString& Label, const TCHAR* Key, const FString& Line) {
 				W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 				[
@@ -407,15 +453,32 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 			};
 			Who(Count == 2 ? TEXT("The lead") : TEXT("Their voice"), TEXT("CommentaryVoice1"), LeadLine);
 			if (Count == 2) Who(TEXT("The analyst"), TEXT("CommentaryVoice2"), AnalystLine);
-			// (a line of the moment from whoever answers the caddie's questions: the choice at the top of this page)
-			W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadCheck(TEXT("Lines about your round, written as you play"), []() { return otg::prefs::CommentaryColour(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b); Rebuild(); })];
-			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(otg::prefs::CaddieBrain() == TEXT("plain")
-				? TEXT("Needs a model: with \"the game's own words\" chosen above for the caddie's answers, the commentators keep to their stock lines.")
-				: TEXT("Whoever answers the caddie (chosen above) is told how the round has gone and writes a sentence about what's just happened: the third fairway missed, what a putt does to the score. Asked on the shots worth a word and about two in three of the rest; with Claude, that's a small request each time. If it isn't written before its moment has passed, a stock line is said instead."), 12, Dim)];
-			W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Para(TEXT("In a round, the menu's Settings turns them off or changes how much they say, how many there are and their mood."), 12, Dim)];
+			if (Count == 2) W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Two talk to each other: the analyst answers the lead, and they call each other by name when their voices have one. The first time a voice is used it downloads its speech model (90 MB or more)."), 12, Dim)];
 		}
-		Section(TEXT("Commentary"), W);
+		Section(TEXT("The commentators"), W);
 	}
+	if (Level == TEXT("off")) return Done();
+
+	// ---- a line written as you play, by whoever answers the caddie
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		const bool bPlain = otg::prefs::CaddieBrain() == TEXT("plain");
+		W->AddSlot().AutoHeight()[CadCheck(TEXT("Lines about your round, written as you play"), []() { return otg::prefs::CommentaryColour(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b); Rebuild(); })];
+		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(bPlain
+			? TEXT("Needs a model: with \"the game's own words\" chosen for the caddie's answers, the commentators keep to their stock lines.")
+			: TEXT("Whoever answers the caddie is told how the round has gone and writes a sentence about what's just happened: the third fairway missed, what a putt does to the score. Asked on the shots worth a word and about two in three of the rest; with Claude, that's a small request each time. If it isn't written before its moment has passed, a stock line is said instead."), 12, Dim)];
+		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Ghost(TEXT("Who answers is chosen on the Caddie page  >"), [this]() { GoToPage(EPage::Caddie); }, 12)];
+		Section(TEXT("Written as you play"), W);
+	}
+
+	// ---- the crowd
+	{
+		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
+		W->AddSlot().AutoHeight()[CadCheck(TEXT("Cheers and groans under the commentary"), []() { return otg::prefs::CommentaryCrowd(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CommentaryCrowd"), b); Rebuild(); })];
+		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("A roar for a hole in one, an eagle, a chip-in or a long putt dropping; applause for a close approach, a birdie or a big drive; \"aww\" for a putt that just misses, a groan for the water and a gasp for out of bounds."), 12, Dim)];
+		Section(TEXT("The crowd"), W);
+	}
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(TEXT("In a round, the menu's Settings has the same: the commentary off or how much they say, how many there are, their mood, and the crowd."), 12, Dim)];
 	return Done();
 }
 
@@ -517,7 +580,7 @@ void SOTGMainMenu::VoiceTry(const TCHAR* Key, const FString& Words)
 				: bKept ? FString(TEXT("Said before, so kept: no wait."))
 				: FString::Printf(TEXT("Made in %.1f seconds, for %.1f seconds of speech."), FPlatformTime::Seconds() - T0, double(Bytes) / 2 / FMath::Max(1u, Rate));
 		}
-		if (Me->Page == EPage::Caddie) Me->Rebuild();
+		if (Me->Page == EPage::Caddie || Me->Page == EPage::Commentary) Me->Rebuild();
 	});
 }
 

@@ -51,7 +51,7 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary };
 	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
 	// player and course, with the space they take, deleted one or many at a time; a round's scorecard,
 	// numbers and shots; a player's trends over their rounds
@@ -74,6 +74,7 @@ private:
 	TSet<FString> HistoryTicked;
 	TSharedPtr<class SScrollBox> HistoryScroll;
 	TSharedPtr<class SScrollBox> CaddieScroll;     // (its choices rebuild the page: it stays where it was scrolled to)
+	TSharedPtr<class SScrollBox> CommentaryScroll; // (the same)
 	TSharedPtr<class SScrollBox> PracticeScroll;   // (a dropdown's choice rebuilds the page: it stays where it was scrolled to)
 	void Rebuild();
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)
@@ -165,6 +166,7 @@ private:
 	// a check of whether this computer can run a local model before anything is downloaded, the
 	// steps to install one, and a test question timed
 	TSharedRef<SWidget> CaddiePage();
+	TSharedRef<SWidget> CommentaryPage();   // (the commentators and the crowd: SOTGMainMenuCaddie.cpp, with the caddie's voices)
 	// The sound devices (otg::audio): the microphone the caddie listens on and the speakers the game
 	// plays through, as drop-downs (Settings > Sound; the microphone's on the Caddie page too)
 	TSharedRef<SWidget> MicPicker();
