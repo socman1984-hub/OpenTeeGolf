@@ -3,7 +3,7 @@
 //   node test/holes-test.js
 
 import assert from 'node:assert/strict';
-import { holeRef, numberHoles } from '../lib/builder.js';
+import { holeRef, numberHoles, splitRounds } from '../lib/builder.js';
 
 // ---- a hole's number: its ref, else its name
 assert.equal(holeRef({ ref: '7' }), 7);
@@ -50,5 +50,26 @@ assert.deepEqual(three.filter((x) => x.h.id[0] === 'm').map((x) => x.number), Ar
 assert.deepEqual(three.filter((x) => x.h.id[0] === 's').map((x) => x.number), Array.from({ length: 9 }, (_, i) => i + 19));
 // no two holes ever share a number
 for (const set of [two, three]) assert.equal(new Set(set.map((x) => x.number)).size, set.length);
+
+// ---- two rounds with the same numbers are a set each, to build one on its own with its own numbers
+const fresh = (list) => list.map((h) => ({ ...h, group: h.group ?? '' }));
+const sets = (list) => { const o = {}; for (const h of list) (o[h.group] ??= []).push(h.id); return o; };
+const split = splitRounds(fresh([...B, ...A].reverse()));
+assert.deepEqual(Object.keys(sets(split)).sort(), ['Nine A', 'Nine B']);
+// (the nine that starts further west is A, however the map lists them)
+assert.ok(sets(split)['Nine A'].every((id) => id[0] === 'a') && sets(split)['Nine B'].every((id) => id[0] === 'b'));
+assert.ok(split.every((h) => h.base === ''));
+// one nine alone: its own 1 to 9
+assert.equal(nums(split.filter((h) => h.group === 'Nine B')), 'b1:1 b2:2 b3:3 b4:4 b5:5 b6:6 b7:7 b8:8 b9:9');
+// all of them still number on, as before they were split
+assert.deepEqual(numberHoles(split).map((x) => x.number), Array.from({ length: 18 }, (_, i) => i + 1));
+// a named set keeps its name in front; a set with one round, or a stray duplicate hole, is left alone
+const named = splitRounds(fresh([...A, ...B].map((h) => ({ ...h, group: 'East' }))));
+assert.deepEqual(Object.keys(sets(named)).sort(), ['East – Nine A', 'East – Nine B']);
+assert.ok(named.every((h) => h.base === 'East'));
+assert.ok(splitRounds(fresh(A)).every((h) => h.group === '' && h.base === undefined));
+assert.ok(splitRounds(fresh([...A, hole('4', 900, 0, { id: 'x4' })])).every((h) => h.group === '' && h.base === undefined));
+// rounds that aren't nine holes
+assert.deepEqual(Object.keys(sets(splitRounds(fresh([...A.slice(0, 6), ...B.slice(0, 6)])))).sort(), ['Round A', 'Round B']);
 
 console.log('hole numbers: ok');

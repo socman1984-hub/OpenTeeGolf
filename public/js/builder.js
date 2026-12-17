@@ -177,7 +177,7 @@ async function check(r) {
     const c = await api(`/api/builder/check?type=${r.osmType}&id=${r.osmId}`);
     const stat = (n, label) => `<div class="stat"><b>${n}</b><small>${label}</small></div>`;
     const groups = c.groups.length > 1
-      ? `<label>Which course<select id="b-group">${c.groups.map((g) => `<option value="${esc(g.name)}">${esc(g.name || 'Main course')} — ${g.holes} holes${g.par ? `, par ${g.par}` : ''}</option>`).join('')}</select></label>`
+      ? `<label>Which course<select id="b-group">${c.groups.map((g) => `<option value="${esc(g.name)}"${c.wholeFirst && g.name === '*' ? ' selected' : ''}>${esc(g.name === '*' ? 'All of them, one after another' : g.name || 'Main course')} — ${g.holes} holes${g.par ? `, par ${g.par}` : ''}</option>`).join('')}</select></label>`
       : '';
     out.innerHTML = `
       <div><b>${esc(c.name)}</b> <span class="badge ${c.quality}">${{ good: 'well mapped', partial: 'partly mapped', poor: 'barely mapped' }[c.quality]}</span></div>
@@ -187,7 +187,7 @@ async function check(r) {
       </div>
       <ul class="notes">${c.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
       <div class="form-row">
-        <label>Course name<input id="b-name" value="${esc(c.groups.length > 1 && c.groups[0].name ? `${c.name} – ${c.groups[0].name}` : c.name)}"></label>
+        <label>Course name<input id="b-name" value="${esc(c.groups.length > 1 && c.groups[0].name && !c.wholeFirst ? `${c.name} – ${c.groups[0].name}` : c.name)}"></label>
         ${groups}
         <label>Grass colors<select id="b-surface"><option value="game">Game colors (even, groomed)</option><option value="photo">Aerial photo colors</option></select></label>
       </div>
@@ -195,7 +195,7 @@ async function check(r) {
     if ($('b-group')) {
       $('b-group').onchange = () => {
         const g = $('b-group').value;
-        $('b-name').value = g ? `${c.name} – ${g}` : c.name;
+        $('b-name').value = g && g !== '*' ? `${c.name} – ${g}` : c.name;
       };
     }
     $('b-build').onclick = () => build(c);
