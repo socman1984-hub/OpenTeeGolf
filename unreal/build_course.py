@@ -319,7 +319,9 @@ TURF_GRASS = {
 # the blade's rise, and darkened they all but vanished)
 for _k, _d in {"rough_clump": (0.55, 0.7), "native": (0.45, 0.6), "native_short": (0.5, 0.65), "fescue_gold": (0.5, 0.6),
                "tussock": (0.45, 0.65)}.items():
-    TURF_GRASS[_k]["depth"] = _d
+    # Give cut_material the same matte finish as turf_material. Its glossy defaults
+    # turned the sunlit tips white. Set this before copying the distant patches.
+    TURF_GRASS[_k].update(depth=_d, rough=0.85, spec=0.06, sss=0.7)
 # The tall grass far off (150 to 450 m: past where the near grass fades): each kind again, with a
 # third of the blades but twice as wide, a fifth as many patches, each bigger - cheap enough to draw
 # that far, so the meadows keep their texture into the distance instead of going flat (the game

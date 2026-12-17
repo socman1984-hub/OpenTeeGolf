@@ -347,6 +347,15 @@ def fab_tints():
                     # behind still glowed its own yellow)
                     mel.set_material_instance_static_switch_parameter_value(mi, "Tint Translucency", True)
                     mel.set_material_instance_vector_parameter_value(mi, "Translucency Tint", unreal.LinearColor(tint[0], tint[1], tint[2], 0.0))
+                    # Match the generated tall grass in direct sun, including the distant billboards.
+                    # Fescue amplifies transmitted light up to 5x. Cap only that gain, keeping the
+                    # plant's saturation and the grass designer's brightness adjustment.
+                    through = mel.get_material_instance_vector_parameter_value(mi, "Translucency Controls")
+                    if through.g > 1.2:
+                        through.g = 1.2
+                        mel.set_material_instance_vector_parameter_value(mi, "Translucency Controls", through)
+                    for param in ("Constant Specular", "Specular Leaves", "Specular Branches"):
+                        mel.set_material_instance_scalar_parameter_value(mi, param, 0.06)
                     mel.update_material_instance(mi)
                     eal.save_loaded_asset(mi)
                     log("Fab tint %s: %s" % (mi.get_name(), tint))
