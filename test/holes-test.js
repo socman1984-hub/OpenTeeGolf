@@ -1,0 +1,54 @@
+// Hole numbers from the map (lib/builder.js): a hole's own number kept, whatever order the map lists
+// them in, and two rounds mapped with the same numbers told apart.
+//   node test/holes-test.js
+
+import assert from 'node:assert/strict';
+import { holeRef, numberHoles } from '../lib/builder.js';
+
+// ---- a hole's number: its ref, else its name
+assert.equal(holeRef({ ref: '7' }), 7);
+assert.equal(holeRef({ ref: '07' }), 7);
+assert.equal(holeRef({ ref: '7A' }), 7);
+assert.equal(holeRef({ ref: 'Hole 12' }), 12);
+assert.equal(holeRef({ name: 'Hole 5' }), 5);
+assert.equal(holeRef({ name: '14th' }), 14);
+assert.equal(holeRef({ name: '#3 Azalea' }), 3);
+assert.equal(holeRef({ name: 'Azalea' }), 0);
+assert.equal(holeRef({ ref: '', name: '' }), 0);
+assert.equal(holeRef({ ref: '0' }), 0);
+
+// a hole from (x, z) running 300 m north
+const hole = (ref, x, z, more = {}) => ({ ref, pts: [[x, z], [x, z + 300]], ...more });
+const nums = (lines) => numberHoles(lines).map(({ h, number }) => `${h.id ?? h.ref}:${number}`).join(' ');
+
+// ---- every hole keeps its own number, in playing order, however the map lists them
+assert.equal(nums([hole('3', 0, 0), hole('1', 50, 0), hole('2', 100, 0)]), '1:1 2:2 3:3');
+// a number missing on the map stays missing (hole 4 is hole 4, not 3)
+assert.equal(nums([hole('4', 0, 0), hole('1', 50, 0), hole('2', 100, 0)]), '1:1 2:2 4:4');
+// numbers in the name, and a hole with none: last
+assert.equal(nums([{ id: 'x', pts: [[0, 0], [0, 9]] }, hole('', 0, 0, { id: 'b', name: 'Hole 2' }), hole('1', 0, 0, { id: 'a' })]), 'a:1 b:2 x:3');
+// 10 sorts after 9 (numbers, not text)
+assert.equal(nums(['10', '9', '2', '1'].map((r, i) => hole(r, i * 50, 0))), '1:1 2:2 9:9 10:10');
+
+// ---- two nines, each mapped 1 to 9: the second nine is 10 to 18, each hole with its own nine
+// (nine A runs up the west side, nine B up the east; each hole starts where the one before finished)
+const nine = (id, x) => Array.from({ length: 9 }, (_, i) => hole(String(i + 1), x, i * 320, { id: `${id}${i + 1}` }));
+const A = nine('a', 0), B = nine('b', 2000);
+const mixed = [];
+for (let i = 8; i >= 0; i--) mixed.push(B[i], A[i]); // (listed backwards and interleaved)
+const two = numberHoles(mixed);
+assert.equal(two.length, 18);
+assert.deepEqual(two.map((x) => x.number), Array.from({ length: 18 }, (_, i) => i + 1));
+const first = two.slice(0, 9).map((x) => x.h.id), second = two.slice(9).map((x) => x.h.id);
+assert.ok(first.every((id) => id[0] === first[0][0]) && second.every((id) => id[0] === second[0][0]) && first[0][0] !== second[0][0], `${first} / ${second}`);
+assert.deepEqual(first.map((id) => +id.slice(1)), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+assert.deepEqual(second.map((id) => +id.slice(1)), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+// eighteen holes and a spare nine: the eighteen keep their numbers, the nine is 19 to 27
+const big = [...Array.from({ length: 18 }, (_, i) => hole(String(i + 1), 0, i * 320, { id: `m${i + 1}` })), ...nine('s', 3000)];
+const three = numberHoles(big);
+assert.deepEqual(three.filter((x) => x.h.id[0] === 'm').map((x) => x.number), Array.from({ length: 18 }, (_, i) => i + 1));
+assert.deepEqual(three.filter((x) => x.h.id[0] === 's').map((x) => x.number), Array.from({ length: 9 }, (_, i) => i + 19));
+// no two holes ever share a number
+for (const set of [two, three]) assert.equal(new Set(set.map((x) => x.number)).size, set.length);
+
+console.log('hole numbers: ok');
