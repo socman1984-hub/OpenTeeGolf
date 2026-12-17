@@ -545,6 +545,7 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 		const FVector2D Size=Bounds.GetSize();
 		const int32 Start=Mesh.Indices.Num();
 		otg::architecture::FBuilder B{Mesh,*this};
+		B.Entries=&Site;
 		const FVector2D NW=Bounds.Min;
 		if (Banff && F.Area>11000 && F.Area<14000 && otg::architecture::FGrounds::HotelSize(Size))
 		{

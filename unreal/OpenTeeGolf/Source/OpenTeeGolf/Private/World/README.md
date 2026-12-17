@@ -13,7 +13,7 @@ Each part is a class of its own (`Public/World/OTGCourseParts.h`):
 | `FOTGCourseWater` | `OTGCourseWater.cpp`, `OTGWater.cpp`, `OTGRiverRocks.cpp` | Ponds, creeks and the sea, as Tidewright water or the game's own; the water's height over a point. |
 | `FOTGCourseTrees` | `OTGCourseTrees.cpp` | Trees and rocks as the tree design has them, and picking them in the tree designer. |
 | `FOTGCourseFarLand` | `OTGCourseFarLand.cpp` | The land beyond the course: the real land round it, or hills made up. |
-| `FOTGCourseProps` | `OTGCourseProps.cpp`, `OTGHouses.cpp`, `OTGArchitecture.h`, `OTGCars.cpp` | Cart paths, bridges, mapped buildings, Hearthline houses and parked cars. |
+| `FOTGCourseProps` | `OTGCourseProps.cpp`, `OTGHouses.cpp`, `OTGArchitecture.h`, `OTGPaving.h`, `OTGCars.cpp` | Cart paths, bridges, mapped buildings, Hearthline houses, roads and parking. |
 | `FOTGCourseTurf` | `OTGCourseGrass.cpp` | The grass and the turf's colours, as the grass designer has them, and the `OTG.Grass.*` commands. |
 
 Each part reaches the course through its `Course` pointer. The parts are plain structs; the course
@@ -251,6 +251,28 @@ grid is released once the buildings are placed. The distant settlement
 samples nine points per building and skips sites with excessive relief.
 Rebuild `M_Prop_building` and `M_FarBuildings` with `OTG_RUNTIME=1` and
 `OTG_ONLY=buildings` in `build_course.py`.
+
+### Roads and parking
+
+`SurveyRoads` reads the loaded aerial photo before mask packing. Neutral
+pixels next to mapped pavement can extend its edge by up to half a metre.
+The survey leaves the play, path and water masks alone. Without a photo,
+the same layout uses the exported road mask and default occupancy odds.
+The temporary CPU scores are released after prop placement.
+
+`OTGPaving.h` traces the road contour near play, buildings and lots. The
+ground keeps its existing asphalt layer. The outer pavement, gravel,
+curbs, repairs and paint use mesh colours with `M_Prop_bridge`. No extra
+texture, ground sampler or material rebuild is needed. Entrances use the
+generated doors, nearby paths and the local grade. A custom
+`paths_edit.json` disables automatic entrance connections.
+
+The car pack reuses mapped spots and fills a fraction of the remaining
+off-play bays in `parking.json`. These extra cars are visual only.
+Older exports can still infer stripes from mapped cars. Use `-nobaylines`
+to omit markings or `-oldpaving` to skip the new paving and extra cars.
+The log reports survey, mesh and vehicle counts under `Aerial roads`,
+`Paving` and `Parking`.
 
 ## House finishes
 

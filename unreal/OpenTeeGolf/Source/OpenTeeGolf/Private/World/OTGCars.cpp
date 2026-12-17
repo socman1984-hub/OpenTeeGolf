@@ -11,6 +11,8 @@
 #include "World/OTGRuntimeCourse.h"
 #include "Course/OTGCourseData.h"
 #include "Glb/OTGGlb.h"
+#include "World/OTGPaving.h"
+#include "App/OTGPrefs.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -24,6 +26,55 @@
 #include "Materials/MaterialInstanceDynamic.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGCars, Log, All);
+
+// Read the original photo while it is resident. Only grow an existing
+// mapped edge toward connected, neutral hardscape. This avoids mistaking
+// pale fairways, roofs and bunkers for independent roads.
+void FOTGCourseProps::SurveyRoads(const otg::FPicture& Photo)
+{
+	using namespace otg::paving;
+	PavingEvidence.Reset();
+	auto* Road=Course->MaskPixels.Find(TEXT("road"));
+	const double Land=Course->LandCm*.01;
+	if (!Enabled() || !Valid(Road) || Land<=0. || Photo.W<2 || Photo.H<2 || Photo.Channels!=4 ||
+		int64(Photo.W)*Photo.H*4!=Photo.Pixels.Num()) return;
+	TArray<const otg::FPicture*> Protected;
+	for (const TCHAR* Key : {TEXT("fairway"),TEXT("green"),TEXT("fringe"),TEXT("tee"),TEXT("bunker"),TEXT("water"),TEXT("stream"),TEXT("path")})
+		if (const auto* Mask=Course->MaskPixels.Find(Key)) Protected.Add(Mask);
+	const int32 W=Road->W,H=Road->H;
+	// One temporary CPU byte per texel, including on dense urban courses.
+	PavingEvidence.Init(128,W*H);
+	TArray<TPair<int32,uint8>> Changes;
+	int32 Samples=0;
+	for (int32 Y=1;Y<H-1;++Y) for (int32 X=1;X<W-1;++X)
+	{
+		const int32 I=Y*W+X;
+		const uint8 Value=Road->Pixels[I];
+		if (Value<77) continue;
+		const int32 U=FMath::Clamp(int32((X+.5)*Photo.W/W),0,Photo.W-1);
+		const int32 V=FMath::Clamp(int32((Y+.5)*Photo.H/H),0,Photo.H-1);
+		const uint8* C=&Photo.Pixels[(V*Photo.W+U)*4];
+		const double B=C[0],G=C[1],R=C[2],Light=(R+2.*G+B)*.25;
+		const double Chroma=FMath::Max3(R,G,B)-FMath::Min3(R,G,B);
+		const double Hard=(1.-FMath::SmoothStep(13.,48.,Chroma))*FMath::SmoothStep(29.,72.,Light);
+		// A bright return or a car's shadow in a mapped bay can give
+		// occupancy evidence even when the aerial has a strong colour cast.
+		const double Contrast=FMath::SmoothStep(26.,83.,FMath::Abs(Light-123.));
+		const uint8 Score=uint8(255.*(.63*Hard+.37*Contrast));
+		PavingEvidence[I]=Score;
+		++Samples;
+		if (Value<100 || Value>155 || Score<154) continue;
+		const uint8* Pixel=&Road->Pixels[I];
+		const int32 Nearest=FMath::Max(FMath::Max(Pixel[-1],Pixel[1]),FMath::Max(Pixel[-W],Pixel[W]));
+		if (Nearest<140) continue;
+		const FVector2D P(((I%W)+.5)*Land/W,((I/W)+.5)*Land/H);
+		if (Protected.ContainsByPredicate([&](const auto* M){return Sample(M,P,Land)>72.;})) continue;
+		Changes.Emplace(I,uint8(Value+FMath::Min(21,(Score-145)/3)));
+	}
+	for (const auto& C : Changes) Road->Pixels[C.Key]=C.Value;
+	if (!Samples) PavingEvidence.Empty();
+	UE_LOG(LogOTGCars,Display,TEXT("Aerial roads: %d samples, %d supported pavement edges"),Samples,Changes.Num());
+}
 
 namespace
 {
@@ -195,9 +246,9 @@ void FOTGCourseProps::DrawBayLines(const TArray<FVector4>& Lines, bool bExport)
 	UE_LOG(LogOTGCars, Display, TEXT("Car parks: %d bay lines painted (%s)"), Xf.Num(), bExport ? TEXT("the export's parking.json") : TEXT("worked out from the cars' rows"));
 }
 
-bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
+void FOTGCourseProps::BuildParking(otg::FGlbMesh& Mesh, otg::FGlbMesh& Asphalt, otg::architecture::FGrounds& Site)
 {
-	if (FParse::Param(FCommandLine::Get(), TEXT("boxcars"))) return false;
+	const bool Detail=otg::paving::Enabled();
 	// the cars' boxes (the play frame: x, z metres) - each a car's spot in the glb's frame
 	TArray<FCarSpot> Spots;
 	TArray<int32> Boxes;
@@ -215,11 +266,12 @@ bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
 		const FVector2D Ax = Pts[3] - Pts[0];
 		C.Yaw = FMath::Atan2(-Ax.Y, Ax.X);   // (z flipped)
 		C.Length = L;
-		C.Bottom = Course->Ground.GroundAt(C.At.X * 100.0, C.At.Y * 100.0) / 100.0;
+		C.Bottom = BuildingGroundAt(C.At);
 		Spots.Add(C);
 		Boxes.Add(s);
 	}
-	if (!FParse::Param(FCommandLine::Get(), TEXT("nobaylines")))
+	const bool Mark= !FParse::Param(FCommandLine::Get(), TEXT("nobaylines"));
+	if (Mark || Detail)
 	{
 		bool bExport = false;
 		// (the car parks' asphalt: the road paint, a distance field - over half inside, 0.5 on the edge)
@@ -232,8 +284,22 @@ bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
 			return Road->Pixels[(J * Road->W + I) * Road->Channels] > 140;
 		};
 		const TArray<FVector4> Lines = BayLines(Course->Data->ExportDir, Spots, Paved, bExport);
-		DrawBayLines(Lines, bExport);
+		if (Detail)
+		{
+			otg::paving::FPlan Plan(*this,*Course->Data,Course->Ground,Course->MaskPixels,Course->LandCm*.01,Mesh,Asphalt);
+			Plan.Build(Site,Lines,Mark);
+			Site.Approaches.Append(Plan.Walks);
+			if (BuildingYards) BuildingYards->Approaches.Append(Plan.Walks);
+			for (const auto& Bay : Plan.Occupied)
+			{
+				if (Spots.ContainsByPredicate([&](const FCarSpot& S){return FVector2D::DistSquared(S.At,Bay.At)<5.76;})) continue;
+				Spots.Add({Bay.At,Bay.Yaw,BuildingGroundAt(Bay.At),4.65});
+			}
+			UE_LOG(LogOTGCars,Display,TEXT("Parking: %d mapped vehicles, %d additional parked vehicles"),Boxes.Num(),Spots.Num()-Boxes.Num());
+		}
+		else if (Mark) DrawBayLines(Lines, bExport);
 	}
+	if (Spots.IsEmpty()) return;
 	const TArray<UStaticMesh*> Pack = PackCars();
 	if (!Pack.Num())
 	{
@@ -241,7 +307,7 @@ bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
 		const int32 Before = Course->Data->Solids.Num();
 		for (int32 k = Boxes.Num() - 1; k >= 0; k--) Course->Data->Solids.RemoveAt(Boxes[k]);
 		UE_LOG(LogOTGCars, Display, TEXT("Cars: %d spots, no car pack in the game's content - none drawn (%d collision boxes taken out)"), Spots.Num(), Before - Course->Data->Solids.Num());
-		return true;
+		return;
 	}
 	TMap<UStaticMesh*, UHierarchicalInstancedStaticMeshComponent*> Comps;
 	for (int32 i = 0; i < Spots.Num(); i++)
@@ -266,8 +332,19 @@ bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
 		const double MeshYaw = Ext.X >= Ext.Y ? 0.0 : 90.0;
 		const double Flip = ((uint32(i) * 40503u) >> 5) & 1 ? 180.0 : 0.0;
 		const double Yaw = FMath::RadiansToDegrees(S.Yaw) - MeshYaw + Flip;
-		const FVector Base = Course->Data->LevelOrigin + FVector(S.At.X * 100.0, S.At.Y * 100.0, S.Bottom * 100.0 - M->GetBoundingBox().Min.Z);
-		const int32 Inst = H->AddInstance(FTransform(FRotator(0, Yaw, 0), Base), true);
+		// Fit the four tyre contacts to the same hillslope as the paint.
+		const FVector2D U(FMath::Cos(S.Yaw),FMath::Sin(S.Yaw)), V(-U.Y,U.X);
+		const double Axle=.31*S.Length;
+		auto Z = [&](double X,double Y){return BuildingGroundAt(S.At+U*X+V*Y);};
+		const double A=Z(Axle,.77), B=Z(Axle,-.77), C=Z(-Axle,.77), D=Z(-Axle,-.77);
+		const FVector2D Slope=U*((A+B-C-D)/(4.*Axle))+V*((A+C-B-D)/3.08);
+		const FVector Up=FVector(-Slope.X,-Slope.Y,1.).GetSafeNormal();
+		const FQuat Rotation=FRotationMatrix::MakeFromZX(Up,FRotator(0,Yaw,0).Vector()).ToQuat();
+		const FBox Bounds=M->GetBoundingBox();
+		const double Scale=FMath::Min3(1.,S.Length*100./FMath::Max(Ext.X,Ext.Y),208./FMath::Min(Ext.X,Ext.Y));
+		const FVector Pivot(Bounds.GetCenter().X,Bounds.GetCenter().Y,Bounds.Min.Z);
+		const FVector Base=Course->Data->LevelOrigin+FVector(S.At,(A+B+C+D)*.25)*100.-Rotation.RotateVector(Pivot*Scale);
+		const int32 Inst=H->AddInstance(FTransform(Rotation,Base,FVector(Scale)),true);
 		const uint32 Hash = uint32(i) * 2246822519u ^ 0x9E3779B9u;
 		const FPaint& P = Paints[(Hash >> 9) % UE_ARRAY_COUNT(Paints)];
 		const FLinearColor Lin = FLinearColor(FColor(P.R, P.G, P.B));
@@ -276,5 +353,4 @@ bool FOTGCourseProps::PlaceCars(const otg::FGlbMesh&)
 	}
 	UE_LOG(LogOTGCars, Display, TEXT("Cars: %d placed from %d pack meshes, the first at %s"), Spots.Num(), Pack.Num(),
 		*(Spots.Num() ? (Course->Data->LevelOrigin + FVector(Spots[0].At.X * 100.0, Spots[0].At.Y * 100.0, Spots[0].Bottom * 100.0)).ToString() : FString()));
-	return true;
 }

@@ -1660,6 +1660,8 @@ void FOTGCourseProps::BuildGrounds(const otg::architecture::FGrounds& Site)
 	auto Free=[&](FVector2D P,double Buffer,bool Tree,double Wall)
 	{
 		if (P.X<4 || P.Y<4 || P.X>Land-4 || P.Y>Land-4 || Course->Pools.PavedAt(P.X*100.,P.Y*100.)) return false;
+		for (const auto& Walk : Site.Approaches)
+			if (FMath::PointDistToSegmentSquared(FVector(P,0.),FVector(Walk.Key,0.),FVector(Walk.Value,0.)) < FMath::Square(Buffer+1.7)) return false;
 		// Inside the hotel bounds the fitted wings supersede the old shell.
 		if ((!Hotel || !Site.HotelBounds.IsInside(P)) && UnderHouse(P)) return false;
 		if (!SurroundingHeight && !Course->Ground.GroundDrawnAt(P.X*100.,P.Y*100.)) return false;
@@ -2106,7 +2108,7 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 	}
 	// Save the surveyed triangles for the next two loading steps. Mapped
 	// buildings are inside the course square, where peak subdivision is off.
-	if (bWoods && !Course->Data->Solids.IsEmpty())
+	if (bWoods && (!Course->Data->Solids.IsEmpty() || !Course->Props.PavingEvidence.IsEmpty()))
 	{
 		TArray<float> Heights;
 		Heights.Reserve(Side*Side);
