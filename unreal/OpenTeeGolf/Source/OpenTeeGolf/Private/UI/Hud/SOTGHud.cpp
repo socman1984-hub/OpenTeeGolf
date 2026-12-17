@@ -37,6 +37,13 @@
 
 using namespace otg::ui;
 
+// (the hole box's labelled rows - LIE, CLUB, CADDIE - one width, so their values line up and the club
+// picked and the caddie's don't read as one thing said twice)
+static TSharedRef<SWidget> RowLabel(const TCHAR* What)
+{
+	return SNew(SBox).WidthOverride(64).VAlign(VAlign_Center)[Text(What, 12, Soft, "Bold")];
+}
+
 void SOTGHud::Construct(const FArguments&)
 {
 	// the parts the player places (LayoutHud): the hole, the lie, the club...
@@ -84,6 +91,31 @@ void SOTGHud::Construct(const FArguments&)
 					SAssignNew(TalkBox, SVerticalBox).Visibility(EVisibility::Collapsed)
 					+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Talk1, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SAssignNew(Talk2, STextBlock).Font(Font(13)).ColorAndOpacity(Ink).WrapTextAt(380)]
+					]
+				]
+				// (its answer gone: a line that shows it again, and hides it - ShowTalk)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+				[
+					SNew(SBox).Visibility_Lambda([this]() { return bCaddieMain && !bTalkLive && !RecallSaid.IsEmpty() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+					[
+						SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::Transparent).Padding(FMargin(0, 2))
+						.Cursor(EMouseCursor::Hand)
+						.ToolTipText(FText::FromString(TEXT("What the caddie last said about this shot")))
+						.OnMouseButtonDown_Lambda([this](const FGeometry&, const FPointerEvent& E) {
+							if (E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+							bRecallOpen = !bRecallOpen;
+							ShowTalk(bRecallOpen ? RecallHeard : FString(), bRecallOpen ? RecallSaid : FString());
+							return FReply::Handled();
+						})
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("CADDIE"))]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[
+								SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold)
+								.Text_Lambda([this]() { return FText::FromString(bRecallOpen ? TEXT("Hide what it said") : TEXT("Show what it said")); })
+							]
+						]
 					]
 				]
 				// (players together: who's playing, whoever is up ringed - SetPlayers)
@@ -425,6 +457,29 @@ void SOTGHud::SetCaddie(const FString& Line1, const FString& Line2)
 }
 
 void SOTGHud::SetCaddieTalk(const FString& Heard, const FString& Said)
+{
+	// (an answer kept to be shown again once it's gone: the question with it, not a note on the voice)
+	if (!Said.IsEmpty() && Said != TEXT("..."))
+	{
+		FString Q = Heard, First, Rest;
+		if (Heard.Split(TEXT("\n"), &First, &Rest)) Q = First;
+		RecallHeard = Q.StartsWith(TEXT("You: ")) ? Q : FString();
+		RecallSaid = Said;
+	}
+	bTalkLive = !Heard.IsEmpty() || !Said.IsEmpty();
+	bRecallOpen = false;
+	ShowTalk(Heard, Said);
+}
+
+void SOTGHud::ClearCaddieRecall()
+{
+	RecallHeard.Reset();
+	RecallSaid.Reset();
+	if (bRecallOpen && !bTalkLive) ShowTalk(FString(), FString());
+	bRecallOpen = false;
+}
+
+void SOTGHud::ShowTalk(const FString& Heard, const FString& Said)
 {
 	TalkBox->SetVisibility(Heard.IsEmpty() && Said.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 	Talk1->SetText(FText::FromString(Heard));

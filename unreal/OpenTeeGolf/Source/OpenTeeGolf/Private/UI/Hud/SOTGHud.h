@@ -60,6 +60,9 @@ public:
 	void SetCaddie(const FString& Line1, const FString& Line2);
 	// (the caddie spoken to: what it heard, what it said - or a word on what it's doing; all empty: gone)
 	void SetCaddieTalk(const FString& Heard, const FString& Said);
+	// (its last answer, gone from the screen, kept behind a line that's clicked to show it again: dropped
+	// with the next shot)
+	void ClearCaddieRecall();
 	// The pin's yardage and how far above or below it is, over the flag: Screen in the HUD's own units
 	// (bShow false: hidden - the flag off screen or behind the camera)
 	void SetPinTag(bool bShow, const FVector2D& Screen, const FString& Yards, const FString& Elevation, const FLinearColor& ElevColour);
@@ -190,6 +193,9 @@ private:
 	TSharedPtr<STextBlock> Caddie1, Caddie2;
 	TSharedPtr<SVerticalBox> TalkBox;
 	TSharedPtr<STextBlock> Talk1, Talk2;
+	FString RecallHeard, RecallSaid;    // (the caddie's last answer, to show again once it's gone)
+	bool bTalkLive = false, bRecallOpen = false;
+	void ShowTalk(const FString& Heard, const FString& Said);
 	// the shot data's tiles and their settings
 	TSharedPtr<SBox> TileSlot, ShotSettingsSlot, SideSlot;
 	// (the places: a stack each - tl tc tr bl bc br - with the tiles' own slot at its end; and the parts)

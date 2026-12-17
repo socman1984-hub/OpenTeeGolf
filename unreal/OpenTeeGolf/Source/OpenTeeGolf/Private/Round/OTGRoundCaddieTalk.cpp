@@ -284,6 +284,7 @@ void FOTGRoundCaddieTalk::ShotReady()
 	AutoGen++;
 	AutoHeld.Reset();
 	SpeakHeld.Reset();
+	if (Round && Round->Hud) Round->Hud->ClearCaddieRecall();   // (the last shot's words: not this one's)
 	if (!Round || !otg::prefs::CaddieTalk() || !otg::prefs::CaddieAuto() || !Round->Caddie.Wanted()) return;
 	if (Checked == 0) Check();   // (and the voice readied with it)
 	AskAbout(TEXT("What's the play here? Your club and your thoughts on this shot."), true);
