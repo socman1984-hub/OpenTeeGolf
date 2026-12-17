@@ -215,6 +215,7 @@ private:
 	friend struct FOTGRoundCamera;
 	friend struct FOTGRoundHud;
 	friend struct FOTGRoundScene;
+	friend struct FOTGScenery;
 	friend struct FOTGRoundChanging;
 	friend struct FOTGRoundRain;
 	friend struct FOTGRoundWaterFx;

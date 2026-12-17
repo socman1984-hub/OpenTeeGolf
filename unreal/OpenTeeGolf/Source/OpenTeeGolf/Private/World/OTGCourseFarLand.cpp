@@ -1115,7 +1115,7 @@ namespace
 // green lawn can support a low border, but needs darker neighbouring crowns
 // for trees. Pale paving, roofs and the dark paths in the export stay bare.
 static void PlanBuildingYards(otg::architecture::FGrounds& Yards,const UOTGCourseData& Data,
-	const otg::FPicture& Photo,double Land,const otg::FPicture* Paths)
+	const otg::FPicture& Photo,double Land,const otg::FPicture* Paths,bool Banff)
 {
 	FBox2D Hotel(ForceInit);
 	for (const FOTGSolid& Solid : Data.Solids)
@@ -1123,7 +1123,7 @@ static void PlanBuildingYards(otg::architecture::FGrounds& Yards,const UOTGCours
 		if (Solid.Height<2.5 || Solid.Footprint.Num()<3) continue;
 		const FBox2D Foot(Solid.Footprint);
 		const FVector2D Size=Foot.GetSize(), NW(Foot.Min.X-Data.HeightX0,Data.HeightZ1-Foot.Max.Y);
-		if (otg::architecture::FGrounds::HotelSize(Size))
+		if (Banff && otg::architecture::FGrounds::HotelSize(Size))
 		{
 			Hotel=FBox2D(NW,NW+Size).ExpandBy(67.);
 			continue;
@@ -1131,7 +1131,9 @@ static void PlanBuildingYards(otg::architecture::FGrounds& Yards,const UOTGCours
 		// Leave a short margin at sheds, with a wider woodland transition
 		// around the lodges. Bound work even if a footprint is malformed.
 		if (Size.GetMax()>180.) continue;
-		const double Margin=FMath::Clamp(2.2*Size.GetMax(),12.,146.);
+		// Keep the residential survey local even on city courses.
+		if (Yards.Cover.Num()>=300000) break;
+		const double Margin=FMath::Clamp(2.2*Size.GetMax(),12.,Banff ? 146. : 25.);
 		const FBox2D B=FBox2D(NW,NW+Size).ExpandBy(Margin);
 		Yards.Plots.Add(B);
 		const FIntPoint Lo=Yards.Cell(B.Min), Hi=Yards.Cell(B.Max);
@@ -1197,16 +1199,18 @@ void FOTGCourseFarLand::PlanHills(const otg::FPicture& Photo)
 	const double LandM = Course->LandCm * .01;
 	if (!CVarFarDetail.GetValueOnGameThread() || otg::prefs::Cartoon() || !D || otg::range::IsRange(D)
 		|| LandM < 64 || Photo.W < 16 || Photo.H < 16 || Photo.Channels != 4
-		|| D->SurfaceRes <= 0 || D->Surfaces.IsEmpty() || D->Surfaces.Num() != int64(D->SurfaceW) * D->SurfaceH
-		|| !FPaths::FileExists(FPaths::Combine(D->ExportDir, TEXT("farland.json")))) return;
+		|| D->SurfaceRes <= 0 || D->Surfaces.IsEmpty() || D->Surfaces.Num() != int64(D->SurfaceW) * D->SurfaceH) return;
 
-	// The tree survey stops midway across the hotel. Sample the original
-	// photo on both sides of that line before the turf palette is applied.
-	if ((D->CourseId.Contains(TEXT("Banff_Springs")) || D->CourseName.Contains(TEXT("Banff Springs")))
-		&& !FParse::Param(FCommandLine::Get(),TEXT("oldhouses")))
+	// Yard planting also works on detailed tiles without a distant survey.
+	const bool Banff=D->CourseId.Contains(TEXT("Banff_Springs")) || D->CourseName.Contains(TEXT("Banff Springs"));
+	if (!D->Solids.IsEmpty() && !FParse::Param(FCommandLine::Get(),TEXT("oldhouses")))
 	{
 		Yards=MakeShared<otg::architecture::FGrounds>();
-		PlanBuildingYards(*Yards,*D,Photo,LandM,Course->MaskPixels.Find(TEXT("path")));
+		PlanBuildingYards(*Yards,*D,Photo,LandM,Course->MaskPixels.Find(TEXT("path")),Banff);
+	}
+	if (!FPaths::FileExists(FPaths::Combine(D->ExportDir,TEXT("farland.json")))) return;
+	if (Banff && Yards)
+	{
 		for (const FOTGSolid& Solid : D->Solids)
 		{
 			const FBox2D Foot(Solid.Footprint);

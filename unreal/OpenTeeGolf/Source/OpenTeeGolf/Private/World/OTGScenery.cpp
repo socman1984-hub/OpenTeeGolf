@@ -1,0 +1,142 @@
+#include "World/OTGScenery.h"
+#include "World/OTGCourseShared.h"
+#include "World/OTGSceneryMesh.h"
+#include "Round/OTGRange.h"
+#include "Physics/OTGBallPhysics.h"
+
+TSharedPtr<FOTGScenery> FOTGScenery::Survey(AOTGRuntimeCourse& C,const otg::FPicture& Photo)
+{
+	const auto* D=C.Data.Get();
+	if (!D || D->Holes.IsEmpty() || C.LandCm<6400 || otg::range::IsRange(D) || otg::prefs::Cartoon()
+		|| FParse::Param(FCommandLine::Get(),TEXT("noscenery"))) return nullptr;
+	auto S=MakeShared<FOTGScenery>(C);
+	S->Land=C.LandCm*.01;
+	S->Seed=FCrc::StrCrc32(*D->CourseId);
+	double Dry=0.,Wet=0.,Samples=0.;
+	if (Photo.Channels==4 && Photo.W>0 && Photo.H>0 && Photo.Pixels.Num()==int64(Photo.W)*Photo.H*4)
+	{
+		S->Grid=FMath::Clamp(FMath::CeilToInt(S->Land/4.),16,1024);
+		S->Vegetation.SetNumUninitialized(S->Grid*S->Grid);
+		for (int32 J=0;J<S->Grid;++J) for (int32 I=0;I<S->Grid;++I)
+		{
+			double Leaf=0.;
+			for (double U : {.25,.75}) for (double V : {.25,.75})
+			{
+				const int32 X=int32((I+U)*Photo.W/S->Grid),Y=int32((J+V)*Photo.H/S->Grid);
+				const auto* RGB=&Photo.Pixels[4*(Y*Photo.W+X)];
+				const double R=RGB[2],G=RGB[1],B=RGB[0];
+				const double Green=FMath::SmoothStep(-.025,.18,(G-FMath::Max(R,B))/FMath::Max(30.,G));
+				Leaf+=Green*(1.-.68*FMath::SmoothStep(80.,168.,G));
+				if (R>112 && R>G*1.06 && G>B*1.12) ++Dry;
+				if (B>R+14 && G>R && R<115) ++Wet;
+				++Samples;
+			}
+			S->Vegetation[J*S->Grid+I]=uint8(Leaf*63.75);
+		}
+	}
+	const double Lat=FMath::Abs(D->Latitude);
+	const bool Located=Lat>0. || D->Longitude!=0.;
+	const double Density=D->Trees.Num()/FMath::Max(1.,(D->MaxX-D->MinX)*(D->MaxZ-D->MinZ)*.0001);
+	if (Dry>.22*Samples && Density<45.) S->Region=ERegion::Dry;
+	else if (D->AltitudeM>1000. || (D->HeightRange>450. && Lat>40.)) S->Region=ERegion::Alpine;
+	else if (Located && Lat<33. && D->AltitudeM<600.) S->Region=ERegion::Warm;
+	else if (Density<16. && D->AltitudeM<150. && (Wet>.09*Samples || Lat>=50.)) S->Region=ERegion::Links;
+	const TCHAR* Names[]={TEXT("temperate"),TEXT("alpine"),TEXT("warm"),TEXT("dry"),TEXT("links")};
+	UE_LOG(LogTemp,Display,TEXT("Scenery: %s, %.1f trees/ha, %.0f m elevation, %d photo cells, %d footprints"),
+		Names[int32(S->Region)],Density,D->AltitudeM,S->Vegetation.Num(),D->Solids.Num());
+	return S;
+}
+
+double FOTGScenery::Mask(const TCHAR* Name,V2 P) const
+{
+	const otg::FPicture* M=Course.MaskPixels.Find(Name);
+	if (!M || M->Channels!=1 || P.X<0 || P.Y<0 || P.X>=Land || P.Y>=Land) return 0.;
+	const int32 K=int32(P.Y*M->H/Land)*M->W+int32(P.X*M->W/Land);
+	return M->Pixels.IsValidIndex(K) ? M->Pixels[K] : 0.;
+}
+
+double FOTGScenery::Height(V2 P) const { return Course.Ground.GroundAt(P.X*100.,P.Y*100.)*.01; }
+FVector FOTGScenery::Ground(V2 P) const { return Course.Data->LevelOrigin+FVector(P,Height(P))*100.; }
+
+bool FOTGScenery::NearTree(V2 P,double Radius) const
+{
+	for (int32 I=-1;I<=1;++I) for (int32 J=-1;J<=1;++J)
+	{
+		const FIntPoint K=Cell(P)+FIntPoint(I,J);
+		for (auto It=Trunks.CreateConstKeyIterator(K);It;++It)
+			if ((It.Value()-P).SizeSquared()<Radius*Radius) return true;
+	}
+	return false;
+}
+
+bool FOTGScenery::Free(V2 P,double Radius,bool Woodland) const
+{
+	if (P.X<4. || P.Y<4. || P.X>Land-4. || P.Y>Land-4. || !Course.Ground.GroundDrawnAt(P.X*100.,P.Y*100.)) return false;
+	const auto& D=*Course.Data;
+	const auto Lie=otg::Surface(D.SurfaceCodeAt(D.HeightX0+P.X,D.HeightZ1-P.Y));
+	if (Lie!=otg::Surface::Rough && Lie!=otg::Surface::DeepRough && Lie!=otg::Surface::Native && Lie!=otg::Surface::None && Lie!=otg::Surface::Oob) return false;
+	const double Limit=FMath::Max(10.,118.-42.*Radius);
+	for (const TCHAR* M : {TEXT("road"),TEXT("path"),TEXT("water"),TEXT("stream"),TEXT("green"),TEXT("fairway"),TEXT("tee"),TEXT("bunker"),TEXT("fringe")})
+		if (Mask(M,P)>Limit) return false;
+	if (Course.Props.UnderHouse(P) || Course.Pools.PavedAt(P.X*100.,P.Y*100.) || NearTree(P,Radius+.3)) return false;
+	if (Fixtures.ContainsByPredicate([&](const auto& F){return (P-F.Key).SizeSquared()<FMath::Square(Radius+F.Value);})) return false;
+	for (const V2 Dir : {V2(1,0),V2(0,1)})
+		if (FMath::Abs(Height(P+Dir*Radius)-Height(P-Dir*Radius))>Radius*(Woodland ? .9 : .24)) return false;
+	return true;
+}
+
+UStaticMeshComponent* FOTGScenery::Model(const otg::FGlbMesh& G)
+{
+	if (G.Indices.IsEmpty()) return nullptr;
+	auto* Material=Load<UMaterialInterface>(TEXT("M_Prop_bridge"));
+	if (!Material) return nullptr;
+	auto* C=MeshFromGlb(&Course,G,FVector::ZeroVector,0,true,Material);
+	Course.Parts.Add(C);
+	return C;
+}
+
+void FOTGScenery::Plant(UStaticMesh* Mesh,const TArray<FTransform>& Places,int32 Range,bool Trees)
+{
+	if (!Mesh || Places.IsEmpty()) return;
+	auto* C=Course.Instances(Mesh,Places,Range*75,Range*100,Trees ? 4 : 0);
+	if (Trees)
+	{
+		if (auto* Original=Course.Trees.MeshComps.Find(Mesh))
+			for (int32 I=0;I<(*Original)->GetNumMaterials();++I) C->SetMaterial(I,(*Original)->GetMaterial(I));
+	}
+	else C->SetCastShadow(Range>=65);
+	Plants.Add(C);
+}
+
+void FOTGScenery::Replant()
+{
+	for (auto& Weak : Plants)
+		if (auto* C=Weak.Get()) {Course.Parts.Remove(C); C->DestroyComponent();}
+	Plants.Reset();
+	Trunks.Reset();
+	Habitats.Reset();
+	for (const auto& Tree : Course.Trees.DrawnTrees)
+	{
+		const V2 P=V2(Tree.Base-Course.Data->LevelOrigin)*.01;
+		Trunks.Add(Cell(P),P);
+	}
+	Forest();
+	for (int32 I=0;I<Hares.Num();++I)
+		if (auto* Hare=Hares[I].Body.Get())
+		{
+			Hare->SetVisibility(Habitats.IsValidIndex(I),true);
+			if (Habitats.IsValidIndex(I)) Hare->SetWorldLocation(Ground(Habitats[I]));
+		}
+}
+
+void FOTGScenery::Build()
+{
+	for (const auto& Tree : Course.Trees.DrawnTrees)
+	{
+		const V2 P=V2(Tree.Base-Course.Data->LevelOrigin)*.01;
+		Trunks.Add(Cell(P),P);
+	}
+	Amenities();
+	Forest();
+	Wildlife();
+}

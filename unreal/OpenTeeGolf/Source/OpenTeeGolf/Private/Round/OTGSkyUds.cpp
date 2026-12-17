@@ -23,6 +23,7 @@
 // when it keeps summer time. -meridian on the command line: Meridian instead.
 
 #include "Round/OTGRound.h"
+#include "App/OTGPrefs.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -200,13 +201,16 @@ bool FOTGRoundScene::EnsureUds()
 	// Use the blueprint's own layer and moving light function. This keeps
 	// the shadow tied to the formation as the sun and UDW wind change.
 	const float BaseKm = AOTGRuntimeCourse::MountainCloudBaseKm(W);
+	if (!otg::prefs::Cartoon())
+	{
+		SetNum(S,TEXT("CloudShadowsSoftness"),.34);
+		SetNum(S,TEXT("CloudShadowsIntensityWhenSunny"),.54);
+		SetNum(S,TEXT("CloudShadowsIntensityWhenOvercast"),.73);
+	}
 	if (BaseKm > GetNum(S,TEXT("BottomAltitude")))
 	{
 		SetNum(S,TEXT("BottomAltitude"),BaseKm);
 		SetNum(S,TEXT("ExtinctionScale"),GetNum(S,TEXT("ExtinctionScale"))*.84);
-		SetNum(S,TEXT("CloudShadowsSoftness"),.27);
-		SetNum(S,TEXT("CloudShadowsIntensityWhenSunny"),.50);
-		SetNum(S,TEXT("CloudShadowsIntensityWhenOvercast"),.78);
 		// Let the actual moving formation modulate the rays.
 		SetBool(S,TEXT("EnableVolumetricCloudLightRays"),true);
 	}
@@ -301,8 +305,12 @@ void FOTGRoundScene::ApplyUds()
 	// from the blueprint default so changing holes cannot compound the gain.
 	const double DefaultUdsDensity = GetNum(S->GetClass()->GetDefaultObject(), TEXT("BaseFogDensity"));
 	const double WeatherFog = FMath::Clamp(FMath::Max3(Foggy, double(Over), Mm > .05 ? 1. : 0.), 0., 1.);
+	const double LowSun=1.-FMath::SmoothStep(5.,29.,double(At(Hour).SunElevation));
 	if (DefaultUdsDensity > 0.)
-		SetNum(S, TEXT("BaseFogDensity"), DefaultUdsDensity * FMath::Lerp(double(CVarUdsClearFog.GetValueOnGameThread()), 1., WeatherFog));
+	{
+		const double Valley=1.+LowSun*(Hour<12. ? .17 : .09);
+		SetNum(S, TEXT("BaseFogDensity"), DefaultUdsDensity * FMath::Lerp(CVarUdsClearFog.GetValueOnGameThread()*Valley, 1., WeatherFog));
+	}
 	double Mps = 0, FromDeg = 0;
 	Round->HoleWind(Mps, FromDeg);
 	const double F = FMath::DegreesToRadians(FromDeg);
@@ -325,6 +333,8 @@ void FOTGRoundScene::ApplyUds()
 		SetNum(S, TEXT("Fog"), Foggy * CVarUdsFog.GetValueOnGameThread());
 	}
 	SetNum(S, TEXT("CloudDirection"), ToYaw);
+	const double Drift=GetNum(S->GetClass()->GetDefaultObject(),TEXT("CloudSpeed"));
+	if (Drift>0.) SetNum(S,TEXT("CloudSpeed"),Drift*FMath::Clamp(.29+.12*Mps,.29,1.8));
 
 	// ---- the light: the look's strengths on the level's (UDS dims its sun under cloud itself)
 	SetNum(S, TEXT("SunLightIntensity"), OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * CVarUdsSun.GetValueOnGameThread());
@@ -350,6 +360,7 @@ void FOTGRoundScene::ApplyUds()
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
 		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
+		Sun->SetLightSourceAngle(FMath::Lerp(Cv(TEXT("OTG.Look.SunSoft"),1.45f)+.32f*float(LowSun),4.5f,Dim));
 		SkyNow = -1.f;
 		// (where it should be: checked when UDS has moved it, on its next ticks - UpdateUds)
 		const FMeridianCelestialState C = At(Hour);

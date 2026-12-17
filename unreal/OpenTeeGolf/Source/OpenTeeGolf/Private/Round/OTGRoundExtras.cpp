@@ -407,7 +407,10 @@ void FOTGRoundFlag::UpdateFlag(float Dt)
 	Round->HoleWind(Mps, FromDeg);
 	const double Mph = Mps / 0.44704;
 	// (gusting: the strength wanders a little)
-	const double Gust = Round->Weather.GustMph > Round->Weather.WindMph ? (Round->Weather.GustMph - Round->Weather.WindMph) * 0.5 * (0.5 + 0.5 * FMath::Sin(FlagTime * 0.7) * FMath::Sin(FlagTime * 1.9)) : 0.0;
+	// Longer lulls and short gusts shared by the cloth, grass and tree
+	// materials. Only change displacement, keeping animation phase continuous.
+	const double Pulse=.5+.25*FMath::Sin(FlagTime*.67)+.16*FMath::Sin(FlagTime*1.37)+.09*FMath::Sin(FlagTime*2.73);
+	const double Gust=FMath::Max(0.,Round->Weather.GustMph-Round->Weather.WindMph)*Pulse*Pulse;
 	const double S = FMath::Clamp((Mph + Gust) / 16.0, 0.0, 1.0);
 	const double F = FMath::DegreesToRadians(FromDeg);
 	// downwind, in the level (course (-sin, -cos) is world (-sin, +cos)); in calm air any way
@@ -423,7 +426,7 @@ void FOTGRoundFlag::UpdateFlag(float Dt)
 	{
 		const float K = float(FMath::Clamp((Mph + Gust) * 0.44704 / 12.0, 0.0, 1.0));
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->FabWindMPC, TEXT("Wind Direction"), float(FMath::RadiansToDegrees(FMath::Atan2(Down.Y, Down.X))));
-		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->FabWindMPC, TEXT("Wind Strength Plants"), FMath::Lerp(0.25f, 3.0f, K));
+		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->FabWindMPC, TEXT("Wind Strength Plants"), FMath::Lerp(.04f, 2.8f, K));
 	}
 	FlagPhase += Dt * FMath::Lerp(1.2, 7.5, S);
 	// (this hole's flag, and every other hole's - their own way downwind, as hard - each a cloth)

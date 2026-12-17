@@ -45,6 +45,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
+#include "World/OTGScenery.h"
 
 AOTGRuntimeCourse::AOTGRuntimeCourse()
 {
@@ -85,6 +86,7 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 	Props.BuildProps();
 	Pools.Build();
 	BuildBridges();
+	if (Scenery) Scenery->Build();
 	Turf.BuildGrass();
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%s built in %.1f s"), *D->CourseName, FPlatformTime::Seconds() - T0);
 }
@@ -113,6 +115,8 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 	Steps.Add({ TEXT("The land round it"), [this]() { FarLand.BuildFarLand(); } });
 	Steps.Add({ TEXT("Houses"), [this]() { Props.BuildHouses(); } });   // (OTGHouses.cpp: before the props - the export's blocks under them left out there)
 	Steps.Add({ TEXT("Paths and buildings"), [this]() { Props.BuildProps(); Pools.Build(); BuildBridges(); } });
+	// LoadPictures creates the survey in the first queued step.
+	Steps.Add({ TEXT("Course details"), [this]() { if (Scenery) Scenery->Build(); } });
 	Steps.Add({ TEXT("Grass"), [this]() { Turf.BuildGrass(); } });
 	StepsTotal = Steps.Num();
 	if (Progress) Progress(0.f, Steps[0].Key);
@@ -878,6 +882,7 @@ void AOTGRuntimeCourse::LoadPictures()
 	if (CollarM > 0) UE_LOG(LogTemp, Display, TEXT("Collars: their outer edge redrawn round the greens, %.1f m wide"), CollarM);
 	FringePads(MaskPixels, LandCm, Data);
 	Props.SurveyRoads(PhotoPix);
+	Scenery = FOTGScenery::Survey(*this,PhotoPix);
 	// (the packed masks' textures, once their pixels are final: the fringe's after its collars and pads)
 	PackMasks();
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
@@ -1016,6 +1021,7 @@ void AOTGRuntimeCourse::Tick(float Dt)
 		return;
 	}
 	if (!bWaterPlantsBuilt && Data) { bWaterPlantsBuilt = true; BuildWaterPlants(); DrawWaterLook(); }   // (and the water's looks: the ponds' outlines known now)
+	if (Scenery) Scenery->Tick(Dt);
 	if (PondMarks && PondMarks->IsVisible() && FPlatformTime::Seconds() - PondMarksAt > 0.25) PondMarks->SetVisibility(false);   // (the water there to stand them on)
 	if (!Turf.Grass.IsValid()) return;
 	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;

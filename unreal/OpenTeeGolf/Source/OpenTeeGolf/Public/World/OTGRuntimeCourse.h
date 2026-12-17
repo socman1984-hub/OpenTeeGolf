@@ -246,6 +246,8 @@ private:
 	friend struct FOTGCourseProps;
 	friend struct FOTGCourseTurf;
 	friend struct FOTGCoursePools;
+	friend struct FOTGScenery;
+	TSharedPtr<struct FOTGScenery> Scenery;
 	FOTGCourseGround Ground;
 	FOTGCourseWater Water;
 	FOTGCourseTrees Trees;

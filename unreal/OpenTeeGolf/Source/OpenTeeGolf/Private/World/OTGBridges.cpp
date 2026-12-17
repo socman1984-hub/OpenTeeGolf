@@ -201,9 +201,14 @@ void FOTGBridge::BuildMesh(FMeshDescription& MD, TFunctionRef<FVector(const FVec
 		const int32 Planks = FMath::Max(2, FMath::RoundToInt32(L / 0.3));
 		for (int32 i = 0; i < Planks; i++)
 		{
-			const double T0 = (i + 0.06) / Planks, T1 = (i + 0.94) / Planks;
+			const double T0 = (i + 0.018) / Planks, T1 = (i + 0.982) / Planks;
 			const double F = 0.8 + 0.4 * Hash01(AX + i, AZ - i, 3);
-			Along(T0, T1, -HW, HW, -0.07, 0.0, Shade(bWhite ? Boards : Wood, F));
+			// A lighter walking strip, darker timber beside the damp edges.
+			const FLinearColor Board = Shade(bWhite ? Boards : Wood, F);
+			const double Walk = HW * (.72 + .09 * Hash01(AX, AZ, i));
+			Along(T0, T1, -HW, -Walk, -0.07, 0., Shade(Board,.83));
+			Along(T0, T1, -Walk, Walk, -0.07, 0., Board);
+			Along(T0, T1, Walk, HW, -0.07, 0., Shade(Board,.83));
 		}
 		for (int32 i = 0; i < Segs; i++)
 		{
@@ -241,7 +246,10 @@ void FOTGBridge::BuildMesh(FMeshDescription& MD, TFunctionRef<FVector(const FVec
 				{
 					const double T = FMath::Clamp(double(k) / Posts, 0.04 / L, 1 - 0.04 / L);
 					const double Y = Centre(T).Y;
-					Upright(T, S, 0.06, 0.06, Y - 0.3, Y + 1.05, RailCol);
+					const double Fade=.91+.17*Hash01(AX+k,AZ,Side);
+					Upright(T, S, 0.06, 0.06, Y - 0.3, Y + 1.05, Shade(RailCol,Fade));
+					Upright(T,S,.067,.067,Y-.03,Y+.14,Shade(DarkWood,.62));
+					Upright(T,S,.086,.086,Y+1.096,Y+1.13,Shade(RailCol,1.15));
 				}
 				for (int32 i = 0; i < Segs; i++)
 				{

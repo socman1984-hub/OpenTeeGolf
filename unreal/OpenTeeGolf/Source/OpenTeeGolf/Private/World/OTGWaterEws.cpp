@@ -23,6 +23,7 @@
 // -tidewright: Tidewright's sea and lakes, as before. Simple (cartoon) graphics: Tidewright's too.
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGScenery.h"
 
 #include "Course/OTGCourseData.h"
 #include "Engine/World.h"
@@ -502,4 +503,16 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 	EwsLakeOutlines.Add(MoveTemp(World));
 	UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape pond %d at %s: %.0f x %.0f m, %d triangles%s"), Index + 1, *At.ToString(), Box.GetSize().X / 100.0, Box.GetSize().Y / 100.0, Tri.Num() / 3, Index == 0 ? TEXT(" (its waves the others')") : TEXT(""));
 	return true;
+}
+
+// All ponds share the first simulation. Keep the short fetch and bank height.
+void FOTGScenery::PondWind(float Strength,float Yaw)
+{
+	if (Course.Water.EwsLakes.IsEmpty()) return;
+	AActor* W=Course.Water.EwsLakes[0];
+	if (!IsValid(W)) return;
+	SetNum(W,TEXT("WindSpeed"),CVarEwsPondWind.GetValueOnGameThread()*FMath::Lerp(.65f,1.52f,Strength));
+	SetNum(W,TEXT("WindDirection"),Yaw);
+	Call(W,TEXT("JONSWAPVariables"));
+	Call(W,TEXT("PushOceanParamsToNiagara"));
 }
