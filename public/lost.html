@@ -89,9 +89,12 @@
 
     <section class="card hidden" id="build-card">
       <h2>3. Build it</h2>
-      <p class="help">The build traces each hole's green, tee, fairway and bunkers from the old photo, uses today's terrain and water, takes out today's trees and the buildings in play, and plants the trees the old photo shows. When it's built, check the shapes in the course editor, the same as for any course.</p>
+      <p class="help">The build traces each hole's green, tee, fairway and bunkers from the old photo, uses today's terrain (or your own, below) and water, takes out today's trees and the buildings in play, and plants the trees the old photo shows. When it's built, check the shapes in the course editor, the same as for any course.</p>
       <div class="row"><button class="primary" id="b-go">Build the course</button><span id="b-msg" class="help"></span></div>
       <div id="b-log" class="log"></div>
+      <h3 style="margin:16px 0 0;font-size:14px">Your own terrain (optional)</h3>
+      <p class="help">Have heights from before the course went, such as an older lidar survey? Add them as a GeoTIFF (heights in metres or feet, in UTM or latitude/longitude) and the build uses them where they cover the course, with today's terrain around them.</p>
+      <div id="terrain"></div>
     </section>
   </main>
 

@@ -25,6 +25,7 @@ import { BUILDING_TYPES } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
+import { listTerrainFiles, saveTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
 import { ensureBuildings } from './lib/buildings.js';
 import { ensurePools } from './lib/pools.js';
@@ -1430,6 +1431,19 @@ const httpServer = http.createServer(async (req, res) => {
         .then((r) => broadcast('build', { jobId, done: true, courseId: r.courseId, needsReview: r.needsReview }))
         .catch((err) => { console.error(err); broadcast('build', { jobId, error: err.message }); });
       return json(res, { jobId });
+    }
+    // ---- the player's own terrain files (GeoTIFF heights: lib/terrainfiles.js): a build uses them where they cover the course
+    if (p === '/api/terrain' && req.method === 'GET') {
+      const lat = parseFloat(url.searchParams.get('lat')), lon = parseFloat(url.searchParams.get('lon'));
+      return json(res, { dir: terrainDir(), files: await listTerrainFiles({ lat, lon }) });
+    }
+    if ((m = p.match(/^\/api\/terrain\/([^/]+)$/)) && (req.method === 'PUT' || req.method === 'DELETE')) {
+      let name = '';
+      try { name = decodeURIComponent(m[1]); } catch { /* refused below */ }
+      try {
+        if (req.method === 'DELETE') { deleteTerrainFile(name); return json(res, { ok: true }); }
+        return json(res, { name: await saveTerrainFile(name, req) });
+      } catch (err) { return json(res, { error: err.message }, 400); }
     }
     // ---- course builder
     if (p === '/api/builder/search') {

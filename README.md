@@ -90,6 +90,8 @@ no shots come, send `port921-log.txt` instead: everything the connector sent the
 
 * Every course mapped in OpenStreetMap, built on real terrain: 1 m lidar in the US and in many
   countries, global elevation elsewhere, with real tree heights, buildings, roads and car parks.
+  Have better heights of your own? Add them in the course builder as a GeoTIFF and the course is
+  built on those.
 * Ball flight, bounce and roll from OpenFairway, with surfaces that each play their own way.
 * Live weather at the course or any preset, with wind, rain, storms and the real sun position.
 * A driving range, nine holes of putt-putt, local and online multiplayer, several game formats,

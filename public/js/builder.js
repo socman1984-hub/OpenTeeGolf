@@ -1,10 +1,12 @@
 // Course builder page: search OpenStreetMap, check a course's mapping, build it.
+import { mountTerrain } from './terrain-files.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const playUrl = (id) => `/?course=${encodeURIComponent(id)}`;
 const editUrl = (id) => `/editor.html?course=${encodeURIComponent(id)}`;
 
 let current = null; // selected search result
+mountTerrain(document.getElementById('terrain'));
 let job = null;
 let jobKind = 'build'; // 'build' (a new course: on to the editor's tree review) or 'update'
 

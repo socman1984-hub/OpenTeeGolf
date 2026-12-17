@@ -4,6 +4,7 @@
 //    each hole's line (tee, bends, green) is clicked on the photo
 // 3. it's built like any course: in the game's queue (the helper), or here
 /* global L */
+import { mountTerrain } from './terrain-files.js';
 
 const $ = (id) => document.getElementById(id);
 const api = async (url, opt = {}) => {
@@ -103,11 +104,14 @@ const pxToLL = (q) => {
 const pxLL = ([u, v]) => L.latLng(-v, u);
 const llPx = (ll) => [Math.round(ll.lng * 100) / 100, Math.round(-ll.lat * 100) / 100];
 
+const refreshTerrain = mountTerrain($('terrain'), () => (P ? { lat: P.lat, lon: P.lon } : null));
+
 async function openProject(id) {
   P = await api(`/api/lost/${id}`);
   $('start-card').classList.add('hidden');
   $('work-card').classList.remove('hidden');
   $('build-card').classList.remove('hidden');
+  refreshTerrain();
   $('w-title').textContent = `2. ${P.name}: line up the photo, then click the holes`;
   waiting = null; drawing = null; selHole = -1;
   const { w, h } = P.photo;
