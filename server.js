@@ -254,7 +254,23 @@ export function toShot(msg, source = 'launch-monitor') {
   };
 }
 
+// OpenGolfSim's own messages (rela set to "OpenGolfSim" rather than "GSPro"), as OpenConnect ones;
+// null for anything else. Nothing is answered to these.
+export function fromOgs(msg) {
+  if (msg.type === 'device') return { ShotDataOptions: { IsHeartBeat: true, LaunchMonitorIsReady: msg.status === 'ready' } };
+  if (msg.type !== 'shot' || !msg.shot) return null;
+  const s = msg.shot;
+  return {
+    BallData: {
+      Speed: msg.unit === 'metric' ? s.ballSpeed * 2.2369363 : s.ballSpeed,
+      VLA: s.verticalLaunchAngle, HLA: s.horizontalLaunchAngle, TotalSpin: s.spinSpeed, SpinAxis: s.spinAxis,
+    },
+  };
+}
+
 function handleMessage(sock, msg) {
+  const ogs = fromOgs(msg);
+  if (ogs) { msg = ogs; sock = { write() {} }; }
   const opts = msg.ShotDataOptions || {};
   if (msg.DeviceID && msg.DeviceID !== lmState.device) setLm({ device: msg.DeviceID });
   if ('LaunchMonitorIsReady' in opts || 'LaunchMonitorBallDetected' in opts) {

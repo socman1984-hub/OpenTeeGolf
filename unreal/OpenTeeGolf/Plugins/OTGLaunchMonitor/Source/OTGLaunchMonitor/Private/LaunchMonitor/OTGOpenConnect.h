@@ -38,6 +38,7 @@ private:
 	bool Listen();
 	void Read(FClient& C);
 	void Handle(FClient& C, const FString& Json);
+	void Play(FClient& C, const struct FOTGBallData& D, int32 ShotNo, bool bAnswer);
 	void SendJson(FClient& C, const FString& Json);
 	FString PlayerJson();
 	void Publish();
