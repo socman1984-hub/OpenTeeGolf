@@ -316,7 +316,7 @@ void FOTGRoundHud::UpdateHudInfo()
 		const FString R2 = Round->Phase == AOTGRound::EPhase::Flying ? FString::Printf(TEXT("Ball %d  ·  on its way"), Round->RangeMode.RangeBalls + 1)
 			: Round->Phase == AOTGRound::EPhase::Resting ? FString::Printf(TEXT("Ball %d  ·  a new ball in a moment (Enter: now)"), Round->RangeMode.RangeBalls)
 			: FString::Printf(TEXT("Ball %d  ·  on the mat"), Round->RangeMode.RangeBalls + 1);
-		Round->Hud->SetInfo(TEXT("Driving range"), R2, FString::Printf(TEXT("%s  ·  aim %s"), RC.Name, *Round->Len(Round->AimDist)));
+		Round->Hud->SetInfo(TEXT("Driving range"), R2, FString::Printf(TEXT("%s  ·  aiming at %s"), RC.Name, *Round->Len(Round->AimDist)));
 		return;
 	}
 	const FOTGHole& H = Round->Hole();
@@ -351,7 +351,7 @@ void FOTGRoundHud::UpdateHudInfo()
 		return;
 	}
 	const FClub& C = Clubs[ClubIndex(Round->Club)];
-	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aim %s"), C.Name, *Round->Len(Round->AimDist));
+	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aiming at %s"), C.Name, *Round->Len(Round->AimDist));
 	UpdateWindBox();
 	Round->Hud->SetInfo(L1, L2, L3);
 	PushSecond();

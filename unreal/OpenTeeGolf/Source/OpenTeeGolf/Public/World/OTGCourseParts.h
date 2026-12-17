@@ -156,7 +156,9 @@ struct FOTGCourseWater
 	TArray<TArray<FVector2D>> EwsLakeOutlines;   // (EwsLakes' rounded outlines, world cm, in step)
 	void BuildSea();
 	void RedrawPondMasks();
-	void RiverAroundRocks(ATidewrightRiver* R);   // (OTGRiverRocks.cpp: the water parts round a rock)
+	struct FRiverRock { double Along, Across, R; }; // river space in cm
+	void BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock>& Breakers);
+	void RiverAroundRocks(ATidewrightRiver* River, TArray<FRiverRock>& Obstacles, bool bWhitewater);
 	// The creeks as drawn (OTGWater.cpp PlanCreeks): each piece of a river between the ponds it runs
 	// through - its centre line (cm, the level's frame; z its water level, falling downstream) and width
 	void PlanCreeks();

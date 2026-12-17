@@ -227,6 +227,40 @@ Add `--cut green` to the grass command to bake just the putting surface.
 The generators need NumPy and Pillow, plus Numba for grass. Run `unreal/make_assets.ps1`
 to import the maps and rebuild the runtime material.
 
+## Banff riverbanks
+
+On Banff channels that reach 12 m wide, Tidewright uses cooler scattering and
+gentler surface ripples. `BuildRiverbanks` finds the ground crossing on each
+side of the spline. Separate spatial fields cluster stones and sedges,
+leaving some reaches open. Each stone samples its own ground height.
+Reeds favour shallow shelves. Shorter grasses break up steep slopes.
+The default mud bank feathers farther into the turf around stones and
+on steep banks using the existing water mask, below its bed blend
+threshold. Maintained turf and paths are excluded. The instances have no
+collision. Ball physics, lie data and packed surface masks stay intact.
+
+Short channels (8 to 75 m) also get banks. They use more closely spaced
+samples with a 3 m margin at each end for the water fade. On short or
+narrow reaches, smaller clusters follow the local channel width. Driftwood
+and midstream boulders are left out so the channel stays open.
+
+On creeks under 12 m wide, `PlanCreeks` smooths a narrow strip of rendered
+terrain along the bank. A 5×5 filter softens the steps left where the bed
+crosses the height grid diagonally. A minimum slope from the bed keeps
+the thin ridge beside the main river above water. The effect fades out
+toward the channel floor and surrounding turf. The mesh, normals, stones
+and plants all use these heights. The exported terrain and water bodies
+stay unchanged.
+
+For flat creeks under 12 m wide, `FitCreek` samples both banks every metre.
+Where the water would sit above the lower bank, it lowers the local spline
+by up to 25 cm and tapers its ends into the rounded bed.
+
+Exposed stones deflect the current. The water mesh has extra columns across
+wide channels to localize the ripples and foam near those stones. The material
+uses its existing rapids input. Other rivers keep the original eleven columns.
+Use `-oldriverbanks` to compare the previous Banff river appearance.
+
 ## Mapped buildings
 
 `BuildHouses` fits Hearthline residences first. `BuildArchitecture` then

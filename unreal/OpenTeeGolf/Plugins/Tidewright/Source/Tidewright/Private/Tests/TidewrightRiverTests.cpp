@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "NiagaraDataInterfaceTidewrightWater.h"
+#include "ProceduralMeshComponent.h"
 #include "TidewrightRiver.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -55,6 +56,22 @@ bool FTidewrightRiverNarrowsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("The water is found in both places"), Wide > 0.0 && Narrow > 0.0);
 	TestTrue(TEXT("The narrows run faster than the wide water"), Narrow > Wide * 1.3);
 	TestTrue(TEXT("No faster than the limit"), Narrow <= River->River.FlowSpeed * 100.0 * 1.6 + 1.0);
+
+	// Refining the surface for rock wakes must not change flow queries.
+	TestEqual(TEXT("Unmodified rivers keep their eleven columns"), River->SurfaceColumns(), 11);
+	River->WidthSegments = 48;
+	River->RebuildRiver();
+	auto* Mesh = River->FindComponentByClass<UProceduralMeshComponent>();
+	const auto* Section = Mesh ? Mesh->GetProcMeshSection(0) : nullptr;
+	if (TestNotNull(TEXT("Refined channel surface"), Section))
+	{
+		TestEqual(TEXT("41 rows of 49 points"), Section->ProcVertexBuffer.Num(), 41*49);
+		TestEqual(TEXT("Two triangles in every cell"), Section->ProcIndexBuffer.Num(), 40*48*6);
+	}
+	TestTrue(TEXT("Refining the river preserves mid-channel speed"), FMath::IsNearlyEqual(SpeedAt(4000.), Narrow, .01));
+	FVector Surface, Normal, Velocity;
+	TestTrue(TEXT("Inside the narrow bank"), River->SampleRiver(FVector(4000,99,0),Surface,Normal,Velocity));
+	TestFalse(TEXT("Outside the narrow bank"), River->SampleRiver(FVector(4000,101,0),Surface,Normal,Velocity));
 
 	River->River.NarrowsSpeedup = 0.0f;
 	River->RebuildRiver();

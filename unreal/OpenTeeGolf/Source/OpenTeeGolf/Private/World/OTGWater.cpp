@@ -25,6 +25,7 @@
 #include "Glb/OTGGlb.h"
 
 #include "Course/OTGCourseData.h"
+#include "Physics/OTGBallPhysics.h"
 #include "Components/SplineComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
@@ -82,6 +83,57 @@ namespace
 	}
 
 	struct FBody { bool bLake = false; TArray<FVector> Pts; TArray<double> W; };
+
+	bool AlpineBanks(const UOTGCourseData& Data)
+	{
+		return !otg::prefs::Cartoon() && !FParse::Param(FCommandLine::Get(),TEXT("oldriverbanks"))
+			&& !FParse::Param(FCommandLine::Get(),TEXT("oldwater"))
+			&& (Data.CourseId.Contains(TEXT("Banff_Springs")) || Data.CourseName.Contains(TEXT("Banff Springs")));
+	}
+
+	// The short, flat creek can sit above both banks. Fit its surface to
+	// the lower rim, keeping a continuous pool over the centre of the bed.
+	// Only the local drawing spline changes, never the exported heights.
+	void FitCreek(const FOTGCourseGround& Ground, double SampleCm, TArray<FVector>& Pts, TArray<double>& W)
+	{
+		if (Pts.Num()<2 || Pts[0].Z-Pts.Last().Z>1.) return;
+		const double Level=Pts[0].Z+LiftCm;
+		double Rim=Level, Floor=Level-25.;
+		for (int32 I=1; I<Pts.Num(); ++I)
+		{
+			const FVector2D A(Pts[I-1]), Delta=FVector2D(Pts[I])-A;
+			const FVector2D Out=FVector2D(-Delta.Y,Delta.X).GetSafeNormal();
+			const int32 Steps=FMath::CeilToInt(Delta.Size()/100.);
+			for (int32 J=0; J<Steps; ++J)
+			{
+				const double T=(J+.5)/Steps;
+				const FVector2D Mid=A+Delta*T;
+				Floor=FMath::Max(Floor,Ground.GroundAt(Mid.X,Mid.Y)+18.);
+				for (double Side : {-1.,1.})
+				{
+					// Measure the mapped rim, before adding the overlap under the turf.
+					const FVector2D P=Mid+Out*(Side*.5*FMath::Lerp(W[I-1],W[I],T));
+					Rim=FMath::Min(Rim,Ground.GroundAt(P.X,P.Y)-6.);
+				}
+			}
+		}
+		const double Drop=Level-FMath::Max(Rim,Floor);
+		if (Drop<=0.) return;
+		for (FVector& P : Pts) P.Z-=Drop;
+
+		// PlanCreeks cuts a round hollow beyond each endpoint. Taper the
+		// water into its far wall so a square end cannot hang over the bed.
+		auto Tip = [&](FVector P, FVector Neighbour, double Width) {
+			const FVector2D Dir=(FVector2D(P)-FVector2D(Neighbour)).GetSafeNormal();
+			return P+FVector(Dir*(Width*.5+75.),0.);
+		};
+		const FVector First=Tip(Pts[0],Pts[1],W[0]), Last=Tip(Pts.Last(),Pts.Last(1),W.Last());
+		// Cover the full terrain cell beyond each bank. A smoothed slope
+		// can cross the water between the probe and the next grid vertex.
+		for (double& Width : W) Width+=2.*SampleCm;
+		Pts.Insert(First,0); W.Insert(110.,0);
+		Pts.Add(Last); W.Add(110.);
+	}
 
 	TArray<FBody> ReadBodies(const FString& Dir)
 	{
@@ -412,6 +464,9 @@ void FOTGCourseWater::PlanCreeks()
 	};
 	// the ground dug to follow them
 	constexpr double BankCm = 500.0, BankSlope = 0.55;   // (the banks eased over 5 m, to about 30 degrees)
+	const bool bAlpine = AlpineBanks(*Course->Data);
+	struct FBankSample { int32 Index; double Weight, Lip; uint16 Height; };
+	TArray<FBankSample> BankSamples;
 	int32 Dug = 0;
 	int32 Deep = 0;
 	for (const FOTGCourseWater::FCreek& C : Creeks)
@@ -421,6 +476,7 @@ void FOTGCourseWater::PlanCreeks()
 		FBox2D B(ForceInit);
 		double MaxHalf = 0;
 		for (int32 i = 0; i < C.Pts.Num(); i++) { B += FVector2D(C.Pts[i]); MaxHalf = FMath::Max(MaxHalf, C.W[i] * 0.5); }
+		const bool bRoundBank = bAlpine && MaxHalf < 600. && !C.bLink;
 		int32 X0, Y0, X1, Y1;
 		Box(B.ExpandBy(MaxHalf + BankCm + Step), X0, Y0, X1, Y1);
 		for (int32 y = Y0; y <= Y1; y++)
@@ -429,7 +485,7 @@ void FOTGCourseWater::PlanCreeks()
 				const FVector2D Q(x * Step, y * Step);
 				// (the nearest point of the line: its water level and half-width there)
 				double Best = TNumericLimits<double>::Max(), Zw = 0, Half = 0;
-				FVector2D On;
+				FVector2D On = Q;
 				int32 Seg = 0;
 				double Into = 0;   // (how far an end's point is on into its pond)
 				for (int32 i = 0; i + 1 < C.Pts.Num(); i++)
@@ -462,9 +518,40 @@ void FOTGCourseWater::PlanCreeks()
 					Want = FMath::Lerp(FMath::Min(Z, Cap), Z, FMath::SmoothStep(BankCm * 0.7, BankCm, Out));
 				}
 				if (Z > Want + 0.5) { Hv = uint16(FMath::Clamp(FMath::FloorToDouble(Want / ZScale), 0.0, 65535.0)); Dug++; Sum += Q; MaxDown = FMath::Max(MaxDown, Z - Want); }
+				// The export's depth rings step across diagonal banks. Feather
+				// the correction to zero at the channel floor and above the lip.
+				if (!bRoundBank || x<2 || y<2 || x>=N-2 || y>=N-2) continue;
+				const double Out = Best-Half;
+				const double Weight = FMath::SmoothStep(-230.,-40.,Out) * (1.-FMath::SmoothStep(150.,320.,Out));
+				const int32 Index = y*N+x;
+				if (Weight<=0. || Best<Half*.3 || (Course->Ground.BankShaped.IsValidIndex(Index) && Course->Ground.BankShaped[Index])) continue;
+				const auto Lie = otg::Surface(Course->Data->SurfaceCodeAt(Course->Data->HeightX0+Q.X*.01, Course->Data->HeightZ1-Q.Y*.01));
+				if (Lie==otg::Surface::Water || Lie==otg::Surface::Rough || Lie==otg::Surface::DeepRough ||
+					Lie==otg::Surface::Native || Lie==otg::Surface::Oob || Lie==otg::Surface::None)
+				{
+					// On the thin ridge between a creek and a river the filter
+					// sees deep water on both sides. Keep a gentle rise from the
+					// bed edge to a dry lip so the water ends under the bank.
+					const double Lip = Zw + FMath::Min(16., .36*Out-25.);
+					BankSamples.Add({Index,Weight,Lip,0});
+				}
 			}
 		if (Dug - Before > 50) UE_LOG(LogOTGWater, Display, TEXT("  creek: dug at %d samples round %.0f %.0f, down to %.0f cm"), Dug - Before, Sum.X / (Dug - Before), Sum.Y / (Dug - Before), MaxDown);
 	}
+	// A symmetric 5x5 filter preserves a constant slope. Read the finished
+	// bed before writing any changes so neither grid direction is favoured.
+	TArray<uint16>& Drawn = Course->Ground.GroundHeights;
+	for (FBankSample& S : BankSamples)
+	{
+		constexpr int32 Kernel[] = {1,4,6,4,1};
+		int32 Sum = 0;
+		for (int32 J=-2; J<=2; ++J)
+			for (int32 I=-2; I<=2; ++I)
+				Sum += Kernel[I+2]*Kernel[J+2]*Drawn[S.Index+J*N+I];
+		const double Target = FMath::Max(Sum/256.,S.Lip/ZScale);
+		S.Height = uint16(FMath::Clamp(FMath::RoundToInt(FMath::Lerp(double(Drawn[S.Index]),Target,S.Weight)),0,65535));
+	}
+	for (const FBankSample& S : BankSamples) Drawn[S.Index] = S.Height;
 	UE_LOG(LogOTGWater, Display, TEXT("Creeks: %d pieces (%d hollows between ponds filled); %d ends joined to their ponds' levels, %d into a pond's berm over them; the ground dug at %d samples (%d left alone: the water metres under the ground there)"),
 		Creeks.Num(), Linked, Joined, Spills, Dug, Deep);
 }
@@ -493,6 +580,7 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 	// (on a course with a sea, Tidewright's shoreline serves every Tidewright water: its lakes still
 	// ponds - whenever the sea is Tidewright's, with or without the pack)
 	const bool bTidewrightShore = bSeaCourse;
+	const bool bAlpine = AlpineBanks(*Course->Data);
 	for (const FBody& B : Bodies)
 	{
 		if (B.bLake)
@@ -586,6 +674,25 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			R->River.ScatterColor = FLinearColor(0.005f, 0.007f, 0.004f, 1.0f) * FMath::Max(0.f, CVarWaterBright.GetValueOnGameThread());
 			R->River.ScatterColor.A = 1.0f;
 			R->River.Absorption = FLinearColor(1.4f, 0.9f, 1.7f, 1.0f);
+			// Keep pond links and small drainage channels calm. On the wide
+			// alpine channels let the bed show through the shallow margins.
+			const bool bRiver = bAlpine && W.ContainsByPredicate([](double Width) { return Width>=1200.; });
+			if (bAlpine && !bRiver)
+			{
+				FitCreek(Course->Ground,Course->Data->MetresPerSample*100.,Pts,W);
+				R->SegmentLength=.5f;
+			}
+			if (bRiver)
+			{
+				const float Light = FMath::Max(0.f, CVarWaterBright.GetValueOnGameThread());
+				R->River.ScatterColor = FLinearColor(.0022f*Light,.0052f*Light,.0049f*Light,1.f);
+				R->River.Absorption = FLinearColor(1.37f,.72f,.78f,1.f);
+				R->River.FlowSpeed = 1.32f;
+				R->River.RippleSize = 7.8f;
+				R->River.RippleStrength = .75f;
+				R->River.Roughness = .048f;
+				R->River.FoamAmount = .44f;
+			}
 			R->FinishSpawning(FTransform(O + Pts[0] + FVector(0, 0, LiftCm)));
 			USplineComponent* S = R->GetSpline();
 			if (!S) { R->Destroy(); continue; }
@@ -597,7 +704,10 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			}
 			S->UpdateSpline();
 			R->RebuildRiver();
-			RiverAroundRocks(R);
+			TArray<FRiverRock> Breakers;
+			// Small channels get banks too, with their existing calm water.
+			if (bAlpine) BuildRiverbanks(R,Breakers);
+			RiverAroundRocks(R,Breakers,bRiver);
 			Rivers.Add(R);
 			RiverBoxes.Add(RiverBox(R));
 			NRivers++;

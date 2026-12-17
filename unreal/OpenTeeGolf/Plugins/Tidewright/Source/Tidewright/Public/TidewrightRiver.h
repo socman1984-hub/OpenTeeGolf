@@ -93,6 +93,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tidewright|Quality", meta = (ClampMin = "0.25", ClampMax = "20.0", Units = "m"))
 	float SegmentLength = 2.0f;
 
+	/** Across-channel detail for local flow edits. Set before RebuildRiver. */
+	int32 WidthSegments = 10;
+	int32 SurfaceColumns() const { return FMath::Clamp(WidthSegments, 2, 96) + 1; }
+
 	/** Material used for the surface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tidewright|Advanced")
 	TObjectPtr<UMaterialInterface> RiverMaterial;

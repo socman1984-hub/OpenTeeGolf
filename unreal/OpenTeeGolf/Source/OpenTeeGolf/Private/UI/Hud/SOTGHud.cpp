@@ -60,7 +60,7 @@ void SOTGHud::Construct(const FArguments&)
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("LIE"), 12, Soft, "Bold")]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("LIE"))]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
 							[
 								SNew(SBox).WidthOverride(14).HeightOverride(14)[SAssignNew(LieDot, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))]
@@ -71,7 +71,12 @@ void SOTGHud::Construct(const FArguments&)
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SAssignNew(LieFx, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380).Visibility(EVisibility::Collapsed)]
 					]
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[SAssignNew(ClubText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Gold)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+				[
+					SNew(SHorizontalBox).Visibility_Lambda([this]() { return ClubText.IsValid() && ClubText->GetText().IsEmpty() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("CLUB"))]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SAssignNew(ClubText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Gold)]
+				]
 				// (the caddie: its club for the shot, and why - SetCaddie; here only while its part is on the
 				// course screen - "caddie" in ScreenParts)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
@@ -79,8 +84,13 @@ void SOTGHud::Construct(const FArguments&)
 					SNew(SBox).Visibility_Lambda([this]() { return bCaddieMain ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
 					[
 					SAssignNew(CaddieBox, SVerticalBox).Visibility(EVisibility::Collapsed)
-					+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Caddie1, STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[SAssignNew(Caddie2, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380)]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("CADDIE"))]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SAssignNew(Caddie1, STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(64, 1, 0, 0)[SAssignNew(Caddie2, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(320)]
 					]
 				]
 				// (the caddie spoken to: the question heard, and its answer - SetCaddieTalk)
@@ -156,7 +166,7 @@ void SOTGHud::Construct(const FArguments&)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("LIE"), 12, Soft, "Bold")]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("LIE"))]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
 					[
 						SNew(SBox).WidthOverride(14).HeightOverride(14)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor_Lambda([Dot]() { return Dot->GetBorderBackgroundColor(); })]
@@ -165,7 +175,12 @@ void SOTGHud::Construct(const FArguments&)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Same(LieFx, 12, Soft)]
 			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Same(ClubText, 16, Gold, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				SNew(SHorizontalBox).Visibility_Lambda([C = ClubText]() { return C->GetText().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("CLUB"))]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Same(ClubText, 16, Gold, "Bold")]
+			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList2, SVerticalBox).Visibility(EVisibility::Collapsed)],
 			FMargin(14, 8), Solid);
 		// (the caddie's own part: its club and why, and what it was asked and said - a dash until it speaks)

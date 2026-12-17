@@ -227,7 +227,7 @@ void FOTGRoundCaddie::Write()
 	{
 	case FOTGCaddieAdvice::EKind::Approach:
 	{
-		A.Line1 = FString::Printf(TEXT("Caddie: %s  ·  plays %s"), *Name, *R->Len(A.PlaysM > 0 ? A.PlaysM : A.TargetM));
+		A.Line1 = FString::Printf(TEXT("%s  ·  plays like %s"), *Name, *R->Len(A.PlaysM > 0 ? A.PlaysM : A.TargetM));
 		if (!A.Other.IsEmpty()) A.Line1 += FString::Printf(TEXT("  (or %s)"), *otg::history::ClubName(A.Other));
 		Add(TEXT("wind"), A.WindM);
 		Add(SurfaceDisplay(R->Lie).ToLower(), A.LieM);
@@ -236,11 +236,11 @@ void FOTGRoundCaddie::Write()
 		break;
 	}
 	case FOTGCaddieAdvice::EKind::Long:
-		A.Line1 = FString::Printf(TEXT("Caddie: %s  ·  about %s"), *Name, *R->Len(A.TotalM));
+		A.Line1 = FString::Printf(TEXT("%s  ·  goes about %s"), *Name, *R->Len(A.TotalM));
 		if (!A.Skipped.IsEmpty()) Why.Add(A.Skipped);
 		break;
 	case FOTGCaddieAdvice::EKind::Pitch:
-		A.Line1 = FString::Printf(TEXT("Caddie: %s  ·  land it %s"), *Name, *R->Len(A.CarryM));
+		A.Line1 = FString::Printf(TEXT("%s  ·  land it at %s"), *Name, *R->Len(A.CarryM));
 		Why.Add(TEXT("a part swing"));
 		break;
 	}
