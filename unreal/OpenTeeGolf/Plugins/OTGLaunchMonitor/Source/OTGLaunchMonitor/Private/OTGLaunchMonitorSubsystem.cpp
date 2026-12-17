@@ -39,14 +39,15 @@ namespace
 		case EOTGConnection::Rela: return TEXT("rela");
 		case EOTGConnection::Rapsodo: return TEXT("rapsodo");
 		case EOTGConnection::ProTee: return TEXT("protee");
+		case EOTGConnection::R50: return TEXT("r50");
 		default: return TEXT("fsgolf");
 		}
 	}
 	// the ones that send to the OpenConnect listener (no device of the game's own to run)
-	bool ViaOpenConnect(EOTGConnection K) { return K == EOTGConnection::FSGolf || K == EOTGConnection::Rela || K == EOTGConnection::Rapsodo || K == EOTGConnection::ProTee; }
+	bool ViaOpenConnect(EOTGConnection K) { return K == EOTGConnection::FSGolf || K == EOTGConnection::Rela || K == EOTGConnection::Rapsodo || K == EOTGConnection::ProTee || K == EOTGConnection::R50; }
 	bool KindOf(const FString& S, EOTGConnection& Out)
 	{
-		for (EOTGConnection K : { EOTGConnection::FSGolf, EOTGConnection::Direct, EOTGConnection::R10, EOTGConnection::Square, EOTGConnection::Frp, EOTGConnection::Rela, EOTGConnection::Rapsodo, EOTGConnection::ProTee })
+		for (EOTGConnection K : { EOTGConnection::FSGolf, EOTGConnection::Direct, EOTGConnection::R10, EOTGConnection::Square, EOTGConnection::Frp, EOTGConnection::Rela, EOTGConnection::Rapsodo, EOTGConnection::ProTee, EOTGConnection::R50 })
 			if (S.Equals(KindName(K), ESearchCase::IgnoreCase)) { Out = K; return true; }
 		return false;
 	}
@@ -87,10 +88,10 @@ namespace
 			if (!St.PortError.IsEmpty()) UE_LOG(LogOTGLM, Display, TEXT("OpenConnect: %s"), *St.PortError);
 		}
 	}));
-	FAutoConsoleCommandWithWorldAndArgs ConnectCmd(TEXT("OTG.LM.Connect"), TEXT("OTG.LM.Connect fsgolf|direct|r10|square|frp|rela|rapsodo|protee [address]: how shots arrive"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs ConnectCmd(TEXT("OTG.LM.Connect"), TEXT("OTG.LM.Connect fsgolf|direct|r10|square|frp|rela|rapsodo|protee|r50 [address]: how shots arrive"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		EOTGConnection K;
 		if (UOTGLaunchMonitorSubsystem* S = Of(W); S && A.Num() && KindOf(A[0], K)) S->SetConnection(K, A.Num() > 1 ? A[1] : FString());
-		else UE_LOG(LogOTGLM, Warning, TEXT("OTG.LM.Connect fsgolf|direct|r10|square|frp|rela|rapsodo|protee [address]"));
+		else UE_LOG(LogOTGLM, Warning, TEXT("OTG.LM.Connect fsgolf|direct|r10|square|frp|rela|rapsodo|protee|r50 [address]"));
 	}));
 	FAutoConsoleCommandWithWorldAndArgs TurnCmd(TEXT("OTG.LM.Turn"), TEXT("OTG.LM.Turn 1|0: the player's turn to hit, or not"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->SetTurn(!A.Num() || A[0] != TEXT("0"));
@@ -616,7 +617,7 @@ void UOTGLaunchMonitorSubsystem::Compose()
 	const FOTGLMDeviceState Oc = OcOut ? OcOut->Read() : FOTGLMDeviceState();
 	S.PortError = Oc.PortError;
 	const FOTGLMDeviceState D = DevOut ? DevOut->Read() : FOTGLMDeviceState();
-	// (FS Golf, rēlā, the MLM2PRO Connector and VX Connector all send to the OpenConnect listener)
+	// (FS Golf, rēlā, the MLM2PRO Connector, VX Connector and the R50 Connector all send to the OpenConnect listener)
 	if (ViaOpenConnect(Connection))
 	{
 		S.bConnected = Oc.bConnected;
@@ -624,7 +625,7 @@ void UOTGLaunchMonitorSubsystem::Compose()
 		S.Device = Oc.Device;
 		S.State = Oc.State;
 		const TCHAR* Who = Connection == EOTGConnection::Rela ? TEXT("rēlā") : Connection == EOTGConnection::Rapsodo ? TEXT("the MLM2PRO Connector")
-			: Connection == EOTGConnection::ProTee ? TEXT("VX Connector") : TEXT("FS Golf");
+			: Connection == EOTGConnection::ProTee ? TEXT("VX Connector") : Connection == EOTGConnection::R50 ? TEXT("the R50 Connector") : TEXT("FS Golf");
 		S.Text = !Oc.PortError.IsEmpty() ? Oc.PortError : !Oc.bConnected ? FString::Printf(TEXT("Waiting for %s on port %d"), Who, OpenConnectPort) : S.bReady ? TEXT("ready") : TEXT("connected, not ready");
 	}
 	else if (bDeviceOff)

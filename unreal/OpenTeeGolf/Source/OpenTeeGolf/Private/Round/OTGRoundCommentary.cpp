@@ -5,7 +5,12 @@
 // finish the moment it's struck, so the lines and their voices are made while the ball is in the air
 // (/api/helper/caddie/say, lib/voice.js) and said on time. One commentator or two, serious, funny or
 // mean, every shot or only the ones worth a word: the menu's Commentary page and the round menu's Settings.
-// A round on a course only - not the driving range, the putt-putt, or a shot watched again.
+// A round on a course, each player named as the turn changes when there are several (here or online, taking
+// turns), and the driving range's games (a word on each ball as it stops) - not the putt-putt, the range's
+// plain practice or a shot watched again.
+// -commentarytest: a hole's worth of made-up calls a few seconds into a round - an introduction, a drive,
+// a ball in the water, an approach close, a birdie - to hear the voices and their timing (the log has each
+// line and how long after it was asked for it was said) without hitting a ball.
 // On top of the stock lines, a line of the moment (/api/helper/commentary/colour): the caddie's model is
 // told the round so far and writes a sentence about what's just happened. It's asked for with the stock
 // lines; if it's back before its place has gone by it's said in the analyst's stock line's place (or
@@ -63,7 +68,7 @@ void FOTGRoundCommentary::AddReferencedObjects(FReferenceCollector& Collector)
 bool FOTGRoundCommentary::Wanted() const
 {
 	const AOTGRound* R = Round;
-	return R && R->Data && !R->bRange && !R->bMini && !R->Replay.bWatch && otg::prefs::Commentary() != TEXT("off") && !FParse::Param(FCommandLine::Get(), TEXT("nosound"));
+	return R && R->Data && !R->bMini && !R->Replay.bWatch && (bTesting || otg::prefs::Commentary() != TEXT("off")) && !FParse::Param(FCommandLine::Get(), TEXT("nosound"));
 }
 
 bool FOTGRoundCommentary::Speaking() const { return FPlatformTime::Seconds() < PlayUntil; }
@@ -74,7 +79,7 @@ bool FOTGRoundCommentary::Busy() const { return Speaking() || Lines.Num() > 0 ||
 void FOTGRoundCommentary::HoleStart(double LengthM)
 {
 	AOTGRound* R = Round;
-	if (!Wanted() || R->bQuietStart || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
+	if (!Wanted() || R->bRange || R->bQuietStart || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
 	// (a new hole: what was still to be said of the last is left unsaid)
 	Lines.Reset();
 	Event++;
@@ -92,7 +97,7 @@ void FOTGRoundCommentary::ShotStruck()
 	AOTGRound* R = Round;
 	// (a new shot: whatever was being said of the last one stops)
 	Hush();
-	if (!Wanted() || !R->bHasRes || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
+	if (!Wanted() || R->bRange || !R->bHasRes || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
 	const otg::ShotResult& Res = R->Res;
 	const otg::V3 Pn = R->Pin();
 	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
@@ -110,16 +115,37 @@ void FOTGRoundCommentary::ShotStruck()
 	bool bTree = false;
 	for (const std::string& Hit : Res.treeHits) if (Hit != "pole" && Hit != "leaves") bTree = true;
 	F->SetBoolField(TEXT("tree"), bTree);
+	FlyShot(F);
+}
+
+void FOTGRoundCommentary::FlyShot(const TSharedRef<FJsonObject>& Facts, double FakeAir)
+{
 	ShotAt = FPlatformTime::Seconds();
 	bFlying = true;
 	bStopped = false;
-	Ask(TEXT("shot"), F);
+	FakeStopAt = FakeAir >= 0 ? ShotAt + FakeAir : 0;
+	Ask(TEXT("shot"), Facts);
+}
+
+// A ball in one of the driving range's games, as it stops: what the game says of it on screen ("Bullseye!
+// 10 points", "doesn't count") is what the commentators go by, and whether that ended the game
+void FOTGRoundCommentary::RangeBall(const FString& Kind, const FString& Say, bool bOver, bool bNewBest)
+{
+	AOTGRound* R = Round;
+	if (!Wanted() || !R->bRange || Say.IsEmpty()) return;
+	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+	F->SetStringField(TEXT("game"), Kind);
+	F->SetStringField(TEXT("say"), Say);
+	F->SetBoolField(TEXT("over"), bOver);
+	F->SetBoolField(TEXT("newBest"), bNewBest);
+	bStopped = true;
+	Ask(TEXT("range"), F);
 }
 
 void FOTGRoundCommentary::Holed(int32 Strokes)
 {
 	AOTGRound* R = Round;
-	if (!Wanted() || R->bPractice || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
+	if (!Wanted() || R->bRange || R->bPractice || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
 	// (holed by a shot played, or by auto-putt's counted putts: then there's no last shot to speak of)
 	const bool bShot = R->bHasRes && R->Res.result == "holed";
 	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
@@ -145,7 +171,10 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 	Body->SetStringField(TEXT("id"), FString::FromInt(Id));
 	Body->SetStringField(TEXT("mood"), otg::prefs::CommentaryMood());
 	Body->SetNumberField(TEXT("count"), otg::prefs::CommentaryCount());
-	Body->SetStringField(TEXT("level"), otg::prefs::Commentary());
+	// (-commentarytest with the commentary off: every shot, to hear it)
+	Body->SetStringField(TEXT("level"), bTesting && otg::prefs::Commentary() == TEXT("off") ? FString(TEXT("all")) : otg::prefs::Commentary());
+	// (several players: whose shot - named as the turn changes, and each one's round kept apart)
+	if (!bTesting && !R->bRange && R->Turns.Game && !R->Turns.Game->Single()) Body->SetStringField(TEXT("name"), R->Turns.Game->SideLabel(R->Turns.SideIdx));
 	Body->SetBoolField(TEXT("metric"), otg::units::Metric());
 	Body->SetArrayField(TEXT("voices"), { MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice1"))), MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice2"))) });
 	Body->SetObjectField(TEXT("facts"), Facts);
@@ -284,7 +313,9 @@ void FOTGRoundCommentary::Tick(float Dt)
 	if (!R) return;
 	const double Now = FPlatformTime::Seconds();
 	// (the ball stopped, or holed: what waits on that can be said; what was for its flight is too late)
-	if (bFlying && R->Phase != AOTGRound::EPhase::Flying) { bFlying = false; bStopped = true; StoppedAt = Now; }
+	if (TestStep >= 0 || (TestStep == -1 && FParse::Param(FCommandLine::Get(), TEXT("commentarytest")))) RunTest(Now);
+	const bool bDown = FakeStopAt > 0 ? Now > FakeStopAt : R->Phase != AOTGRound::EPhase::Flying;
+	if (bFlying && bDown) { bFlying = false; bStopped = true; StoppedAt = Now; FakeStopAt = 0; }
 	// (a sound made as it plays never ends by itself: let go when its samples have run out)
 	if (Sound && PlayUntil > 0 && Now > PlayUntil + 0.5) { Sound->Stop(); Sound = nullptr; Wave = nullptr; }   // (PlayUntil kept: the next line's gap counts from it)
 	// (the crowd turned off: what's to come dropped, and what's playing stopped)
@@ -346,7 +377,73 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	LastPlayedAsk = L.AskId;
 	// (when it ends - higher is quicker too; the next line's own gap comes after)
 	PlayUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate) / Pitch[E];
-	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\""), *L.Text);
+	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\" (%s, %.1f s after it was asked for)"), *L.Text, L.Who ? TEXT("the analyst") : TEXT("the lead"), FPlatformTime::Seconds() - L.Since);
+}
+
+// -commentarytest: a few seconds into a round on a course, a hole's worth of made-up calls
+void FOTGRoundCommentary::RunTest(double Now)
+{
+	AOTGRound* R = Round;
+	if (TestStep == -1)
+	{
+		if (!R->Data || R->bRange || R->bMini || R->Phase != AOTGRound::EPhase::Ready) return;
+		TestStep = 0;
+		TestT0 = Now + 4;
+		bTesting = true;
+		UE_LOG(LogOTGCommentary, Display, TEXT("Commentary test: starting in a moment - %d commentator(s), %s"), otg::prefs::CommentaryCount(), *otg::prefs::CommentaryMood());
+	}
+	// (each call's moment, seconds in: time for its lines to be made and said before the next)
+	static const double At[] = { 0, 10, 24, 38, 52, 55, 68 };
+	if (Now < TestT0 + At[TestStep]) return;
+	auto Shot = [](const TCHAR* From, const TCHAR* Finish, const TCHAR* Result, double Before, double After, double Total, double Air) {
+		TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+		F->SetNumberField(TEXT("hole"), 1);
+		F->SetNumberField(TEXT("par"), 4);
+		F->SetStringField(TEXT("from"), From);
+		F->SetStringField(TEXT("finish"), Finish);
+		F->SetStringField(TEXT("result"), Result);
+		F->SetNumberField(TEXT("toPinBefore"), Before);
+		F->SetNumberField(TEXT("toPinAfter"), After);
+		F->SetNumberField(TEXT("carry"), Total * 0.93);
+		F->SetNumberField(TEXT("total"), Total);
+		F->SetNumberField(TEXT("flightSeconds"), Air);
+		F->SetBoolField(TEXT("tree"), false);
+		return F;
+	};
+	const int32 Step = TestStep++;
+	if (Step == 0)
+	{
+		UE_LOG(LogOTGCommentary, Display, TEXT("Commentary test: a hole introduced"));
+		Lines.Reset();
+		Event++;
+		TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+		F->SetNumberField(TEXT("hole"), 1);
+		F->SetNumberField(TEXT("par"), 4);
+		F->SetNumberField(TEXT("length"), 380);
+		F->SetBoolField(TEXT("first"), true);
+		Ask(TEXT("intro"), F);
+	}
+	else if (Step == 1) { UE_LOG(LogOTGCommentary, Display, TEXT("Commentary test: a long drive into the fairway, six seconds in the air")); Hush(); FlyShot(Shot(TEXT("Tee"), TEXT("Fairway"), TEXT("rest"), 380, 150, 232, 6.2), 7.5); }
+	else if (Step == 2) { UE_LOG(LogOTGCommentary, Display, TEXT("Commentary test: an approach into the water")); Hush(); FlyShot(Shot(TEXT("Fairway"), TEXT("Water"), TEXT("water"), 150, 35, 118, 5.0), 6.0); }
+	else if (Step == 3) { UE_LOG(LogOTGCommentary, Display, TEXT("Commentary test: an approach to seven feet")); Hush(); FlyShot(Shot(TEXT("Fairway"), TEXT("Green"), TEXT("rest"), 140, 2.2, 139, 5.5), 7.0); }
+	else if (Step == 4) { UE_LOG(LogOTGCommentary, Display, TEXT("Commentary test: the putt, holed")); Hush(); FlyShot(Shot(TEXT("Green"), TEXT("Green"), TEXT("holed"), 2.2, 0, 2.2, 0), 2.5); }
+	else if (Step == 5)
+	{
+		TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+		F->SetNumberField(TEXT("hole"), 1);
+		F->SetNumberField(TEXT("par"), 4);
+		F->SetNumberField(TEXT("strokes"), 3);
+		F->SetBoolField(TEXT("fromGreen"), true);
+		F->SetNumberField(TEXT("lastShot"), 2.2);
+		bStopped = true;
+		Ask(TEXT("holed"), F);
+	}
+	else
+	{
+		UE_LOG(LogOTGCommentary, Display, TEXT("Commentary test: over"));
+		TestStep = -2;
+		bTesting = false;
+	}
 }
 
 // The crowd's clip, under the commentators (a 16-bit mono WAV, as the voices are)

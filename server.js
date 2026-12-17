@@ -25,6 +25,7 @@ import { BUILDING_TYPES } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
+import { listTerrainFiles, saveTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
 import { ensureBuildings } from './lib/buildings.js';
 import { ensurePools } from './lib/pools.js';
@@ -254,7 +255,23 @@ export function toShot(msg, source = 'launch-monitor') {
   };
 }
 
+// OpenGolfSim's own messages (rela set to "OpenGolfSim" rather than "GSPro"), as OpenConnect ones;
+// null for anything else. Nothing is answered to these.
+export function fromOgs(msg) {
+  if (msg.type === 'device') return { ShotDataOptions: { IsHeartBeat: true, LaunchMonitorIsReady: msg.status === 'ready' } };
+  if (msg.type !== 'shot' || !msg.shot) return null;
+  const s = msg.shot;
+  return {
+    BallData: {
+      Speed: msg.unit === 'metric' ? s.ballSpeed * 2.2369363 : s.ballSpeed,
+      VLA: s.verticalLaunchAngle, HLA: s.horizontalLaunchAngle, TotalSpin: s.spinSpeed, SpinAxis: s.spinAxis,
+    },
+  };
+}
+
 function handleMessage(sock, msg) {
+  const ogs = fromOgs(msg);
+  if (ogs) { msg = ogs; sock = { write() {} }; }
   const opts = msg.ShotDataOptions || {};
   if (msg.DeviceID && msg.DeviceID !== lmState.device) setLm({ device: msg.DeviceID });
   if ('LaunchMonitorIsReady' in opts || 'LaunchMonitorBallDetected' in opts) {
@@ -889,7 +906,7 @@ const httpServer = http.createServer(async (req, res) => {
     // (and a line of the moment, written by the caddie's model: there in a second or several, or not at all)
     if (p === '/api/helper/commentary/colour' && req.method === 'POST') {
       const b = await readBody(req);
-      return json(res, await commentaryColour({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, brain: b.brain }));
+      return json(res, await commentaryColour({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, brain: b.brain }));
     }
     let m;
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/data$/))) {
@@ -1414,6 +1431,19 @@ const httpServer = http.createServer(async (req, res) => {
         .then((r) => broadcast('build', { jobId, done: true, courseId: r.courseId, needsReview: r.needsReview }))
         .catch((err) => { console.error(err); broadcast('build', { jobId, error: err.message }); });
       return json(res, { jobId });
+    }
+    // ---- the player's own terrain files (GeoTIFF heights: lib/terrainfiles.js): a build uses them where they cover the course
+    if (p === '/api/terrain' && req.method === 'GET') {
+      const lat = parseFloat(url.searchParams.get('lat')), lon = parseFloat(url.searchParams.get('lon'));
+      return json(res, { dir: terrainDir(), files: await listTerrainFiles({ lat, lon }) });
+    }
+    if ((m = p.match(/^\/api\/terrain\/([^/]+)$/)) && (req.method === 'PUT' || req.method === 'DELETE')) {
+      let name = '';
+      try { name = decodeURIComponent(m[1]); } catch { /* refused below */ }
+      try {
+        if (req.method === 'DELETE') { deleteTerrainFile(name); return json(res, { ok: true }); }
+        return json(res, { name: await saveTerrainFile(name, req) });
+      } catch (err) { return json(res, { error: err.message }, 400); }
     }
     // ---- course builder
     if (p === '/api/builder/search') {

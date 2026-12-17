@@ -640,6 +640,7 @@ struct FOTGRoundCommentary
 	void HoleStart(double LengthM);      // (the hole introduced)
 	void ShotStruck();                   // (the shot's lines asked for: where it's heading, what came of it)
 	void Holed(int32 Strokes);           // (the score called)
+	void RangeBall(const FString& Kind, const FString& Say, bool bOver, bool bNewBest);   // (a ball in one of the range's games, as it stops)
 	void Tick(float Dt);
 	void Hush();                         // (stopped, and what was to come dropped)
 	bool Speaking() const;               // (a commentator's voice in the room now)
@@ -672,6 +673,11 @@ private:
 	void MakeNext();
 	void Play(const FLine& L);
 	void PlayCrowd(const FCrowd& C);
+	void FlyShot(const TSharedRef<class FJsonObject>& Facts, double FakeAir = -1);   // (a shot's lines asked for; FakeAir: -commentarytest's, "in the air" that long)
+	void RunTest(double Now);            // (-commentarytest: a hole's worth of made-up calls, to hear without hitting a ball)
+	int32 TestStep = -1;                 // (-1 not started, -2 over)
+	double TestT0 = 0, FakeStopAt = 0;
+	bool bTesting = false;
 
 	TArray<FLine> Lines;                 // (still to say, in order)
 	TObjectPtr<class USoundWaveProcedural> Wave;

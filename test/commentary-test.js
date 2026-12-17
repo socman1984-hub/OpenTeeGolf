@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { crowdFor, commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
+import { rangeKey, crowdFor, commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
 
 const { LEAD, ANALYST, MOODS, TALK, RECALLS } = commentaryBank;
 
@@ -288,5 +288,53 @@ assert.deepEqual(clip('shot', { ...drive, total: 190, finish: 'Rough' }), []);
 // (with the script, and none with the commentary off)
 assert.equal(commentaryScript({ event: 'holed', round: 'cr', count: 1, level: 'all', facts: { strokes: 1, par: 3, lastShot: 150 }, random: first }).crowd.length, 1);
 assert.equal(commentaryScript({ event: 'holed', round: 'cr', count: 1, level: 'off', facts: { strokes: 1, par: 3, lastShot: 150 } }).crowd, undefined);
+
+// ---- several players: whose shot as the turn changes, and each one's round kept apart
+
+const G = 'two-players';
+const turnOf = (id, name, event, facts, extra = {}) => commentaryScript({ event, round: G, id, name, mood: 'serious', count: 1, level: 'all', facts, random: first, ...extra });
+let g = turnOf(1, 'Sam (Team A)', 'shot', { ...drive, hole: 1 });
+assert.deepEqual(g.lines.map((l) => l.at), ['flight', 'flight', 'rest']);
+assert.match(g.lines[0].text, /^Sam to play\.$/);
+// (the same player again: not named again; the next player: named)
+assert.ok(!turnOf(2, 'Sam (Team A)', 'shot', { ...approach, hole: 1 }).lines.some((l) => /Sam/.test(l.text)));
+assert.match(turnOf(3, 'Alex', 'shot', { ...drive, hole: 1, result: 'water' }).lines[0].text, /Alex/);
+assert.match(turnOf(4, 'Sam (Team A)', 'shot', { ...putt, hole: 1, result: 'holed' }).lines[0].text, /Sam/);
+g = turnOf(5, 'Sam (Team A)', 'holed', { hole: 1, par: 4, strokes: 3, fromGreen: true, lastShot: 2 });
+assert.match(g.lines[0].text, /^Sam is in\.$/);
+assert.match(g.lines[1].text, /birdie/i);
+// (the highlights only: no naming; one player, no name: none either)
+assert.ok(!turnOf(6, 'Alex', 'shot', { ...drive, hole: 1, result: 'oob' }, { level: 'highlights' }).lines.some((l) => /Alex/.test(l.text)));
+assert.ok(!commentaryScript({ event: 'holed', round: G, mood: 'serious', count: 1, level: 'all', facts: { hole: 1, par: 4, strokes: 4 }, random: first }).lines.some((l) => /is in\./.test(l.text)));
+assert.match(roundSoFar(G, 'Sam'), /Score: 1 under par after 1 hole/);
+assert.match(roundSoFar(G, 'Alex'), /No hole finished yet/);
+assert.match(roundSoFar(G, 'Alex'), /1 in the water/);
+assert.ok(!/water/.test(roundSoFar(G, 'Sam')));
+asked = null;
+await commentaryColour({ round: G, name: 'Alex', mood: 'funny', count: 2, level: 'all', brain: 'auto', random: first, event: 'shot', id: 7, facts: { ...approach, hole: 1 }, write: model('Alex has found dry land at last.') });
+assert.match(asked.user, /^The player: Alex \(one of several playing/);
+assert.match(asked.user, /1 in the water/);
+assert.match(asked.system, /by the name you are given/);
+
+// ---- the driving range's games: a word on each ball, from what the game says of it
+
+for (const say of ['Bullseye! 10 points  ·  3 ft from the middle', 'In the hole! 10 points', '12 ft from the pin  ·  closest so far!', '284 yd, 4 yd left  ·  counts 280 yd  ·  longest so far!', 'Knocked it down! 6 blocks down  ·  30 points', 'Hit it on the full at 92 mph!'])
+  assert.equal(rangeKey(say), 'g_great', say);
+for (const say of ['Off the range  ·  no points', 'No points  ·  14 yd from the middle', "Off the green, 40 ft from the pin  ·  doesn't count", 'Out of the grid, 30 yd right  ·  doesn\'t count', 'Missed  ·  no points', 'Sam: into the pond'])
+  assert.equal(rangeKey(say), 'g_bad', say);
+for (const say of ['4 points  ·  9 yd from the middle', '22 ft from the pin', 'Rolled into it', '3 blocks down'])
+  assert.equal(rangeKey(say), 'g_ok', say);
+assert.equal(rangeKey(''), '');
+const range = (facts, extra = {}) => commentaryScript({ event: 'range', round: 'range', mood: 'funny', count: 2, level: 'all', facts, random: first, ...extra }).lines;
+assert.deepEqual(range({ game: 'targets', say: 'Bullseye! 10 points' }).map((l) => [l.at, l.who]), [['now', 0], ['now', 1]]);
+assert.equal(range({ game: 'targets', say: '4 points  ·  9 yd from the middle' }).length, 1);
+// (the last ball: the game's end after it - a new best its own line)
+assert.match(range({ game: 'targets', say: '4 points', over: true }).at(-1).text, /lot|game|done/i);
+assert.match(range({ game: 'targets', say: '4 points', over: true, newBest: true }).find((l) => /best/i.test(l.text)).text, /best/i);
+// (the highlights: the good ones and the end; a miss passes in silence)
+assert.equal(range({ game: 'long', say: 'Off the range  ·  no points' }, { level: 'highlights' }).length, 0);
+assert.ok(range({ game: 'long', say: '284 yd  ·  longest so far!' }, { level: 'highlights' }).length >= 1);
+// (no line of the moment is asked for a range ball)
+assert.deepEqual(await commentaryColour({ round: 'range', mood: 'funny', count: 2, level: 'all', brain: 'auto', event: 'range', facts: { say: 'Bullseye!' }, write: model('No.') }), {});
 
 console.log(`commentary-test: passed (${count} lines)`);
