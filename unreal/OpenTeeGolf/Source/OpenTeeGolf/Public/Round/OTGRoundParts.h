@@ -659,14 +659,27 @@ private:
 		bool bExchange = false;          // (a turn of a written exchange: a model's line never takes its place)
 		bool bFailed = false;
 	};
+	// (the crowd's reaction: a clip played under the commentators on its moment - lib/commentary.js crowdFor)
+	struct FCrowd
+	{
+		FString File;
+		EWhen When = EWhen::Now;
+		double Delay = 0, Since = 0;     // (seconds after its moment; when it was asked for)
+		float Volume = 0.5f;
+	};
 	bool Wanted() const;
 	void Ask(const TCHAR* What, const TSharedRef<class FJsonObject>& Facts);
 	void MakeNext();
 	void Play(const FLine& L);
+	void PlayCrowd(const FCrowd& C);
 
 	TArray<FLine> Lines;                 // (still to say, in order)
 	TObjectPtr<class USoundWaveProcedural> Wave;
 	TObjectPtr<class UAudioComponent> Sound;
+	TArray<FCrowd> Crowd;                // (reactions still to come)
+	TObjectPtr<class USoundWaveProcedural> CrowdWave;
+	TObjectPtr<class UAudioComponent> CrowdSound;
+	double CrowdUntil = 0;
 	int32 Event = 0;                     // (which shot or hole: lines come back for an older one are dropped)
 	int32 Asking = 0;                    // (scripts asked for and not yet back)
 	int32 AskSeq = 0, LastPlayedAsk = 0; // (each thing asked about numbered; whose line was last said)

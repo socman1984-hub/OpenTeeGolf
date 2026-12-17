@@ -42,6 +42,20 @@ building from source:
 | Ultra Dynamic Sky (Everett Gunther, paid): the sky, sun, clouds, fog, rain, lightning and the weather's sounds (`OTGSkyUds.cpp`) | The game uses the Meridian Sky plugin (`unreal/OpenTeeGolf/Plugins/MeridianSky_Package`) and its own rain, haze and weather sounds |
 | Easy Waterscape (William Faucher, paid): the sea and the biggest ponds (`OTGWaterEws.cpp`) | The game uses the Tidewright Water plugin (`unreal/OpenTeeGolf/Plugins/Tidewright`) for them, as for the creeks and the other ponds |
 
+## Sounds (in `public/sounds/`)
+
+| File | Source | Licence |
+|---|---|---|
+| `crowd/applause-1.wav`, `crowd/applause-2.wav` | [Golf Crowd Applauds](https://freesound.org/people/craigsmith/sounds/479967/) by craigsmith (Freesound) | CC0 1.0 |
+| `crowd/roar.wav` | [Large Crowd Quiet, Then Big Reaction](https://freesound.org/people/craigsmith/sounds/486199/) by craigsmith (Freesound) | CC0 1.0 |
+| `crowd/shout.wav` | [Golf Fan Cheer Shout](https://freesound.org/people/LoganACountry/sounds/621287/) by LoganACountry (Freesound) | CC0 1.0 |
+| `crowd/aww.wav` | [aww](https://freesound.org/people/phmiller42/sounds/124996/) by phmiller42 (Freesound) | CC0 1.0 |
+| `crowd/groan.wav` | [crowd oh, disappointed](https://freesound.org/people/mrrap4food/sounds/619007/) by mrrap4food (Freesound) | CC0 1.0 |
+| `crowd/ooh-aww.wav` | [Excitement Build Up, Let Down](https://freesound.org/people/ShangusBurger/sounds/764001/) by ShangusBurger (Freesound) | CC0 1.0 |
+| `crowd/gasp.wav` | [small crowd gasp shock surprise](https://freesound.org/people/HowardV/sounds/264376/) by HowardV (Freesound) | CC0 1.0 |
+
+Cut from Freesound's previews, faded, levelled and made mono WAVs; CC0 needs no attribution, but credit is given here anyway.
+
 ## Textures (in `public/textures/`)
 
 | File | Source | License |

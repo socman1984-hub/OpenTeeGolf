@@ -3,7 +3,8 @@
 //   node test/commentary-test.js
 
 import assert from 'node:assert/strict';
-import { commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
+import fs from 'node:fs';
+import { crowdFor, commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
 
 const { LEAD, ANALYST, MOODS, TALK, RECALLS } = commentaryBank;
 
@@ -255,5 +256,37 @@ assert.match((await commentaryColour({ ...base, event: 'shot', id: 14, facts: or
 c = await commentaryColour({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 }, write: model('A birdie chance, which is new.') });
 const boothSaid = asked.user.match(/Just said in the booth: "([^"]+)"/)[1];
 assert.equal(commentaryScript({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 } }).lines.map((l) => `${l.who ? 'Analyst' : 'Lead'}: ${l.text}`).join(' '), boothSaid);
+
+// ---- the crowd
+// (every clip there, a 16-bit mono WAV the game can play)
+const crowdNames = new Set();
+for (const [event, facts] of [['holed', { strokes: 1, par: 3, lastShot: 150 }], ['holed', { strokes: 3, par: 4, fromGreen: true, lastShot: 2 }], ['shot', { ...drive, result: 'water' }], ['shot', { ...drive, result: 'oob' }],
+  ['shot', { ...putt, toPinAfter: 0.5 }], ['shot', { ...putt, toPinAfter: 0.1 }], ['shot', { ...approach, result: 'holed' }], ['shot', approach]])
+  for (const r of [() => 0, () => 0.99]) for (const c of crowdFor(event, facts, r)) {
+    crowdNames.add(c.file);
+    const b = fs.readFileSync(c.file);
+    assert.equal(b.toString('latin1', 0, 4), 'RIFF', c.file);
+    assert.equal(b.readUInt16LE(22), 1, `${c.file}: mono`);
+    assert.equal(b.readUInt16LE(34), 16, `${c.file}: 16-bit`);
+    assert.ok(c.volume > 0 && c.volume <= 1 && c.delay >= 0);
+  }
+assert.ok(crowdNames.size >= 7, `the clips are used (${crowdNames.size})`);
+// (what the crowd does when)
+const clip = (event, facts, r = () => 0) => crowdFor(event, facts, r).map((c) => `${c.at}:${c.file.match(/([\w-]+)\.wav$/)[1]}`);
+assert.deepEqual(clip('holed', { strokes: 1, par: 3, lastShot: 150 }), ['now:roar']);
+assert.deepEqual(clip('holed', { strokes: 3, par: 4, fromGreen: true, lastShot: 11 }), ['now:roar']);
+assert.deepEqual(clip('holed', { strokes: 3, par: 4, fromGreen: true, lastShot: 1 }), ['now:applause-1']);
+assert.deepEqual(clip('holed', { strokes: 3, par: 4, fromGreen: true, lastShot: 1 }, () => 0.99), ['now:applause-2']);
+assert.deepEqual(clip('holed', { strokes: 4, par: 4, fromGreen: true, lastShot: 1 }), []);
+assert.deepEqual(clip('shot', { ...approach, result: 'holed' }), ['flight:shout']);
+assert.equal(crowdFor('shot', { ...approach, result: 'holed', flightSeconds: 5.5 })[0].delay, 4.3);
+assert.deepEqual(clip('shot', approach), ['rest:applause-1']);
+assert.deepEqual(clip('shot', { ...drive, result: 'water' }), ['rest:groan']);
+assert.deepEqual(clip('shot', { ...putt, toPinAfter: 0.5 }), ['rest:aww']);
+assert.deepEqual(clip('shot', { ...putt, toPinAfter: 0.1 }), ['rest:ooh-aww']);
+assert.deepEqual(clip('shot', { ...drive, total: 190, finish: 'Rough' }), []);
+// (with the script, and none with the commentary off)
+assert.equal(commentaryScript({ event: 'holed', round: 'cr', count: 1, level: 'all', facts: { strokes: 1, par: 3, lastShot: 150 }, random: first }).crowd.length, 1);
+assert.equal(commentaryScript({ event: 'holed', round: 'cr', count: 1, level: 'off', facts: { strokes: 1, par: 3, lastShot: 150 } }).crowd, undefined);
 
 console.log(`commentary-test: passed (${count} lines)`);

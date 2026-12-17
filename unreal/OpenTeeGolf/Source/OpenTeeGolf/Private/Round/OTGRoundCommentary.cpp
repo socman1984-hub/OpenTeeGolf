@@ -10,6 +10,8 @@
 // told the round so far and writes a sentence about what's just happened. It's asked for with the stock
 // lines; if it's back before its place has gone by it's said in the analyst's stock line's place (or
 // after the lead's, with one commentator) - too late, it's dropped and the stock lines stand.
+// Under them, the crowd: applause for a good one, a roar for the big ones, a groan for the water - its
+// clip said with the lines (public/sounds/crowd, CC0 recordings), played on its own on its moment.
 // The caddie and the commentators take turns: a commentator waits for the caddie to finish, the
 // caddie's unasked thoughts wait for the commentators, and a question of the player's own quiets them.
 // Two commentators answer each other: each line says how soon after the one before it comes (a quick
@@ -52,6 +54,8 @@ void FOTGRoundCommentary::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(Wave);
 	Collector.AddReferencedObject(Sound);
+	Collector.AddReferencedObject(CrowdWave);
+	Collector.AddReferencedObject(CrowdSound);
 }
 
 // (a round on a course, the commentary wanted, and sound there to hear it)
@@ -182,6 +186,23 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 			(*L)->TryGetBoolField(TEXT("exchange"), Line.bExchange);
 			C.Lines.Add(MoveTemp(Line));
 		}
+		// (the crowd's reaction, if it has one)
+		const TArray<TSharedPtr<FJsonValue>>* Cs = nullptr;
+		if ((*O)->TryGetArrayField(TEXT("crowd"), Cs))
+			for (const TSharedPtr<FJsonValue>& V : *Cs)
+			{
+				const TSharedPtr<FJsonObject>* X = nullptr;
+				FCrowd Cr;
+				if (!V.IsValid() || !V->TryGetObject(X) || !(*X)->TryGetStringField(TEXT("file"), Cr.File) || Cr.File.IsEmpty()) continue;
+				FString At;
+				(*X)->TryGetStringField(TEXT("at"), At);
+				Cr.When = At == TEXT("flight") ? EWhen::Flight : At == TEXT("rest") ? EWhen::Rest : EWhen::Now;
+				double N = 0;
+				if ((*X)->TryGetNumberField(TEXT("delay"), N)) Cr.Delay = FMath::Clamp(N, 0.0, 15.0);
+				if ((*X)->TryGetNumberField(TEXT("volume"), N)) Cr.Volume = FMath::Clamp(float(N), 0.f, 1.f);
+				Cr.Since = Asked;
+				C.Crowd.Add(MoveTemp(Cr));
+			}
 		C.MakeNext();
 	});
 
@@ -265,6 +286,17 @@ void FOTGRoundCommentary::Tick(float Dt)
 	if (bFlying && R->Phase != AOTGRound::EPhase::Flying) { bFlying = false; bStopped = true; StoppedAt = Now; }
 	// (a sound made as it plays never ends by itself: let go when its samples have run out)
 	if (Sound && PlayUntil > 0 && Now > PlayUntil + 0.5) { Sound->Stop(); Sound = nullptr; Wave = nullptr; }   // (PlayUntil kept: the next line's gap counts from it)
+	if (CrowdSound && Now > CrowdUntil + 0.5) { CrowdSound->Stop(); CrowdSound = nullptr; CrowdWave = nullptr; }
+	// (the crowd: on its moment, whatever the commentators are doing; a moment gone by, dropped)
+	for (int32 i = 0; i < Crowd.Num(); ++i)
+	{
+		const FCrowd& Cr = Crowd[i];
+		const double At = Cr.When == EWhen::Flight ? ShotAt : Cr.When == EWhen::Rest ? StoppedAt : Cr.Since;
+		const bool bGone = Cr.When == EWhen::Flight ? !bFlying : Cr.When == EWhen::Rest ? (bStopped && Now > StoppedAt + 3.0) : Now > Cr.Since + 5.0;
+		const bool bDue = Cr.When == EWhen::Flight ? bFlying && Now > At + Cr.Delay : Cr.When == EWhen::Rest ? bStopped && Now > At + Cr.Delay : Now > At + Cr.Delay;
+		if (bGone || !Wanted()) { Crowd.RemoveAt(i--); continue; }
+		if (bDue) { const FCrowd Play = Cr; Crowd.RemoveAt(i--); PlayCrowd(Play); }
+	}
 	if (!Lines.Num() || Now < PlayUntil) return;
 	FLine& L = Lines[0];
 	// (its moment after the line before: a reply comes quick, a punchline after a beat)
@@ -313,13 +345,44 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\""), *L.Text);
 }
 
+// The crowd's clip, under the commentators (a 16-bit mono WAV, as the voices are)
+void FOTGRoundCommentary::PlayCrowd(const FCrowd& C)
+{
+	AOTGRound* R = Round;
+	TArray<uint8> B;
+	if (!R || !FFileHelper::LoadFileToArray(B, *C.File) || B.Num() <= 44)
+	{
+		UE_LOG(LogOTGCommentary, Warning, TEXT("Commentary: no crowd sound at %s"), *C.File);
+		return;
+	}
+	uint32 Rate = 32000;
+	FMemory::Memcpy(&Rate, B.GetData() + 24, 4);
+	const int32 Bytes = (B.Num() - 44) & ~1;
+	if (CrowdSound) CrowdSound->Stop();
+	CrowdWave = NewObject<USoundWaveProcedural>(R);
+	CrowdWave->SetSampleRate(Rate);
+	CrowdWave->NumChannels = 1;
+	CrowdWave->Duration = INDEFINITELY_LOOPING_DURATION;
+	CrowdWave->SoundGroup = SOUNDGROUP_Effects;
+	CrowdWave->bLooping = false;
+	CrowdWave->QueueAudio(B.GetData() + 44, Bytes);
+	CrowdSound = UGameplayStatics::CreateSound2D(R, CrowdWave, C.Volume, 1.0f, 0.0f, nullptr, false, false);
+	if (!CrowdSound) { CrowdWave = nullptr; return; }
+	CrowdSound->bIsUISound = true;
+	CrowdSound->Play();
+	CrowdUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate);
+}
+
 // What's being said stopped, and what was to come dropped: a new shot, the player talking to the caddie,
 // the commentary turned off
 void FOTGRoundCommentary::Hush()
 {
 	Event++;
 	Lines.Reset();
+	Crowd.Reset();
 	bFlying = false;
+	// (the crowd dies away rather than stopping dead)
+	if (CrowdSound) CrowdSound->FadeOut(0.6f, 0.f);
 	if (Sound) Sound->Stop();
 	Sound = nullptr;
 	Wave = nullptr;
