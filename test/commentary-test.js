@@ -3,12 +3,13 @@
 //   node test/commentary-test.js
 
 import assert from 'node:assert/strict';
-import { rangeKey, commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
+import fs from 'node:fs';
+import { rangeKey, crowdFor, commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
 
-const { LEAD, ANALYST, MOODS } = commentaryBank;
+const { LEAD, ANALYST, MOODS, TALK, RECALLS } = commentaryBank;
 
 // every line: three moods, at least two to choose from, plain words a voice can say, only words that are filled
-const KNOWN = new Set(['left', 'carry', 'total', 'hole', 'par', 'len', 'strokes', 'name', 'from']);
+const KNOWN = new Set(['left', 'carry', 'total', 'hole', 'par', 'len', 'strokes', 'name', 'from', 'l', 'a', 'nth']);
 let count = 0;
 for (const [bank, name] of [[LEAD, 'lead'], [ANALYST, 'analyst']]) {
   for (const [key, moods] of Object.entries(bank)) {
@@ -27,6 +28,31 @@ for (const [bank, name] of [[LEAD, 'lead'], [ANALYST, 'analyst']]) {
   }
 }
 assert.ok(count > 350, `a few hundred lines (${count})`);
+// the exchanges: each a few turns, the lead's first, each turn marked who and how soon, as sayable as a line
+let turns = 0;
+for (const [key, moods] of Object.entries(TALK)) {
+  assert.ok(LEAD[key] || RECALLS[key], `an exchange about something that happens: ${key}`);
+  if (RECALLS[key]) assert.ok(LEAD[RECALLS[key]], `${key} stands in for a line there is`);
+  assert.equal(moods.length, MOODS.length, `talk ${key}: a set for each mood`);
+  for (const exchanges of moods) {
+    assert.ok(exchanges.length >= 2, `talk ${key}: at least two to choose from`);
+    // (one with no names: there's something to say when the voices have none)
+    assert.ok(exchanges.some((x) => !/\{[la]\}/.test(x.join(' '))), `talk ${key}: one without names`);
+    for (const x of exchanges) {
+      assert.ok(x.length >= 2 && x.length <= 4, `talk ${key}: two to four turns: ${x[0]}`);
+      assert.match(x[0], /^L[:!]/, `talk ${key}: the lead starts: ${x[0]}`);
+      if (key.startsWith('c_') && !/again|another|\{nth\}|after|wipes|response|over|forgotten|revenge|bounced/i.test(x[0])) assert.fail(`talk ${key}: its first turn says it's happened before: ${x[0]}`);
+      for (const t of x) {
+        turns++;
+        const m = t.match(/^([LA])([:~!]) (.+)$/);
+        assert.ok(m, `talk ${key}: who and how soon: ${t}`);
+        assert.ok(m[3].length <= 110 && /[.!?]$/.test(m[3]) && !/[*_#<>\[\]]/.test(m[3]), `talk ${key}: a line to say: ${t}`);
+        for (const w of m[3].matchAll(/\{(\w+)\}/g)) assert.ok(KNOWN.has(w[1]), `talk ${key}: {${w[1]}} isn't filled: ${t}`);
+      }
+    }
+  }
+}
+count += turns;
 for (const key of Object.keys(ANALYST)) assert.ok(LEAD[key], `the analyst answers a line the lead has: ${key}`);
 
 // distances as they're said
@@ -106,7 +132,9 @@ assert.equal(commentaryScript({ event: 'intro', round: 'a', count: 2, level: 'hi
 assert.equal(commentaryScript({ event: 'shot', round: 'a', count: 2, level: 'off', facts: drive }).lines.length, 0);
 // (a hole's introduction, and a holed ball)
 s = commentaryScript({ event: 'intro', round: 'a', mood: 'serious', count: 2, level: 'all', facts: { hole: 3, par: 4, length: 380 }, random: first });
-assert.deepEqual(s.lines.map((l) => [l.at, l.who]), [['now', 0], ['now', 1]]);
+assert.deepEqual(s.lines.slice(0, 2).map((l) => [l.at, l.who]), [['now', 0], ['now', 1]]);
+// (they call each other by name: George and Puck, the usual two)
+assert.match(s.lines[0].text, /Puck\?/);
 assert.match(s.lines[0].text, /Hole 3.*par 4.*416 yards/);
 assert.match(commentaryScript({ event: 'intro', round: 'a', mood: 'funny', count: 1, level: 'all', facts: { hole: 1, par: 5, length: 500, first: true }, random: first }).lines[0].text, /^Welcome/);
 s = commentaryScript({ event: 'holed', round: 'a', mood: 'serious', count: 1, level: 'all', facts: { strokes: 3, par: 4, fromGreen: true, lastShot: 11 }, random: first });
@@ -120,6 +148,39 @@ const heard = [];
 for (let i = 0; i < 12; i++) heard.push(commentaryScript({ event: 'shot', round: 'again', mood: 'serious', count: 1, level: 'all', facts: { ...drive, total: 190, carry: 180, flightSeconds: 2 } }).lines[0].text);
 for (let i = 1; i < heard.length; i++) assert.notEqual(heard[i], heard[i - 1]);
 assert.equal(new Set(heard.slice(0, 3)).size, 3);
+
+// (an exchange answers in turn: the reply quick, the lead first at an ordinary pace; nothing left unfilled)
+s = commentaryScript({ event: 'shot', round: 'x', mood: 'funny', count: 2, level: 'all', facts: { ...drive, finish: 'Rough' }, random: first });
+assert.deepEqual(s.lines.map((l) => l.who), [0, 1, 0]);
+assert.deepEqual(s.lines.map((l) => l.gap), [0.3, 0.2, 0.2]);
+// (marked as an exchange: the game never puts a model's line in place of one of its turns)
+assert.ok(s.lines.every((l) => l.exchange === true));
+assert.ok(commentaryScript({ event: 'shot', round: 'x1', mood: 'funny', count: 1, level: 'all', facts: { ...drive, finish: 'Rough' }, random: first }).lines.every((l) => !l.exchange));
+// (voices without names: the exchanges that use them are left out)
+for (let i = 0; i < 6; i++) {
+  const t = commentaryScript({ event: 'shot', round: 'noname', mood: 'funny', count: 2, level: 'all', voices: ['supertonic:M1', 'supertonic:F1'], facts: { ...approach, toPinAfter: 1.5 }, random: first }).lines.map((l) => l.text).join(' ');
+  assert.ok(!/\{|undefined|M1|F1/.test(t), t);
+}
+// (excitement: a hole in one said quicker, every line of it up; the mean pair only so far; a par not at all)
+s = commentaryScript({ event: 'holed', round: 'e', mood: 'serious', count: 2, level: 'all', facts: { strokes: 1, par: 3, lastShot: 150 }, random: first });
+assert.equal(s.lines[0].excite, 2);
+assert.equal(s.lines[0].speed, 1.14);
+assert.ok(s.lines[1].excite >= 1 && s.lines[1].gap === 0.05);
+assert.ok(commentaryScript({ event: 'holed', round: 'e', mood: 'mean', count: 2, level: 'all', facts: { strokes: 1, par: 3, lastShot: 150 }, random: first }).lines.every((l) => l.excite <= 1));
+assert.ok(commentaryScript({ event: 'holed', round: 'e2', mood: 'serious', count: 2, level: 'all', facts: { strokes: 4, par: 4, fromGreen: true, lastShot: 1 }, random: first }).lines.every((l) => l.excite === 0 && l.speed === 1));
+// (the round remembered: the second ball in the water is the second; a birdie after a bogey bounces back)
+const wet = { ...drive, result: 'water' };
+assert.ok(!/second/.test(commentaryScript({ event: 'shot', round: 'mem', mood: 'serious', count: 2, level: 'all', facts: wet, random: first }).lines.map((l) => l.text).join(' ')));
+assert.match(commentaryScript({ event: 'shot', round: 'mem', mood: 'serious', count: 2, level: 'all', facts: wet, random: first }).lines.map((l) => l.text).join(' '), /second/);
+commentaryScript({ event: 'holed', round: 'mem', mood: 'funny', count: 2, level: 'all', facts: { strokes: 5, par: 4 }, random: first });
+assert.match(commentaryScript({ event: 'holed', round: 'mem', mood: 'funny', count: 2, level: 'all', facts: { strokes: 3, par: 4, fromGreen: true, lastShot: 2 }, random: first }).lines[0].text, /last hole|Revenge/);
+// (one commentator remembers too, in the lead's own voice only)
+commentaryScript({ event: 'shot', round: 'one', mood: 'mean', count: 1, level: 'all', facts: wet, random: first });
+s = commentaryScript({ event: 'shot', round: 'one', mood: 'mean', count: 1, level: 'all', facts: wet, random: first });
+assert.ok(s.lines.every((l) => l.who === 0));
+assert.match(s.lines.at(-1).text, /second/);
+// (a new round forgets)
+assert.ok(!/second/.test(commentaryScript({ event: 'shot', round: 'fresh', mood: 'mean', count: 1, level: 'all', facts: wet, random: first }).lines.map((l) => l.text).join(' ')));
 
 // ---- the line of the moment
 
@@ -167,7 +228,7 @@ assert.match(asked.system, /the analyst, the second of two commentators/);
 assert.match(asked.system, /merciless/);
 assert.match(asked.user, /Score: 2 over par after 1 hole/);
 assert.match(asked.user, /Just now: an approach of 153 yards from the fairway.*It finished in water.*penalty stroke/s);
-assert.match(asked.user, /The lead commentator says: "/);
+assert.match(asked.user, /Just said in the booth: "Lead: /);
 assert.equal(asked.brain, 'auto');
 // (one commentator: their own next line, in their own voice)
 c = await commentaryColour({ ...base, count: 1, mood: 'funny', event: 'holed', id: 10, facts: { hole: 2, par: 4, strokes: 3, fromGreen: true, lastShot: 2 }, write: model('That is the bounce back of the day.') });
@@ -193,8 +254,40 @@ assert.match((await commentaryColour({ ...base, event: 'shot', id: 14, facts: or
 assert.match((await commentaryColour({ ...base, event: 'shot', id: 14, facts: ordinary, waitMs: 30, write: model('Far too late to matter.', 200) })).why, /too slow/);
 // (asked before its script: the script's lines are the same when it comes)
 c = await commentaryColour({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 }, write: model('A birdie chance, which is new.') });
-const leadSaid = asked.user.match(/The lead commentator says: "([^"]+)"/)[1];
-assert.equal(commentaryScript({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 } }).lines.filter((l) => l.who === 0).map((l) => l.text).join(' '), leadSaid);
+const boothSaid = asked.user.match(/Just said in the booth: "([^"]+)"/)[1];
+assert.equal(commentaryScript({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 } }).lines.map((l) => `${l.who ? 'Analyst' : 'Lead'}: ${l.text}`).join(' '), boothSaid);
+
+// ---- the crowd
+// (every clip there, a 16-bit mono WAV the game can play)
+const crowdNames = new Set();
+for (const [event, facts] of [['holed', { strokes: 1, par: 3, lastShot: 150 }], ['holed', { strokes: 3, par: 4, fromGreen: true, lastShot: 2 }], ['shot', { ...drive, result: 'water' }], ['shot', { ...drive, result: 'oob' }],
+  ['shot', { ...putt, toPinAfter: 0.5 }], ['shot', { ...putt, toPinAfter: 0.1 }], ['shot', { ...approach, result: 'holed' }], ['shot', approach]])
+  for (const r of [() => 0, () => 0.99]) for (const c of crowdFor(event, facts, r)) {
+    crowdNames.add(c.file);
+    const b = fs.readFileSync(c.file);
+    assert.equal(b.toString('latin1', 0, 4), 'RIFF', c.file);
+    assert.equal(b.readUInt16LE(22), 1, `${c.file}: mono`);
+    assert.equal(b.readUInt16LE(34), 16, `${c.file}: 16-bit`);
+    assert.ok(c.volume > 0 && c.volume <= 1 && c.delay >= 0);
+  }
+assert.ok(crowdNames.size >= 7, `the clips are used (${crowdNames.size})`);
+// (what the crowd does when)
+const clip = (event, facts, r = () => 0) => crowdFor(event, facts, r).map((c) => `${c.at}:${c.file.match(/([\w-]+)\.wav$/)[1]}`);
+assert.deepEqual(clip('holed', { strokes: 1, par: 3, lastShot: 150 }), ['now:roar']);
+assert.deepEqual(clip('holed', { strokes: 3, par: 4, fromGreen: true, lastShot: 11 }), ['now:roar']);
+assert.deepEqual(clip('holed', { strokes: 3, par: 4, fromGreen: true, lastShot: 1 }), ['now:applause-1']);
+assert.deepEqual(clip('holed', { strokes: 3, par: 4, fromGreen: true, lastShot: 1 }, () => 0.99), ['now:applause-2']);
+assert.deepEqual(clip('holed', { strokes: 4, par: 4, fromGreen: true, lastShot: 1 }), []);
+assert.deepEqual(clip('shot', { ...approach, result: 'holed' }), ['flight:shout']);
+assert.equal(crowdFor('shot', { ...approach, result: 'holed', flightSeconds: 5.5 })[0].delay, 4.3);
+assert.deepEqual(clip('shot', approach), ['rest:applause-1']);
+assert.deepEqual(clip('shot', { ...drive, result: 'water' }), ['rest:groan']);
+assert.deepEqual(clip('shot', { ...putt, toPinAfter: 0.5 }), ['rest:aww']);
+assert.deepEqual(clip('shot', { ...putt, toPinAfter: 0.1 }), ['rest:ooh-aww']);
+assert.deepEqual(clip('shot', { ...drive, total: 190, finish: 'Rough' }), []);
+// (with the script, and none with the commentary off)
+assert.equal(commentaryScript({ event: 'holed', round: 'cr', count: 1, level: 'all', facts: { strokes: 1, par: 3, lastShot: 150 }, random: first }).crowd.length, 1);
+assert.equal(commentaryScript({ event: 'holed', round: 'cr', count: 1, level: 'off', facts: { strokes: 1, par: 3, lastShot: 150 } }).crowd, undefined);
 
 // ---- several players: whose shot as the turn changes, and each one's round kept apart
 

@@ -877,6 +877,7 @@ void AOTGRuntimeCourse::LoadPictures()
 	SmoothCollars(MaskPixels, LandCm, CollarM, bCollars);
 	if (CollarM > 0) UE_LOG(LogTemp, Display, TEXT("Collars: their outer edge redrawn round the greens, %.1f m wide"), CollarM);
 	FringePads(MaskPixels, LandCm, Data);
+	Props.SurveyRoads(PhotoPix);
 	// (the packed masks' textures, once their pixels are final: the fringe's after its collars and pads)
 	PackMasks();
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);

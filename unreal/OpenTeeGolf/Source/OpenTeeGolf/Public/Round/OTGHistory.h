@@ -104,6 +104,7 @@ struct OPENTEEGOLF_API FOTGHistoryRound
 {
 	FString CourseId, CourseName, Tee, Pin, Format, FormatName;
 	bool bHandicaps = false, bOnline = false, bFinished = false, bAutoPutt = false;
+	bool bGimmes = false;     // (putts inside the gimme circle given)
 	bool bBoost = false;     // (a shot played with club boost: Settings > Club boost - shown with the round wherever it's compared)
 	FDateTime Start, End;    // (local time)
 	int32 HolesPlanned = 18;

@@ -654,12 +654,25 @@ private:
 		EWhen When = EWhen::Now;
 		double Since = 0;                // (when it was asked for)
 		int32 AskId = 0, Who = 0;        // (which shot's or hole's; the lead 0 or the analyst 1)
+		int32 Excite = 0;                // (0 level, 1 up, 2 a big moment: a touch higher and louder)
+		float Speed = 1.f;               // (how quick the voice says it)
+		float Gap = 0.3f;                // (seconds after the line before ends: a quick reply, or a beat)
+		bool bExchange = false;          // (a turn of a written exchange: a model's line never takes its place)
 		bool bFailed = false;
+	};
+	// (the crowd's reaction: a clip played under the commentators on its moment - lib/commentary.js crowdFor)
+	struct FCrowd
+	{
+		FString File;
+		EWhen When = EWhen::Now;
+		double Delay = 0, Since = 0;     // (seconds after its moment; when it was asked for)
+		float Volume = 0.5f;
 	};
 	bool Wanted() const;
 	void Ask(const TCHAR* What, const TSharedRef<class FJsonObject>& Facts);
 	void MakeNext();
 	void Play(const FLine& L);
+	void PlayCrowd(const FCrowd& C);
 	void FlyShot(const TSharedRef<class FJsonObject>& Facts, double FakeAir = -1);   // (a shot's lines asked for; FakeAir: -commentarytest's, "in the air" that long)
 	void RunTest(double Now);            // (-commentarytest: a hole's worth of made-up calls, to hear without hitting a ball)
 	int32 TestStep = -1;                 // (-1 not started, -2 over)
@@ -669,6 +682,10 @@ private:
 	TArray<FLine> Lines;                 // (still to say, in order)
 	TObjectPtr<class USoundWaveProcedural> Wave;
 	TObjectPtr<class UAudioComponent> Sound;
+	TArray<FCrowd> Crowd;                // (reactions still to come)
+	TObjectPtr<class USoundWaveProcedural> CrowdWave;
+	TObjectPtr<class UAudioComponent> CrowdSound;
+	double CrowdUntil = 0;
 	int32 Event = 0;                     // (which shot or hole: lines come back for an older one are dropped)
 	int32 Asking = 0;                    // (scripts asked for and not yet back)
 	int32 AskSeq = 0, LastPlayedAsk = 0; // (each thing asked about numbered; whose line was last said)

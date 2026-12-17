@@ -25,6 +25,7 @@
 #include "World/OTGRuntimeCourse.h"
 #include "Course/OTGCourseData.h"
 #include "World/OTGArchitecture.h"
+#include "World/OTGClubhouse.h"
 
 #include "HearthlineHouse.h"
 #include "Components/DynamicMeshComponent.h"
@@ -544,6 +545,7 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 		const FVector2D Size=Bounds.GetSize();
 		const int32 Start=Mesh.Indices.Num();
 		otg::architecture::FBuilder B{Mesh,*this};
+		B.Entries=&Site;
 		const FVector2D NW=Bounds.Min;
 		if (Banff && F.Area>11000 && F.Area<14000 && otg::architecture::FGrounds::HotelSize(Size))
 		{
@@ -554,6 +556,13 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 			}
 			B.Banff(NW);
 			++Lodges;
+		}
+		else if (Banff && F.Pts.Num()>=18 && FMath::Abs(Size.X-42.)<2. && FMath::Abs(Size.Y-42.)<2.
+			&& F.Area>1000. && F.Area<1800.)
+		{
+			B.Grounds=BuildingYards.Get();
+			otg::architecture::Clubhouse(B,NW+FVector2D(19,18),Site);
+			UE_LOG(LogOTGHouses, Display, TEXT("Banff clubhouse: fitted to %.1f x %.1f m"),Size.X,Size.Y);
 		}
 		else
 		{

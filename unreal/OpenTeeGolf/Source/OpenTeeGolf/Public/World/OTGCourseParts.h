@@ -307,8 +307,10 @@ struct FOTGCourseProps
 	TArray<FVector3f> GardenSites;
 	TSharedPtr<otg::architecture::FGrounds> BuildingYards;
 	void BuildGrounds(const otg::architecture::FGrounds& Site);
-	// (the parked cars: a car pack's on the export's box cars' spots, or none - OTGCars.cpp. False: draw the boxes)
-	bool PlaceCars(const otg::FGlbMesh& G);
+	// Temporary CPU survey, keyed by texel of the existing road distance field.
+	TArray<uint8> PavingEvidence;
+	void SurveyRoads(const otg::FPicture& Photo);
+	void BuildParking(otg::FGlbMesh& Mesh, otg::FGlbMesh& Asphalt, otg::architecture::FGrounds& Site);
 	void DrawBayLines(const TArray<FVector4>& Lines, bool bExport);   // (the car parks' white bay lines: OTGCars.cpp)
 	// (the houses as Hearthline houses - OTGHouses.cpp - and the footprints they stand on, in the
 	// buildings glb's frame: the export's own blocks there go)

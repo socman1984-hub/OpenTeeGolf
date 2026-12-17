@@ -213,7 +213,7 @@ void FOTGCourseProps::BuildProps()
 		// the path's): those triangles go
 		if (bPath)
 		{
-			RedrawPathMask(G,Site,BuildingYards.IsValid() && bHavePath);
+			RedrawPathMask(G,Site,bHavePath);
 			bHavePath |= G.Indices.Num()>=3;
 			const int32 Before = G.Indices.Num() / 3;
 			// (paths changed in the course editor: a bridge's deck kept only where one of them still runs)
@@ -240,7 +240,7 @@ void FOTGCourseProps::BuildProps()
 			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Props: %s, %d of %d triangles off the ground (the rest painted in it)"), *Kind, G.Indices.Num() / 3, Before);
 			if (!G.Indices.Num()) continue;
 		}
-		if (Kind == TEXT("car") && PlaceCars(G)) continue;
+		if (Kind == TEXT("car") && !FParse::Param(FCommandLine::Get(),TEXT("boxcars"))) continue;
 		if (Kind == TEXT("bridge")) { Course->SetMapBridges(G); continue; }   // (each its own, to take out in the designer: OTGCourseBridges.cpp)
 		if (Kind == TEXT("building") && HouseFeet.Num())
 		{
@@ -280,6 +280,24 @@ void FOTGCourseProps::BuildProps()
 		Course->Parts.Add(C);
 		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Props: %s, %d triangles"), *Kind, G.Indices.Num() / 3);
 	}
+	if (!FParse::Param(FCommandLine::Get(),TEXT("boxcars")))
+	{
+		otg::FGlbMesh Paving, Asphalt;
+		BuildParking(Paving,Asphalt,Site);
+		auto Draw = [&](const otg::FGlbMesh& Mesh)
+		{
+			if (Mesh.Indices.IsEmpty()) return;
+			if (auto* Material=Load<UMaterialInterface>(TEXT("M_Prop_bridge")))
+			{
+				auto* Surface=MeshFromGlb(Course,Mesh,Course->Data->LevelOrigin,0,true,Material);
+				Surface->SetCastShadow(false);
+				Course->Parts.Add(Surface);
+			}
+		};
+		Draw(Asphalt);
+		Draw(Paving);
+	}
+	PavingEvidence.Empty();
 	if (!Site.Wings.IsEmpty()) BuildGrounds(Site);
 	if (BuildingYards && !BuildingYards->Wings.IsEmpty()) BuildGrounds(*BuildingYards);
 	BuildingYards.Reset();

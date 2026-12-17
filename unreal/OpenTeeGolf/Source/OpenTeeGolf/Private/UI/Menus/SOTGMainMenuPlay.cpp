@@ -486,13 +486,25 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Off"), [this]() { Setup.bHandicaps = false; Remember(); Rebuild(); }, !Setup.bHandicaps)]
 				+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Count them"), [this]() { Setup.bHandicaps = true; Remember(); Rebuild(); }, Setup.bHandicaps)])
 		];
-		// (auto-putt: on the green the hole's done - 1 putt inside the circle, 2 outside)
+		// (gimmes: putt until inside the circle, then the next one's given; auto-putt: on the green the hole's
+		// done - 1 putt inside the circle, 2 outside)
+		const bool bGimmes = Setup.bGimmes && !Setup.bAutoPutt;
 		GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 		[
 			Option(TEXT("Putting"), SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Putt everything"), [this]() { Setup.bAutoPutt = false; Remember(); Rebuild(); }, !Setup.bAutoPutt)]
-				+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Auto-putt"), [this]() { Setup.bAutoPutt = true; Remember(); Rebuild(); }, Setup.bAutoPutt)])
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Putt everything"), [this]() { Setup.bAutoPutt = false; Setup.bGimmes = false; Remember(); Rebuild(); }, !Setup.bAutoPutt && !bGimmes)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Gimmes"), [this]() { Setup.bAutoPutt = false; Setup.bGimmes = true; Remember(); Rebuild(); }, bGimmes)]
+				+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Auto-putt"), [this]() { Setup.bAutoPutt = true; Setup.bGimmes = false; Remember(); Rebuild(); }, Setup.bAutoPutt)])
 		];
+		if (bGimmes)
+		{
+			TSharedRef<SHorizontalBox> Sizes = SNew(SHorizontalBox);
+			for (const double Ft : { 2.0, 3.0, 4.0, 6.0 })
+				Sizes->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Chip(otg::units::Short(Ft / 3.2808399), [this, Ft]() { Setup.GimmeFt = Ft; Remember(); Rebuild(); }, FMath::IsNearlyEqual(Setup.GimmeFt, Ft))];
+			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Option(TEXT("Gimme circle"), Sizes)];
+			GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
+			[Para(FString::Printf(TEXT("Putt as usual. Once your ball stops on the green within %s of the hole (the circle on the green), the next putt is given: it counts, and the hole's done."), *otg::units::Short(Setup.GimmeFt / 3.2808399)), 12, Dim)];
+		}
 		if (Setup.bAutoPutt)
 		{
 			TSharedRef<SHorizontalBox> Sizes = SNew(SHorizontalBox);
@@ -573,6 +585,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 	FString Who = Setup.Picked.Num() == 0 ? FString(TEXT("On your own")) : Setup.Picked.Num() == 1 ? FString(TEXT("1 player")) : FString::Printf(TEXT("%d players"), Setup.Picked.Num());
 	FString Line2 = FString::Printf(TEXT("%s  ·  %s  ·  %s%s"), *F.Name, *Who, *WeatherName, Setup.bHandicaps ? TEXT("  ·  handicaps") : TEXT(""));
 	if (Setup.bAutoPutt) Line2 += TEXT("  ·  auto-putt");
+	else if (Setup.bGimmes) Line2 += FString::Printf(TEXT("  ·  %s gimmes"), *otg::units::Short(Setup.GimmeFt / 3.2808399));
 	TSharedRef<SWidget> Action = Card(
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)

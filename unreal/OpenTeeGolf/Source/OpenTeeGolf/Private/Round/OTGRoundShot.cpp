@@ -351,6 +351,16 @@ void AOTGRound::FinishShotHere()
 		HudView.UpdateHudInfo();
 		return;
 	}
+	// (gimmes: stopped on the green inside the circle - the circle lit green a moment, then the next putt given)
+	if (Gimmes() && Lie == otg::Surface::Green && Title.IsEmpty() && Dist(Ball, Pin()) <= GimmeRadiusM())
+	{
+		bAutoPuttDue = true;
+		SetPuttCircleIn(true);
+		Phase = EPhase::Resting;
+		PhaseTimer = 1.4;
+		HudView.UpdateHudInfo();
+		return;
+	}
 	if (Strokes >= MaxStrokes()) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); return HoleOut(true, TEXT("Maximum strokes reached: picked up")); }
 	Phase = EPhase::Resting;
 	PhaseTimer = PendingShot ? 0.0 : Title.IsEmpty() ? 1.6 : 2.4;
@@ -588,22 +598,24 @@ void AOTGRound::AutoPutt()
 	bAutoPuttDue = false;
 	const otg::V3 P = Pin();
 	const double D = Dist(Ball, P);
-	const int32 Putts = D <= AutoPuttRadiusM() ? 1 : 2;
+	const bool bGimme = !AutoPutting();   // (gimmes: the one putt given)
+	const int32 Putts = bGimme || D <= AutoPuttRadiusM() ? 1 : 2;
 	Strokes += Putts;
-	UE_LOG(LogOTGRound, Display, TEXT("Auto-putt: %d from %.1f m"), Putts, D);
+	UE_LOG(LogOTGRound, Display, TEXT("%s: %d from %.1f m"), bGimme ? TEXT("Gimme") : TEXT("Auto-putt"), Putts, D);
 	// (the ball in the cup, as the score has it)
 	Ball = P;
 	PlaceBall(otg::V3{ P.x, P.y - 0.06, P.z });
 	if (Strokes > MaxStrokes()) return HoleOut(true, TEXT("Maximum strokes reached: picked up"));
+	if (bGimme) return HoleOut(false, FString::Printf(TEXT("Gimme from %s"), *Putt(D)));
 	HoleOut(false, FString::Printf(TEXT("Auto-putt: %d putt%s from %s"), Putts, Putts > 1 ? TEXT("s") : TEXT(""), *Putt(D)));
 }
 
-// Auto-putt's circle round the hole: short white dashes painted on the green, over its slopes
+// Auto-putt's or the gimme's circle round the hole: short white dashes painted on the green, over its slopes
 void AOTGRound::ShowPuttCircle()
 {
 	if (!PuttCircle) return;
 	PuttCircle->ClearInstances();
-	if (!AutoPutting())
+	if (!PuttCircleOn())
 	{
 		PuttCircle->SetVisibility(false);
 		return;
@@ -616,7 +628,7 @@ void AOTGRound::ShowPuttCircle()
 			PuttCircle->SetMaterial(0, M);
 		}
 	const otg::V3 P = Pin();
-	const double R = AutoPuttRadiusM();
+	const double R = PuttCircleRadiusM();
 	const int32 N = FMath::Clamp(FMath::RoundToInt32(UE_DOUBLE_TWO_PI * R / 0.18), 24, 400);
 	TArray<FTransform> Xfs;
 	for (int32 i = 0; i < N; i++)

@@ -15,6 +15,7 @@ namespace otg::architecture
 		const FLinearColor Limestone{.32f,.276f,.209f}, Shadow{.028f,.022f,.018f};
 		bool bGrand = false;
 		FGrounds* Grounds = nullptr;
+		FGrounds* Entries = nullptr;
 
 		static FVector Point(FVector2D P, double H) { return FVector(P.X,H,P.Y); }
 
@@ -92,6 +93,7 @@ namespace otg::architecture
 					const FVector2D P=FMath::Lerp(A,B,(I+.5)/Bays);
 					const bool Door=Entry && I==Bays/2 && F==0;
 					if (H+.32<Props.BuildingGroundAt(P)) continue;
+					if (Door && Entries) Entries->Doors.Add({P,Out,H+.02});
 					Window(P,U,Out,H+(Door ? .02 : .72),Door ? FMath::Min(2.25,Width*.55) : 1.39,Storey-(Door ? .86 : 1.57),Door);
 				}
 			}
