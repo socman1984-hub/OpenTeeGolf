@@ -67,7 +67,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Caddie.Round = CaddieTalk.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -142,6 +142,7 @@ void AOTGRound::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 	Super::AddReferencedObjects(InThis, Collector);
 	AOTGRound* R = CastChecked<AOTGRound>(InThis);
 	R->Turns.AddReferencedObjects(Collector);
+	R->Commentary.AddReferencedObjects(Collector);
 	R->Camera.AddReferencedObjects(Collector);
 	R->Scene.AddReferencedObjects(Collector);
 	R->RainFx.AddReferencedObjects(Collector);
@@ -589,6 +590,7 @@ void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 		if (AOTGRuntimeCourse* RC = CourseOf(GetWorld())) RC->SetCupOpening(FVector::ZeroVector, 0);
 	History.Save();   // (a round left part way: the holes finished kept)
 	CaddieTalk.Stop();
+	Commentary.Hush();
 	Coach.Stop();
 	Scene.ReleaseWeatherSound();
 	if (UGameInstance* GI = GetGameInstance())
@@ -890,6 +892,7 @@ void AOTGRound::StartHole(int32 Index)
 	HudView.UpdateHudInfo();
 	if (bPractice) UpdatePracticeBar();
 	TellLaunchMonitor(true);
+	Commentary.HoleStart(LenM);   // (the hole introduced - before the caddie's thoughts, which wait for it)
 	CaddieTalk.ShotReady();   // (its thoughts on the tee shot, if wanted unasked: while the flyover plays)
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d, par %d, %s"), H.Number, H.Par, *HoleLen(LenM));
 }
@@ -988,6 +991,7 @@ void AOTGRound::TellLaunchMonitor(bool bTurn)
 void AOTGRound::Tick(float Dt)
 {
 	CaddieTalk.Tick(Dt);
+	Commentary.Tick(Dt);
 	Coach.Tick(Dt);
 	SlopeGrid.UpdateSlopeGrid(Dt);
 	// (the units changed - Settings, mid-round: the hole box and wind box drawn again in them at once)

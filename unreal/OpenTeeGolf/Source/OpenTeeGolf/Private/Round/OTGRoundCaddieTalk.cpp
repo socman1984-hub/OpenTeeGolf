@@ -283,6 +283,7 @@ void FOTGRoundCaddieTalk::ShotReady()
 {
 	AutoGen++;
 	AutoHeld.Reset();
+	SpeakHeld.Reset();
 	if (!Round || !otg::prefs::CaddieTalk() || !otg::prefs::CaddieAuto() || !Round->Caddie.Wanted()) return;
 	if (Checked == 0) Check();   // (and the voice readied with it)
 	AskAbout(TEXT("What's the play here? Your club and your thoughts on this shot."), true);
@@ -295,7 +296,7 @@ void FOTGRoundCaddieTalk::AskAbout(const FString& Question, bool bAuto)
 	UOTGHelperSubsystem* HS = TalkHelper(R);
 	if (Q.IsEmpty() || !R || !R->Data || !R->Turns.Game || !HS) return;
 	// (a question of the player's own: the unasked thoughts still coming are left)
-	if (!bAuto) { AutoGen++; AutoHeld.Reset(); }
+	if (!bAuto) { AutoGen++; AutoHeld.Reset(); SpeakHeld.Reset(); }
 	const int32 Gen = bAuto ? AutoGen : -1;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("question"), Q);
@@ -359,12 +360,17 @@ void FOTGRoundCaddieTalk::Answer(const FString& Text, bool bAuto)
 	ShowUntil = FPlatformTime::Seconds() + FMath::Clamp(6.0 + Text.Len() * 0.07, 9.0, 30.0);
 	Show();
 	if (R->bRange && !R->RangeMode.Game && R->Coach.On()) R->Coach.Heard(Text);   // (the coach's words kept in its panel)
-	Speak(Text);
+	Speak(Text, bAuto);   // (unasked: after the commentators; asked for: now, the commentators quieted)
 }
 
-void FOTGRoundCaddieTalk::Speak(const FString& Text)
+void FOTGRoundCaddieTalk::Speak(const FString& Text, bool bWait)
 {
 	AOTGRound* R = Round;
+	// (the commentators talking, or about to: unasked thoughts wait their turn - Tick gives them; an answer
+	// the player asked for is said now, over nobody)
+	SpeakHeld.Reset();
+	if (R && bWait && R->Commentary.Busy()) { SpeakHeld = Text; return; }
+	if (R && !bWait) R->Commentary.Hush();
 	UOTGHelperSubsystem* HS = TalkHelper(R);
 	// (the helper is asked what it can do before the first answer is spoken; a typed question that
 	// comes before that is answered in text only)
@@ -433,6 +439,7 @@ void FOTGRoundCaddieTalk::SayNext()
 	if (!HS || bSaying || !SayQueue.Num()) return;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("text"), SayQueue[0]);
+	Body->SetStringField(TEXT("voice"), otg::prefs::CaddieVoice());   // (the one picked; "" the helper's own)
 	SayQueue.RemoveAt(0);
 	bSaying = true;
 	const int32 Gen = SayGen;
@@ -501,7 +508,9 @@ void FOTGRoundCaddieTalk::Warm()
 	if (!HS || Checked != 2) return;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("brain"), otg::prefs::CaddieBrain());
-	Body->SetBoolField(TEXT("voice"), bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound")));
+	// (the voice picked, to be loaded - a newly picked one too; false for none)
+	if (bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound"))) Body->SetStringField(TEXT("voice"), otg::prefs::CaddieVoice());
+	else Body->SetBoolField(TEXT("voice"), false);
 	TWeakObjectPtr<AOTGRound> Weak(Round);
 	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/warm"), TalkJson(Body), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString&) {
 		const TSharedPtr<FJsonObject>* O = nullptr;
@@ -530,6 +539,16 @@ void FOTGRoundCaddieTalk::Check()
 			(*O)->TryGetBoolField(TEXT("hear"), T.bCanHear);
 			(*O)->TryGetBoolField(TEXT("say"), T.bCanSay);
 			(*O)->TryGetBoolField(TEXT("ask"), bAsk);
+			// (the voices to pick from: the round menu's drop-down)
+			const TArray<TSharedPtr<FJsonValue>>* Vs = nullptr;
+			T.Voices.Reset();
+			if ((*O)->TryGetArrayField(TEXT("voices"), Vs))
+				for (const TSharedPtr<FJsonValue>& V : *Vs)
+				{
+					const TSharedPtr<FJsonObject>* VO = nullptr;
+					FString Id, Label;
+					if (V.IsValid() && V->TryGetObject(VO) && (*VO)->TryGetStringField(TEXT("id"), Id) && (*VO)->TryGetStringField(TEXT("label"), Label)) T.Voices.Add({ Id, Label });
+				}
 		}
 		T.Warm();
 		UE_LOG(LogOTGRound, Display, TEXT("Caddie: it can %s, %s and %s%s"), T.bCanHear ? TEXT("listen") : TEXT("not listen (speech packages not installed)"), T.bCanSay ? TEXT("speak") : TEXT("not speak"),
@@ -544,6 +563,7 @@ void FOTGRoundCaddieTalk::Key(bool bDown)
 	if (!otg::prefs::CaddieTalk()) return;
 	if (bDown)
 	{
+		if (Round) Round->Commentary.Hush();   // (the player's talking: the commentators stop)
 		if (Checked == 0) Check();
 		if (Checked == 2 && !bCanHear)
 		{
@@ -558,6 +578,7 @@ void FOTGRoundCaddieTalk::Key(bool bDown)
 
 void FOTGRoundCaddieTalk::Hush()
 {
+	SpeakHeld.Reset();
 	SayGen++;
 	SayQueue.Reset();
 	bSaying = false;
@@ -585,6 +606,12 @@ void FOTGRoundCaddieTalk::Tick(float Dt)
 		Said.Reset();
 		Note.Reset();
 		Show();
+	}
+	if (!SpeakHeld.IsEmpty() && !Round->Commentary.Busy())
+	{
+		const FString Held = MoveTemp(SpeakHeld);
+		SpeakHeld.Reset();
+		Speak(Held, true);
 	}
 	if (SpeakUntil > 0 && Now > SpeakUntil && !bSaying && !SayQueue.Num())
 	{
@@ -666,7 +693,7 @@ void FOTGRoundCaddieTalk::Listen(float Dt)
 
 	// (nothing is listened to while the last thing said is being written out, or the caddie is talking)
 	const double Now = FPlatformTime::Seconds();
-	if (bBusy || SpeakUntil > 0)
+	if (bBusy || SpeakUntil > 0 || (Round && Round->Commentary.Speaking()))
 	{
 		M.Said.Reset();
 		M.Pre.Reset();

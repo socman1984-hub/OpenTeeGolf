@@ -41,6 +41,7 @@ import { BridgeProcess, BRIDGES } from './lib/bridges.js';
 import { UnrealRound } from './lib/unrealplay.js';
 import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progress as helperProgress, cancelExport, watchParent, cleanStale, findBrowser, exportCourse, exportBusy } from './lib/helper.js';
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
+import { commentaryScript, commentaryColour } from './lib/commentary.js';
 import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
 import { findRunning, portOwner, openBrowser } from './lib/startup.js';
 const BUILDING_TYPE_IDS = new Set(BUILDING_TYPES.map((t) => t.id));
@@ -875,10 +876,20 @@ const httpServer = http.createServer(async (req, res) => {
       try {
         if (p === '/api/helper/caddie/ask') return json(res, await caddieAsk(b));
         if (p === '/api/helper/caddie/hear') return json(res, await caddieHear(String(b.file || '')));
-        if (p === '/api/helper/caddie/say') return json(res, await caddieSay(b.text));
-        if (p === '/api/helper/caddie/warm') return json(res, caddieWarm({ brain: b.brain, voice: b.voice !== false }));
+        if (p === '/api/helper/caddie/say') return json(res, await caddieSay({ text: b.text, voice: b.voice, speed: b.speed }));
+        if (p === '/api/helper/caddie/warm') return json(res, caddieWarm({ brain: b.brain, voice: b.voice === false ? false : typeof b.voice === 'string' ? b.voice : true }));
         if (p === '/api/helper/caddie/pull') return json(res, caddiePull(b.model));
       } catch (err) { return json(res, { error: err.message }, err.code >= 400 && err.code < 600 ? err.code : 500); }
+    }
+    // (the commentators' lines for what's just happened in the round: lib/commentary.js)
+    if (p === '/api/helper/commentary/script' && req.method === 'POST') {
+      const b = await readBody(req);
+      return json(res, commentaryScript({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name }));
+    }
+    // (and a line of the moment, written by the caddie's model: there in a second or several, or not at all)
+    if (p === '/api/helper/commentary/colour' && req.method === 'POST') {
+      const b = await readBody(req);
+      return json(res, await commentaryColour({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, brain: b.brain }));
     }
     let m;
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/data$/))) {

@@ -201,6 +201,54 @@ void AOTGRound::ShowMenu(int32 Tab)
 			if (Self.IsValid()) { if (b) Self->CaddieWarm(); else Self->CaddieHush(); }
 			Again();
 		}, 14));
+		// (which voice: the helper's list, once it's said what there is - the quicker ones marked fast.
+		// What's being said stops; the next answer is in the new voice, readied now)
+		if (CaddieVoices().Num() && otg::prefs::CaddieSpeak())
+		{
+			TArray<FString> Ids = { FString() };
+			TMap<FString, FString> VoiceNames;
+			for (const TPair<FString, FString>& V : CaddieVoices()) { Ids.Add(V.Key); VoiceNames.Add(V.Key, V.Value); }
+			const FString Cur = otg::prefs::CaddieVoice();
+			Row(TEXT("Which voice"), Dropdown(Ids, Ids.Contains(Cur) ? Cur : FString(),
+				[VoiceNames](const FString& V) { const FString* N = VoiceNames.Find(V); return N ? *N : FString(TEXT("The usual one")); },
+				[Self, Again](const FString& V) {
+					otg::prefs::SetCaddieVoice(V);
+					if (Self.IsValid()) { Self->CaddieHush(); Self->CaddieWarm(); }
+					Again();
+				}, 14));
+		}
+		// (the commentators: how much they say, how many, and in what mood - their voices are on the main
+		// menu's Commentary page. A change takes effect from the next shot; turned off, they stop at once)
+		if (!bRange && !bMini)
+		{
+			Section(TEXT("Commentary"));
+			Row(TEXT("Commentary"), Dropdown({ TEXT("off"), TEXT("highlights"), TEXT("all") }, otg::prefs::Commentary(),
+				[](const FString& V) { return V == TEXT("all") ? FString(TEXT("Every shot")) : V == TEXT("highlights") ? FString(TEXT("Highlights only")) : FString(TEXT("Off")); },
+				[Self, Again](const FString& V) {
+					otg::prefs::SetCommentary(TEXT("Commentary"), V);
+					if (Self.IsValid() && V == TEXT("off")) Self->CommentaryHush();
+					Again();
+				}, 14));
+			if (otg::prefs::Commentary() != TEXT("off"))
+			{
+				Row(TEXT("Commentators"), Dropdown({ TEXT("1"), TEXT("2") }, FString::FromInt(otg::prefs::CommentaryCount()),
+					[](const FString& V) { return V == TEXT("1") ? FString(TEXT("One")) : FString(TEXT("Two: a lead and an analyst")); },
+					[Again](const FString& V) { otg::prefs::SetCommentaryCount(FCString::Atoi(*V)); Again(); }, 14));
+				Row(TEXT("Their mood"), Dropdown({ TEXT("serious"), TEXT("funny"), TEXT("mean") }, otg::prefs::CommentaryMood(),
+					[](const FString& V) { return V == TEXT("funny") ? FString(TEXT("Funny")) : V == TEXT("mean") ? FString(TEXT("Mean")) : FString(TEXT("Serious")); },
+					[Again](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryMood"), V); Again(); }, 14));
+				// (a line about this round, written by whoever answers the caddie: none with "the game's own words")
+				if (otg::prefs::CaddieBrain() != TEXT("plain"))
+					Row(TEXT("Lines about your round"), Check(TEXT("Written as you play, by the caddie's model"), otg::prefs::CommentaryColour(), [Again](bool b) {
+						otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b);
+						Again();
+					}, 14));
+				Row(TEXT("The crowd"), Check(TEXT("Cheers and groans under the commentary"), otg::prefs::CommentaryCrowd(), [Again](bool b) {
+					otg::prefs::SetCaddieBool(TEXT("CommentaryCrowd"), b);
+					Again();
+				}, 14));
+			}
+		}
 		Section(TEXT("More"));
 		{
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);

@@ -594,6 +594,9 @@ struct FOTGRoundCaddieTalk
 	void Stop();                         // (the round ending: the microphone closed)
 	void Warm();                         // (the helper readies what will answer: its voice, the local model)
 	void Hush();                         // (the voice turned off: what it's saying stopped, the answer stays up)
+	bool Speaking() const { return SpeakUntil > 0 || bSaying || SayQueue.Num() > 0; }   // (its voice in the room, or about to be)
+	bool Listening() const { return bKey || bBusy; }                                      // (the player talking to it, or just has)
+	TArray<TPair<FString, FString>> Voices;   // (the voices there are to pick from - id, name - once the helper's said)
 
 private:
 	void Check();                        // (what the helper can do: asked once)
@@ -601,7 +604,7 @@ private:
 	void Answer(const FString& Text, bool bAuto);   // (shown, and spoken)
 	void Listen(float Dt);
 	void Send(bool bDirect);             // (what was just said, to be written out)
-	void Speak(const FString& Text);
+	void Speak(const FString& Text, bool bWait = false);   // (bWait: after the commentators, if they're talking)
 	void SayNext();                      // (the next sentence of what's being said, to the helper)
 	void Show();
 	void Tell(const FString& What, double Seconds = 6);
@@ -622,6 +625,67 @@ private:
 	int32 Sent = 0;
 	int32 AutoGen = 0;                   // (which shot's unasked thoughts: an answer for an older one is dropped)
 	FString AutoHeld;                    // (... come back during the hole's flyover: given when it ends)
+	FString SpeakHeld;                   // (unasked thoughts to say once the commentators have finished)
+};
+
+// The commentators (OTGRoundCommentary.cpp): a hole starting, a shot struck, a ball holed - told to the
+// helper (lib/commentary.js), whose lines are made into speech while the ball's in the air and said on
+// time: at once, a second into the flight, or as the ball stops. One voice or two, in a mood, every shot
+// or the highlights (otg::prefs::Commentary...). They and the caddie take turns.
+struct FOTGRoundCommentary
+{
+	AOTGRound* Round = nullptr;
+	void AddReferencedObjects(FReferenceCollector& Collector);
+
+	void HoleStart(double LengthM);      // (the hole introduced)
+	void ShotStruck();                   // (the shot's lines asked for: where it's heading, what came of it)
+	void Holed(int32 Strokes);           // (the score called)
+	void Tick(float Dt);
+	void Hush();                         // (stopped, and what was to come dropped)
+	bool Speaking() const;               // (a commentator's voice in the room now)
+	bool Busy() const;                   // (... or lines still to say)
+
+private:
+	enum class EWhen : uint8 { Now, Flight, Rest };
+	struct FLine
+	{
+		FString Text, Voice, File;       // (File: its speech, once made)
+		EWhen When = EWhen::Now;
+		double Since = 0;                // (when it was asked for)
+		int32 AskId = 0, Who = 0;        // (which shot's or hole's; the lead 0 or the analyst 1)
+		int32 Excite = 0;                // (0 level, 1 up, 2 a big moment: a touch higher and louder)
+		float Speed = 1.f;               // (how quick the voice says it)
+		float Gap = 0.3f;                // (seconds after the line before ends: a quick reply, or a beat)
+		bool bExchange = false;          // (a turn of a written exchange: a model's line never takes its place)
+		bool bFailed = false;
+	};
+	// (the crowd's reaction: a clip played under the commentators on its moment - lib/commentary.js crowdFor)
+	struct FCrowd
+	{
+		FString File;
+		EWhen When = EWhen::Now;
+		double Delay = 0, Since = 0;     // (seconds after its moment; when it was asked for)
+		float Volume = 0.5f;
+	};
+	bool Wanted() const;
+	void Ask(const TCHAR* What, const TSharedRef<class FJsonObject>& Facts);
+	void MakeNext();
+	void Play(const FLine& L);
+	void PlayCrowd(const FCrowd& C);
+
+	TArray<FLine> Lines;                 // (still to say, in order)
+	TObjectPtr<class USoundWaveProcedural> Wave;
+	TObjectPtr<class UAudioComponent> Sound;
+	TArray<FCrowd> Crowd;                // (reactions still to come)
+	TObjectPtr<class USoundWaveProcedural> CrowdWave;
+	TObjectPtr<class UAudioComponent> CrowdSound;
+	double CrowdUntil = 0;
+	int32 Event = 0;                     // (which shot or hole: lines come back for an older one are dropped)
+	int32 Asking = 0;                    // (scripts asked for and not yet back)
+	int32 AskSeq = 0, LastPlayedAsk = 0; // (each thing asked about numbered; whose line was last said)
+	bool bMaking = false;                // (a line with the helper's voice now)
+	bool bFlying = false, bStopped = false;
+	double ShotAt = 0, StoppedAt = 0, PlayUntil = 0;
 };
 
 // The last shot watched again (V, or the replay bar's buttons): the ball flown along its path once

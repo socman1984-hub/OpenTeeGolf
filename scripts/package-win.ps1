@@ -69,7 +69,7 @@ foreach ($dep in 'geotiff', 'hyparquet', 'fzstd', 'jpeg-js', '@petamoriken\float
 # The caddie's Claude connection (the Anthropic SDK) and its listening and voice (Whisper and Kokoro
 # through @huggingface/transformers and kokoro-js), with all they need (scripts/helper-deps.js), so
 # players never install anything; no source maps, the SDK's TypeScript sources or onnxruntime's
-# builds for other systems. (The two speech models, about 170 MB, download on first use.)
+# builds for other systems. (The speech models - Whisper and each voice engine's, lib/voice.js - download on first use.)
 Push-Location $root
 try { $deps = @(node scripts/helper-deps.js) } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0 -or -not $deps) { throw 'Listing the caddie''s packages failed.' }

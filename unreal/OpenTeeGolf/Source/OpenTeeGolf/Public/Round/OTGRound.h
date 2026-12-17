@@ -70,6 +70,8 @@ public:
 	void CaddieTalkKey(bool bDown) { CaddieTalk.Key(bDown); }               // (the talk key, held)
 	void CaddieWarm() { CaddieTalk.Warm(); }                                // (who answers changed: readied)
 	void CaddieHush() { CaddieTalk.Hush(); }                                // (its voice turned off mid-round)
+	void CommentaryHush() { Commentary.Hush(); }                            // (the commentary turned off or changed mid-round)
+	const TArray<TPair<FString, FString>>& CaddieVoices() const { return CaddieTalk.Voices; }   // (for the round menu's picker)
 	void CaddieShotReady() { CaddieTalk.ShotReady(); }                      // (its thoughts turned on mid-shot)
 	void AimAt(double X, double Z);    // (course metres: the minimap, a click on the ground)
 	void AimAtWorld(const FVector& W);
@@ -237,6 +239,8 @@ private:
 	FOTGRoundCaddie Caddie;     // (the club for the shot, from the player's own distances: OTGCaddie.h)
 	friend struct FOTGRoundCaddieTalk;
 	FOTGRoundCaddieTalk CaddieTalk;   // (the caddie asked out loud, and answering)
+	friend struct FOTGRoundCommentary;
+	FOTGRoundCommentary Commentary;   // (the commentators: each shot called as it's played)
 	FOTGRoundTurns Turns;
 	FOTGRoundCamera Camera;
 	FOTGRoundHud HudView;

@@ -160,6 +160,82 @@ namespace otg::prefs
 		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("CaddieBrain"), *S, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	// The commentators (FOTGRoundCommentary): how much they say - "off" (as the game comes), "highlights"
+	// (the shots worth a word) or "all" (every shot) - whether there's one or two of them, and their mood:
+	// "serious", "funny" or "mean"
+	inline FString Commentary()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Commentary"), S, GGameUserSettingsIni);
+		return S == TEXT("highlights") || S == TEXT("all") ? S : FString(TEXT("off"));
+	}
+	inline int32 CommentaryCount()
+	{
+		int32 N = 2;
+		if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("CommentaryCount"), N, GGameUserSettingsIni);
+		return N == 1 ? 1 : 2;
+	}
+	inline FString CommentaryMood()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CommentaryMood"), S, GGameUserSettingsIni);
+		return S == TEXT("funny") || S == TEXT("mean") ? S : FString(TEXT("serious"));
+	}
+	// (a line of the moment written by the caddie's model - Claude, or one on this computer - on top of the
+	// stock ones: on as the game comes, and nothing's asked with no model there. SetCaddieBool sets it)
+	inline bool CommentaryColour()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CommentaryColour"), b, GGameUserSettingsIni);
+		return b;
+	}
+	// (the crowd under the commentators - applause, a roar, groans: on as the game comes. SetCaddieBool sets it)
+	inline bool CommentaryCrowd()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CommentaryCrowd"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetCommentary(const TCHAR* Key, const FString& S)   // ("Commentary", "CommentaryMood")
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), Key, *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void SetCommentaryCount(int32 N)
+	{
+		if (!GConfig) return;
+		GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("CommentaryCount"), N == 1 ? 1 : 2, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// A voice picked for someone who speaks - "CaddieVoice", "CommentaryVoice1" (the lead commentator),
+	// "CommentaryVoice2" (the analyst): one of the helper's (lib/voice.js), or "" for its own choice
+	inline FString Voice(const TCHAR* Key)
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), Key, S, GGameUserSettingsIni);
+		return S;
+	}
+	inline void SetVoice(const TCHAR* Key, const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), Key, *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// The voice the caddie speaks in: one of the helper's ("kokoro:am_michael", "supertonic:M1" -
+	// lib/voice.js lists them), or "" for the helper's own choice
+	inline FString CaddieVoice()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CaddieVoice"), S, GGameUserSettingsIni);
+		return S;
+	}
+	inline void SetCaddieVoice(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("CaddieVoice"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
 
 	// The caddie listening all round for "Hey Caddie" (FOTGRoundCaddieTalk): the microphone stays open
 	// during a round. Off as the game comes: the talk key (C, held) opens it only while it's down
