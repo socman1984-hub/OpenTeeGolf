@@ -112,7 +112,7 @@ uint32 FOTGOpenConnectServer::Run()
 	ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	double NextTry = 0;
 	LogFile.Reset(IFileManager::Get().CreateFileWriter(*FPaths::Combine(FPaths::ProjectLogDir(), TEXT("port921-log.txt")), FILEWRITE_AllowRead));
-	Log(FString::Printf(TEXT("OpenTeeGolf port %d log (FS Golf, rela, the MLM2PRO Connector, VX Connector), %s"), Port, *FDateTime::Now().ToString(TEXT("%Y-%m-%d"))));
+	Log(FString::Printf(TEXT("OpenTeeGolf port %d log (FS Golf, rela, the MLM2PRO Connector, VX Connector, the R50 Connector), %s"), Port, *FDateTime::Now().ToString(TEXT("%Y-%m-%d"))));
 	Publish();
 	while (bRunning)
 	{

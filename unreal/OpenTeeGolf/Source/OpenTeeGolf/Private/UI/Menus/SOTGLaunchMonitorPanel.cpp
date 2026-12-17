@@ -89,7 +89,7 @@ void SOTGLaunchMonitorPanel::Rebuild()
 		K.ControlW = CW;
 		const TPair<EOTGConnection, FString> Options[] = {
 			{ EOTGConnection::FSGolf, TEXT("FS Golf (OpenConnect)") }, { EOTGConnection::Direct, TEXT("Mevo+ directly") },
-			{ EOTGConnection::R10, TEXT("Garmin R10") }, { EOTGConnection::Square, TEXT("Square Golf") }, { EOTGConnection::Rela, TEXT("rēlā") }, { EOTGConnection::Rapsodo, TEXT("Rapsodo MLM2PRO") }, { EOTGConnection::ProTee, TEXT("ProTee VX") }, { EOTGConnection::Frp, TEXT("Other (FRP)") },
+			{ EOTGConnection::R10, TEXT("Garmin R10") }, { EOTGConnection::Square, TEXT("Square Golf") }, { EOTGConnection::Rela, TEXT("rēlā") }, { EOTGConnection::Rapsodo, TEXT("Rapsodo MLM2PRO") }, { EOTGConnection::ProTee, TEXT("ProTee VX") }, { EOTGConnection::R50, TEXT("Garmin R50") }, { EOTGConnection::Frp, TEXT("Other (FRP)") },
 		};
 		TArray<FString> Ids;
 		TMap<FString, FString> Names;
@@ -118,6 +118,9 @@ void SOTGLaunchMonitorPanel::Rebuild()
 			case EOTGConnection::ProTee: return L->GetOpenConnectPort() == 921
 				? TEXT("Experimental, through VX Connector (github.com/zonkey-acoustic/vx-connector): an unofficial program, not supported by ProTee, that a ProTee Labs update can stop working. Run it on this PC, right-click its tray icon and choose Switch to OpenAPI Compatible. Then in ProTee Labs, under Game Options, set Game to GSPro and click Connect (dismiss its warning that OpenAPI is no longer supported). The tray icon turns green when both are connected.")
 				: FString::Printf(TEXT("VX Connector only sends to port 921, and this game is listening on port %d: start the game without -ocport to use a ProTee VX."), L->GetOpenConnectPort());
+			case EOTGConnection::R50: return L->GetOpenConnectPort() == 921
+				? TEXT("Experimental and not yet tried with a real R50, through the KG2L Universal R50 Connector (github.com/chrisk8635/R50-Universal-Downloads): an unofficial, unsigned program, not supported by Garmin, that an R50 or GSPro update can stop working. It needs GSPro installed on this PC (it gets the shots through GSPro's GSPconnect.exe). Close GSPro, and on the R50 choose Connect > GSPro, with this PC on the same network as the R50 or on the R50's Wi-Fi hotspot. Run the connector on this PC, choose its muni mode, point it at GSPconnect.exe and press Start connector.")
+				: FString::Printf(TEXT("The R50 Connector's muni mode only sends to port 921, and this game is listening on port %d: start the game without -ocport to use a Garmin R50."), L->GetOpenConnectPort());
 			default: return TEXT("The device's Flight Relay Protocol address (ws://...).");
 			}
 		};
@@ -140,7 +143,7 @@ void SOTGLaunchMonitorPanel::Rebuild()
 		FSetCard K;
 		TSharedRef<SHorizontalBox> Btns = SNew(SHorizontalBox);
 		Btns->AddSlot().AutoWidth()[Button(TEXT("Test shot"), [this]() { if (UOTGLaunchMonitorSubsystem* X = LM()) X->InjectShot(150, 12, 0, 2700, 0); }, 14)];
-		if (!(C == EOTGConnection::FSGolf || C == EOTGConnection::Rela || C == EOTGConnection::Rapsodo || C == EOTGConnection::ProTee))
+		if (!(C == EOTGConnection::FSGolf || C == EOTGConnection::Rela || C == EOTGConnection::Rapsodo || C == EOTGConnection::ProTee || C == EOTGConnection::R50))
 			Btns->AddSlot().AutoWidth().Padding(8, 0, 0, 0)[Button(L->IsDeviceOff() ? TEXT("Connect") : TEXT("Disconnect"), [this]() {
 				if (UOTGLaunchMonitorSubsystem* X = LM()) { if (X->IsDeviceOff()) X->ConnectDevice(); else X->DisconnectDevice(); }
 				Rebuild();
