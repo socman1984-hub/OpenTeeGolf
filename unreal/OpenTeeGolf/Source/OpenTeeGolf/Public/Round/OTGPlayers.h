@@ -60,6 +60,10 @@ struct FOTGRoundSetup
 	// its radius, 2 outside (main.js autoPutt, autoPuttR)
 	UPROPERTY() bool bAutoPutt = false;
 	UPROPERTY() double AutoPuttFt = 10;
+	// Gimmes: putt as usual, but once the ball stops on the green inside a circle round the hole GimmeFt
+	// across its radius the next putt is given - counted, and the hole done (not with auto-putt)
+	UPROPERTY() bool bGimmes = false;
+	UPROPERTY() double GimmeFt = 3;
 	UPROPERTY() TArray<FString> Picked;            // profile ids, in playing order (none: a round on your own)
 	UPROPERTY() TMap<FString, FString> Teams;      // profile id -> A / B
 	UPROPERTY() FString Weather = TEXT("live");    // live, a preset (OTGWeather.h), or custom

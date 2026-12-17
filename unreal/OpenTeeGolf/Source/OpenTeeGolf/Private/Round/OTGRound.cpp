@@ -170,6 +170,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	Data = InData;
 	Setup_ = InSetup;
 	if (FParse::Param(FCommandLine::Get(), TEXT("autoputt"))) Setup_.bAutoPutt = true;   // (testing: auto-putt whatever the menu has)
+	if (FParse::Param(FCommandLine::Get(), TEXT("gimmes"))) { Setup_.bGimmes = true; Setup_.bAutoPutt = false; }   // (testing: gimmes)
 	// (the driving range: on your own, a 7 iron to start)
 	bRange = otg::range::IsRange(Data);
 	if (bRange)
@@ -189,6 +190,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		Setup_.Format = TEXT("stroke");
 		Setup_.Holes = 18;
 		Setup_.bAutoPutt = false;
+		Setup_.bGimmes = false;
 		// (golf bocce on this course's par 3, if it was opened for that: played as the range's games are)
 		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && CS->RangeGame && CS->RangeGame->IsBocce()) RangeMode.Game = CS->RangeGame;
 	}
@@ -1079,11 +1081,11 @@ void AOTGRound::Tick(float Dt)
 		PlaceBall(P);
 		// (knock-down: the ball going into the structure's blocks knocks them)
 		if ((RangeMode.Knock || RangeMode.Targets) && !Replay.bOn) RangeMode.FlyBy(P);   // (and balloons, hoops, boats)
-		// (auto-putt: the circle green the moment the ball rolls inside it, white again if it rolls out -
-		// on the ground only, not a ball flying over it)
-		if (AutoPutting() && !Replay.bOn && PuttCircle && PuttCircle->IsVisible())
+		// (auto-putt or gimmes: the circle green the moment the ball rolls inside it, white again if it rolls
+		// out - on the ground only, not a ball flying over it)
+		if (PuttCircleOn() && !Replay.bOn && PuttCircle && PuttCircle->IsVisible())
 		{
-			const bool bIn = Dist(P, Pin()) <= AutoPuttRadiusM() && P.y - OnGround(P.x, P.z).y < 0.1;
+			const bool bIn = Dist(P, Pin()) <= PuttCircleRadiusM() && P.y - OnGround(P.x, P.z).y < 0.1;
 			if (bIn != bPuttCircleIn) { bPuttCircleIn = bIn; SetPuttCircleIn(bIn); }
 		}
 		UpdateTracer(N, World(P));

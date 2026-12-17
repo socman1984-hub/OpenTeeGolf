@@ -150,6 +150,10 @@ namespace otg
 				SurfaceParams green = MakeSurface(0.58, std::numeric_limits<double>::quiet_NaN(), GREEN_VISCOSITY, 0.36, 1.12);
 				green.spinbackThetaBoostMax = 0.12; green.spinbackSpinStartRpm = 3500; green.spinbackSpinEndRpm = 5500;
 				green.spinbackSpeedStartMps = 8; green.spinbackSpeedEndMps = 20; green.rollingSpinScale = 0;
+				// (a putt slides on the green with about 0.4 of its weight in grip - Penner's sliding friction for a
+				// ball on a green - so it skids the first tenth or so of its way; 0.58, the landing's, turned it over
+				// in under a tenth. The pace it loses to the skid is the same either way: two sevenths)
+				green.groundSlideFriction = 0.4;
 				p["green"] = green;
 				SurfaceParams sand = MakeSurface(0.65, SAND_ROLLING, 0.012, 0.45, 1.0);
 				sand.restitutionScale = 0.6; sand.impactRetentionScale = 0.25; sand.impactPlowRatio = SAND_PLOW_RATIO;
@@ -648,7 +652,8 @@ namespace otg
 			const V3 nslip = tangent(add(nv, cross(nw, arm)), n);
 			V3 j = scale(nslip, (-2 * MASS) / 7);
 			const double slideMult = 1 + (mult - 1) * surf.slidingSpinScale;
-			const double cap = surf.kineticFriction * slideMult * load * dt;
+			const double slideFriction = surf.groundSlideFriction > 0 ? surf.groundSlideFriction : surf.kineticFriction;
+			const double cap = slideFriction * slideMult * load * dt;
 			const double jl = len(j);
 			if (jl > cap && jl > 0) j = scale(j, cap / jl);
 			v = add(nv, j, 1 / MASS);
@@ -1001,6 +1006,7 @@ namespace otg
 			{
 				sp.restitutionScale = sp.restitutionScale * (1 - 0.35 * wet);
 				sp.kineticFriction = sp.kineticFriction * (1 + 0.15 * wet);
+				sp.groundSlideFriction = sp.groundSlideFriction * (1 + 0.15 * wet);
 				sp.rollingFriction = sp.rollingFriction * (surf == Surface::Green ? 1 : 1 + 0.6 * wet);
 				sp.grassViscosity = sp.grassViscosity * (1 + 0.8 * wet);
 			}

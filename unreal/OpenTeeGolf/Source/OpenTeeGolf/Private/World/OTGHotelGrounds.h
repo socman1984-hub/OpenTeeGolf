@@ -16,11 +16,12 @@ namespace otg::architecture
 		};
 		TArray<FWing> Wings;
 		TArray<FVector2D> Walk;
+		TArray<TPair<FVector2D,FVector2D>> Approaches;
 		FBox2D HotelBounds{ForceInit};
 		// Only the small neighbourhoods of mapped buildings are retained
 		// while the ground loads. One entry per 2 m cell, even in a complex
-		// of overlapping yards. X is vegetation, Y is tree canopy.
-		TMap<FIntPoint,FVector2f> Cover;
+		// of overlapping yards. Vegetation, canopy, hardscape and pale stone.
+		TMap<FIntPoint,FVector4f> Cover;
 		TArray<FBox2D> Plots;
 		TArray<FVector3f> Candidates;
 
@@ -83,9 +84,10 @@ namespace otg::architecture
 		// LOD and excludes grass. The course editor's custom paths take precedence.
 		void PaintWalks(TArray<uint8>& Pixels,int32 W,int32 H,double Land) const
 		{
-			for (int32 I=1; I<Walk.Num(); ++I)
+			auto Segment = [&](FVector2D A, FVector2D B)
 			{
-				const FVector2D A=Walk[I-1],B=Walk[I],D=B-A;
+				const FVector2D D=B-A;
+				if (D.IsNearlyZero()) return;
 				const FBox2D Bounds=FBox2D(A.ComponentMin(B),A.ComponentMax(B)).ExpandBy(5.);
 				const int32 X0=FMath::Max(0,int32(Bounds.Min.X*W/Land));
 				const int32 Y0=FMath::Max(0,int32(Bounds.Min.Y*H/Land));
@@ -100,7 +102,9 @@ namespace otg::architecture
 						uint8& V=Pixels[Y*W+X];
 						V=FMath::Max(V,uint8(255.*FMath::Clamp(.5+(1.45-Dist)/6.,0.,1.)+.5));
 					}
-			}
+			};
+			for (int32 I=1; I<Walk.Num(); ++I) Segment(Walk[I-1],Walk[I]);
+			for (const auto& Link : Approaches) Segment(Link.Key,Link.Value);
 		}
 	};
 }

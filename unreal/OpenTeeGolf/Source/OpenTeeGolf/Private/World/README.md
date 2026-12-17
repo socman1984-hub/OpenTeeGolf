@@ -42,11 +42,15 @@ correction. Snow and land cover are determined from the original pixels.
 the drawn ground tiles, including gaps inside the course. It ignores seams
 between adjacent drawn tiles. On detailed courses the ground and far land
 materials share a 1024² world-space map with padding around the course.
+Banff uses 2048² for the same map when building plots are available.
+The original photo supplies 2 m samples of vegetation, canopy, neutral
+paving and pale aggregate. Mapped roads take precedence. Yard colours
+are applied on the exposed survey mesh and fade out towards the join.
 RGB holds satellite-derived ground colour at four times linear intensity.
 Alpha blends that colour and shared surface detail across a varying width
 of 52–112 m. The lie map protects playable ground and mapped water.
-Where the photo shows forest, short crown strips can cross the join
-within the existing woodland budget. Their roots follow the drawn mesh.
+Where the photo shows forest, tree clusters can cross the join.
+Their roots follow the drawn mesh.
 Only the scenery mesh eases toward the course elevations at the join.
 This adjustment fades out when the surveys disagree by more than 1 m
 after accounting for the export offset, reaching zero at 4 m.
@@ -131,22 +135,23 @@ Beyond the drawn ground tiles, `BuildWoodland` takes the finest available
 satellite layer at each site, out to 9.6 km from the course centre. The central
 sample must show woodland. A 3×3 neighbourhood then identifies continuous
 stands, including forest on flat valley floors. Where the evidence is mixed,
-slope and `StandCover` still shape clearings. Checks along each strip reduce
-overhang onto open ground. The steep-slope and alpine limits still apply.
+slope and `StandCover` still shape clearings. The steep-slope and alpine limits
+apply to stands. Each root is checked against the vegetation and land-use
+maps, building plots and the actual terrain triangles.
 
-Sampling density falls with distance. Wider strips hold more crowns as the
-sample spacing increases. Keep the spread curve in `M_FarWoods` in sync with
-`BuildWoodland`. A fixed seed and reservoir sampling cap the mesh at 112,000
-strips, each with two layers of crowns. A 1024² `Canopy` mask shades the inner
+Sampling density falls with distance. A fixed seed and reservoir sampling
+limit placement to 96,000 stands with up to five trees each. The three
+shared meshes in `OTGForestCrowns.h` have four screen-size levels. Nearby
+trees have individual boughs and trunks. Distant ones use a simplified
+envelope. A 1024² `Canopy` mask shades the inner
 12 km square. The terrain material gradually takes over the shade of distant
 forest using the same satellite cover maps.
 
-Tree strips use a mix of young growth, deep inner shade and occasional
-bare conifers. Marginal stands get shorter trees, grass and exposed soil.
+Marginal stands get shorter trees, grass and exposed soil.
 On the near hills field grass occupies the lightly shaded edges of the
 forest floor. Dark green patches can carry trees into flat off-course
-areas under the same clearance rules. Extra crossing strips at intermediate distances and a
-view-angle blend into the textured canopy help elevated flight cameras.
+areas under the same clearance rules. A view-angle blend into the textured
+canopy helps elevated flight cameras.
 The same terrain triangle lookup anchors distant trees and buildings.
 
 On closer hills, `PlanHills` samples the course photo before turf recolouring. It
@@ -161,9 +166,10 @@ up to three sizes each of pine, spruce and broadleaf forms. These are visual
 groups based on the course species, not a botanical survey. Position-based
 variation groups similar crowns and ages together. The scenery instances use
 the leaf tint channels where supported. The same stand pattern drives the
-distant strips through UV1.x (positive for conifers, negative for broadleaf,
-magnitude 1 to 2 from cool to warm). The background material carries the
-colour variation past the final strips using its existing texture samples.
+distant tree profiles. UV1.x identifies spruce, pine, broadleaf or bark
+(0, 1, 2 or -1), UV1.y controls edge breakup, and UV0.y is relative height.
+The background material carries the colour variation past the final trees
+using its existing texture samples.
 
 Above 500 m of rise, `SummitSnow` also checks the forest cover in each
 100 m elevation band. Two well-sampled bands above the last wooded band
@@ -231,6 +237,13 @@ The elevations and architectural details are artistic estimates. The
 original footprint and collision height in the ball simulator stay intact.
 Only buildings with a replacement mesh are added to the list that removes
 the export's blocks. Use `-oldhouses` for the original export.
+
+`OTGClubhouse.h` fits a tiered pavilion at Banff's mapped clubhouse.
+The entrance walks share the path mask and respect custom paths.
+For the instanced trees, yard detail and window shading, regenerate
+`M_FarWoods`, `M_FarLand` and `M_Prop_building` together with
+`OTG_RUNTIME=1` and `OTG_ONLY=scenery` in `build_course.py`. This mode
+reuses existing textures and leaves the packed ground material alone.
 
 `BuildingGroundAt` samples the rendered ground tiles or the triangle
 underneath each point on the surrounding survey. The temporary height

@@ -32,6 +32,7 @@
 #include "MeshDescription.h"
 #include "StaticMeshAttributes.h"
 #include "StaticMeshResources.h"
+#include "OTGForestCrowns.h"
 #include "Misc/Paths.h"
 #include "EngineUtils.h"
 #include "World/OTGKiteDemo.h"
@@ -282,7 +283,7 @@ namespace
 	// The same field fits the overlapping mesh and blends both materials.
 	struct FTerrainMargin
 	{
-		static constexpr int32 Size = 1024;
+		int32 Size = 1024;
 		static constexpr double Reach = 112.;
 		double Step = 0.;
 		TArray<float> Distance;
@@ -357,17 +358,25 @@ namespace
 						uint8* Out=Map.Pixels.GetData()+4*(J*Size+I);
 						const uint8 Weight=uint8(248.*Fade);
 						if (Weight<=Out[3]) continue;
-						FVector2f Cover=*Site*4.f;
+						FVector4f Cover=*Site*6.f;
+						float Samples=6.f;
 						for (const FIntPoint Offset : {FIntPoint(1,0),FIntPoint(-1,0),FIntPoint(0,1),FIntPoint(0,-1)})
-							if (const auto* V=Yards.Cover.Find(K+Offset)) Cover+=*V;
-						Cover*=.125f;
-						FLinearColor C=FMath::Lerp(FLinearColor(.082f,.078f,.059f),FLinearColor(.072f,.112f,.034f),Cover.X);
-						C=FMath::Lerp(C,FLinearColor(.013f,.028f,.012f),Cover.Y);
-						if (Roads && Roads->W && Roads->H)
+							if (const auto* V=Yards.Cover.Find(K+Offset)) { Cover+=*V; Samples+=1.f; }
+						Cover/=Samples;
+						const float Patch=FMath::PerlinNoise2D(P/6.)+.4f*FMath::PerlinNoise2D(P/2.7);
+						// Warm bare soil and light aggregate, cool asphalt, then
+						// grass with a needle-litter transition under tree cover.
+						FLinearColor C=FMath::Lerp(FLinearColor(.085f,.062f,.035f),FLinearColor(.161f,.147f,.122f),Cover.W);
+						C=FMath::Lerp(C,FLinearColor(.047f,.050f,.052f),FMath::SmoothStep(.28f,.80f,Cover.Z));
+						C=FMath::Lerp(C,FLinearColor(.065f,.117f,.031f),FMath::SmoothStep(.11f,.68f,Cover.X));
+						C=FMath::Lerp(C,FLinearColor(.033f,.028f,.014f),FMath::SmoothStep(.15f,.56f,Cover.Y));
+						C=FMath::Lerp(C,FLinearColor(.010f,.021f,.009f),FMath::SmoothStep(.46f,.86f,Cover.Y));
+						C*=1.f+.22f*Patch;
+						if (Roads && Roads->W && Roads->H && P.X>=0 && P.X<Land && P.Y>=0 && P.Y<Land)
 						{
 							const int32 R=int32(P.Y*Roads->H/Land)*Roads->W+int32(P.X*Roads->W/Land);
 							if (Roads->Pixels.IsValidIndex(R))
-								C=FMath::Lerp(C,FLinearColor(.12f,.114f,.099f),FMath::SmoothStep(40.f,190.f,float(Roads->Pixels[R])));
+								C=FMath::Lerp(C,FLinearColor(.052f,.055f,.058f),FMath::SmoothStep(64.f,168.f,float(Roads->Pixels[R])));
 						}
 						Out[0]=uint8(1020*C.B); Out[1]=uint8(1020*C.G); Out[2]=uint8(1020*C.R);
 						Out[3]=Weight;
@@ -782,29 +791,6 @@ namespace
 		return FMath::SmoothStep(-.31f, .025f, Cover);
 	}
 
-	void CrownStrip(otg::FGlbMesh& Woods, int32 Index, const FVector3f& Root, const FVector2D& Grade,
-		const FVector3f& LightNormal, float Height, const FVector2D& Span, float Seed, float Foliage)
-	{
-		const int32 Start = Index * 4;
-		if (Start == Woods.Positions.Num())
-		{
-			Woods.Positions.AddUninitialized(4);
-			Woods.Normals.AddUninitialized(4);
-			Woods.Colors.AddUninitialized(4);
-			Woods.Indices.Append({Start, Start+1, Start+2, Start+1, Start+3, Start+2});
-		}
-		const FVector3f End(Span.X, FVector2D::DotProduct(Span, Grade), Span.Y);
-		const FVector3f Top(0, Height, 0), Foot(0, -Height * .42f, 0);
-		for (int32 K = 0; K < 4; ++K)
-		{
-			Woods.Positions[Start+K] = Root + ((K & 1) ? End : -End) + (K < 2 ? Foot : Top);
-			Woods.Normals[Start+K] = LightNormal;
-			// Even UV.x identifies the patch, the following unit spans its width.
-			// UV1.x carries the stand's warmth and crown type, constant across the strip.
-			Woods.Colors[Start+K] = FLinearColor(Seed + (K & 1), K < 2 ? -.42f : 1.f, Foliage, 1.f);
-		}
-	}
-
 	// Project into the actual render triangle. The quadratic spacing selects
 	// the cell, while the vertex positions give exact barycentric weights.
 	struct FSiteGround
@@ -997,26 +983,32 @@ namespace
 		return FMath::SmoothStep(.28f,.80f,Total/(9.f*255.f));
 	}
 
-	// Project random points onto the terrain triangles. Let the patches overlap
-	// freely within each stand, with fewer and shorter trees towards a clearing.
-	UStaticMeshComponent* BuildWoodland(AOTGRuntimeCourse* Owner, const otg::FGlbMesh& Ground, int32 Grid,
+	// Sample stand centres first, then place individual trees only for the
+	// retained stands. Bound total geometry without truncating a dense forest.
+	using FCrownGroups = TArray<FTransform>[FOTGForestMix::NumShapes];
+	void BuildWoodland(FCrownGroups& Groups, const FVector& Origin, const otg::FGlbMesh& Ground, int32 Grid,
 		FVector2D Centre, double Half, const TArray<FLandLayer>& Photos, TFunctionRef<bool(double, double)> IsCourse,
 		TFunctionRef<bool(FVector2D,FSiteGround&)> FitMargin,
 		otg::FPicture& Canopy, const FOTGForestMix& Forest, const FPeakDetail& Peaks,const FSiteMap& Sites,
 		const FBox2D& Gardens,const otg::architecture::FGrounds* Yards)
 	{
-		UMaterialInterface* Mat = Load<UMaterialInterface>(TEXT("M_FarWoods"));
-		if (!Mat) return nullptr;
-		otg::FGlbMesh Woods;
+		struct FCluster
+		{
+			FVector2D Offset;
+			float Height, Density;
+			FOTGForestMix::EShape Shape;
+			const FLandLayer* Photo;
+		};
+		TArray<FCluster> Stands;
 		FRandomStream Rand(61201), Trim(78523);
 		constexpr double Inner = 350., ScaleM = 1900.;
 		const double Reach = FMath::Min3(Half-60., Photos.Last().Half-60., 9600.);
-		if (Reach <= Inner) return nullptr;
+		if (Reach <= Inner) return;
 		// Sample more densely near the course. Uniform angle and log(r²+s²)
 		// give a density proportional to 1/(r²+s²), without visible rings.
 		const double Base = Inner*Inner + ScaleM*ScaleM;
 		const double Range = FMath::Loge((Reach*Reach + ScaleM*ScaleM)/Base);
-		constexpr int32 MaxCards = 112000;
+		constexpr int32 MaxStands = 96000;
 		int32 Seen = 0;
 		const int32 Attempts = FMath::RoundToInt(UE_PI * FMath::Square(ScaleM/8.) * Range);
 		for (int32 Trial = 0; Trial < Attempts; ++Trial)
@@ -1050,41 +1042,21 @@ namespace
 			const double Density = Terrain * Stand * Evidence * (1.-FMath::SmoothStep(.72,1.26,Slope))
 				* (1.-FMath::SmoothStep(Reach*.77,Reach,D));
 			if (Rand.FRand() >= Density) continue;
-			// Follow the interpolated light on the actual hillside. Upward-facing
-			// cards caught full sun even on the shaded side of a ridge.
-			const FVector3f LightNormal = Sample.Normal;
 			const auto Grove = Forest.At(At,Root.Y);
 			if (Grove.Alpine > 0 && Hash01(At.X,At.Y,74.) < Grove.Alpine) continue;
 			const float Fringe = 1.f-FMath::SmoothStep(.06f,.65f,Dense);
 			const float Height = Rand.FRandRange(13.f, 22.f) * (.57f + .43f * Stand) * Grove.Size
 				* (1.f-Fringe*(.18f+.33f*Hash01(At.X,At.Y,46.)));
-			// Distant strips carry more crowns. Keep them short at the edge
-			// of a stand and when their ends would cross open ground.
-			const double Spread = 1. + 1.9*FMath::SmoothStep(1800.,7600.,D);
-			const float Foliage = Forest.bVary ? (Grove.Shape == FOTGForestMix::Broad ? -1.f : 1.f) * (1.f+Grove.Warmth) : 0.f;
-			auto Card = [&](const FVector2D& Axis)
+			const FCluster Cluster{Q,Height,Dense,Grove.Shape,Photo};
+			// Reservoir sampling keeps coverage unbiased in all directions.
+			if (++Seen <= MaxStands) Stands.Add(Cluster);
+			else
 			{
-				const float Seed = 2.f * Rand.RandRange(0, 990);
-				// Reservoir sampling keeps the batch bounded without cutting
-				// off the south side of a densely forested course.
-				const int32 Index = ++Seen <= MaxCards ? Seen - 1 : Trim.RandRange(0, Seen - 1);
-				if (Index >= MaxCards) return;
-				double Radius = FMath::Min(22.f, Height * Rand.FRandRange(.76f, 1.18f)) * Spread;
-				if (bMargin) Radius = FMath::Min(Radius,14.);
-				for (double Sign : {-1.,1.})
-					for (double T : {.5,1.})
-					{
-						const uint8* Edge = Photo->At(Q+Axis*(Radius*Sign*T));
-						if (!Edge || Edge[2]<62) { Radius *= T*.88; break; }
-					}
-				const FVector2D Span = Axis * Radius;
-				CrownStrip(Woods, Index, Root, Grade, LightNormal, Height, Span, Seed, Foliage);
-			};
-			const FVector2D Facing = (Q / D).GetRotated(Rand.FRandRange(-63.f, 63.f));
-			Card(FVector2D(-Facing.Y, Facing.X));
-			if (D < 1200 || (D<2100 && Hash01(At.X,At.Y,51.)<.36)) Card(Facing);
+				const int32 Index = Trim.RandRange(0,Seen-1);
+				if (Index < MaxStands) Stands[Index] = Cluster;
+			}
 		}
-		if (!Woods.Positions.Num()) return nullptr;
+		if (Stands.IsEmpty()) return;
 		// Paint a soft footprint beneath the retained patches. Their accumulated
 		// cover darkens the forest floor, leaving real gaps and clearings open.
 		constexpr int32 Resolution = 1024;
@@ -1093,20 +1065,36 @@ namespace
 		Canopy.Channels = 1;
 		Canopy.Pixels.SetNumZeroed(Resolution * Resolution);
 		int32 Beyond = 0;
-		int32 Write=0;
-		for (int32 I = 0; I < Woods.Positions.Num(); I += 4)
+		int32 Count = 0;
+		for (const FCluster& Stand : Stands)
 		{
-			const FVector3f Mid = (Woods.Positions[I] + Woods.Positions[I+1]) * .5f;
-			// Keep the forest-floor shading and the random sequence elsewhere.
-			// Omit flat strips only where buildings have individual trees.
-			const FVector2D P(Mid.X,Mid.Z);
-			if ((Gardens.bIsValid || Yards) && !(Gardens.bIsValid && Gardens.IsInside(P)) && !(Yards && Yards->InYard(P)))
+			const FVector2D Offset = Stand.Offset;
+			const double Distance = Offset.Size();
+			const int32 Trees = 2 + FMath::RoundToInt(3.f*Stand.Density);
+			const double Spread = FMath::Lerp(9.,23.,FMath::SmoothStep(1200.,6800.,Distance));
+			const double Rotation = Rand.FRand()*UE_TWO_PI;
+			for (int32 K = 0; K < Trees; ++K)
 			{
-				const int32 From=(I/4)*6;
-				for (int32 K=0; K<6; ++K) Woods.Indices[Write++]=Woods.Indices[From+K];
+				const double Angle = Rotation + K*2.39996 + Rand.FRandRange(-.5f,.5f);
+				const double Radius = K ? Spread*FMath::Sqrt((K-.65*Rand.FRand())/(Trees-1)) : 0.;
+				const FVector2D Q = Offset + FVector2D(FMath::Cos(Angle),FMath::Sin(Angle))*Radius;
+				const FVector2D P = Centre + Q;
+				if ((Gardens.bIsValid && Gardens.IsInside(P)) || (Yards && Yards->InYard(P))) continue;
+				const uint8* Edge = Stand.Photo->At(Q);
+				if (!Edge || Edge[2]<62) continue;
+				if (const uint8* Site=Sites.At(Q))
+					if (Site[2]>70 || Site[1]>100 || Site[3]>120) continue;
+				FSiteGround Site;
+				if (!SampleSite(Ground,Grid,Half,Peaks,Centre,Q,Site)) continue;
+				if (IsCourse(P.X,P.Y) && !FitMargin(P,Site)) continue;
+				if (Site.Grade.SizeSquared()>1.26*1.26) continue;
+				const double H = Stand.Height*(K ? Rand.FRandRange(.62f,1.08f) : 1.)/15.;
+				const double W = H*Rand.FRandRange(.85f,1.32f);
+				const FVector Root = Origin + FVector(P.X,P.Y,Site.Root.Y-.18)*100.;
+				Groups[Stand.Shape].Emplace(FRotator(0,Rand.FRand()*360.,0),Root,FVector(W,W,H));
+				++Count;
+				if (Distance > 5100.) ++Beyond;
 			}
-			const FVector2D Offset = FVector2D(Mid.X,Mid.Z)-Centre;
-			if (Offset.SizeSquared() > 5100.*5100.) ++Beyond;
 			const FVector2D Texel = Offset * TexelsPerMetre + FVector2D(1, 1) * ((Resolution - 1) * .5);
 			const int32 X = FMath::RoundToInt(Texel.X), Y = FMath::RoundToInt(Texel.Y);
 			if (X < 2 || Y < 2 || X >= Resolution - 2 || Y >= Resolution - 2) continue;
@@ -1119,12 +1107,7 @@ namespace
 					Pixel = uint8(FMath::Min(255, int32(Pixel) + Shade));
 				}
 		}
-		if (Gardens.bIsValid || Yards) Woods.Indices.SetNum(Write,EAllowShrinking::No);
-		UStaticMeshComponent* Comp = MeshFromGlb(Owner, Woods, Owner->CourseData()->LevelOrigin, 0, true, Mat);
-		Comp->SetCastShadow(false);
-		Comp->bUseAsOccluder = false;
-		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Distant woodland: %d groups of crowns, %d beyond 5.1 km"), Woods.Indices.Num()/6, Beyond);
-		return Comp;
+		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Distant woodland: %d instanced trees, %d beyond 5.1 km"), Count, Beyond);
 	}
 }
 
@@ -1158,11 +1141,15 @@ static void PlanBuildingYards(otg::architecture::FGrounds& Yards,const UOTGCours
 				const FIntPoint Cell(X,Y);
 				const FVector2D P(X*2.+1.,Y*2.+1.);
 				if (P.X<4 || P.Y<4 || P.X>Land-4 || P.Y>Land-4 || Yards.Cover.Contains(Cell)) continue;
-				FVector2f& V=Yards.Cover.Add(Cell,FVector2f::ZeroVector);
+				FVector4f& V=Yards.Cover.Add(Cell,FVector4f(0,0,0,0));
 				// RedrawPathMask later replaces the original map. Keep both
 				// checks so a gravel-path pass can't erase a paved approach.
 				if (Paths && Paths->W && Paths->H &&
-					Paths->Pixels[int32(P.Y*Paths->H/Land)*Paths->W+int32(P.X*Paths->W/Land)]>72) continue;
+					Paths->Pixels[int32(P.Y*Paths->H/Land)*Paths->W+int32(P.X*Paths->W/Land)]>72)
+				{
+					V.W=.83f;
+					continue;
+				}
 				for (double Dx : {-1.,0.,1.})
 					for (double Dy : {-1.,0.,1.})
 					{
@@ -1173,6 +1160,10 @@ static void PlanBuildingYards(otg::architecture::FGrounds& Yards,const UOTGCours
 							*FMath::SmoothStep(5.,31.,G-C[0])*(1.-FMath::SmoothStep(176.,226.,G));
 						V.X+=Leaf/9.;
 						V.Y+=Leaf*(1.-FMath::SmoothStep(68.,151.,G))/9.;
+						const double Neutral=(1.-Leaf)*(1.-FMath::SmoothStep(9.,28.,FMath::Abs(double(C[2])-C[0])));
+						const double Pale=FMath::SmoothStep(120.,174.,G);
+						V.Z+=Neutral*(1.-Pale)*FMath::SmoothStep(40.,77.,G)/9.;
+						V.W+=Pale*(1.-Leaf)/9.;
 					}
 			}
 	}
@@ -1679,7 +1670,7 @@ void FOTGCourseProps::BuildGrounds(const otg::architecture::FGrounds& Site)
 		if (S!=otg::Surface::None && S!=otg::Surface::Oob && (Hotel || Tree || !Rough || Wall>4.5)) return false;
 		if (!Hotel)
 		{
-			const FVector2f* Evidence=Site.Cover.Find(Site.Cell(P));
+			const auto* Evidence=Site.Cover.Find(Site.Cell(P));
 			if (!Evidence || Evidence->X<(Rough ? .18f : .12f)) return false;
 			if (Rough) Buffer=2.1;
 		}
@@ -1875,6 +1866,8 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 			Photos.Add({ T, Extent, LandCover(Pixels) });
 			if (bBlend && Photos.Num()==1 && Photos[0].Cover.W)
 			{
+				// Resolve the 2 m yard survey in the existing margin texture.
+				if (Course->Props.BuildingYards && !Course->Props.BuildingYards->Plots.IsEmpty()) Margin.Size=2048;
 				Margin.Measure(Course->Ground,*Course->Data,Course->LandCm*.01);
 				MarginMap=Margin.Paint(Pixels,Photos[0],FVector2D(Cx,Cz),*Course->Data);
 				if (Course->Props.BuildingYards)
@@ -2049,11 +2042,23 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 			Gardens=Gardens.ExpandBy(-45.);
 		}
 		const auto* Yards=Course->Trees.MeshComps.IsEmpty() ? nullptr : Course->Props.BuildingYards.Get();
-		if (UStaticMeshComponent* Trees = BuildWoodland(Course, G, Grid, FVector2D(Cx, Cz), Half, Photos, IsCourse, FitMargin, Canopy, Forest, PeakDetail, Sites,Gardens,Yards))
+		if (UMaterialInterface* Foliage = Load<UMaterialInterface>(TEXT("M_FarWoods")))
 		{
-			if (Horizons[0] && Horizons[1])
-				if (UMaterialInstanceDynamic* Woods = Trees->CreateDynamicMaterialInstance(0)) SetHorizons(Woods);
-			Course->Parts.Add(Trees);
+			FCrownGroups Groups;
+			BuildWoodland(Groups, Course->Data->LevelOrigin, G, Grid, FVector2D(Cx,Cz), Half, Photos, IsCourse,
+				FitMargin, Canopy, Forest, PeakDetail, Sites, Gardens, Yards);
+			auto* Woods = UMaterialInstanceDynamic::Create(Foliage,Course);
+			if (Horizons[0] && Horizons[1]) SetHorizons(Woods);
+			for (int32 Shape = 0; Shape < FOTGForestMix::NumShapes; ++Shape)
+			{
+				if (Groups[Shape].IsEmpty()) continue;
+				auto* Mesh = otg::crowns::Build(Course,Woods,otg::crowns::EProfile(Shape));
+				if (!Mesh) continue;
+				auto* Trees = Course->Instances(Mesh,Groups[Shape],900000,1050000);
+				Trees->SetCastShadow(false);
+				Trees->SetVisibleInRayTracing(false);
+				Trees->bUseAsOccluder = false;
+			}
 		}
 		BuildHillRock();
 		BuildHillWoods(Forest);
