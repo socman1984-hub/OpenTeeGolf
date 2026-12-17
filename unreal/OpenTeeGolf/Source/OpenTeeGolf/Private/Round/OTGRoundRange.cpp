@@ -93,13 +93,15 @@ void FOTGRoundRangeMode::RangeShotDone()
 		if (D < NearM) { NearM = D; Near = &T; }
 	}
 	FString Say;
-	if (Game && !Score.bOver) { Say = ScoreShot(); if (Score.bOver && !Score.bCounting) RecordGame(); }
+	const bool bScored = Game && !Score.bOver;   // (a ball of the game's: one hit after it's over is only practice)
+	if (bScored) { Say = ScoreShot(); if (Score.bOver && !Score.bCounting) RecordGame(); }
 	else if (Round->Res.result == "holed") Say = TEXT("In the hole at the 150!");
 	else if (Round->Res.result == "oob" || Rest == otg::Surface::None || Rest == otg::Surface::Oob) Say = TEXT("Off the range");
 	else if (Near && Rest == otg::Surface::Green && NearM < Near->R * 1.4) Say = FString::Printf(TEXT("On the %s green, %s from the flag"), *RangeFlag(Near->Yards), *Round->Putt(NearM));
 	else if (Near && NearM < 25) Say = FString::Printf(TEXT("%s from the %s flag"), *Round->Len(NearM), *RangeFlag(Near->Yards));
 	else Say = FString::Printf(TEXT("In the %s"), *SurfaceDisplay(Rest).ToLower());
 	Round->HudView.Toast(Say, 3.f);
+	if (bScored) Round->Commentary.RangeBall(Game->Kind, Say, Score.bOver, Score.bNewBest);   // (the commentators' word on it)
 	UE_LOG(LogOTGRound, Display, TEXT("Range ball %d, %s: carry %.0f yd, total %.0f yd, offline %.1f yd, apex %.0f ft (%s)"), RangeBalls, *S.ClubName, S.CarryYd, S.TotalYd, S.OfflineYd, S.ApexFt, *Say);
 	Round->HudView.ShowShotData(true);
 	UpdateRange();
