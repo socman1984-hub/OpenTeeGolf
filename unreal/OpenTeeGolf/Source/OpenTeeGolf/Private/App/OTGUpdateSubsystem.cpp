@@ -3,6 +3,7 @@
 #include "App/OTGUpdateSubsystem.h"
 
 #include "Async/Async.h"
+#include "Containers/Ticker.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -320,6 +321,8 @@ void UOTGUpdateSubsystem::NextFile(int32 L)
 	if (State != EOTGUpdateState::Downloading) return;
 	Lane[L].Item = INDEX_NONE;
 	Lane[L].Got = 0;
+	Lane[L].Drops = 0;
+	Lane[L].DroppedAt = -1;
 	if (NextItem < Needed.Num())
 	{
 		Lane[L].Item = NextItem++;
@@ -424,7 +427,30 @@ void UOTGUpdateSubsystem::FileDone(int32 L, bool bOk, int32 Code, bool bResumed)
 	if (bResumed && Code == 200) { StartFile(L, true); return; }   // (the server sent it all again: start it over)
 	if (!bOk || (Code != 200 && Code != 206 && Code != 416))
 	{
-		Fail(Code ? FString::Printf(TEXT("%s didn't download (%d)"), *FPaths::GetCleanFilename(E.Path), Code) : FString(TEXT("the connection dropped: try again (it carries on where it stopped)")));
+		// A dropped connection (or the server busy for a moment) on a file of gigabytes is ordinary:
+		// carry on from where it stopped by itself, a few seconds later. Only drops in a row that
+		// bring nothing more stop the download and ask the player.
+		const bool bTransient = !bOk || Code == 0 || Code == 408 || Code == 429 || Code >= 500;
+		if (bTransient)
+		{
+			const int64 Have = IFileManager::Get().FileSize(*Dest);
+			if (Have > Ln.DroppedAt) Ln.Drops = 0;
+			Ln.DroppedAt = Have;
+			if (++Ln.Drops <= MaxDrops)
+			{
+				UE_LOG(LogOTGUpdate, Display, TEXT("%s: connection dropped at %s (%d), carrying on in a moment"), *E.Path, *Size(FMath::Max<int64>(Have, 0)), Code);
+				TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);
+				const uint32 MyRun = Run;
+				const int32 Item = Ln.Item;
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Self, L, MyRun, Item](float) {
+					if (Self.IsValid() && Self->Run == MyRun && Self->State == EOTGUpdateState::Downloading && Self->Lane[L].Item == Item)
+						Self->StartFile(L, false);
+					return false;
+				}), 2.0f * Ln.Drops);
+				return;
+			}
+		}
+		Fail(Code && !bTransient ? FString::Printf(TEXT("%s didn't download (%d)"), *FPaths::GetCleanFilename(E.Path), Code) : FString(TEXT("the connection kept dropping")));
 		return;
 	}
 	TWeakObjectPtr<UOTGUpdateSubsystem> Self(this);

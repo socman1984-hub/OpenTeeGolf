@@ -114,10 +114,15 @@ private:
 	// packages), and one at a time each costs a quarter of a second just to start - 0.41.0's 4300
 	// took twenty minutes at 0% before its big files came
 	static constexpr int32 Lanes = 8;
+	static constexpr int32 MaxDrops = 5;
 	struct FLane
 	{
 		int32 Item = INDEX_NONE;   // in Needed (INDEX_NONE: free)
 		int64 Got = 0;             // of it so far, with what was there before
+		// (a connection that drops is picked up again on its own, from where it stopped: Drops in a
+		// row without a byte more since DroppedAt - only past MaxDrops is the player asked)
+		int32 Drops = 0;
+		int64 DroppedAt = -1;
 		TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Req;
 		TSharedPtr<FArchive> Writer;
 	};
