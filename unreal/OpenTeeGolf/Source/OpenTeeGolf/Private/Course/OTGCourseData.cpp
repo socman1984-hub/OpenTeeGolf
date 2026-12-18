@@ -353,6 +353,36 @@ void UOTGCourseData::ForEachDesignedTree(TFunctionRef<void(int32, double, double
 		const S Sf = S(SurfaceCodeAt(X, Z));
 		return Sf != S::Water && Sf != S::Green && Sf != S::Fringe && Sf != S::Fairway && Sf != S::Tee && Sf != S::FirstCut && Sf != S::Path && Sf != S::Sand;
 	};
+	// (never in a building or hard against its walls either: the map's trees and the photo's stand
+	// where a roof hides the ground, and grew out through it - the buildings' footprints on an 8 m
+	// grid, each cell the footprints near it)
+	constexpr double WallClear = 2.5, Cell = 8.0;
+	TMultiMap<FIntPoint, int32> NearSolid;
+	for (int32 s = 0; s < Solids.Num(); s++)
+	{
+		if (Solids[s].Footprint.Num() < 3) continue;
+		const FBox2D B = FBox2D(Solids[s].Footprint).ExpandBy(WallClear);
+		for (int32 j = FMath::FloorToInt32(B.Min.Y / Cell); j <= FMath::FloorToInt32(B.Max.Y / Cell); j++)
+			for (int32 i = FMath::FloorToInt32(B.Min.X / Cell); i <= FMath::FloorToInt32(B.Max.X / Cell); i++)
+				NearSolid.Add(FIntPoint(i, j), s);
+	}
+	auto InBuilding = [&](double X, double Z) {
+		if (!NearSolid.Num()) return false;
+		const FVector2D P(X, Z);
+		for (auto It = NearSolid.CreateConstKeyIterator(FIntPoint(FMath::FloorToInt32(X / Cell), FMath::FloorToInt32(Z / Cell))); It; ++It)
+		{
+			const TArray<FVector2D>& Pts = Solids[It.Value()].Footprint;
+			bool bIn = false;
+			for (int32 a = 0, b = Pts.Num() - 1; a < Pts.Num(); b = a++)
+			{
+				const FVector2D& A = Pts[a]; const FVector2D& Bp = Pts[b];
+				if ((A.Y > Z) != (Bp.Y > Z) && X < (Bp.X - A.X) * (Z - A.Y) / (Bp.Y - A.Y) + A.X) bIn = !bIn;
+				if (FVector2D::DistSquared(P, FMath::ClosestPointOnSegment2D(P, A, Bp)) < WallClear * WallClear) return true;
+			}
+			if (bIn) return true;
+		}
+		return false;
+	};
 	const TArray<FOTGForest>& Forests = TreeDesign.Forests;
 	// (where the trees in each forest to be planted out stand, a 4 m grid of them: the planting keeps
 	// clear of them)
@@ -387,6 +417,7 @@ void UOTGCourseData::ForEachDesignedTree(TFunctionRef<void(int32, double, double
 		auto One = [&](double X, double Z, float Scale) {
 			const FOTGTreeEdit* E = TreeDesign.Trees.Num() ? TreeDesign.TreeEditAt(X, Z) : nullptr;
 			if (E && E->bRemoved) return;
+			if (!(E && E->bAdded) && InBuilding(X, Z)) return;
 			Emit(i, X, Z, Scale, E, F);
 		};
 		if (N >= 1) One(S.X, S.Z, Size);
@@ -415,7 +446,7 @@ void UOTGCourseData::ForEachDesignedTree(TFunctionRef<void(int32, double, double
 			for (double X = B.Min.X + Spacing * 0.5; X < B.Max.X && Planted < MaxPlanted; X += Spacing)
 			{
 				const double PX = X + (FOTGTreeDesign::Hash01(X, Z, 41) - 0.5) * Spacing * 0.8, PZ = Z + (FOTGTreeDesign::Hash01(X, Z, 43) - 0.5) * Spacing * 0.8;
-				if (TreeDesign.ForestAt(PX, PZ) != &F || !Free(PX, PZ)) continue;
+				if (TreeDesign.ForestAt(PX, PZ) != &F || !Free(PX, PZ) || InBuilding(PX, PZ)) continue;
 				bool bNear = false;
 				const FIntPoint C(FMath::FloorToInt32(PX / 4), FMath::FloorToInt32(PZ / 4));
 				const int32 Reach = FMath::CeilToInt32(Clear / 4);
