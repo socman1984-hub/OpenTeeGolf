@@ -227,6 +227,7 @@ void FOTGCourseTurf::BuildGrassFrom(const TArray<otg::FGrassKind>& Kinds)
 	if (Grass.IsValid()) { SetGrassKinds(Own()); return; }
 	Grass = MakeShared<otg::FGrass>();
 	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Own(), GrassMeshes(Own()));
+	Grass->SetCoast(Coast);
 	Grass->SetDrawnHeights(Course->Ground.GroundHeights);
 	Grass->SetPaved(Course->Pools.Quads2, Course->Pools.QuadsN, 2 * Course->Data->MetresPerSample * 100.0);   // (none on the pools' decks)
 	Grass->SetSwaps(GrassSwaps);
@@ -245,6 +246,7 @@ void FOTGCourseTurf::BuildGrass()
 	const TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> Have = GrassMeshes(Kinds);
 	Grass = MakeShared<otg::FGrass>();
 	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Kinds, Have);
+	Grass->SetCoast(Coast);
 	Grass->SetDrawnHeights(Course->Ground.GroundHeights);   // (on the ground as it's drawn: OTGGrass.h)
 	Grass->SetPaved(Course->Pools.Quads2, Course->Pools.QuadsN, 2 * Course->Data->MetresPerSample * 100.0);   // (none on the pools' decks)
 	Grass->SetSwaps(GrassSwaps);

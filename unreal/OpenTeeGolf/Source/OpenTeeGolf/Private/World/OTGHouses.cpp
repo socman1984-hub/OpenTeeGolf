@@ -647,6 +647,25 @@ void FOTGCourseProps::BuildHouses()
 		F.Pts = S.Footprint;
 		if (F.Pts.Num() > 1 && F.Pts[0].Equals(F.Pts.Last(), 1e-4)) F.Pts.Pop();
 		if (F.Pts.Num() < 3) continue;
+		// A generic map outline can be entirely offshore (two in Carmel
+		// Bay). Suppress its exported shell as well as the fitted house.
+		// Preserve tagged structures and anything with a footing on land.
+		if (Course->Water.bSea && S.Kind == TEXT("yes") && S.Height >= MinHeightM)
+		{
+			FHouseFoot Foot;
+			for (const FVector2D& P : F.Pts)
+				Foot.Pts.Emplace(P.X-Course->Data->HeightX0, Course->Data->HeightZ1-P.Y);
+			const auto OnLand = [&](FVector2D P)
+			{
+				return Course->Ground.GroundAt(P.X*100., P.Y*100.) >= (Course->Water.SeaLevelM-.5)*100.;
+			};
+			Foot.Box = FBox2D(Foot.Pts).ExpandBy(2.);
+			if (!OnLand(Foot.Box.GetCenter()) && !Foot.Pts.ContainsByPredicate(OnLand))
+			{
+				HouseFeet.Add(MoveTemp(Foot));
+				continue;
+			}
+		}
 		F.H = S.Height;
 		Info(F);
 		F.Type = TagType(S.Kind);

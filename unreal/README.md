@@ -511,6 +511,18 @@ Everything the golf needs runs inside the game, in C++.
   `make_game_assets.py` turns ray tracing off on the pack's own water meshes (~190 MB of ray tracing
   geometry otherwise). `-tidewright` keeps Tidewright's for all of it; Simple graphics always do.
   `-ewsdump` logs every variable the pack's actor has, its type and value.
+  - On coastal courses, `OTGCoast.cpp` draws rock on steep faces and wet sand in the
+    shallows using the existing elevation and sea exports. It deepens the rendered
+    seabed where the survey continues beyond the exported sea. The ball still uses
+    the original heights. Easy Waterscape and Tidewright share this shoreline.
+    Simple graphics and builds without `M_Coast` use the ground's sand.
+    Easy Waterscape adds `M_Surf` along the rendered waterline. It uses distance
+    from shore, rock cover and elevation to time the incoming crest, the impact
+    on rocks and the longer wash across sand. Use `-nosurf` to hide just this
+    layer, `-nobeach` to hide the whole shoreline mesh or `-tidewright` to
+    switch water renderers. The normal asset build makes both materials.
+    With `build_course.py` in runtime mode, `OTG_ONLY=coast` updates both and
+    `OTG_ONLY=surf` updates only the animated water.
   - **Greensward** (`OTGGrass.cpp`): the deep rough (under the tall grass) is its 15 to 30 cm
     Nanite rough mats, tiled in the game's own streamed grass cells, with no wind, so the rough
     meets it in a clear step up in height. The rough itself stays our own blades: their material

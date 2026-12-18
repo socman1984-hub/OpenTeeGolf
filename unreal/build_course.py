@@ -4631,14 +4631,9 @@ def far_detail_sample(mat, uv, x, y):
     return sample
 
 
-def hill_rock_material():
-    """Broken stone and soil along the outcrop margins, on the near hills only."""
-    mat = new_material("M_HillRock")
-    mat.set_editor_property("tangent_space_normal", False)
+def coastal_nodes(mat):
     E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
     wp = E(unreal.MaterialExpressionWorldPosition, -1800, 0)
-    normal = E(unreal.MaterialExpressionVertexNormalWS, -1800, 200)
-    mask = E(unreal.MaterialExpressionTextureCoordinate, -1800, 400)
 
     def custom(code, args, x, y, output=unreal.CustomMaterialOutputType.CMOT_FLOAT3):
         node = E(unreal.MaterialExpressionCustom, x, y)
@@ -4653,6 +4648,106 @@ def hill_rock_material():
         for name, src, pin in args:
             mel.connect_material_expressions(src, pin, node, name)
         return node
+
+    return E, wp, custom
+
+
+def surf_material():
+    """Moving crests, impact and backwash on the strip built in OTGCoast.cpp."""
+    mat = new_material("M_Surf")
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE)
+    E, wp, custom = coastal_nodes(mat)
+    tm = E(unreal.MaterialExpressionTime, -1800, 150)
+    coast = E(unreal.MaterialExpressionTextureCoordinate, -1800, 300)
+    bed = E(unreal.MaterialExpressionTextureCoordinate, -1800, 450)
+    bed.set_editor_property("coordinate_index", 1)
+    inputs = [("P", wp, ""), ("T", tm, ""), ("Coast", coast, ""), ("Bed", bed, "")]
+    # The crest moves towards decreasing distance. Its arrival at zero
+    # starts both the impact on a rock and a much slower sheet on sand.
+    wave = """
+float2 p = P.xy*.01;
+float d = Coast.x, rock = saturate(Coast.y), h = max(0.,Bed.x);
+float clock = T/7.6 + dot(p,float2(-.010,.008))
+            + .115*sin(dot(p,float2(.077,.044))+.22*T)
+            + .049*sin(dot(p,float2(-.14,.105))-.31*T) + .016*sin(.43*p.x+.17*p.y);
+float energy = .68 + .20*sin(dot(p,float2(.087,-.045))-.37*T)
+                   + .12*sin(.267*p.y+.136*p.x+.63*T);
+float age = frac(clock+.065);
+float impact = smoothstep(.0,.09,age)*(1.-smoothstep(.09,.32,age));
+float uprush = 1.-pow(1.-saturate(age/.34),2.);
+float wash = uprush*(1.-smoothstep(.34,.96,age));
+// The wave slows as it shoals. A short steep front leaves a longer wake.
+float phase = frac(clock + .074*max(d,0.)/(1.+.027*max(d,0.)) + .28)-.28;
+float crest = smoothstep(-.095,.0,phase)*(1.-smoothstep(.0,.19,phase));
+float swell = energy*crest*smoothstep(-.6,1.4,d)*(1.-smoothstep(6.,13.,d));
+float hit = rock*impact*energy*(1.-smoothstep(0.,2.4,abs(d)));
+"""
+    motion = custom(wave + """
+float lift = .47*swell + .76*hit + .055*wash*(1.-rock)*saturate(1.-abs(d)/6.);
+return float3(0,0,100.*lift);
+""", inputs, -850, -230)
+    mel.connect_material_property(motion, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    # Two scales of drifting, sheared noise. Use height on vertical rock
+    # so the wash breaks up there too.
+    noise = []
+    for i, expr in enumerate(("p/19. + float2(.016,-.025)*T",
+                              "float2(.8*p.x+.6*p.y,.8*p.y-.6*p.x)/5.1 + float2(-.036,.051)*T")):
+        uv = custom("float2 p=P.xy*.01+max(0.,Bed.x)*float2(.18,.47); return " + expr + ";",
+                    [inputs[0], inputs[1], inputs[3]], -1470, 650+i*260, unreal.CustomMaterialOutputType.CMOT_FLOAT2)
+        sample = far_detail_sample(mat, uv, -1140, 650+i*260)
+        noise.append(("Fine" if i else "Broad", sample, "RGB"))
+    colour = custom(wave + """
+float n = Broad.b-.5, f = Fine.b-.5;
+float churn = .7*n+.42*f + .23*(Fine.r+Broad.g-1.);
+float lacing = smoothstep(.04,.19,abs(churn));
+float spray = hit*saturate(.60+2.3*churn);
+float offshore = smoothstep(-.2,1.,d)*(1.-smoothstep(6.,12.,d));
+float arrival = phase + n*.098 + f*.044;
+float breaker = smoothstep(-.035,.006,arrival)*(1.-smoothstep(.006,.21,arrival));
+float froth = breaker*offshore*smoothstep(.37,.94,energy + .87*n);
+// The advancing tongue reaches further over a gentle beach. Its upper
+// edge thins on the return, leaving scattered bubbles on the wet sand.
+float rise = lerp(.53*wash,1.85*impact+.48*wash,rock)*energy;
+float reach = lerp(7.6*wash,1.4*impact+1.15*wash,rock)*energy;
+float edge = min(d+reach, (rise-h)*lerp(10.,2.,rock)) + n*.83 + f*.37;
+float sheet = smoothstep(-.20,.14,edge)*(1.-smoothstep(.1,1.5,d));
+float lip = (1.-smoothstep(.09,1.02,abs(edge)))*smoothstep(.01,.12,age)*(1.-smoothstep(.4,.94,age));
+float spent = (1.-smoothstep(.8,5.8,d))*smoothstep(-.3,.4,d);
+float trail = smoothstep(.02,.21,age)*(1.-smoothstep(.21,.85,age));
+float suds = spent*(.06+.54*trail+.33*impact)*(.29+.68*lacing);
+float beach = (1.-rock)*sheet;
+// A thin darker film persists just behind the receding edge of the
+// swash. Fade it before the next wave and keep it off the high beach.
+float wet = (1.-rock)*smoothstep(-2.6,.15,edge)*(1.-smoothstep(-.5,.4,d))
+          * smoothstep(.28,.50,age)*(1.-smoothstep(.72,1.,age))*(1.-smoothstep(.29,.56,h));
+float foam = saturate(froth*(.65+.83*churn) + suds + spray
+           + beach*(.22*lip+.15*lacing+.06*wash)
+           + sheet*(lip*.52 + (.055+.36*lacing)*(.51+.49*wash+.6*churn)));
+float film = max(.21*wet,sheet*(.12+.14*wash)+beach*.075) + .14*swell*offshore;
+float3 water = lerp(float3(.008,.043,.053),float3(.037,.125,.131),swell);
+float3 white = float3(.27,.34,.34)*(.81+.65*f+.53*n);
+float3 rgb = lerp(water,white,smoothstep(.12,.76,foam));
+return float4(rgb,min(.86,foam*.88+film)*(1.-smoothstep(2.1,2.7,h)));
+""", inputs + noise, -630, 420, unreal.CustomMaterialOutputType.CMOT_FLOAT4)
+    for channels, prop, y in (("rgb", unreal.MaterialProperty.MP_BASE_COLOR, 200),
+                              ("a", unreal.MaterialProperty.MP_OPACITY, 420)):
+        part = E(unreal.MaterialExpressionComponentMask, -300, y)
+        for ch in "rgba":
+            part.set_editor_property(ch, ch in channels)
+        mel.connect_material_expressions(colour, "", part, "")
+        mel.connect_material_property(part, "", prop)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+
+
+def hill_rock_material(coast=False):
+    """Triplanar stone with soil on hills or a wet sand transition on the coast."""
+    mat = new_material("M_Coast" if coast else "M_HillRock")
+    mat.set_editor_property("tangent_space_normal", False)
+    E, wp, custom = coastal_nodes(mat)
+    normal = E(unreal.MaterialExpressionVertexNormalWS, -1800, 200)
+    mask = E(unreal.MaterialExpressionTextureCoordinate, -1800, 400)
 
     def coords(expr, y):
         return custom("return " + expr + ";", [("WP", wp, "")], -1480, y,
@@ -4674,7 +4769,7 @@ def hill_rock_material():
         mel.connect_material_expressions(coords("WP." + axes + " / 1650.", y), "", sample, "UVs")
         samples.append(("Tex" + "XYZ"[i], sample, "RGB"))
 
-    colour = custom("""
+    rock = """
 float3 w = N*N;
 w *= w;
 float3 tex = (w.x*TexX + w.y*TexY + w.z*TexZ) / max(.01,w.x+w.y+w.z);
@@ -4687,19 +4782,46 @@ float layer = bed*.36 + 1.65*ridge + .46*chips;
 float seam = 1-smoothstep(.025,.19,abs(frac(layer)-.5));
 seam *= 1-smoothstep(.15,.54,fwidth(layer));
 float tone = saturate(.20 + .46*Mask.x + .80*ridge + .5*chips);
+"""
+    if coast:
+        height = E(unreal.MaterialExpressionTextureCoordinate, -1800, 660)
+        height.set_editor_property("coordinate_index", 1)
+        sand = E(unreal.MaterialExpressionTextureSample, -1150, 1400)
+        sand.set_editor_property("texture", unreal.load_asset(CONTENT + "/Textures/T_sand_color"))
+        mel.connect_material_expressions(coords("WP.xy / 350.", 1400), "", sand, "UVs")
+        samples.extend([("HeightM", height, ""), ("Sand", sand, "RGB")])
+        rock += """
+// The tide leaves a dark apron under pale, weathered ledges. UV1.x is
+// height above still water, independent of the course's world origin.
+float wet = 1-smoothstep(.18,1.55,HeightM.x + .42*chips + .34*ridge);
+float3 cliff = lerp(float3(.025,.021,.016),float3(.176,.139,.106),tone);
+// Let bedding disappear in the fractured portions of the face.
+cliff *= (.31 + .69*grain) * (1-.19*seam*smoothstep(-.2,.2,ridge)) * (1-.56*wet);
+float grit = clamp(dot(Sand,float3(.3,.59,.11)) / .42, .55, 1.45);
+float3 beach = lerp(float3(.30,.249,.18),float3(.121,.096,.074),wet);
+beach *= .74 + .26*grit + .10*chips + .11*ridge;
+float cover = smoothstep(.26,.75,Mask.y + .48*chips + .15*(grain-1));
+return lerp(cliff,beach,cover);
+"""
+    else:
+        rock += """
 float3 cliff = lerp(float3(.010,.012,.011),float3(.069,.071,.064),tone);
 cliff *= (.49 + .51*grain) * (1-.43*seam);
 float soil = smoothstep(.22,.78,Mask.y + .56*chips + .18*(grain-1));
 float3 earth = lerp(float3(.029,.021,.013),float3(.089,.059,.030),
                     saturate(.43 + ridge + chips + .24*(grain-1)));
 return lerp(cliff,earth,soil);
-""", args + samples, -540, 0)
+"""
+    colour = custom(rock, args + samples, -540, 0)
     mel.connect_material_property(colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    # Recover some of each facet's true normal, keeping the soil softer.
-    bump = custom("""
+    # On steep coastal walls the survey triangles can be several metres
+    # tall. Use the continuous slope normal and keep the stone's fine relief.
+    base_normal = "float3 base = normalize(N);" if coast else """
 float3 face = cross(ddx(WP),ddy(WP));
 face *= (face.z < 0 ? -1 : 1) * rsqrt(max(dot(face,face),1.e-10));
 float3 base = normalize(lerp(N,face,.42-.32*Mask.y));
+"""
+    bump = custom(base_normal + """
 float2 f = 2*Small.rg-1;
 float2 relief = .49*(2*Large.rg-1) + .31*float2(.8*f.x-.6*f.y,.6*f.x+.8*f.y);
 float3 offset = float3(relief,0) * (1-.67*Mask.y);
@@ -5517,6 +5639,15 @@ def build_runtime_assets():
         hill_rock_material()
         log("Hillside rock material saved")
         return
+    if os.environ.get("OTG_ONLY") == "surf":
+        surf_material()
+        log("Surf material saved")
+        return
+    if os.environ.get("OTG_ONLY") == "coast":
+        hill_rock_material(coast=True)
+        surf_material()
+        log("Coast material saved")
+        return
     if os.environ.get("OTG_ONLY") == "farland":
         far_land_material()
         far_woods_material()
@@ -5555,6 +5686,8 @@ def build_runtime_assets():
     step("Distant woodland material", far_woods_material)
     step("Distant buildings material", far_buildings_material)
     step("Hillside rock material", hill_rock_material)
+    step("Coast material", lambda: hill_rock_material(coast=True))
+    step("Surf material", surf_material)
     for kind in ("path", "path_gravel", "building", "car", "bridge"):
         step("Prop material " + kind, lambda kind=kind: prop_material(kind))
     wind_collection()

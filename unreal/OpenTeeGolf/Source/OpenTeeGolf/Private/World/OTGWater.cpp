@@ -1068,7 +1068,6 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 		Shore->Shore.SurfHeight = 0.35f;
 		Shore->GetArea()->SetBoxExtent(FVector(Half.X, Half.Y, 5000.0));
 		const int32 Size = G.Size;
-		const FVector2D C = G.C;
 		const TArray<double>& Gs = G.Gs;
 		const TArray<float>& FromSea = G.FromSea;
 		// the heights: the ground as it's drawn by the sea, a whisker lower (the water's edge is then
@@ -1083,7 +1082,7 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 			const double A = FMath::SmoothStep(15.0, 30.0, double(FromSea[i]));
 			Hts[i] = float(O.Z + FMath::Lerp(Near, Far, A));
 		}
-		AddBeach(G.FromWater, Gs, Size, C - Half, FVector2D(G.CellX, G.CellY), Level);
+		AddBeach(G, Level);
 		// (its scan's fields aren't public: set as a saved scan would be)
 		UClass* K = ATidewrightShoreline::StaticClass();
 		auto Field = [&](const TCHAR* Name) { FProperty* P = K->FindPropertyByName(Name); return P ? P->ContainerPtrToValuePtr<void>(Shore) : nullptr; };
@@ -1119,14 +1118,13 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 	return true;
 }
 
-// A sand beach along the sea: the bunkers' mask (the ground's sand; no grass grows on it) widened
-// by a band about 12 m wide inland from the water's edge - wavering, and only on low ground: where
-// the coast rises over 2 m above the sea it fades out, a cliff stays grass - and under the shallows.
-// FromWater: metres to the sea's water, on the shoreline's grid (Size a side from Min, Cell cm a cell);
-// Gs: the ground there (cm).
-void FOTGCourseWater::AddBeach(const TArray<float>& FromWater, const TArray<double>& Gs, int32 Size, const FVector2D& Min, const FVector2D& Cell, double Level)
+void FOTGCourseWater::AddBeach(const FSeaGrid& Grid, double Level)
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("nobeach")) || !Course->GroundMat) return;
+	if (!otg::prefs::Cartoon() && BuildCoast(Grid, Level)) return;
+	// Simple graphics and older asset builds use the ground's sand.
+	const int32 Size = Grid.Size;
+	const FVector2D Min = Grid.C - Grid.Half, Cell(Grid.CellX, Grid.CellY);
 	otg::FPicture* P = Course->MaskPixels.Find(TEXT("bunker"));
 	if (!P || !P->W)
 	{
@@ -1140,7 +1138,6 @@ void FOTGCourseWater::AddBeach(const TArray<float>& FromWater, const TArray<doub
 		const double U = FMath::Clamp(Gx - I, 0.0, 1.0), V = FMath::Clamp(Gy - J, 0.0, 1.0);
 		return FMath::Lerp(FMath::Lerp(double(A[J * Size + I]), double(A[J * Size + I + 1]), U), FMath::Lerp(double(A[(J + 1) * Size + I]), double(A[(J + 1) * Size + I + 1]), U), V);
 	};
-	int32 Sand = 0;
 	ParallelFor(P->H, [&](int32 j)
 	{
 		for (int32 i = 0; i < P->W; i++)
@@ -1148,9 +1145,9 @@ void FOTGCourseWater::AddBeach(const TArray<float>& FromWater, const TArray<doub
 			const double X = (i + 0.5) / P->W * Course->LandCm, Y = (j + 0.5) / P->H * Course->LandCm;
 			const double Gx = (X - Min.X) / Cell.X - 0.5, Gy = (Y - Min.Y) / Cell.Y - 0.5;
 			if (Gx < 0 || Gy < 0 || Gx > Size - 1 || Gy > Size - 1) continue;
-			const double D = Sample(FromWater, Gx, Gy);
+			const double D = Sample(Grid.FromWater, Gx, Gy);
 			if (D > 60) continue;
-			const double G = Sample(Gs, Gx, Gy);
+			const double G = Sample(Grid.Gs, Gx, Gy);
 			const double Width = 12.0 + 5.0 * FMath::PerlinNoise2D(FVector2D(X / 2500.0, Y / 2500.0));
 			// (metres inside the beach: its width from the water, less 3 a metre over 2 m up)
 			const double In = FMath::Min(Width - D, (Level + 200.0 - G) / 100.0 * 3.0);

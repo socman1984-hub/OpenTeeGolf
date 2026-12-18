@@ -83,6 +83,7 @@ struct FOTGCourseGround
 	void BuildGround(TFunction<void(float, const FString&)> Progress);
 	void BuildGroundTiles(int32 From, int32 To);
 	void PrepareGround();
+	void ExtendSeabed();
 	void LiftPondBanks();
 	void SettleWater();
 	void HoldPonds();
@@ -162,7 +163,8 @@ struct FOTGCourseWater
 	// The creeks as drawn (OTGWater.cpp PlanCreeks): each piece of a river between the ponds it runs
 	// through - its centre line (cm, the level's frame; z its water level, falling downstream) and width
 	void PlanCreeks();
-	void AddBeach(const TArray<float>& FromWater, const TArray<double>& Gs, int32 Size, const FVector2D& Min, const FVector2D& Cell, double Level);
+	void AddBeach(const FSeaGrid& Grid, double Level);
+	bool BuildCoast(const FSeaGrid& Grid, double Level);
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	struct FPondHold { int32 Pond = 0; FVector2D At; };
@@ -416,6 +418,7 @@ struct FOTGCourseTurf
 	TMap<FString, TArray<FGrassTint>> GrassTints;
 	TMap<UMaterialInterface*, UMaterialInterface*> GrassSwaps;
 	TSharedPtr<class otg::FGrass> Grass;
+	TBitArray<> Coast;   // exposed rock and sand at height samples, for grass placement only
 	// (the course's own kinds, as the grass designer has them - grass.json; what grows is these with
 	// the course's grass biomes - biomes.json, OTGBiomes.h: Regrow)
 	TSharedPtr<TArray<otg::FGrassKind>> OwnKindsP;   // (a pointer: the kinds are only declared here)

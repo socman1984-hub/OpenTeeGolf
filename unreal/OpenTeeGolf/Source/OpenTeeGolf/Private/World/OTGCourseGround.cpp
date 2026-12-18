@@ -77,6 +77,7 @@ void FOTGCourseGround::PrepareGround()
 		}
 	for (const auto& P : Looks) Course->Turf.SetTurfLook(P.Key, P.Value);
 	LiftPondBanks();
+	ExtendSeabed();
 	SettleWater();
 	Course->Water.PlanCreeks();   // (and HoldPonds, where a creek leaves a pond over it)
 	PlanWaterWalls();

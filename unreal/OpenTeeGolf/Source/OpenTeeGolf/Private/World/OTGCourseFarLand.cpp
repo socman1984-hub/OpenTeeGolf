@@ -1664,6 +1664,7 @@ void FOTGCourseProps::BuildGrounds(const otg::architecture::FGrounds& Site)
 	auto Free=[&](FVector2D P,double Buffer,bool Tree,double Wall)
 	{
 		if (P.X<4 || P.Y<4 || P.X>Land-4 || P.Y>Land-4 || Course->Pools.PavedAt(P.X*100.,P.Y*100.)) return false;
+		if (Course->Water.bSea && BuildingGroundAt(P) < Course->Water.SeaLevelM + .5) return false;
 		for (const auto& Walk : Site.Approaches)
 			if (FMath::PointDistToSegmentSquared(FVector(P,0.),FVector(Walk.Key,0.),FVector(Walk.Value,0.)) < FMath::Square(Buffer+1.7)) return false;
 		// Inside the hotel bounds the fitted wings supersede the old shell.
