@@ -132,7 +132,11 @@ void SOTGLoading::Construct(const FArguments& Args)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Building the course"), 14, Gold)]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 16)[Text(Args._Title, 28, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 16)
+				[
+					// (a long course name wraps onto a second line rather than running off the box)
+					SNew(STextBlock).Text(FText::FromString(Args._Title)).Font(Font(28, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)
+				]
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					SNew(SBox).HeightOverride(12)[SNew(SProgressBar).Percent_Lambda([this]() { return TOptional<float>(Frac); }).FillColorAndOpacity(FLinearColor(0.3f, 0.75f, 0.4f, 1.f))]
