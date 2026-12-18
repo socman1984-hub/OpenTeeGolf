@@ -181,7 +181,7 @@ void FOTGCourseProps::RedrawPathMask(const otg::FGlbMesh& G, const otg::architec
 
 double FOTGCourseProps::BuildingGroundAt(FVector2D P) const
 {
-	if (SurroundingHeight && !Course->Ground.GroundDrawnAt(P.X*100.,P.Y*100.))
+	if (SurroundingHeight && !Course->Ground.GroundDrawnAt(P.X*100.,P.Y*100.) && !Course->Ground.SceneryAt(P.X*100.,P.Y*100.))
 		return SurroundingHeight(P);
 	return Course->Ground.GroundAt(P.X*100.,P.Y*100.)*.01;
 }

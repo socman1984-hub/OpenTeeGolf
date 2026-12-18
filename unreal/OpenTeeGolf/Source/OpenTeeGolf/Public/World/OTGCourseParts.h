@@ -110,6 +110,11 @@ struct FOTGCourseGround
 	// the rest left out, the land round it showing there: PlanGroundTiles. Empty: all drawn)
 	void PlanGroundTiles();
 	bool GroundDrawnAt(double XCm, double YCm) const;
+	// (a left-out tile where the land round it couldn't follow the real heights - a mountainside its
+	// coarse grid cut through - drawn instead from the course's own heights in the land's material:
+	// OTGCourseFarLand.cpp, BuildRealFarLand. Not ground: no grass, the land's woods on it)
+	bool SceneryAt(double XCm, double YCm) const;
+	TArray<bool> TileScenery;
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	TArray<FIntPoint> FillCells;   // (the hollow between two ponds PlanCreeks filled: rough, not the export's water or stream bed - painted before the shores, RedrawPondMasks)
@@ -279,6 +284,9 @@ struct FOTGCourseFarLand
 	TArray<FIntPoint> RockCells;
 	void BuildFarLand();
 	bool BuildRealFarLand();   // (the export's farland.json: real heights and photos; false if it hasn't one)
+	// (PlanGroundTiles: the tiles the land round it can't follow - drawn from the course's heights in its
+	// material, FOTGCourseGround::TileScenery - and the drawn ones near no surface handed to it there)
+	void PlanSceneryTiles(const TArray<bool>& Surfaces);
 	// Distant mountains past it all, Farcrest backdrop arcs (OTGCourseMountains.cpp), only where the real
 	// land has mountains: CentreM the arcs' middle (the export's frame, metres x / z), RingM their first
 	// row out, BaseM the ground's level they stand on, Peaks how high the real land rises over that in

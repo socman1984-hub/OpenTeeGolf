@@ -54,6 +54,8 @@ static TAutoConsoleVariable<int32> CVarTreeVariation(TEXT("OTG.FarLand.TreeVaria
 	TEXT("Vary woodland species, foliage and tree size in stands (read on course load)"));
 static TAutoConsoleVariable<int32> CVarPeakDetail(TEXT("OTG.FarLand.Peaks"), 1,
 	TEXT("Refine exposed mountain ridges beyond the course (read on course load)"));
+static TAutoConsoleVariable<int32> CVarSceneryTiles(TEXT("OTG.FarLand.SceneryTiles"), 1,
+	TEXT("Left-out tiles the land's coarse grid can't follow drawn from the course's own heights (read on course load)"));
 static TAutoConsoleVariable<int32> CVarMountainClouds(TEXT("OTG.FarLand.Clouds"), 1,
 	TEXT("Fit the cloud layer and its shadows to the nearby mountains (read on course load)"));
 
@@ -429,6 +431,168 @@ namespace
 				}
 			});
 			return Map;
+		}
+	};
+
+	// Inside the course square the land round it is the export's grid, its points tens of metres
+	// apart out there (closest together at the middle): on a mountainside its triangles cut
+	// through the slope, and the course's own ground, drawn from 1 m heights, stood out of it as a
+	// slab with a cliff for an edge - 77 m at Banff - the course's trees floating over the land
+	// beside it. Where a left-out tile's land strays more than 4 m from the real heights, it's
+	// drawn instead from the course's heights in the land's own material (its shelter, shore and
+	// snow from the grid under it), and the grid's points wholly under it sunk out of the way; the
+	// land's woods on it stand at those heights (FitScenery).
+	struct FSceneryTiles
+	{
+		const otg::FGlbMesh& G;
+		int32 Grid, Side;
+		double Half;
+		FVector2D Centre;
+		FOTGCourseGround& Ground;
+		double LandM, TileM;
+		bool bSea;
+		double SeaM;
+		static constexpr double BorderBlendM = 64.;
+
+		int32 Cell(double D) const
+		{
+			return FMath::Clamp(int32((1.+FMath::Sign(D)*FMath::Sqrt(FMath::Abs(D)/Half))*(Grid*.5)),0,Grid-1);
+		}
+
+		// The grid's surface at X, Z (the export's frame), as its triangles are drawn (A C B, B C D:
+		// SampleSite's), and what it carries there
+		double Far(double X, double Z, FVector2f* UV = nullptr, FLinearColor* Colour = nullptr) const
+		{
+			const int32 A = Cell(Z-Centre.Y)*Side + Cell(X-Centre.X), B = A+1, C = A+Side, D = C+1;
+			const FVector3f& O = G.Positions[A];
+			const double U = FMath::Clamp((X-O.X)/FMath::Max(.01f,G.Positions[B].X-O.X),0.,1.);
+			const double V = FMath::Clamp((Z-O.Z)/FMath::Max(.01f,G.Positions[C].Z-O.Z),0.,1.);
+			const bool First = U+V <= 1.;
+			const int32 K = First ? A : D, I = First ? B : C, J = First ? C : B;
+			const float X1 = float(First ? U : 1.-U), Z1 = float(First ? V : 1.-V), W = 1.f-X1-Z1;
+			if (UV && G.UVs.IsValidIndex(D)) *UV = G.UVs[K]*W + G.UVs[I]*X1 + G.UVs[J]*Z1;
+			if (Colour && G.Colors.IsValidIndex(D)) *Colour = G.Colors[K]*W + G.Colors[I]*X1 + G.Colors[J]*Z1;
+			return G.Positions[K].Y*W + G.Positions[I].Y*X1 + G.Positions[J].Y*Z1;
+		}
+
+		double Real(double X, double Z) const { return Ground.GroundAt(X*100.,Z*100.)*.01; }
+		bool Drawn(int32 X, int32 Y) const
+		{
+			const int32 N = Ground.TileCount;
+			return X>=0 && Y>=0 && X<N && Y<N && Ground.TileKeep[Y*N+X];
+		}
+		bool Covered(double X, double Z) const
+		{
+			return Ground.GroundDrawnAt(X*100.,Z*100.) || Ground.SceneryAt(X*100.,Z*100.);
+		}
+
+		// The grid's points under the tiles (PlanSceneryTiles chose them, before the ground was drawn)
+		// sunk out of the way; the count of tiles
+		int32 Plan(otg::FGlbMesh* Sink)
+		{
+			const int32 N = Ground.TileCount;
+			if (Ground.TileKeep.Num() != N*N || Ground.TileScenery.Num() != N*N) return 0;
+			int32 Count = 0;
+			for (const bool B : Ground.TileScenery) Count += B;
+			if (!Count || !Sink) return Count;
+			// The grid's points whose triangles lie wholly over drawn ground or these tiles, and touch
+			// these: down under the lowest of the real heights round them (the export's sit 4 m under
+			// the course's ground; on a mountain they stood out of it, or out of these, tens of metres).
+			// None near the square's edge: Build eases onto the grid there, as it was
+			int32 Sunk = 0;
+			for (int32 j = 1; j+1 < Side; ++j)
+				for (int32 i = 1; i+1 < Side; ++i)
+				{
+					const FVector3f& Lo = G.Positions[(j-1)*Side+i-1];
+					const FVector3f& Hi = G.Positions[(j+1)*Side+i+1];
+					if (Lo.X < BorderBlendM || Lo.Z < BorderBlendM || Hi.X > LandM-BorderBlendM || Hi.Z > LandM-BorderBlendM) continue;
+					bool bAll = true, bTouch = false;
+					double Low = TNumericLimits<double>::Max();
+					const int32 NX = FMath::Max(2, FMath::CeilToInt((Hi.X-Lo.X)/16.)), NZ = FMath::Max(2, FMath::CeilToInt((Hi.Z-Lo.Z)/16.));
+					for (int32 b = 0; b <= NZ && bAll; ++b)
+						for (int32 a = 0; a <= NX && bAll; ++a)
+						{
+							const double X = FMath::Lerp(double(Lo.X),double(Hi.X),double(a)/NX), Z = FMath::Lerp(double(Lo.Z),double(Hi.Z),double(b)/NZ);
+							bTouch |= Ground.SceneryAt(X*100.,Z*100.);
+							bAll = Covered(X,Z);
+							Low = FMath::Min(Low, Real(X,Z));
+						}
+					float& H = Sink->Positions[j*Side+i].Y;
+					if (bAll && bTouch && H > Low-6.) { H = float(Low-6.); ++Sunk; }
+				}
+			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("The land round it: %d of its points sunk under the %d tiles drawn from the course's heights"), Sunk, Count);
+			return Count;
+		}
+
+		// The tiles' mesh: 4 m apart beside the course's ground, 8 m further out; skirts all round
+		// (no cracks against the ground's tiles, the land's grid or each other), the last stretch
+		// before the square's edge eased onto the land past it
+		void Build(otg::FGlbMesh& Out) const
+		{
+			const int32 N = Ground.TileCount;
+			const bool bColours = !G.Colors.IsEmpty();
+			for (int32 T = 0; T < N*N; ++T)
+			{
+				if (!Ground.TileScenery[T]) continue;
+				const int32 TX = T%N, TY = T/N;
+				bool bBeside = false;
+				for (int32 Dy = -1; Dy <= 1; ++Dy)
+					for (int32 Dx = -1; Dx <= 1; ++Dx) bBeside |= Drawn(TX+Dx,TY+Dy);
+				const double X0 = TX*TileM, Z0 = TY*TileM, X1 = FMath::Min(X0+TileM,LandM), Z1 = FMath::Min(Z0+TileM,LandM);
+				const int32 NX = FMath::Max(1, FMath::RoundToInt((X1-X0)/(bBeside ? 4. : 8.)));
+				const int32 NZ = FMath::Max(1, FMath::RoundToInt((Z1-Z0)/(bBeside ? 4. : 8.)));
+				const int32 First = Out.Positions.Num();
+				auto Add = [&](double X, double Z, double Down)
+				{
+					FVector2f UV(0,1);
+					FLinearColor Colour(0,1,0,1);
+					const double Land = Far(X,Z,&UV,&Colour);
+					const double Border = FMath::Min(FMath::Min(X,Z),FMath::Min(LandM-X,LandM-Z));
+					const double H = FMath::Lerp(Land, Real(X,Z)-.1, FMath::SmoothStep(0.,BorderBlendM,Border));
+					const double E = 2.;
+					const FVector3f Nn = FVector3f(float(Real(X-E,Z)-Real(X+E,Z)), float(2.*E), float(Real(X,Z-E)-Real(X,Z+E))).GetSafeNormal();
+					Out.Positions.Add(FVector3f(float(X), float(H-Down), float(Z)));
+					Out.Normals.Add(Nn);
+					Out.UVs.Add(UV);
+					if (bColours) Out.Colors.Add(Colour);
+				};
+				for (int32 b = 0; b <= NZ; ++b)
+					for (int32 a = 0; a <= NX; ++a)
+						Add(FMath::Lerp(X0,X1,double(a)/NX), FMath::Lerp(Z0,Z1,double(b)/NZ), 0.);
+				for (int32 b = 0; b < NZ; ++b)
+					for (int32 a = 0; a < NX; ++a)
+					{
+						const int32 A = First+b*(NX+1)+a, B = A+1, C = A+NX+1, D = C+1;
+						Out.Indices.Append({A,C,B,B,C,D});
+					}
+				// (the skirt: each edge's points again, 6 m down - both faces, whichever way it's seen)
+				auto Skirt = [&](TArray<int32> Edge)
+				{
+					const int32 Lo = Out.Positions.Num();
+					for (int32 K : Edge)
+					{
+						const FVector3f P = Out.Positions[K];
+						Add(P.X, P.Z, 6.);
+					}
+					for (int32 K = 0; K+1 < Edge.Num(); ++K)
+						Out.Indices.Append({Edge[K],Lo+K,Edge[K+1], Edge[K+1],Lo+K,Lo+K+1,
+							Edge[K],Edge[K+1],Lo+K, Edge[K+1],Lo+K+1,Lo+K});
+				};
+				TArray<int32> North, South, West, East;
+				for (int32 a = 0; a <= NX; ++a) { North.Add(First+a); South.Add(First+NZ*(NX+1)+a); }
+				for (int32 b = 0; b <= NZ; ++b) { West.Add(First+b*(NX+1)); East.Add(First+b*(NX+1)+NX); }
+				Skirt(North); Skirt(South); Skirt(West); Skirt(East);
+			}
+		}
+
+		// A woods' site on these tiles: the course's heights, not the grid's
+		void Fit(FVector2D P, FVector3f& Root, FVector2D& Grade, FVector3f& Normal) const
+		{
+			if (!Ground.SceneryAt(P.X*100.,P.Y*100.)) return;
+			const double E = 6.;
+			Root.Y = float(Real(P.X,P.Y)-.1);
+			Grade = FVector2D(Real(P.X+E,P.Y)-Real(P.X-E,P.Y), Real(P.X,P.Y+E)-Real(P.X,P.Y-E))/(2.*E);
+			Normal = FVector3f(float(-Grade.X),1.f,float(-Grade.Y)).GetSafeNormal();
 		}
 	};
 
@@ -990,7 +1154,7 @@ namespace
 		FVector2D Centre, double Half, const TArray<FLandLayer>& Photos, TFunctionRef<bool(double, double)> IsCourse,
 		TFunctionRef<bool(FVector2D,FSiteGround&)> FitMargin,
 		otg::FPicture& Canopy, const FOTGForestMix& Forest, const FPeakDetail& Peaks,const FSiteMap& Sites,
-		const FBox2D& Gardens,const otg::architecture::FGrounds* Yards)
+		const FBox2D& Gardens,const otg::architecture::FGrounds* Yards, const FSceneryTiles* Scenery)
 	{
 		struct FCluster
 		{
@@ -1028,6 +1192,7 @@ namespace
 			FSiteGround Sample;
 			if (!SampleSite(Ground,Grid,Half,Peaks,Centre,Q,Sample)) continue;
 			if (bMargin && !FitMargin(At,Sample)) continue;
+			if (Scenery) Scenery->Fit(At,Sample.Root,Sample.Grade,Sample.Normal);
 			const FVector3f& Root=Sample.Root;
 			const FVector2D& Grade=Sample.Grade;
 			const double Slope = Grade.Size();
@@ -1087,6 +1252,7 @@ namespace
 				FSiteGround Site;
 				if (!SampleSite(Ground,Grid,Half,Peaks,Centre,Q,Site)) continue;
 				if (IsCourse(P.X,P.Y) && !FitMargin(P,Site)) continue;
+				if (Scenery) Scenery->Fit(P,Site.Root,Site.Grade,Site.Normal);
 				if (Site.Grade.SizeSquared()>1.26*1.26) continue;
 				const double H = Stand.Height*(K ? Rand.FRandRange(.62f,1.08f) : 1.)/15.;
 				const double W = H*Rand.FRandRange(.85f,1.32f);
@@ -1805,6 +1971,93 @@ void FOTGCourseProps::BuildGrounds(const otg::architecture::FGrounds& Site)
 		Hotel ? TEXT("Hotel") : TEXT("Building"),Samples.Num(),Planted,Bushes,Borders,RoughBorders);
 }
 
+// Which of the course square's tiles the land round it (farland.json's grid) can't follow: its points
+// are tens of metres apart out there, and on a mountainside its triangles cut through the slope - the
+// course's own ground stood out of it as a slab with a cliff for an edge (77 m at Banff), its trees
+// floating over the land beside it. A tile strays where the grid, as BuildRealFarLand draws it on a
+// left-out tile (3.95 m up), is more than 4 m off the real heights at two points or more; those, and
+// the left-out tiles round them, are drawn from the course's heights in the land's material
+// (FSceneryTiles). A drawn tile that strays with no course surface in it or next to it - kept only for
+// being within reach of one: the foot of a mountain - goes to the land too, or the course's darker
+// ground stood out on the slope as a patch with a straight edge.
+void FOTGCourseFarLand::PlanSceneryTiles(const TArray<bool>& Surfaces)
+{
+	FOTGCourseGround& Ground = Course->Ground;
+	const int32 N = Ground.TileCount;
+	Ground.TileScenery.Reset();
+	if (N <= 0 || Ground.TileKeep.Num() != N*N || Surfaces.Num() != N*N) return;
+	if (!CVarSceneryTiles.GetValueOnGameThread() || !CVarFarDetail.GetValueOnGameThread() || otg::prefs::Cartoon() || otg::range::IsRange(Course->Data)) return;
+	const FString Dir = Course->Data->ExportDir;
+	const TSharedPtr<FJsonValue> J = ReadJson(FPaths::Combine(Dir, TEXT("farland.json")));
+	const TSharedPtr<FJsonObject>* Obj = nullptr;
+	const TSharedPtr<FJsonObject>* CentreObj = nullptr;
+	if (!J.IsValid() || !J->TryGetObject(Obj) || !(*Obj)->TryGetObjectField(TEXT("centre"), CentreObj)) return;
+	const double Cx = (*CentreObj)->GetNumberField(TEXT("x")), Cz = (*CentreObj)->GetNumberField(TEXT("z"));
+	const double Half = (*Obj)->GetNumberField(TEXT("halfMetres"));
+	const int32 Grid = int32((*Obj)->GetNumberField(TEXT("grid"))), Side = Grid + 1;
+	TArray<uint8> Raw;
+	if (Half <= 0 || Grid < 8 || !FFileHelper::LoadFileToArray(Raw, *FPaths::Combine(Dir, (*Obj)->GetStringField(TEXT("heights"))))
+		|| Raw.Num() != Side * Side * int32(sizeof(float))) return;
+	const float* Hts = reinterpret_cast<const float*>(Raw.GetData());
+	auto S = [&](int32 I) { const double U = 2. * I / Grid - 1.; return U * FMath::Abs(U) * Half; };
+	auto Cell = [&](double D) { return FMath::Clamp(int32((1. + FMath::Sign(D) * FMath::Sqrt(FMath::Abs(D) / Half)) * (Grid * .5)), 0, Grid - 1); };
+	// (the grid's triangles as drawn - A C B, B C D - on a left-out tile)
+	auto Far = [&](double X, double Z)
+	{
+		const int32 I = Cell(X - Cx), Jc = Cell(Z - Cz), A = Jc * Side + I;
+		const double U = FMath::Clamp((X - Cx - S(I)) / FMath::Max(.01, S(I + 1) - S(I)), 0., 1.);
+		const double V = FMath::Clamp((Z - Cz - S(Jc)) / FMath::Max(.01, S(Jc + 1) - S(Jc)), 0., 1.);
+		const double H = U + V <= 1. ? Hts[A] + (Hts[A + 1] - Hts[A]) * U + (Hts[A + Side] - Hts[A]) * V
+			: Hts[A + Side + 1] + (Hts[A + Side] - Hts[A + Side + 1]) * (1. - U) + (Hts[A + 1] - Hts[A + Side + 1]) * (1. - V);
+		return H + 3.95;
+	};
+	const double LandM = Course->LandCm * .01, TileM = Ground.TileQuads * Course->Data->MetresPerSample;
+	constexpr double StrayM = 4., EdgeM = 24.;
+	const bool bSea = Course->Water.bSea;
+	const double SeaM = Course->Water.SeaLevelM;
+	TArray<bool> Stray;
+	Stray.Init(false, N * N);
+	ParallelFor(N * N, [&](int32 T)
+	{
+		const double X0 = (T % N) * TileM, Z0 = (T / N) * TileM;
+		int32 Over = 0;
+		for (double Z = Z0 + 4.; Z < FMath::Min(Z0 + TileM, LandM); Z += 8.)
+			for (double X = X0 + 4.; X < FMath::Min(X0 + TileM, LandM); X += 8.)
+			{
+				// (the square's last few metres: the export didn't lower the land there)
+				if (X < EdgeM || Z < EdgeM || X > LandM - EdgeM || Z > LandM - EdgeM) continue;
+				const double Top = Ground.GroundAt(X * 100., Z * 100.) * .01;
+				if (bSea && Top < SeaM + 1.) continue;
+				if (FMath::Abs(Top - Far(X, Z)) > StrayM && ++Over >= 2) { Stray[T] = true; return; }
+			}
+	});
+	auto Near = [&](const TArray<bool>& Of, int32 X, int32 Y)
+	{
+		for (int32 Dy = -1; Dy <= 1; ++Dy)
+			for (int32 Dx = -1; Dx <= 1; ++Dx)
+				if (X + Dx >= 0 && Y + Dy >= 0 && X + Dx < N && Y + Dy < N && Of[(Y + Dy) * N + X + Dx]) return true;
+		return false;
+	};
+	int32 Handed = 0, Count = 0, Strays = 0;
+	for (int32 Y = 0; Y < N; ++Y)
+		for (int32 X = 0; X < N; ++X)
+		{
+			const int32 T = Y * N + X;
+			Strays += Stray[T];
+			if (Ground.TileKeep[T] && Stray[T] && !Near(Surfaces, X, Y)) { Ground.TileKeep[T] = false; ++Handed; }
+		}
+	// (and the left-out tiles round them: the grid's triangles reach a cell past a point)
+	Ground.TileScenery.Init(false, N * N);
+	for (int32 Y = 0; Y < N; ++Y)
+		for (int32 X = 0; X < N; ++X)
+		{
+			const int32 T = Y * N + X;
+			if (!Ground.TileKeep[T] && Near(Stray, X, Y)) { Ground.TileScenery[T] = true; ++Count; }
+		}
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: %d tiles where the land round it strays over %.0f m from the real heights - %d drawn in its material from the course's heights, %d of them handed over from the course's ground"),
+		Strays, StrayM, Count, Handed);
+}
+
 // The land beyond the course, out to the horizon: the course is a square a couple of km across,
 // and past its edge there was nothing - the sky's own blue showed below the horizon, a band of it
 // over the trees. Rings round the square, out to 12 km, start at the course's edge heights (just
@@ -1945,6 +2198,10 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 		if (Peak+Course->Data->HeightBase > 400.)
 			Course->MountainCloudKm = FMath::Clamp((Peak+Course->Data->LevelOrigin.Z*.01+225.)*.001,0.,5.);
 	}
+	// (the left-out tiles the grid can't follow: FSceneryTiles)
+	FSceneryTiles Scenery{G, Grid, Side, Half, FVector2D(Cx,Cz), Course->Ground, Course->LandCm*.01,
+		Course->Ground.TileQuads*Course->Data->MetresPerSample, Course->Water.bSea, Course->Water.SeaLevelM};
+	const int32 NumScenery = Scenery.Plan(&G);
 	G.Normals.SetNumZeroed(G.Positions.Num());
 	for (int32 t = 0; t + 2 < G.Indices.Num(); t += 3)
 	{
@@ -1987,6 +2244,16 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 		Mat->SetScalarParameterValue(TEXT("HorizonScale"), float(Grid) / Side / FMath::Sqrt(Half));
 	};
 	SetHorizons(M);
+	if (NumScenery)
+	{
+		otg::FGlbMesh Tiles;
+		Scenery.Build(Tiles);
+		UStaticMeshComponent* SC = MeshFromGlb(Course, Tiles, Course->Data->LevelOrigin, 0, !Tiles.Colors.IsEmpty(), M);
+		SC->SetCastShadow(false);
+		SC->bUseAsOccluder = false;
+		SC->SetCullDistance(0);
+		Course->Parts.Add(SC);
+	}
 	otg::FPicture Canopy;
 	if (bWoods)
 	{
@@ -2053,7 +2320,7 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 		{
 			FCrownGroups Groups;
 			BuildWoodland(Groups, Course->Data->LevelOrigin, G, Grid, FVector2D(Cx,Cz), Half, Photos, IsCourse,
-				FitMargin, Canopy, Forest, PeakDetail, Sites, Gardens, Yards);
+				FitMargin, Canopy, Forest, PeakDetail, Sites, Gardens, Yards, NumScenery ? &Scenery : nullptr);
 			auto* Woods = UMaterialInstanceDynamic::Create(Foliage,Course);
 			if (Horizons[0] && Horizons[1]) SetHorizons(Woods);
 			for (int32 Shape = 0; Shape < FOTGForestMix::NumShapes; ++Shape)

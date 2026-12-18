@@ -97,6 +97,7 @@ void FOTGCourseGround::PrepareGround()
 void FOTGCourseGround::PlanGroundTiles()
 {
 	TileKeep.Reset();
+	TileScenery.Reset();
 	if (!FPaths::FileExists(FPaths::Combine(Course->Data->ExportDir, TEXT("farland.json"))) || TileCount <= 0) return;
 	const int32 Count = TileCount, N = Course->Data->HeightSamples;
 	const double TileCm = TileQuads * Course->Data->MetresPerSample * 100.0;
@@ -141,8 +142,11 @@ void FOTGCourseGround::PlanGroundTiles()
 					bNear = x >= 0 && y >= 0 && x < Count && y < Count && Has[y * Count + x];
 				}
 			TileKeep[ty * Count + tx] = bNear;
-			Kept += bNear;
 		}
+	// (and where the land round it can't follow the real heights - a mountainside - drawn from them in
+	// its material instead: OTGCourseFarLand.cpp, FSceneryTiles)
+	Course->FarLand.PlanSceneryTiles(Has);
+	for (const bool bKeep : TileKeep) Kept += bKeep;
 	// the grass kept off what's left out (it grows by the masks: the rough's and the meadow's)
 	for (const TCHAR* K : { TEXT("rough"), TEXT("native") })
 		if (otg::FPicture* P = Course->MaskPixels.Find(K))
@@ -160,6 +164,15 @@ bool FOTGCourseGround::GroundDrawnAt(double XCm, double YCm) const
 	const int32 tx = FMath::FloorToInt(XCm / TileCm), ty = FMath::FloorToInt(YCm / TileCm);
 	if (tx < 0 || ty < 0 || tx >= TileCount || ty >= TileCount) return false;
 	return TileKeep[ty * TileCount + tx];
+}
+
+bool FOTGCourseGround::SceneryAt(double XCm, double YCm) const
+{
+	if (TileScenery.Num() != TileCount * TileCount) return false;
+	const double TileCm = TileQuads * Course->Data->MetresPerSample * 100.0;
+	const int32 tx = FMath::FloorToInt(XCm / TileCm), ty = FMath::FloorToInt(YCm / TileCm);
+	if (tx < 0 || ty < 0 || tx >= TileCount || ty >= TileCount) return false;
+	return TileScenery[ty * TileCount + tx];
 }
 
 // The heights the ground is drawn with. Round each pond (water_bodies.json's lakes: outline and
