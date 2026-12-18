@@ -43,6 +43,38 @@ namespace
 		for (int32 i = 1; i < Pts.Num(); i++) L += FVector2D::Distance(Pts[i - 1], Pts[i]);
 		return L;
 	}
+
+	// ---- ponds and their penalty areas (SyncPonds)
+	double PondArea(const TArray<FVector2D>& P)
+	{
+		double A = 0;
+		for (int32 i = 0, j = P.Num() - 1; i < P.Num(); j = i++) A += P[j].X * P[i].Y - P[i].X * P[j].Y;
+		return FMath::Abs(A) / 2;
+	}
+	FVector2D PondMean(const TArray<FVector2D>& P)
+	{
+		FVector2D S = FVector2D::ZeroVector;
+		for (const FVector2D& Q : P) S += Q;
+		return P.Num() ? S / P.Num() : S;
+	}
+	bool PondInside(const TArray<FVector2D>& P, const FVector2D& Q)
+	{
+		bool bIn = false;
+		for (int32 i = 0, j = P.Num() - 1; i < P.Num(); j = i++)
+			if ((P[i].Y > Q.Y) != (P[j].Y > Q.Y) && Q.X < (P[j].X - P[i].X) * (Q.Y - P[i].Y) / (P[j].Y - P[i].Y) + P[i].X) bIn = !bIn;
+		return bIn;
+	}
+	bool PondSame(const TArray<FVector2D>& A, const TArray<FVector2D>& B)
+	{
+		if (A.Num() != B.Num()) return false;
+		for (int32 k = 0; k < A.Num(); k++) if (FVector2D::Distance(A[k], B[k]) > 0.05) return false;
+		return true;
+	}
+	bool IsPondShape(const FOTGSourceShape& S) { return S.Kind == TEXT("water") && !S.bInner && S.Pts.Num() >= 3; }
+	bool IsPondPenalty(const FOTGSourceShape& S) { return S.Kind == TEXT("penalty") && !S.bInnerOOB && S.Pts.Num() >= 3; }
+	// (the builder's: a pond's penalty area is its outline, from 60 square metres - lib/builder.js)
+	constexpr double PondPenaltyM2 = 60;
+	int32 NewPondUid() { static int32 N = 0; return ++N; }
 }
 
 const TArray<FString>& FOTGCourseSource::TeesOrder()
@@ -342,7 +374,81 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 			FMemory::Memcpy(Heights.GetData(), Bytes.GetData(), Nx * Nz * sizeof(float));
 		}
 	}
+
+	// ---- each pond named, and the penalty area round it found (the closest in size: the pond's middle
+	// inside it, half to two and a half times its area - as the editor's Auto-align pairs them)
+	for (FOTGSourceShape& S : Shapes) if (IsPondShape(S)) S.Uid = NewPondUid();
+	for (FOTGSourceShape& Pa : Shapes)
+	{
+		if (!IsPondPenalty(Pa)) continue;
+		const double PaA = PondArea(Pa.Pts);
+		const FOTGSourceShape* Best = nullptr;
+		double BestR = 0;
+		for (const FOTGSourceShape& S : Shapes)
+		{
+			if (!IsPondShape(S) || !PondInside(Pa.Pts, PondMean(S.Pts))) continue;
+			const double A = PondArea(S.Pts), R = A > 0 ? PaA / A : 0;
+			if (R < 0.5 || R > 2.5 || Shapes.ContainsByPredicate([&](const FOTGSourceShape& O) { return O.PondUid == S.Uid; })) continue;
+			if (!Best || FMath::Abs(FMath::Loge(R)) < FMath::Abs(FMath::Loge(BestR))) { Best = &S; BestR = R; }
+		}
+		if (Best) { Pa.PondUid = Best->Uid; Pa.PondPts = Best->Pts; Pa.PenPts = Pa.Pts; }
+	}
 	return true;
+}
+
+bool FOTGCourseSource::SyncPonds(TFunctionRef<void(int32)> OnRemoved)
+{
+	bool bAny = false;
+	// (a penalty area whose pond went - taken away, or made something else - goes with it; one whose pond
+	// changed: on its outline, it takes the new one; wider, it moves with the pond if the pond only moved;
+	// itself changed too since - by the player, or moved with it by Auto-align - it's left as it is)
+	for (int32 i = Shapes.Num() - 1; i >= 0; i--)
+	{
+		if (Shapes[i].Kind != TEXT("penalty") || !Shapes[i].PondUid) continue;
+		const int32 PondUid = Shapes[i].PondUid;
+		const FOTGSourceShape* Pond = Shapes.FindByPredicate([PondUid](const FOTGSourceShape& S) { return S.Uid == PondUid && IsPondShape(S); });
+		if (!Pond) { Shapes.RemoveAt(i); OnRemoved(i); bAny = true; continue; }
+		FOTGSourceShape& Pa = Shapes[i];
+		if (Pond->Pts == Pa.PondPts) continue;
+		const TArray<FVector2D> Now = Pond->Pts;
+		if (!PondSame(Pa.Pts, Pa.PenPts)) {}
+		else if (PondSame(Pa.Pts, Pa.PondPts))
+		{
+			if (!Pa.Orig.Num()) Pa.Orig = Pa.Pts;
+			Pa.Pts = Now;
+		}
+		else if (Now.Num() == Pa.PondPts.Num())
+		{
+			const FVector2D D = Now[0] - Pa.PondPts[0];
+			bool bMoved = true;
+			for (int32 k = 1; bMoved && k < Now.Num(); k++) bMoved = FVector2D::Distance(Now[k] - Pa.PondPts[k], D) < 0.05;
+			if (bMoved)
+			{
+				if (!Pa.Orig.Num()) Pa.Orig = Pa.Pts;
+				for (FVector2D& Q : Pa.Pts) Q += D;
+			}
+		}
+		Pa.PondPts = Now;
+		Pa.PenPts = Pa.Pts;
+		bAny = true;
+	}
+	// (a pond drawn since the course opened, with no penalty area round it yet: one on its outline)
+	const int32 N = Shapes.Num();
+	for (int32 i = 0; i < N; i++)
+	{
+		if (!IsPondShape(Shapes[i]) || Shapes[i].Uid) continue;
+		Shapes[i].Uid = NewPondUid();
+		const FVector2D Mid = PondMean(Shapes[i].Pts);
+		if (PondArea(Shapes[i].Pts) < PondPenaltyM2 || Shapes.ContainsByPredicate([&](const FOTGSourceShape& O) { return IsPondPenalty(O) && PondInside(O.Pts, Mid); })) continue;
+		FOTGSourceShape Pa;
+		Pa.Kind = TEXT("penalty");
+		Pa.Pts = Shapes[i].Pts;
+		Pa.PondUid = Shapes[i].Uid;
+		Pa.PondPts = Pa.PenPts = Shapes[i].Pts;
+		Shapes.Add(MoveTemp(Pa));
+		bAny = true;
+	}
+	return bAny;
 }
 
 bool FOTGCourseSource::AddMapped(const FString& Kind, const TSharedPtr<FJsonValue>& List)

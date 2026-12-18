@@ -279,7 +279,7 @@ private:
 	int32 TestStep = 0;
 	double TestAt = 0;
 	float TestShotFrac = 0.25f;   // (-editortestprogress: the quick update run as it is, shots as its bar passes 25% and 60%, and when it's done)
-	bool bForestTested = false, bExtraTested = false, bDialogTested = false, bReviewTested = false;
+	bool bForestTested = false, bExtraTested = false, bDialogTested = false, bReviewTested = false, bPondTested = false;
 	// (-editortestalign[=X,Z]: the map there, Auto-align, Undo, Auto-align again, Find car parks, a screenshot of each, saved;
 	// -editortestrestore[=X,Z]: the originals counted, Restore original shapes, a screenshot, saved)
 	int32 AlignTest = 0;

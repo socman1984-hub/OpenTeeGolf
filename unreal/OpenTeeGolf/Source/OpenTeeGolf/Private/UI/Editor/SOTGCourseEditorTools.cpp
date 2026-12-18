@@ -68,6 +68,13 @@ void SOTGCourseEditor::Undo()
 
 void SOTGCourseEditor::Changed()
 {
+	// (each pond's penalty area kept with it - the game reads a penalty area as water, so one left behind
+	// by a pond taken away or moved went on playing, and painting, as water where there was none)
+	Src.SyncPonds([this](int32 Gone) {
+		for (int32* I : { &SelShape, &FindShape })
+			if (*I == Gone) *I = INDEX_NONE;
+			else if (*I > Gone) (*I)--;
+	});
 	PanelKey++;
 }
 

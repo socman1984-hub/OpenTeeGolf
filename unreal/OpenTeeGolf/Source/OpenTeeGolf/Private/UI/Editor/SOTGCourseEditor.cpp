@@ -525,6 +525,36 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			UE_LOG(LogTemp, Display, TEXT("editortest: close asks about: %s"), *FString::Join(ChangeList(), TEXT(" | ")));
 			TestAt = FPlatformTime::Seconds() + 1;
 		}
+		// (-editortestpond: a pond's penalty area kept with it - the first pond moved, then taken away, a
+		// pond drawn, each logged with the penalty areas; undone, nothing saved)
+		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestpond")) && !bPondTested)
+		{
+			bPondTested = true;
+			auto Count = [this](const TCHAR* K) { int32 N = 0; for (const FOTGSourceShape& S : Src.Shapes) N += S.Kind == K && !S.bInner; return N; };
+			auto Log = [&](const TCHAR* What) { UE_LOG(LogTemp, Display, TEXT("editortest: pond: %s - %d ponds, %d penalty areas"), What, Count(TEXT("water")), Count(TEXT("penalty"))); };
+			auto PenOf = [this](const FOTGSourceShape& P) { return Src.Shapes.IndexOfByPredicate([&](const FOTGSourceShape& S) { return S.Kind == TEXT("penalty") && S.PondUid == P.Uid; }); };
+			Log(TEXT("opened"));
+			const int32 Steps = UndoStack.Num();
+			const int32 Pond = Src.Shapes.IndexOfByPredicate([](const FOTGSourceShape& S) { return S.Kind == TEXT("water") && !S.bInner && S.Pts.Num() >= 3; });
+			if (Src.Shapes.IsValidIndex(Pond))
+			{
+				const int32 Pen = PenOf(Src.Shapes[Pond]);
+				UE_LOG(LogTemp, Display, TEXT("editortest: pond: the first pond's penalty area %s"), Pen == INDEX_NONE ? TEXT("not found") : TEXT("found"));
+				Change(); for (FVector2D& Q : Src.Shapes[Pond].Pts) Q += FVector2D(5, 0); Changed();
+				const int32 Pen2 = PenOf(Src.Shapes[Pond]);
+				if (Pen2 != INDEX_NONE) UE_LOG(LogTemp, Display, TEXT("editortest: pond: moved 5 m east, its penalty area's first corner %.2f m from the pond's"), FVector2D::Distance(Src.Shapes[Pen2].Pts[0], Src.Shapes[Pond].Pts[0]));
+				ClearPick(); SelShape = Pond; DeleteSelected();
+				Log(TEXT("first pond taken away"));
+			}
+			const FVector2D G = Src.Holes.IsValidIndex(HoleI) ? Src.Holes[HoleI].Green : FVector2D::ZeroVector;
+			SetMode(EMode::Draw, TEXT("water"));
+			DrawPts = { G + FVector2D(40, 0), G + FVector2D(60, 5), G + FVector2D(58, 25), G + FVector2D(38, 20) };
+			FinishDraw();
+			Log(TEXT("a pond drawn"));
+			while (UndoStack.Num() > Steps) Undo();
+			Log(TEXT("all undone"));
+			TestAt = FPlatformTime::Seconds() + 1;
+		}
 		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestlook")) && !bColourSpecies) { bColourSpecies = true; Canvas->Scale = 2.5; Changed(); TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 1) { Shot(TEXT("editor_open")); TestStep = 2; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 2)
