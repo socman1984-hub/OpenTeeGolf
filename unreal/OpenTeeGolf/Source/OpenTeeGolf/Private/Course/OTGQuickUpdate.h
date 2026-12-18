@@ -37,5 +37,9 @@ namespace otg
 	// After: as it is now. Heavy (a few seconds): call it off the game thread. Progress, if given, is
 	// called (on that thread) as each step starts: how far along, 0-1, and what it's doing.
 	using FQuickProgress = TFunction<void(float Frac, const FString& Step)>;
+	// What of the change from Before to After only the full export puts in the game, from the two alone
+	// (QuickUpdate adds what it finds in the game's folder: cars in a changed car park, tree lists that
+	// disagree). Cheap: the course editor asks it before saving, to say how long the save will take
+	TArray<FString> FullNeedsFor(const FOTGCourseSource& Before, const FOTGCourseSource& After);
 	FQuickResult QuickUpdate(const FString& ExportDir, const FOTGCourseSource& Before, const FOTGCourseSource& After, FQuickProgress Progress = nullptr);
 }

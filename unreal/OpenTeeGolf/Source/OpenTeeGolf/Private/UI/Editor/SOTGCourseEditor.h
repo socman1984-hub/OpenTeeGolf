@@ -178,15 +178,23 @@ private:
 	void LoadExtras();
 	void MakeShade();
 	void Rebuild();
-	// 0 save; 1 save and update the game at once (OTGQuickUpdate); 2 save and the full export
-	void Save(int32 Then);   // (3: save, then close)
+	// 0 (or 1) save and put it in the game - the quick update, then the full export by itself when the
+	// change needs it (PlanFull); 2 save and the full export; 3 as 0, then close
+	void Save(int32 Then);
 	// What's changed since the course was opened or last saved (Saved), a line each: shown before a
 	// save to confirm it, and on closing with changes not saved
 	FOTGCourseSource Saved;
 	TArray<FString> ChangeList() const;
 	void AskSave(int32 Then);
 	void AskClose();
-	void ShowDialog(const FString& Title, const FString& Intro, const TArray<FString>& Lines, TArray<TPair<FString, TFunction<void()>>> Buttons);
+	// One Save does what the change needs: the quick update (seconds), and the full export after it
+	// (minutes, in the background) for what the quick update can't do - said before saving, with how long
+	TArray<FString> PlanFull() const;     // (what the full export is needed for: still to do from saves before, and this change)
+	FString FullTime() const;             // (how long it takes: as last time on this course, or 5 to 15 minutes)
+	FString FullSecondsFile() const;      // (the course's last full export's time, kept in the game's folder)
+	void QueueFull(const TArray<FString>& Why);
+	// (Note: a line in gold under the list - what pressing the first button will do, and how long it takes)
+	void ShowDialog(const FString& Title, const FString& Intro, const TArray<FString>& Lines, TArray<TPair<FString, TFunction<void()>>> Buttons, const FString& Note = FString());
 	void HideDialog();
 	TSharedPtr<SBox> DialogHost;
 	void Quick(bool bThenClose = false);   // (the saved edits in the game, only the parts they changed: OTGQuickUpdate)
@@ -266,6 +274,14 @@ private:
 	TSharedPtr<SBox> Side, Top;
 	FString Status;
 	bool bExporting = false, bExported = false, bWantExport = false;
+	// What saved edits still need the full export for (the quick update's NeedsFull, gathered up till the
+	// full export's done; "the first time" before the course is in the game): Save starts it, and the top
+	// bar points at Save while there's any left (a full export that failed, or the editor closed first). Kept in the game's folder (needs_full.txt, a line each) for the next time the
+	// editor opens; older than the course's play.json, a full export has been since
+	TArray<FString> FullNeeds;
+	FString FullNeedsFile() const;
+	void SetFullNeeds(const TArray<FString>& Needs);
+	void LoadFullNeeds();
 	FString JobShown;
 	int32 PanelKey = 0;   // (bumped when the panels need making again)
 	int32 PanelBuilt = -1;
@@ -280,6 +296,7 @@ private:
 	double TestAt = 0;
 	float TestShotFrac = 0.25f;   // (-editortestprogress: the quick update run as it is, shots as its bar passes 25% and 60%, and when it's done)
 	bool bForestTested = false, bExtraTested = false, bDialogTested = false, bReviewTested = false, bPondTested = false;
+	int32 NextTest = 0;
 	// (-editortestalign[=X,Z]: the map there, Auto-align, Undo, Auto-align again, Find car parks, a screenshot of each, saved;
 	// -editortestrestore[=X,Z]: the originals counted, Restore original shapes, a screenshot, saved)
 	int32 AlignTest = 0;
