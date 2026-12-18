@@ -108,6 +108,14 @@ AOTGRound::AOTGRound()
 	PuttCircle->SetCastShadow(false);
 	PuttCircle->bVisibleInRayTracing = false;
 	PuttCircle->SetMobility(EComponentMobility::Movable);
+	PuttAimLine = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("PuttAimLine"));
+	PuttAimLine->SetupAttachment(RootComponent);
+	PuttAimLine->SetStaticMesh(Cube.Object);
+	PuttAimLine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PuttAimLine->SetCastShadow(false);
+	PuttAimLine->bVisibleInRayTracing = false;
+	PuttAimLine->SetMobility(EComponentMobility::Movable);
+	PuttAimLine->SetVisibility(false);
 	SlopeGrid.GridMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("SlopeGrid"));
 	SlopeGrid.GridMesh->SetupAttachment(RootComponent);
 	SlopeGrid.GridMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -276,6 +284,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	TracerMat = Mat(nullptr, FLinearColor(1.f, 0.72f, 0.2f));
 	Mat(AimStick, FLinearColor(0.92f, 0.92f, 0.9f));
 	Mat(AimStickTop, FLinearColor(1.f, 0.78f, 0.1f));
+	PuttAimLine->SetMaterial(0, Mat(nullptr, FLinearColor(0.15f, 0.85f, 1.f)));   // (cyan: apart from the slope grid's white to red)
 	// (the slope grid's colours: flat white, then yellow, orange and red at 4% and over - the web
 	// version's colours, with wider bands: OTGRoundSlopeGrid.cpp; and its dots white)
 	for (const FLinearColor& C : { FLinearColor(0.95f, 0.95f, 0.92f), FLinearColor(1.f, 0.9f, 0.2f), FLinearColor(1.f, 0.55f, 0.12f), FLinearColor(0.95f, 0.18f, 0.1f) })
@@ -947,6 +956,13 @@ void AOTGRound::ResetAim(bool bToPin)
 	}
 	Heading = HeadingTo(Ball, TX, TZ);
 	AimDist = FMath::Max(1.0, FMath::Sqrt((TX - Ball.x) * (TX - Ball.x) + (TZ - Ball.z) * (TZ - Ball.z)));
+	// (on the green, Settings > Putt auto-aim: turned off the hole for its break, out at the hole's distance)
+	if (OnGreen() && !bMini && otg::prefs::PuttAutoAim())
+	{
+		AimDist = FMath::Max(0.3, Dist(Ball, P));
+		double Read;
+		if (PuttAutoAim(Read)) Heading = Read;
+	}
 	bClubPicked = false;
 	AutoClub();
 	ShowAim();
@@ -1004,10 +1020,13 @@ void AOTGRound::Tick(float Dt)
 		const bool bShow = AimMesh && AimMesh->GetVisibleFlag();
 		AimStick->SetVisibility(bShow);
 		AimStickTop->SetVisibility(bShow);
+		PuttAimLine->SetVisibility(bShow && OnGreen() && PuttAimLine->GetInstanceCount() > 0);
 		if (bShow)
 		{
 			const FVector At = AimMesh->GetComponentLocation() - FVector(0, 0, 3);
-			const double H = FMath::Max(120.0, FVector::Dist(Camera.CamPos, At) * 0.03);   // cm
+			// (putting: a short stick - the camera's close - growing with distance so it still shows)
+			const double Far = FVector::Dist(Camera.CamPos, At) * 0.03;
+			const double H = OnGreen() ? FMath::Clamp(Far, 30.0, 120.0) : FMath::Max(120.0, Far);   // cm
 			const double Wd = H * 0.02;
 			AimStick->SetWorldLocation(At + FVector(0, 0, H * 0.4));
 			AimStick->SetWorldScale3D(FVector(Wd / 100, Wd / 100, H * 0.8 / 100));

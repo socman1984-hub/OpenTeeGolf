@@ -167,6 +167,12 @@ void AOTGRound::ShowMenu(int32 Tab)
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },
 			[Again](const FString& M) { otg::prefs::SetBallMarker(M); Again(); }, 14));
 		Row(TEXT("Trees in the way"), Check(TEXT("See through them"), otg::prefs::SeeThrough(), [Again](bool b) { otg::prefs::SetSeeThrough(b); Again(); }, 14));
+		// (putting: aimed for the break, at once on the green while the putt's being lined up)
+		Row(TEXT("Putt auto-aim"), Check(TEXT("Aim for the green's break"), otg::prefs::PuttAutoAim(), [Self, Again](bool b) {
+			otg::prefs::SetPuttAutoAim(b);
+			if (Self.IsValid() && Self->Phase == EPhase::Ready && Self->OnGreen() && !Self->bMini) Self->ResetAim(true);
+			Again();
+		}, 14));
 		// (the keys along the bottom: the same as the shot data settings' "keys" part, Shown or Hidden)
 		Row(TEXT("Keys along the bottom"), Check(TEXT("Show them"), otg::prefs::HudPlace(TEXT("keys"), TEXT("bc")) != TEXT("off"), [Self, Again](bool b) {
 			otg::prefs::SetHudPlace(TEXT("keys"), b ? TEXT("bc") : TEXT("off"));

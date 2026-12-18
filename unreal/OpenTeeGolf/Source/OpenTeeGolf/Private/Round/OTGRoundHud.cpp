@@ -352,6 +352,18 @@ void FOTGRoundHud::UpdateHudInfo()
 	}
 	const FClub& C = Clubs[ClubIndex(Round->Club)];
 	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aiming at %s"), C.Name, *Round->Len(Round->AimDist));
+	// (putting: how far the aim's off the hole, at the hole - the marker's stick - "at the hole" inside 2 cm)
+	if (Round->OnGreen() && !Round->bMini && Round->AimTurn < 0)
+	{
+		const otg::V3 Pn = Round->Pin();
+		const double Off = Round->AimDist * FMath::Sin(FMath::UnwindRadians(Round->Heading - FMath::Atan2(Pn.x - Round->Ball.x, Pn.z - Round->Ball.z)));
+		// (breaks are inches: inches under a foot, then feet to a half; centimetres under a metre)
+		const double A = FMath::Abs(Off);
+		const FString By = otg::units::Metric() ? (A < 1 ? FString::Printf(TEXT("%d cm"), FMath::RoundToInt(A * 100)) : FString::Printf(TEXT("%.1f m"), A))
+			: A < 0.3048 ? FString::Printf(TEXT("%d in"), FMath::RoundToInt(A * 39.3701))
+			: FString::Printf(TEXT("%s ft"), *FString::SanitizeFloat(FMath::RoundToDouble(A * 3.28084 * 2) / 2, 0));
+		L3 += A < 0.02 ? FString(TEXT("  ·  aim at the hole")) : FString::Printf(TEXT("  ·  aim %s %s"), *By, Off > 0 ? TEXT("right") : TEXT("left"));
+	}
 	UpdateWindBox();
 	Round->Hud->SetInfo(L1, L2, L3);
 	PushSecond();

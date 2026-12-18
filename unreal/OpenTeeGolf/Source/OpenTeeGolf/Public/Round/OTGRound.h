@@ -340,6 +340,10 @@ private:
 	double PuttMps(double Extra) const;   // (a putt's pace for the test shot, m/s: to the pin, Extra beyond it)
 	double FlagTopCm = 228;               // (the flag's top above the cup)
 	int32 AimTurn = -1;                   // (aimed at one of the hole's turns - its aim point - not the cup)
+	// (putting, Settings > Putt auto-aim: the heading that holes a putt at a good pace - one that would
+	// stop about 45 cm past - allowing for the green's slopes; false if it can't find one)
+	bool PuttAutoAim(double& OutHeading) const;
+	void ShowPuttAimLine();
 
 	UPROPERTY() TObjectPtr<UOTGCourseData> Data;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> BallMesh;
@@ -356,6 +360,7 @@ private:
 	void PlaceCourseMarks();
 	void PlaceHoleMarks();   // (this hole's flag, cup and tee, and PlaceCourseMarks: on the ground as it is now)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttCircle;   // (auto-putt: the circle round the hole, painted on the green)
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttAimLine;  // (putting: dashes along the green from the ball to the aim)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WindMPC;   // (the wind for the trees and grass)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> FabWindMPC;   // (the Megascans plants' wind)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WeatherMPC;   // (MPC_Weather: Wet, Rain)

@@ -94,12 +94,18 @@ void AOTGRound::PlaceBall(const otg::V3& P)
 
 void AOTGRound::ShowAim()
 {
+	const otg::V3 A = AimPoint();
+	// (putting: the spot at the hole's distance along the aim, a short stick there and a line to it)
 	if (OnGreen())
 	{
-		AimMesh->SetVisibility(false);
+		AimMesh->SetVisibility(true);
+		AimMesh->SetWorldLocation(World(A) + FVector(0, 0, 3));
+		AimMesh->SetWorldScale3D(FVector(0.1, 0.1, 0.03));
+		ShowPuttAimLine();
+		HudView.UpdateHudInfo();
 		return;
 	}
-	const otg::V3 A = AimPoint();
+	if (PuttAimLine) PuttAimLine->ClearInstances();
 	const double R = FMath::Max(0.8, AimDist * 0.012); // metres
 	AimMesh->SetVisibility(true);
 	AimMesh->SetWorldLocation(World(A) + FVector(0, 0, 3));

@@ -297,6 +297,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					]
 				],
 				TAttribute<bool>::CreateLambda([]() { return otg::prefs::SeeThrough(); }));
+			// putting: the aim turned for the green's break (the marker where a putt's aimed shows either way)
+			C.Add(TEXT("Putt auto-aim"), TEXT("On the green, your aim starts turned off the hole for the break, so a putt at a good pace (one that would stop about a foot and a half past) rolls in. Off, it starts straight at the hole. Either way the marker and line show where you're aimed, and the arrow keys still move it."),
+				SetTick([]() { return otg::prefs::PuttAutoAim(); }, [](bool b) { otg::prefs::SetPuttAutoAim(b); }));
 			// the caddie: the club for each shot from the player's own distances (it changes at the next shot)
 			C.Add(TEXT("Club suggestions"), TEXT("The caddie picks the club for each shot from how far you hit yours, with the lie, wind and slope counted. Until you've hit a club a few times it goes by a typical player's distances, scaled to yours."),
 				SetTick([]() { return otg::prefs::Caddie(); }, [](bool b) { otg::prefs::SetCaddie(b); }));

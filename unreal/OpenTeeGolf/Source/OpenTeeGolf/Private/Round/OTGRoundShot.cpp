@@ -646,6 +646,101 @@ void AOTGRound::ShowPuttCircle()
 	SetPuttCircleIn(false);
 }
 
+// Putt auto-aim: the heading that rolls the ball over the middle of the cup at a good pace - one that
+// would finish about 45 cm past it - on this green's slopes and speed. The putt's flown by the game's own
+// physics (no pin, so it rolls on by), then turned by how far it passed the hole to one side and paced by
+// how far it ran, until it passes within a few millimetres (a handful of tries, each well under a ms)
+bool AOTGRound::PuttAutoAim(double& OutHeading) const
+{
+	const otg::V3 P = Pin();
+	const double D = Dist(Ball, P);
+	if (!Data || D < 0.3) return false;
+	const double Want = D + 0.45;
+	otg::ShotOptions O;
+	O.altitudeM = Data->AltitudeM;
+	HoleWind(O.windMps, O.windFromDeg);
+	O.tempC = Weather.TempC;
+	O.humidity = Weather.Humidity;
+	O.pressureHpa = Weather.PressureHpa;
+	O.wet = Weather.Wetness();
+	O.rainMm = Weather.RainMm;
+	O.stimp = Stimp();
+	O.random = []() { return 0.5; };
+	otg::Shot S;
+	S.vla = 1.5;
+	const double ToPin = HeadingTo(Ball, P.x, P.z);
+	double H = ToPin;
+	double Mps = otg::PuttLaunchSpeed(Want, O.stimp);
+	double Best = 1e9, BestH = H;
+	const double T0 = FPlatformTime::Seconds();
+	int32 Tries = 0;
+	for (; Tries < 12; Tries++)
+	{
+		S.speedMph = Mps * 2.23694;
+		O.heading = H;
+		const otg::ShotResult R = otg::SimulateShot(Course, Ball, S, O);
+		if (R.points.empty()) break;
+		// (the nearest the roll came to the hole: along each step, not just at its ends)
+		double Near = 1e18, NX = R.points[0].x, NZ = R.points[0].z;
+		for (size_t i = 0; i + 1 < R.points.size(); i++)
+		{
+			const otg::PathPoint& A = R.points[i];
+			const otg::PathPoint& B = R.points[i + 1];
+			const double Ex = B.x - A.x, Ez = B.z - A.z, L2 = Ex * Ex + Ez * Ez;
+			const double T = L2 > 1e-12 ? FMath::Clamp(((P.x - A.x) * Ex + (P.z - A.z) * Ez) / L2, 0.0, 1.0) : 0.0;
+			const double X = A.x + Ex * T, Z = A.z + Ez * T;
+			const double Dd = (X - P.x) * (X - P.x) + (Z - P.z) * (Z - P.z);
+			if (Dd < Near) { Near = Dd; NX = X; NZ = Z; }
+		}
+		Near = FMath::Sqrt(Near);
+		const double Rolled = Dist(Ball, R.rest);
+		if (Near < Best) { Best = Near; BestH = H; }
+		if (Near < 0.005 && FMath::Abs(Rolled - Want) < 0.15) break;
+		// (turned by the angle it missed by, seen from the ball; paced by the distance it ran - a roll's length
+		// goes roughly with the square of its speed)
+		if (FMath::Square(NX - Ball.x) + FMath::Square(NZ - Ball.z) > 1e-6)
+			H += FMath::Clamp(FMath::UnwindRadians(ToPin - HeadingTo(Ball, NX, NZ)), -0.35, 0.35);
+		if (Rolled > 0.05) Mps *= FMath::Clamp(FMath::Sqrt(Want / Rolled), 0.7, 1.4);
+	}
+	// (the check, in the log: that putt struck as read, with the pin in - holed?)
+	otg::ShotOptions Q = O;
+	Q.heading = BestH;
+	Q.hasPin = true;
+	Q.pin = P;
+	S.speedMph = Mps * 2.23694;
+	const std::string Check = otg::SimulateShot(Course, Ball, S, Q).result;
+	UE_LOG(LogOTGRound, Display, TEXT("Putt auto-aim: %.1f m, %.1f deg %s of the hole, passes %.1f cm from it (%d tries, %.1f ms) - struck so: %s"),
+		D, FMath::Abs(FMath::RadiansToDegrees(FMath::UnwindRadians(BestH - ToPin))), BestH >= ToPin ? TEXT("right") : TEXT("left"),
+		Best * 100, Tries + 1, (FPlatformTime::Seconds() - T0) * 1000, UTF8_TO_TCHAR(Check.c_str()));
+	// (nothing close - a putt off the green's edge, say: straight at the hole)
+	if (Best > 0.25) return false;
+	OutHeading = BestH;
+	return true;
+}
+
+// Where a putt's aimed: short cyan dashes along the green from in front of the ball out to the aim spot
+// (the stick stands there) - shown on every putt, aimed by hand or by Settings > Putt auto-aim
+void AOTGRound::ShowPuttAimLine()
+{
+	if (!PuttAimLine) return;
+	PuttAimLine->ClearInstances();
+	const double Len = AimDist;
+	const double Step = 0.3, Start = 0.35;
+	const double Sx = FMath::Sin(Heading), Sz = FMath::Cos(Heading);
+	const int32 N = FMath::Clamp(FMath::FloorToInt32((Len - Start) / Step) + 1, 0, 200);
+	TArray<FTransform> Xfs;
+	for (int32 i = 0; i < N; i++)
+	{
+		const double At = Start + i * Step;
+		const otg::V3 G = OnGround(Ball.x + Sx * At, Ball.z + Sz * At);
+		const otg::V3 G2 = OnGround(Ball.x + Sx * (At + 0.05), Ball.z + Sz * (At + 0.05));
+		const FVector Along = (World(G2) - World(G)).GetSafeNormal();
+		Xfs.Add(FTransform(Along.Rotation(), World(G) + FVector(0, 0, 0.4), FVector(0.12, 0.025, 0.006)));   // (the cube's a metre: 12 cm by 2.5 cm)
+	}
+	if (Xfs.Num()) PuttAimLine->AddInstances(Xfs, false, true);
+	PuttAimLine->SetVisibility(Xfs.Num() > 0);
+}
+
 // The circle's colour: white, or bright green with the ball inside it (as it rolls, and stopped: a one-putt)
 void AOTGRound::SetPuttCircleIn(bool bIn)
 {

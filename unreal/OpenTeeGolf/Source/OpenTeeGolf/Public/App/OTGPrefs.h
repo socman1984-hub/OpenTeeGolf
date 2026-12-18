@@ -275,6 +275,22 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// Putting: the aim set for the green's break (AOTGRound::PuttAutoAim) - off, straight at the hole.
+	// The marker where the putt's aimed (a short stick and a line along the green) shows either way
+	inline bool PuttAutoAim()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("puttautoaim"))) return true;   // (testing)
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("PuttAutoAim"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetPuttAutoAim(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("PuttAutoAim"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Trees and bushes in the way of a shot being lined up drawn see-through (FOTGCourseTrees::SeeThrough),
 	// and how see-through: 0.1 (barely) to 0.9 (nearly gone) - the share of their pixels not drawn
 	inline bool SeeThrough()
