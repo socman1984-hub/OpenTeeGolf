@@ -863,6 +863,9 @@ void FOTGCourseProps::BuildHouses()
 			V.Offset = FVector2D((V.Offset.X - Cx) * Sx - (DepthCm - WallsDepth) / 2, (V.Offset.Y - Cy) * Sy);
 			V.Depth = FMath::Max(float(V.Depth * Sx), 250.f);
 			V.Width = FMath::Max(float(V.Width * Sy), 250.f);
+			// (stretched, its roof no more than 4.5 m over its eaves either: a big outline at the style's
+			// pitch stood a gable 10 m and more tall - a pyramid over the Pebble Beach houses)
+			V.Pitch = FMath::Min(V.Pitch, float(FMath::RadiansToDegrees(FMath::Atan(450.0 / (FMath::Min(V.Width, V.Depth) * 0.5)))));
 		}
 		Lo -= 45.; // Carry the foundation below the lowest sampled corner.
 		House->FoundationHeight = FMath::Clamp(float(House->FoundationHeight + (Hi - Lo)), 0.f, 345.f);
