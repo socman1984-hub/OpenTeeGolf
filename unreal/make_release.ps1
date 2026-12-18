@@ -74,6 +74,9 @@ Copy-Item (Join-Path $Root 'bridges\*.exe') $bridgesOut
 foreach ($b in @(@('10over', 'v0.2.0'), @('allsquare', 'v0.3.0'))) {
   Invoke-WebRequest "https://raw.githubusercontent.com/divotmaker/$($b[0])/$($b[1])/LICENSE-MIT" -OutFile (Join-Path $bridgesOut "$($b[0])-LICENSE-MIT.txt") -UseBasicParsing
 }
+# (the Square bridge is our patched build: what changed and how to rebuild it, with its patch)
+Copy-Item (Join-Path $Root 'vendor\allsquare\README.md') (Join-Path $bridgesOut 'allsquare-PATCHED.md')
+Copy-Item (Join-Path $Root 'vendor\allsquare\home-club-codes.patch') (Join-Path $bridgesOut 'allsquare-home-club-codes.patch')
 
 # ---- the world's golf courses for the course builder's map (lib/world-courses.json.gz): brought up
 # to date from OpenStreetMap (tiles fetched in the last month come from data\cache)
