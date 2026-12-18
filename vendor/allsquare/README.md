@@ -1,6 +1,7 @@
 # allsquare-frp, patched for the Square Home
 
-`allsquare-frp-windows-x86_64.exe` is Eric Thill's allsquare-frp bridge
+`allsquare-frp-windows-x86_64.exe` and `allsquare-frp-linux-x86_64` are Eric
+Thill's allsquare-frp bridge
 (github.com/divotmaker/allsquare, MIT / Apache-2.0, `LICENSE-MIT.txt`) at tag
 v0.3.0 with `home-club-codes.patch` applied.
 
@@ -17,7 +18,7 @@ real-club codes; the Omni gets exactly what it got before. The connect log line
 says which: `allsquare-frp: model …, hardware 1.5, firmware lm … (Square Home
 club codes, OpenTee Golf build)`.
 
-**Rebuild** (Rust from rustup; the toolchain version comes from the repo's
+**Rebuild for Windows** (Rust from rustup; the toolchain version comes from the repo's
 `rust-toolchain.toml`):
 
 ```
@@ -32,4 +33,19 @@ cargo build --release --features btleplug,frp --bin allsquare-frp
 `+crt-static` builds the C runtime in, so players don't need the Visual C++
 redistributable. Put the result here and update its sha256 in `lib/bridges.js`.
 
-The Linux build is still upstream's v0.3.0 (not yet patched).
+**Rebuild for Linux** (on Windows too, with no Linux linker: the BlueZ backend
+is pure Rust, so a static musl build linked with Rust's own `rust-lld` needs no
+sysroot, and it runs on any x86_64 Linux whatever its glibc). In the same
+checkout:
+
+```
+rustup target add x86_64-unknown-linux-musl
+cargo test --features bluez,frp,serde,testing
+set CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+cargo build --release --features bluez,frp --bin allsquare-frp --target x86_64-unknown-linux-musl
+```
+
+Copy `target/x86_64-unknown-linux-musl/release/allsquare-frp` here as
+`allsquare-frp-linux-x86_64` and update its sha256 in `lib/bridges.js`.
+(Upstream builds Linux for `x86_64-unknown-linux-gnu` on Ubuntu; that works
+too, from Linux.)

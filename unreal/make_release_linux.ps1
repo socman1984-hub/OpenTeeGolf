@@ -71,6 +71,9 @@ Copy-Item (Join-Path $Root 'bridges\tenover-frp-linux-x86_64'), (Join-Path $Root
 foreach ($b in @(@('10over', 'v0.2.0'), @('allsquare', 'v0.3.0'))) {
   Invoke-WebRequest "https://raw.githubusercontent.com/divotmaker/$($b[0])/$($b[1])/LICENSE-MIT" -OutFile (Join-Path $bridgesOut "$($b[0])-LICENSE-MIT.txt") -UseBasicParsing
 }
+# (the Square bridge is our patched build: what changed and how to rebuild it, with its patch)
+Copy-Item (Join-Path $Root 'vendor\allsquare\README.md') (Join-Path $bridgesOut 'allsquare-PATCHED.md')
+Copy-Item (Join-Path $Root 'vendor\allsquare\home-club-codes.patch') (Join-Path $bridgesOut 'allsquare-home-club-codes.patch')
 
 # ---- the course helper: the web version's server (as package-win.ps1 stages it), with Linux's Node.js
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'scripts\package-win.ps1') -NoZip -NodeVersion $NodeVersion
