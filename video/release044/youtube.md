@@ -25,14 +25,14 @@ What's new in 0.44
 Chapters
 0:00 What's new in 0.44
 0:14 Commentators
-1:03 The crowd
-1:19 Caddie voices & where to aim
-1:28 Putting: aim line, auto-aim, gimmes
-1:38 Launch monitors
-1:47 Scenery fitted to every course
-2:08 Course builder
-2:16 And more
-2:24 Getting the update
+0:42 The crowd
+0:54 Caddie voices & where to aim
+1:03 Putting: aim line, auto-aim, gimmes
+1:13 Launch monitors
+1:24 Scenery fitted to every course
+1:46 Course builder
+1:56 And more
+2:05 Getting the update
 
 #golfsimulator #golfsim #opensource
 

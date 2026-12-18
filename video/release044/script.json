@@ -9,15 +9,15 @@
  ],
  [
   "03_comm",
-  "Turn on the commentators, and every shot is called as it's played. Have a listen."
+  "Turn on the commentators, and every shot is called as it's played: the hole as you step up, where the ball's heading, and how it finished."
  ],
  [
   "05_moods",
-  "Pick one voice or two, and a mood: serious, funny, or mean. They talk to each other, remember your round, and if a model's running your caddie, it writes them fresh lines as you play."
+  "Pick one voice or two, and a mood: serious, funny, or mean. They talk to each other, remember your round, and if a model's running your caddie, it writes them fresh lines as you play. It's a first version. It works, and it'll keep getting better with every update."
  ],
  [
   "06_crowd",
-  "And under it all, there's a crowd. Applause for a big drive, a groan for the water, and a roar when you chip in."
+  "And there's crowd noise now, too. Applause for a big drive, a groan for the water, and a roar when you chip in."
  ],
  [
   "07_caddie",
@@ -53,6 +53,6 @@
  ],
  [
   "15_cta",
-  "OpenTeeGolf is free, and open source. Update, turn on the commentators, and tell us what they said on Discord."
+  "OpenTeeGolf is free, and open source. Update, give the commentators a try, and tell us what you think on Discord."
  ]
 ]

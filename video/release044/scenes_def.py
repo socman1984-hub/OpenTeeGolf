@@ -36,7 +36,7 @@ def build(g):
     putt_aim, putt = Seq("w_putt_aim0"), Seq("w_putt0")
     teesign, teearea, green, forests = Seq("c_teesign"), Seq("c_teearea"), Seq("c_green"), Seq("c_forests")
     try:
-        banffwide = Seq("c_banff")
+        banffwide = Seq("c_banff_b")
     except SystemExit:
         banffwide = forests   # (until it's filmed)
 
@@ -186,11 +186,21 @@ def build(g):
                                                        ("drive", "rest"): STOP})
     LIVE_DUR = max(e for _, e, _, _ in LIVE_SUBS) + 1.4
 
+    DRIVE_HOLD = 12.3               # (w_drive's last sharp frame: the ball at rest, the shot bar full)
+
     def s_live(t, dur):
         if t < TEE_S:
             img = tee.frame(t * tee.seconds / TEE_S * 0.98).copy()
         else:
-            img = drive.frame(min(t - TEE_S, drive.seconds - 0.05)).copy()
+            ct = t - TEE_S
+            if ct < DRIVE_HOLD:
+                img = drive.frame(ct).copy()
+            else:                   # (the clip ends in a blurred camera move: hold the ball at rest, pushing slowly in)
+                k = 1 + 0.12 * ease(min(1, (ct - DRIVE_HOLD) / (dur - TEE_S - DRIVE_HOLD)))
+                img = drive.frame(DRIVE_HOLD).copy()
+                cw, chh = W / k, H / k
+                cx, cy = (W - cw) * 0.42, (H - chh) * 0.55
+                img = img.transform((W, H), Image.EXTENT, (cx, cy, cx + cw, cy + chh), Image.BICUBIC)
         chip(img, t, "Live, as it's played", xy=(1340, 120), start=0.3, dur=4.0, fill=(120, 20, 20))
         subtitle(img, t, LIVE_SUBS)
         return img
@@ -198,24 +208,25 @@ def build(g):
     def s_moods(t, dur):
         img = ui("settings_8", t, dur, 1.6, 1.6, (0.3, 0.5), (0.3, 0.5),
                  boxes=[((50, 368, 300, 400), 0.4, 2.6), ((50, 400, 320, 432), 2.6, 5.4, CYAN), ((50, 456, 720, 532), 5.4, 8.4),
-                        ((56, 660, 950, 692), 8.6, dur, CYAN)])
+                        ((56, 660, 950, 692), 8.8, 12.8, CYAN)])
         chips(img, t, [("One voice or two", 0.4, 2.6), ("Serious · Funny · Mean", 2.6, 5.0),
-                       ("They remember your round", 5.6, 8.4), ("Fresh lines from your caddie's model", 8.6, dur)], (900, 880))
+                       ("They remember your round", 5.6, 8.4), ("Fresh lines from your caddie's model", 8.8, 12.8)], (900, 880))
+        badge(img, t, "A first version: it'll keep getting better", (W / 2 - 520, 150), start=13.0, f=F_BOLD(44), fill=GOLD, dur=dur + 1)
         return img
 
     # ---- 3. the crowd: a 20-yard chip that drops for an eagle (w_chip0: in at 4.8 s), the roar after the voice-over
     chipin = Seq("w_chip0")
     HOLED_AT, HOLED_CLIP = 8.6, 4.8
     CHIP_SUBS, CHIP_SOUNDS = place(["chipin"], {("chipin", "now"): HOLED_AT})
-    CHIP_DUR = max(e for _, e, _, _ in CHIP_SUBS) + 1.6
+    CHIP_SOUNDS = [x for x in CHIP_SOUNDS if "crowd" in x[1]]      # (the crowd only: no commentators heard in this video)
+    CHIP_DUR = HOLED_AT + 4.0
 
     def s_crowd(t, dur):
         ct = t - (HOLED_AT - HOLED_CLIP)
         img = chipin.frame(min(max(0.7, ct), chipin.seconds - 0.05)).copy()   # (from 0.7 s: the drop's test message gone)
         if ct < 0:
             img = zoom(img, lerp(1.0, 1.06, ease(t / (HOLED_AT - HOLED_CLIP))), (0.5, 0.6))
-        caption(img, t, HOLED_AT - 0.6, "A crowd under the commentary", "Applause, groans, and a roar for the big ones", x=80, y=860)
-        subtitle(img, t, CHIP_SUBS)
+        caption(img, t, HOLED_AT - 0.6, "Crowd noise", "Applause, groans, and a roar for the big ones", x=80, y=860)
         return img
 
     # ---- 4. caddie ---------------------------------------------------------------------------------------
@@ -278,13 +289,26 @@ def build(g):
         return img
 
     # ---- 9. and more ----------------------------------------------------------------------------------------------------
+    # (Pebble Beach only here, for the coast, while "cliffs and breaking waves on coastal courses" is said)
+    coast = Seq(os.environ.get("COAST", "c_coast_b"))
+    COAST_S = 3.4
+
     def s_more(t, dur):
-        img = vignette_dim(forests.frame(min(t, forests.seconds - 0.05)).copy(), 0.35)
-        shadow_text(img, (W / 2, 200), "And more", F_BLACK(84), anchor="mm", alpha=ease((t - 0.1) / 0.3))
-        items = ["Coastal cliffs and breaking waves", "Tall grass without the glare", "Sensible roofs on big buildings",
-                 "Missing tee boxes added"]
-        for i, s in enumerate(items):
-            badge(img, t, s, (W / 2 - 380, 380 + i * 120), start=0.5 + i * 0.6, f=F_BOLD(44), fill=GREEN if i % 2 else GOLD)
+        if t < COAST_S + 0.4:
+            img = coast.frame(min(t, coast.seconds - 0.05)).copy()
+            chip(img, t, "Coastal courses: cliffs and breaking waves", xy=(80, 900), start=0.3, dur=COAST_S)
+            shadow_text(img, (W - 80, 110), "Pebble Beach  ·  the 8th", F_SEMI(40), anchor="ra", alpha=ease((t - 0.4) / 0.5) * (1 - ease((t - COAST_S + 0.4) / 0.4)))
+            if t < COAST_S:
+                return img
+            a = img
+        tt = t - COAST_S
+        img = vignette_dim(forests.frame(min(tt + 2.0, forests.seconds - 0.05)).copy(), 0.35)
+        shadow_text(img, (W / 2, 260), "And more", F_BLACK(84), anchor="mm", alpha=ease((tt - 0.1) / 0.3))
+        items = ["Tall grass without the glare", "Tee boxes where the map forgot them", "Sensible roofs on big buildings"]
+        for i, it in enumerate(items):
+            badge(img, tt, it, (W / 2 - 380, 430 + i * 120), start=0.2 + i * 0.6, f=F_BOLD(44), fill=GREEN if i % 2 else GOLD)
+        if tt < 0.4:
+            img = Image.blend(a, img, ease(tt / 0.4))
         return img
 
     # ---- 10. update, call to action ---------------------------------------------------------------------------------------
@@ -310,7 +334,6 @@ def build(g):
         ("01_open", 5.6, s_open),
         ("02_title", 7.6, s_title),
         ("03_comm", 0, s_comm),
-        (None, LIVE_DUR, s_live, LIVE_SOUNDS),
         ("05_moods", 0, s_moods),
         ("06_crowd", CHIP_DUR, s_crowd, CHIP_SOUNDS),
         ("07_caddie", 0, s_caddie),

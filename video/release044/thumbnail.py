@@ -18,14 +18,14 @@ for x in range(W):
 bg.paste(Image.new("RGB", (W, H), (6, 14, 9)), (0, 0), shade)
 
 img = bg.convert("RGBA")
-# a commentator's line, as the video shows them, top right
+# what's new, top right
 box = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 bd = ImageDraw.Draw(box)
 bd.rounded_rectangle((W - 560, 40, W - 34, 196), radius=20, fill=(10, 20, 14, 225))
 bd.rounded_rectangle((W - 560, 40, W - 550, 196), radius=5, fill=GOLD + (255,))
-bd.text((W - 528, 58), "COMMENTARY", font=F("segoeuib.ttf", 26), fill=GOLD + (255,))
-bd.text((W - 528, 96), "\u201c261 yards, and in", font=F("seguisb.ttf", 40), fill=WHITE + (255,))
-bd.text((W - 528, 142), "the fairway!\u201d", font=F("seguisb.ttf", 40), fill=WHITE + (255,))
+bd.text((W - 528, 58), "NEW IN 0.44", font=F("segoeuib.ttf", 26), fill=GOLD + (255,))
+bd.text((W - 528, 96), "Commentators", font=F("seguisb.ttf", 40), fill=WHITE + (255,))
+bd.text((W - 528, 142), "and crowd noise", font=F("seguisb.ttf", 40), fill=WHITE + (255,))
 img.alpha_composite(box)
 
 

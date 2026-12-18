@@ -146,6 +146,36 @@ def banff2():
     clean("c_banff", s, "The_Fairmont_Banff_Springs_Golf_Course", 9)
 
 
+def banff3():
+    """Banff, low and level so the mountains stand behind: the 15th and the 1st, slowly round."""
+    s, segs = Script(), []
+    s.at(0.1, "OTG.Round.Hole 15")
+    s.at(0.2, "OTG.Round.Time 16.0")
+    s.at(S - 2, "OTG.Round.LookAt pin 6500 700 350")
+    orbit_at(s, S, S + 9, "pin", 6500, 5200, 700, 600, 350, 385); segs.append(("c_banff_a", S, S + 9))
+    T = S + 10
+    s.at(T - 9, "OTG.Round.Hole 1")
+    s.at(T - 8.9, "OTG.Round.Time 16.0")
+    s.at(T - 1.5, "OTG.Round.LookAt pin 6500 700 0")
+    orbit_at(s, T, T + 9, "pin", 6500, 5200, 700, 600, 0, 35); segs.append(("c_banff_b", T, T + 9))
+    clean_multi("banff3_044", s, "The_Fairmont_Banff_Springs_Golf_Course", segs, "calm")
+
+
+def coast():
+    """Pebble Beach, only for the coast: the 7th from out over the sea, and the 8th's cliffs."""
+    s, segs = Script(), []
+    s.at(0.1, "OTG.Round.Hole 7")
+    s.at(0.2, "OTG.Round.Time 17.0")
+    s.at(S - 2, "OTG.Round.LookAt pin 6000 1400 170")
+    orbit_at(s, S, S + 8, "pin", 6000, 4800, 1400, 1000, 170, 205); segs.append(("c_coast_a", S, S + 8))
+    T = S + 10
+    s.at(T - 9, "OTG.Round.Hole 8")
+    s.at(T - 8.9, "OTG.Round.Time 17.0")
+    s.at(T - 1.5, "OTG.Round.LookAt pin 7000 1600 120")
+    orbit_at(s, T, T + 8, "pin", 7000, 5600, 1600, 1200, 120, 160); segs.append(("c_coast_b", T, T + 8))
+    clean_multi("coast044", s, "Pebble_Beach_Golf_Course", segs, "calm")
+
+
 def hero():
     s = Script()
     s.at(0.1, f"OTG.Round.Hole {HOLE}")
@@ -235,4 +265,4 @@ def menus():
 
 
 if __name__ == "__main__":
-    {"explore": explore, "round": round_, "hero": hero, "menus": menus, "scenery": scenery, "banff": banff, "round2": round2, "scenery2": scenery2, "round3": round3, "banff2": banff2}[sys.argv[1]]()
+    {"explore": explore, "round": round_, "hero": hero, "menus": menus, "scenery": scenery, "banff": banff, "round2": round2, "scenery2": scenery2, "round3": round3, "banff2": banff2, "banff3": banff3, "coast": coast}[sys.argv[1]]()
