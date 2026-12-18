@@ -13,8 +13,8 @@ Already playing? The game offers the update the next time you start it.
 🛠️ GitHub: https://github.com/socman1984-hub/OpenTeeGolf
 
 What's new in 0.44
-🎙️ Commentators: every shot called as it's played, by one voice or two, serious, funny or mean. They talk to each other and remember your round
-👏 A crowd: applause, groans at the water, and a roar when a long putt drops
+🎙️ Commentators: every shot called as it's played, by one voice or two, serious, funny or mean. They talk to each other and remember your round. It's a first version: it works, and it'll keep getting better with each update
+👏 Crowd noise: applause for a big drive, groans at the water, and a roar for a chip-in or a long putt
 🗣️ The caddie: 19 voices, and it always tells you where to aim
 ⛳ Putting: an aim line on every putt, auto-aim for the break, and gimmes inside a 2–6 ft circle
 📡 Launch monitors: Garmin R50 (experimental), rēlā set to OpenGolfSim, and the Square Home lighting up for every club
