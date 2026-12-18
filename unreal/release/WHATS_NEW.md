@@ -4,6 +4,27 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.44.0 - 18 December 2026
+- Commentators: a round on a course can be called like a broadcast, by one voice or two, in a serious, funny or mean mood, on every shot or the highlights only. The hole introduced, a word on where the ball's heading, what came of it and the score when it drops. Two commentators talk to each other and call each other by name, remember your round (the second ball in the water, a run of pars, a birdie after a bogey), sound livelier for an ace, an eagle, a chip-in or a long putt, and name each player as the turn changes. The caddie's model can write a line about your round as you play. On the driving range's games they call each ball and the result. Off as the game comes: Settings has a new Commentary page, and the round's menu has it too.
+- The crowd under the commentators: a roar for a hole in one, an eagle, a chip-in or a long putt dropping, applause for a close approach, a birdie or a big drive, "aww" for a lip-out, a groan for the water and a gasp for out of bounds. It can be turned off on its own.
+- Caddie voices: a faster voice engine and 19 voices to pick from (with Hear it), on the Caddie page and in the round's menu. A line said before is reused instead of made again.
+- The caddie always says where to aim: at the pin, or so many yards left or right of it, from the wind and your own shot shape. Its answer can be shown again after it fades (CADDIE - Show what it said, under the hole box), and the HUD labels the lie, club and caddie rows.
+- Gimmes: a third way to putt beside Putt everything and Auto-putt. Putt until the ball stops inside a 2, 3, 4 or 6 ft circle, then the next putt is given. Kept with the round in History and shown online.
+- Every putt shows where it's aimed: a dashed line along the green to a marker at the hole's distance, and the HUD says how far left or right of the hole you're aimed. Putt auto-aim (Settings > Help while you play, off as the game comes) starts the aim already turned for the break.
+- Garmin R50 (experimental): a launch monitor choice, through the community KG2L Universal R50 Connector sending to this PC on port 921. Not yet tried with a real R50.
+- rela set to OpenGolfSim now shows ready and plays its shots on port 921.
+- Square Home: the green light comes on for every club, not only with the ball straight in front of the monitor. The game's Square bridge now tells the Home its real clubs (the Omni is as before).
+- Your own terrain: in the Course builder or the lost course page, add GeoTIFF heights of your own (latitude/longitude, UTM, the British, Canadian and New Zealand grids and more, in metres or feet), and a build uses them wherever they cover the course, blended into the downloaded heights at their edge.
+- Hole numbers: the builder keeps the map's own hole numbers ("7A", "Hole 7"), and two nines mapped with the same numbers are offered as Nine A, Nine B or all 18. In the editor, typing a number another hole has swaps the two, and Earlier / Later move a hole in the round.
+- Scenery fitted to each course: the aerial photo, the ground and the trees decide a dry, alpine, warm, links or temperate look. Young trees and scrub along the forest edges, tee signs with the hole and par, 100, 150 and 200 yard posts, rakes by the bunkers, parked carts, weathered wooden bridges, birds circling and hares feeding, cloud shadows, and flags, grass and trees moving in the same gusts.
+- Roads fitted to the ground with kerbs, shoulders and road markings, car parks with parked cars, and drives and paths up to the buildings.
+- Distant woods are real instanced forests instead of flat strips of trees, and Banff's clubhouse, terrace and grounds are detailed.
+- Riverbanks with stones, reeds and sedges, smoother creek banks with no steps, creeks that sit in their banks, and water that ripples and foams round the stones.
+- Coastal courses: smooth rock cliffs and wet sand along the shore, no grass on bare faces, and waves that break and wash back.
+- Tall grass no longer glares or glows against a low sun.
+- Big buildings no longer get towering, pyramid roofs, and a tee the map is missing gets a tee box, so you play off tee instead of rough.
+- If the course helper doesn't start, the message gives Windows' reason, with a hint to check the antivirus when access is denied.
+
 ## 0.43.1 - 16 December 2026
 - Fixed: in 0.43.0 the course's ground drew as a grey checkerboard. The ground's material used more textures than the graphics card allows; it now packs the fairway, green, tee, bunker, path, fringe and road into two.
 
