@@ -214,7 +214,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 				// (a made-up shot: 150 to the pin from the fairway, a 7 iron)
 				const FString Body = FString::Printf(TEXT("{\"question\":\"What's the play here?\",\"brain\":\"%s\",\"situation\":{\"round\":\"setup-test\",\"distancesIn\":\"yards\",\"hole\":7,\"par\":4,\"nextStroke\":2,\"lie\":\"fairway\",\"toThePin\":150,")
 					TEXT("\"wind\":{\"mph\":8,\"onTheLineToThePin\":\"into the wind\"},\"recommended\":{\"club\":\"7 Iron\",\"shot\":\"a full swing at the pin\",\"playsLike\":158,\"windAdds\":8,\"expectedCarry\":149,\"expectedTotal\":152,\"aim\":\"at the target\",\"nearlyAsGood\":\"6 Iron\"},")
-					TEXT("\"plain\":\"7 Iron, plays 158 yd (or 6 Iron). wind +8.\"}}"), *Brain);
+					TEXT("\"plain\":\"7 Iron, plays 158 yd (or 6 Iron). wind +8, aim right at the pin.\"}}"), *Brain);
 				const double T0 = FPlatformTime::Seconds();
 				H->Request(TEXT("POST"), TEXT("/api/helper/caddie/ask"), Body, [Weak, T0](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
 					const TSharedPtr<SOTGMainMenu> Me = Weak.Pin();

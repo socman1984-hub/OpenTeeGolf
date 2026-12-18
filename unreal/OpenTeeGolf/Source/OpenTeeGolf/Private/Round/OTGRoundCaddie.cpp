@@ -208,8 +208,9 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	Advice.Club = Pick->Club->Code;
 	Advice.CarryM = Pick->Res.carry;
 	Advice.TotalM = Pick->Res.total;
-	// (where to aim: as far the other way as it's expected to finish off the line - the wind, and the player's own shape)
-	if (FMath::Abs(Pick->Res.offline) >= FMath::Max(3.0, 0.03 * Pick->Res.total)) Advice.AimM = -Pick->Res.offline;
+	// (where to aim: as far the other way as it's expected to finish off the line - the wind, and the player's
+	// own shape. Under 2 in the units shown, straight at it)
+	if (FMath::Abs(CadUnits(Pick->Res.offline)) >= 2) Advice.AimM = -Pick->Res.offline;
 	Write();
 	UE_LOG(LogOTGRound, Display, TEXT("%s%s%s (%s to the pin, expected carry %s, total %s; %d flights, %.0f ms)"), *Advice.Line1, Advice.Line2.IsEmpty() ? TEXT("") : TEXT("  |  "), *Advice.Line2,
 		*R->Len(PinM), *R->Len(Advice.CarryM), *R->Len(Advice.TotalM), Sims, (FPlatformTime::Seconds() - T0) * 1000);
@@ -244,7 +245,12 @@ void FOTGRoundCaddie::Write()
 		Why.Add(TEXT("a part swing"));
 		break;
 	}
-	if (A.AimM != 0) Why.Add(FString::Printf(TEXT("aim %s %s"), *R->Len(FMath::Abs(A.AimM)), A.AimM > 0 ? TEXT("right") : TEXT("left")));
+	// (where to aim, always said: at the pin - or, off the tee, down the line - or so far left or right of it)
+	{
+		const TCHAR* At = A.Kind == FOTGCaddieAdvice::EKind::Long ? TEXT("your line") : TEXT("the pin");
+		Why.Add(A.AimM == 0 ? (A.Kind == FOTGCaddieAdvice::EKind::Long ? FString(TEXT("aim straight down your line")) : FString(TEXT("aim right at the pin")))
+			: FString::Printf(TEXT("aim %s %s of %s"), *R->Len(FMath::Abs(A.AimM)), A.AimM > 0 ? TEXT("right") : TEXT("left"), At));
+	}
 	if (Form.Shots >= 3 && FMath::Abs(Form.Speed - 1) >= 0.015) Why.Add(Form.Speed < 1 ? TEXT("a little short today") : TEXT("a little long today"));
 	if (Bag.Shots < 10) Why.Add(TEXT("typical distances for now"));
 	A.Line2 = FString::Join(Why, TEXT("  ·  "));
