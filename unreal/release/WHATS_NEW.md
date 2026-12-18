@@ -4,6 +4,9 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.44.1 - 18 December 2026
+- Fixed: an update could stop over and over with "The update didn't download" and need Try again pressed many times. A dropped connection on one of the big files now picks up again by itself from where it stopped, and the message only comes up if the connection keeps failing.
+
 ## 0.44.0 - 18 December 2026
 - Commentators: a round on a course can be called like a broadcast, by one voice or two, in a serious, funny or mean mood, on every shot or the highlights only. The hole introduced, a word on where the ball's heading, what came of it and the score when it drops. Two commentators talk to each other and call each other by name, remember your round (the second ball in the water, a run of pars, a birdie after a bogey), sound livelier for an ace, an eagle, a chip-in or a long putt, and name each player as the turn changes. The caddie's model can write a line about your round as you play. On the driving range's games they call each ball and the result. Off as the game comes: Settings has a new Commentary page, and the round's menu has it too.
 - The crowd under the commentators: a roar for a hole in one, an eagle, a chip-in or a long putt dropping, applause for a close approach, a birdie or a big drive, "aww" for a lip-out, a groan for the water and a gasp for out of bounds. It can be turned off on its own.
