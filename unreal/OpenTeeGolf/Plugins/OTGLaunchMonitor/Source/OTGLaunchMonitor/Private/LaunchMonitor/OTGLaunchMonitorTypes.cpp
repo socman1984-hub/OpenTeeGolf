@@ -13,14 +13,21 @@ namespace
 
 FOTGShot OTGToShot(const FOTGBallData& B, const FString& Source, const FString& Device, int32 ShotNumber)
 {
-	// normalizeSpin (physics.js): back and side spin from total and axis when they're missing
+	// normalizeSpin (physics.js): back and side spin from total and axis when they're missing, or when
+	// they don't make up that total and axis (rela sends back = total - side, and twice the side spin):
+	// total and axis are what's measured and shown, so the ball flies by them. An axis of exactly 0
+	// beside a side spin is one left unfilled, and an axis tilted the other way another sign
+	// convention: back and side stand then
 	double Back = Finite(B.BackSpin) ? *B.BackSpin : 0, Side = Finite(B.SideSpin) ? *B.SideSpin : 0;
 	const bool bNoBack = !B.BackSpin.IsSet() || (*B.BackSpin == 0 && B.SideSpin.IsSet() && *B.SideSpin == 0);
-	if (bNoBack && B.TotalSpin.IsSet())
+	if (B.TotalSpin.IsSet())
 	{
-		const double Ax = FMath::DegreesToRadians(Finite(B.SpinAxis) ? *B.SpinAxis : 0.0);
-		Back = *B.TotalSpin * FMath::Cos(Ax);
-		Side = *B.TotalSpin * FMath::Sin(Ax);
+		const double Total = *B.TotalSpin, Axis = Finite(B.SpinAxis) ? *B.SpinAxis : 0.0;
+		const double Ax = FMath::DegreesToRadians(Axis);
+		const double TB = Total * FMath::Cos(Ax), TS = Total * FMath::Sin(Ax);
+		const bool bDisagree = Total > 0 && Total <= 16000 && Axis != 0 && FMath::Abs(Axis) < 90 && Axis * Side >= 0
+			&& FMath::Sqrt(FMath::Square(Back - TB) + FMath::Square(Side - TS)) > FMath::Max(50.0, Total * 0.03); // (past rounding)
+		if (bNoBack || bDisagree) { Back = TB; Side = TS; }
 	}
 	FOTGShot S;
 	S.Source = Source;
