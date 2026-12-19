@@ -33,6 +33,7 @@ import { ensurePaths } from './lib/paths.js';
 import { ensureParking } from './lib/parking.js';
 import { ensureRoads } from './lib/roads.js';
 import { ensurePhoto, photoMeta, photoStale, savePhoto } from './lib/coursephoto.js';
+import { refsState, refFile, addPhoto, updatePhoto, removePhoto, markSuggestions, findPhotos, lookAtPhotos, wishlistText, clearWishlist, holeList } from './lib/photoref.js';
 import { ensureCanopy } from './lib/canopy.js';
 import { ensureFarLand, farHalfFor } from './lib/farland.js';
 import { listProjects, readProject, createProject, saveProject, deleteProject, alignment, photoFile, finishLost, tidyLost } from './lib/lostcourse.js';
@@ -1187,6 +1188,42 @@ const httpServer = http.createServer(async (req, res) => {
       const meta = await ensurePhoto(dir, photoInfo(f), { force, log: (msg) => console.log(`[photo] ${msg}`) });
       if (force || url.searchParams.has('meta')) return json(res, meta || { file: null });
       return meta?.file ? serveFile(res, dir, meta.file) : notFound(res);
+    }
+    if ((m = p.match(/^\/api\/courses\/([\w-]+)\/refs(?:\/([\w-]+)(?:\/([\w.-]+))?)?$/))) {
+      // Photos of the real course, what Claude saw in them and the wish list (lib/photoref.js):
+      //   GET  refs                  the photos, suggestions, notes, wish list, and the job running
+      //   PUT  refs/photo            a picture of the player's (raw image bytes; ?caption=)
+      //   POST refs/find             look for pictures on the web
+      //   POST refs/look             Claude looks at them ({ ids? })
+      //   POST refs/mark             { suggestions: [{ id, state }] }
+      //   GET  refs/wishlist         the wish list as text; DELETE empties it
+      //   GET  refs/img/<file>       a picture
+      //   POST refs/photo/<id>       { pos, heading, hole }; DELETE takes it out
+      const f = courseFile(m[1]);
+      const cg = f && courseGeo(f);
+      if (!cg) return json(res, { error: 'No real-world data for this course' }, 404);
+      const dir = cg.sat, [, , what, arg] = m;
+      const info = photoInfo(f), ctx = { geo: cg.geo, grid: cg.grid, holes: holeList(readCourseData(f)) };
+      const log = (msg) => console.log(`[refs] ${m[1]}: ${msg}`);
+      const done = (r) => json(res, r, r?.error ? 400 : 200);
+      if (!what && req.method === 'GET') return json(res, refsState(dir));
+      if (what === 'img' && arg) { const file = refFile(dir, arg); return file ? serveFile(res, path.dirname(file), arg) : notFound(res); }
+      if (what === 'photo' && !arg && req.method === 'PUT') {
+        const body = await readRaw(req, 1.2e7).catch(() => null);
+        if (!body) return json(res, { error: 'That picture is too large (12 MB at most)' }, 413);
+        return done(addPhoto(dir, body, { source: 'upload', caption: url.searchParams.get('caption') || '' }, ctx));
+      }
+      if (what === 'photo' && arg && req.method === 'POST') return done(updatePhoto(dir, arg, await readBody(req).catch(() => ({})), ctx));
+      if (what === 'photo' && arg && req.method === 'DELETE') return done(removePhoto(dir, arg));
+      if (what === 'find' && req.method === 'POST') return done(findPhotos(dir, info, ctx, log));
+      if (what === 'look' && req.method === 'POST') {
+        const b = await readBody(req).catch(() => ({}));
+        return done(lookAtPhotos(dir, info, ctx, { ids: Array.isArray(b.ids) ? b.ids.map(String) : null, log }));
+      }
+      if (what === 'mark' && req.method === 'POST') return done(markSuggestions(dir, (await readBody(req, 1e6).catch(() => ({}))).suggestions));
+      if (what === 'wishlist' && req.method === 'DELETE') return done(clearWishlist(dir));
+      if (what === 'wishlist') return json(res, wishlistText(dir, info, VERSION));
+      return notFound(res);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/aerial$/))) {
       // The middle tile of the downloaded aerial imagery, for menu cards without a photo
