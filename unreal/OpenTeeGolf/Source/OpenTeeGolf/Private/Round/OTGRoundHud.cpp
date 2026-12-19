@@ -239,7 +239,7 @@ void FOTGRoundHud::UpdateWindBox()
 	if (!Round->Hud || !Round->Hud->Wind()) return;
 	double Mps, FromDeg;
 	Round->HoleWind(Mps, FromDeg);
-	const FString Line2 = FString::Printf(TEXT("%s%s  ·  %s%s"), Round->Weather.bLive ? TEXT("Live: ") : TEXT(""), *Round->Weather.Label, *otg::units::Temperature(Round->Weather.TempC), Round->Weather.Wetness() > 0 ? TEXT("  ·  wet ground") : TEXT(""));
+	const FString Line2 = FString::Printf(TEXT("%s%s  ·  %s%s"), Round->Weather.bLive ? TEXT("Live: ") : TEXT(""), *Round->Weather.Label, *otg::units::Temperature(Round->Weather.TempC), *(Round->Weather.GroundText().IsEmpty() ? FString() : TEXT("  ·  ") + Round->Weather.GroundText()));
 	if (Mps <= 0)
 	{
 		for (const TSharedPtr<SOTGWind>& W : Round->Hud->Winds()) W->Set(0, true, TEXT("Calm"), Line2);

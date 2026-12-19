@@ -130,6 +130,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 		{
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
 			Line->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Scorecard"), Closed([](AOTGRound& R) { R.ToggleScorecard(); }), 15)];
+			if (History.bOn && History.Rec.Shots.Num() > 8) Line->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Highlights"), Closed([](AOTGRound& R) { R.WatchHighlights(); }), 15)];
 			if (bHoles && !bMini)
 			{
 				TSharedRef<SButton> Ed = Button(TEXT("Edit this hole's flyover"), Closed([](AOTGRound& R) { R.EditFlyover(); }), 15);
@@ -162,6 +163,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 				[](const FString& V) { return V == TEXT("course") ? FString(TEXT("As the course has it")) : TEXT("Stimp ") + V; },
 				[Again](const FString& V) { otg::prefs::SetGreenSpeed(V == TEXT("course") ? 0.f : FCString::Atof(*V)); Again(); }, 14), !Online.bOn);
 		}
+		Row(TEXT("Course conditions"), Dropdown({ TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm") }, otg::prefs::Ground(),
+			[](const FString& V) { return V == TEXT("soft") ? FString(TEXT("Soft")) : V == TEXT("normal") ? FString(TEXT("Normal")) : V == TEXT("firm") ? FString(TEXT("Firm")) : FString(TEXT("As the weather left it")); },
+			[Again](const FString& V) { otg::prefs::SetGround(V); Again(); }, 14));
 		Section(TEXT("Help while you play"));
 		Row(TEXT("Ball in long grass"), Dropdown({ TEXT("outline"), TEXT("tag"), TEXT("none") }, otg::prefs::BallMarker(),
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },
@@ -394,6 +398,14 @@ void AOTGRound::SwitchTurn(int32 Side)
 }
 
 // ------------------------------------------------------------------ the flyover, from the menu
+
+void AOTGRound::WatchHighlights()
+{
+	TArray<FOTGShotRecord> L;
+	for (int32 i : otg::history::Highlights(History.Rec, 5)) { FOTGShotRecord X; if (History.Rec.ToShotRecord(i, X)) L.Add(MoveTemp(X)); }
+	if (!L.Num()) { HudView.Toast(TEXT("No highlights yet: play a few holes first"), 2.f); return; }
+	Replay.PlayQueue(MoveTemp(L), 0, TEXT("This round's highlights"));
+}
 
 void AOTGRound::WatchFlyover()
 {

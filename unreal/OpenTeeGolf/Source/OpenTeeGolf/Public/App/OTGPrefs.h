@@ -84,6 +84,22 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The ground (course conditions): "weather" as the weather has left it - soft after rain, firm after
+	// a dry spell, from the days before where the weather's live (FOTGWeather::Ground) - or always
+	// "soft", "normal" or "firm" (FOTGWeather::PlayWet)
+	inline FString Ground()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Ground"), S, GGameUserSettingsIni);
+		return S == TEXT("soft") || S == TEXT("normal") || S == TEXT("firm") ? S : FString(TEXT("weather"));
+	}
+	inline void SetGround(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("Ground"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Club boost: this much more ball speed (percent, 0 = off) on every shot but a putt (AOTGRound::BoostFactor).
 	// For playing on your own computer; online, the others are told and each accepts it or leaves the game
 	// (UOTGNetSubsystem). A round played with it is marked boosted in its history.

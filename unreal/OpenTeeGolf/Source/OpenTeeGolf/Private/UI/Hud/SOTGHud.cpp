@@ -44,6 +44,39 @@ static TSharedRef<SWidget> RowLabel(const TCHAR* What)
 	return SNew(SBox).WidthOverride(64).VAlign(VAlign_Center)[Text(What, 12, Soft, "Bold")];
 }
 
+// The swing meter's bar (SOTGHud::SetSwingMeter): the strike line near the left, full power near the
+// right, the overswing beyond it; the power needed a gold tick, the power set a white one
+class SOTGSwingMeter : public SLeafWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SOTGSwingMeter) {}
+	SLATE_END_ARGS()
+	void Construct(const FArguments&) {}
+	float Marker = 0, Power = -1, Target = -1;
+	int32 Stage = 1;
+
+	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(560, 30); }
+	virtual int32 OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
+	{
+		const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
+		const FVector2D Size = G.GetLocalSize();
+		auto X = [&](float V) { return (FMath::Clamp(V, -0.15f, 1.1f) + 0.15f) / 1.25f * float(Size.X); };
+		auto Box = [&](float From, float To, float Top, float Bottom, const FLinearColor& C, int32 L) {
+			FSlateDrawElement::MakeBox(Out, Layer + L, G.ToPaintGeometry(FVector2D(FMath::Max(1.f, To - From), (Bottom - Top) * Size.Y), FSlateLayoutTransform(FVector2D(From, Top * Size.Y))), White, ESlateDrawEffect::None, C);
+		};
+		Box(0, Size.X, 0.2f, 0.8f, FLinearColor(1, 1, 1, 0.12f), 0);
+		Box(X(1.f), X(1.1f), 0.2f, 0.8f, FLinearColor(0.9f, 0.25f, 0.2f, 0.55f), 1);        // (the overswing)
+		Box(X(-0.1f), X(0.1f), 0.2f, 0.8f, FLinearColor(0.35f, 0.8f, 0.4f, 0.25f), 1);      // (near the line)
+		Box(X(0.f) - 2, X(0.f) + 2, 0.f, 1.f, FLinearColor(0.35f, 0.9f, 0.45f, 1.f), 3);    // (the strike line)
+		if (Stage == 1) Box(X(0.f), X(Marker), 0.3f, 0.7f, FLinearColor(1, 1, 1, 0.55f), 2);
+		else if (Power >= 0) Box(X(0.f), X(Power), 0.3f, 0.7f, FLinearColor(1, 1, 1, 0.3f), 2);
+		if (Target >= 0) Box(X(Target) - 2, X(Target) + 2, 0.f, 1.f, FLinearColor(1.f, 0.8f, 0.25f, 1.f), 3);
+		if (Power >= 0) Box(X(Power) - 1.5f, X(Power) + 1.5f, 0.1f, 0.9f, FLinearColor::White, 4);
+		Box(X(Marker) - 3, X(Marker) + 3, 0.f, 1.f, FLinearColor::White, 5);
+		return Layer + 5;
+	}
+};
+
 void SOTGHud::Construct(const FArguments&)
 {
 	// the parts the player places (LayoutHud): the hole, the lie, the club...
@@ -409,6 +442,16 @@ void SOTGHud::Construct(const FArguments&)
 			SAssignNew(ToastBox, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Panel).Padding(FMargin(16, 7)).Visibility(EVisibility::Collapsed)
 			[
 				SAssignNew(ToastText, STextBlock).Font(Font(16)).ColorAndOpacity(Ink)
+			]
+		]
+		// the swing meter (X: a swing without a launch monitor)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 320, 0, 0)
+		[
+			SAssignNew(SwingBox, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Panel).Padding(FMargin(16, 12)).Visibility(EVisibility::Collapsed)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).WidthOverride(560).HeightOverride(30)[SAssignNew(SwingMeter, SOTGSwingMeter)]]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 8, 0, 0)[SAssignNew(SwingHint, STextBlock).Font(Font(13)).ColorAndOpacity(Soft)]
 			]
 		]
 		// the scorecard
@@ -1351,6 +1394,15 @@ void SOTGHud::Banner(const FString& Title, const FString& Small, float Seconds)
 	BannerBox->SetVisibility(EVisibility::HitTestInvisible);
 	BannerBox->SetRenderOpacity(1);
 	BannerLeft = Seconds;
+}
+
+void SOTGHud::SetSwingMeter(bool bShow, float Marker, float Power, float Target, int32 Stage, const FString& Hint)
+{
+	if (!SwingBox.IsValid() || !SwingMeter.IsValid()) return;
+	SwingBox->SetVisibility(bShow ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	if (!bShow) return;
+	SwingMeter->Marker = Marker; SwingMeter->Power = Power; SwingMeter->Target = Target; SwingMeter->Stage = Stage;
+	if (SwingHint->GetText().ToString() != Hint) SwingHint->SetText(FText::FromString(Hint));
 }
 
 void SOTGHud::Toast(const FString& TextS, float Seconds)

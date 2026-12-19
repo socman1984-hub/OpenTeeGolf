@@ -462,6 +462,143 @@ void otg::history::ShotsGained(const FOTGHistoryRound& R, int32 Player, TMap<int
 	HistForEachSg(R, Player, [&](int32, int32 Idx, int32, double Sg) { if (Idx >= 0) Out.Add(Idx, Sg); });
 }
 
+// ------------------------------------------------------------------ highlights
+
+TArray<int32> otg::history::Highlights(const FOTGHistoryRound& R, int32 Max, const FString& PlayerName)
+{
+	TMap<int32, double> Score;
+	for (int32 P = 0; P < R.Players.Num(); P++)
+	{
+		if (!PlayerName.IsEmpty() && R.Players[P].Name != PlayerName) continue;
+		// (strokes gained where the player's own shots have it; a team's ball has none: just the bonuses)
+		TMap<int32, double> Sg;
+		ShotsGained(R, P, Sg);
+		int32 Longest = -1;
+		for (int32 i = 0; i < R.Shots.Num(); i++)
+		{
+			const FOTGHistoryShot& S = R.Shots[i];
+			if (S.Player != P || !S.Points.Num()) continue;   // (no flight kept: nothing to watch)
+			double V = Sg.Contains(i) ? Sg[i] : 0.0;
+			const bool bHoled = S.End == EOTGShotEnd::Holed;
+			if (bHoled && !S.IsPutt()) V += 3;                                              // (holed from off the green)
+			else if (bHoled && S.FromPin > 6) V += 1 + S.FromPin / 10;                       // (a long putt)
+			else if (!S.IsPutt() && S.FromPin > 80 && S.End == EOTGShotEnd::Rest && S.ToPin < 2.5f) V += 1.5;   // (stiff from distance)
+			if (S.End == EOTGShotEnd::Water || S.End == EOTGShotEnd::Oob) V -= 5;
+			if (S.Lie == HistSTee && S.Stroke == 1 && S.End == EOTGShotEnd::Rest && S.Total > 150 && (Longest < 0 || S.Total > R.Shots[Longest].Total)) Longest = i;
+			Score.Add(i, V);
+		}
+		if (Longest >= 0 && Score.Contains(Longest)) Score[Longest] += 1.5;                 // (their longest drive)
+	}
+	TArray<int32> Out;
+	Score.GetKeys(Out);
+	Out.Sort([&](int32 A, int32 B) { return Score[A] > Score[B]; });
+	Out.SetNum(FMath::Min(Out.Num(), FMath::Max(1, Max)));
+	Out.Sort();
+	return Out;
+}
+
+// ------------------------------------------------------------------ a practice plan
+
+otg::history::FPlan otg::history::Plan(const TArray<FSaved>& NewestFirst, const FString& PlayerKey)
+{
+	FPlan Out;
+	FStats Sum;
+	// (approach shots by how far out they were hit from: under 75 yards, to 125, to 175, to 225, beyond)
+	const int32 Bands = 5;
+	const int32 BandYd[Bands] = { 50, 100, 150, 200, 250 };
+	double BandSg[Bands] = { 0, 0, 0, 0, 0 };
+	int32 BandN[Bands] = { 0, 0, 0, 0, 0 };
+	for (const FSaved& S : NewestFirst)
+	{
+		if (!S.Rec.IsValid() || Out.Rounds >= 10) continue;
+		const int32 P = S.Rec->PlayerOf(PlayerKey);
+		if (P == INDEX_NONE) continue;
+		const FStats St = Stats(*S.Rec, P);
+		if (!St.bSg || St.SgHoles < 3) continue;
+		if (Out.Name.IsEmpty()) Out.Name = S.Rec->Players[P].Name;
+		Out.Rounds++;
+		Out.Holes += St.SgHoles;
+		Out.Tee += St.SgTee; Out.Approach += St.SgApproach; Out.Short += St.SgShort; Out.Putt += St.SgPutt;
+		Sum.FairwayChances += St.FairwayChances; Sum.Fairways += St.Fairways; Sum.MissLeft += St.MissLeft; Sum.MissRight += St.MissRight;
+		Sum.ScrambleChances += St.ScrambleChances; Sum.Scrambles += St.Scrambles;
+		Sum.PuttHoles += St.PuttHoles; Sum.Putts += St.Putts; Sum.ThreePutts += St.ThreePutts;
+		Sum.GirChances += St.GirChances; Sum.Gir += St.Gir;
+		HistForEachSg(*S.Rec, P, [&](int32, int32 Idx, int32 Category, double Sg) {
+			if (Idx < 0 || Category != 1) return;
+			const double Yd = S.Rec->Shots[Idx].FromPin * 1.09361;
+			const int32 B = FMath::Clamp(FMath::RoundToInt((Yd - 50) / 50), 0, Bands - 1);
+			BandSg[B] += Sg; BandN[B]++;
+		});
+	}
+	if (Out.Holes < 9)
+	{
+		Out.Note = TEXT("Play nine holes or more, hitting every shot yourself, and a plan made from your own rounds shows here: where you lose the most strokes and what to practise for it.");
+		return Out;
+	}
+	const double PerRound = 18.0 / Out.Holes;
+	Out.Tee *= PerRound; Out.Approach *= PerRound; Out.Short *= PerRound; Out.Putt *= PerRound;
+	auto Lost = [](double V) { return V < 0 ? FString::Printf(TEXT("You lose %.1f strokes a round here"), -V) : FString::Printf(TEXT("You gain %.1f strokes a round here"), V); };
+	auto Pct = [](int32 A, int32 B) { return B > 0 ? FMath::RoundToInt(100.0 * A / B) : 0; };
+	TArray<FPlanItem> All;
+	{
+		FPlanItem I;
+		I.Area = TEXT("Off the tee"); I.PerRound = Out.Tee; I.Mode = TEXT("Long drive");
+		I.Why = Lost(Out.Tee);
+		if (Sum.FairwayChances >= 6)
+		{
+			I.Why += FString::Printf(TEXT(": %d%% of fairways hit"), Pct(Sum.Fairways, Sum.FairwayChances));
+			if (Sum.MissRight >= 3 && Sum.MissRight > 1.6 * Sum.MissLeft) I.Why += TEXT(", most of the misses to the right");
+			else if (Sum.MissLeft >= 3 && Sum.MissLeft > 1.6 * Sum.MissRight) I.Why += TEXT(", most of the misses to the left");
+		}
+		I.Why += TEXT(".");
+		I.Do = TEXT("Long drive on the range: a drive only counts if it finishes inside the grid, so straight matters as much as far. Then the driving range's swing coach, Start-line gate drill, with the driver.");
+		All.Add(I);
+	}
+	{
+		FPlanItem I;
+		I.Area = TEXT("Approach shots"); I.PerRound = Out.Approach; I.Mode = TEXT("Target practice");
+		I.Why = Lost(Out.Approach);
+		// (the distance that costs the most a shot, of those hit from often enough to say)
+		int32 Worst = -1;
+		for (int32 b = 0; b < Bands; b++) if (BandN[b] >= 4 && (Worst < 0 || BandSg[b] / BandN[b] < BandSg[Worst] / BandN[Worst])) Worst = b;
+		if (Worst >= 0 && BandSg[Worst] < 0)
+		{
+			I.Arg = FString::FromInt(BandYd[Worst]);
+			I.Why += FString::Printf(TEXT(", most of it from around %d yards (%.2f a shot over %d shots)"), BandYd[Worst], -BandSg[Worst] / BandN[Worst], BandN[Worst]);
+		}
+		if (Sum.GirChances >= 9) I.Why += FString::Printf(TEXT("; %d%% of greens hit"), Pct(Sum.Gir, Sum.GirChances));
+		I.Why += TEXT(".");
+		I.Do = I.Arg.IsEmpty() ? FString(TEXT("Target practice on the range, up and down the targets: ten shots, scored where the ball stops."))
+			: FString::Printf(TEXT("Target practice on the range at only the %s target: ten shots, scored where the ball stops. Note your score and beat it next time."), *I.Arg);
+		All.Add(I);
+	}
+	{
+		FPlanItem I;
+		I.Area = TEXT("Around the green"); I.PerRound = Out.Short; I.Mode = TEXT("On a course");
+		I.Why = Lost(Out.Short);
+		if (Sum.ScrambleChances >= 5) I.Why += FString::Printf(TEXT(": up and down %d%% of the time after missing a green"), Pct(Sum.Scrambles, Sum.ScrambleChances));
+		I.Why += TEXT(".");
+		I.Do = TEXT("Practice on a course: drop the ball 20 to 40 yards from a green, play it out, and do it ten times from the same spot. Count how many times you're down in two.");
+		All.Add(I);
+	}
+	{
+		FPlanItem I;
+		I.Area = TEXT("Putting"); I.PerRound = Out.Putt; I.Mode = TEXT("On a course");
+		I.Why = Lost(Out.Putt);
+		if (Sum.PuttHoles >= 9) I.Why += FString::Printf(TEXT(": %.1f putts a round, %.1f of the greens three-putted"), Sum.Putts * 18.0 / Sum.PuttHoles, Sum.ThreePutts * 18.0 / Sum.PuttHoles);
+		I.Why += TEXT(".");
+		I.Do = TEXT("Practice on a course: drop the ball on a green about 30 feet from the hole and get down in two, ten times running. Then the putt-putt for the short ones.");
+		All.Add(I);
+	}
+	All.Sort([](const FPlanItem& A, const FPlanItem& B) { return A.PerRound < B.PerRound; });
+	// (what costs strokes, three at most; a player gaining everywhere: their weakest part alone)
+	for (const FPlanItem& I : All) if (I.PerRound < -0.05 && Out.Items.Num() < 3) Out.Items.Add(I);
+	if (!Out.Items.Num()) Out.Items.Add(All[0]);
+	Out.Note = FString::Printf(TEXT("From %s's last %d round%s (%d holes), against what a tour player averages from the same places. The part that costs the most comes first."),
+		*Out.Name, Out.Rounds, Out.Rounds == 1 ? TEXT("") : TEXT("s"), Out.Holes);
+	return Out;
+}
+
 // ------------------------------------------------------------------ a player's numbers
 
 otg::history::FStats otg::history::Stats(const FOTGHistoryRound& R, int32 P)
@@ -532,6 +669,20 @@ otg::history::FStats otg::history::Stats(const FOTGHistoryRound& R, int32 P)
 	});
 	St.SgHoles = SgHoles.Num();
 	return St;
+}
+
+bool otg::history::PlayerIndex(const TArray<FSaved>& NewestFirst, const FString& PlayerKey, double& Out)
+{
+	TArray<double> Diffs;
+	for (const FSaved& S : NewestFirst)
+	{
+		if (!S.Rec.IsValid() || Diffs.Num() >= 20) continue;
+		const int32 P = S.Rec->PlayerOf(PlayerKey);
+		if (P == INDEX_NONE) continue;
+		const FStats St = Stats(*S.Rec, P);
+		if (St.bDifferential) Diffs.Add(St.Differential);
+	}
+	return Index(Diffs, Out);
 }
 
 bool otg::history::Index(const TArray<double>& NewestFirst, double& Out)

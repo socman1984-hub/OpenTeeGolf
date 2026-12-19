@@ -577,7 +577,17 @@ void FOTGRoundReplay::ShowList()
 		TArray<int32> Mine;
 		for (int32 i = 0; i < RoundShots.Num(); i++) if (Whose(RoundShots[i].Player)) Mine.Add(i);
 		FMake Make = [Weak, Mine]() { TArray<FOTGShotRecord> L; if (Weak.IsValid()) for (int32 i : Mine) if (Weak->Replay.RoundShots.IsValidIndex(i)) L.Add(Weak->Replay.RoundShots[i]); return L; };
-		Rows.Add({ TEXT("This round"), Mine.Num() ? FString() : FString(TEXT("No shots yet: each one played lands here")), WatchAll(Mine.Num(), Make, TEXT("This round")), true });
+		FButtons RoundHead = WatchAll(Mine.Num(), Make, TEXT("This round"));
+		// (the round's best five, once there's enough to choose from: from its history, whose picked)
+		if (R->History.bOn && Mine.Num() > 8)
+			RoundHead.Add(QueueButton(TEXT("Highlights"), [Weak, Picked = ListPlayer]() {
+				TArray<FOTGShotRecord> L;
+				if (!Weak.IsValid()) return L;
+				const FOTGHistoryRound& H = Weak->History.Rec;
+				for (int32 i : otg::history::Highlights(H, 5, Picked)) { FOTGShotRecord X; if (H.ToShotRecord(i, X)) L.Add(MoveTemp(X)); }
+				return L;
+			}, 0, TEXT("This round's highlights")));
+		Rows.Add({ TEXT("This round"), Mine.Num() ? FString() : FString(TEXT("No shots yet: each one played lands here")), RoundHead, true });
 		for (int32 k = Mine.Num() - 1; k >= 0; k--)
 		{
 			const FOTGShotRecord& S = RoundShots[Mine[k]];
@@ -649,6 +659,12 @@ void FOTGRoundReplay::ShowList()
 			const FMake Make = MakeOf(Mine);
 			FButtons Head;
 			if (Mine.Num() > 1) Head.Add(QueueButton(Past.Num() > 1 ? TEXT("Watch this round") : FString::Printf(TEXT("Watch all %d in order"), Mine.Num()), Make, 0, Name));
+			if (Mine.Num() > 8)
+				Head.Add(QueueButton(TEXT("Highlights"), [Hr, Picked]() {
+					TArray<FOTGShotRecord> L;
+					for (int32 i : otg::history::Highlights(*Hr, 5, Hr->Players.Num() > 1 ? Picked : FString())) { FOTGShotRecord X; if (Hr->ToShotRecord(i, X)) L.Add(MoveTemp(X)); }
+					return L;
+				}, 0, Name + TEXT("  ·  highlights")));
 			Rows.Add({ Name, FString(), Head, true });
 			for (int32 k = 0; k < Mine.Num() && Shown < ReplayListMax; k++, Shown++)
 			{

@@ -54,6 +54,15 @@ public:
 	void AimBy(double Degrees);
 	void ChangeClub(int32 Step);       // +1 longer club, -1 shorter
 	void TestShot();                   // a shot for the club and distance, without a launch monitor
+	// The swing meter (X): a swing played on the keyboard, for a game without a launch monitor. Three
+	// presses: the first starts the bar rising, the second sets the power (a tick marks what the shot
+	// needs; past full is an overswing - a little more speed, much less forgiving), and the third, as the
+	// marker comes back down, is the strike: on the line it flies straight, early it's pushed and
+	// sliced, late pulled and hooked. Let the bar run out before the second press and nothing's hit.
+	void SwingKey();
+	void TickSwing(float Dt);
+	struct FSwingMeter { int32 Stage = 0; double Marker = 0, Power = -1, Target = -1; bool bRising = true; };
+	FSwingMeter Swing;
 	void Continue();                   // skip the flight / the next hole / back to the menu
 	void ToggleScorecard();
 	void Mulligan();
@@ -167,6 +176,7 @@ public:
 	void PickTurn(int32 Side);         // (a click on a player's name: their turn now - taking turns)
 	void SwitchTurn(int32 Side);       // (done: the side's ball, the view behind it)
 	void WatchFlyover();               // (the hole's flyover again)
+	void WatchHighlights();            // (the round so far's best five shots, one after another: otg::history::Highlights)
 	void FlyoverKey();                 // (its key: the flyover again, or, while it flies, skipped to the ball)
 	void EditFlyover();                // (the course designer open on its Flyover tab)
 	FOTGRoundFlyover& Flyovers() { return Flyover; }

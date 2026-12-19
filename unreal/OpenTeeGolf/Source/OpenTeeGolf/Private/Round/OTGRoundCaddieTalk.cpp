@@ -168,7 +168,8 @@ TSharedRef<FJsonObject> FOTGRoundCaddie::Situation()
 		J->SetObjectField(TEXT("wind"), W);
 		J->SetNumberField(TEXT("temperatureC"), FMath::RoundToInt(R->Weather.TempC));
 		if (R->Weather.RainMm > 0) J->SetBoolField(TEXT("raining"), true);
-		if (R->Weather.Wetness() > 0) J->SetBoolField(TEXT("wetGround"), true);
+		if (R->Weather.PlayWet() > 0) J->SetBoolField(TEXT("wetGround"), true);
+		if (R->Weather.PlayWet() < -0.15) J->SetBoolField(TEXT("firmGround"), true);   // (a dry spell: more bounce and run)
 	}
 
 	// the score so far

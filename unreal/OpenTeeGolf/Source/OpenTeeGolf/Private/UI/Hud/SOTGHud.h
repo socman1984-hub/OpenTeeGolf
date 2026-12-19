@@ -125,6 +125,10 @@ public:
 	void SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick = nullptr);
 	void Banner(const FString& Title, const FString& Small, float Seconds);
 	void Toast(const FString& Text, float Seconds);
+	// The swing meter (AOTGRound::SwingKey): the marker along the bar (-0.15 past the strike line .. 1.1
+	// an overswing), the power set (below 0: not yet), the power the shot needs (below 0: none), and
+	// which press is next (1 the power, 2 the strike)
+	void SetSwingMeter(bool bShow, float Marker, float Power, float Target, int32 Stage, const FString& Hint);
 	void ShowScorecard(const FOTGCard& Card);
 	void HideScorecard();
 	// The round's menu (Esc, or the Menu button at the top right): its content made by the round
@@ -176,6 +180,9 @@ private:
 	TSharedPtr<SWidget> MenuButton;
 	TSharedPtr<SBox> PracticeBarBox;
 	float BannerLeft = 0, ToastLeft = 0;
+	TSharedPtr<SBorder> SwingBox;
+	TSharedPtr<class SOTGSwingMeter> SwingMeter;
+	TSharedPtr<STextBlock> SwingHint;
 	TSharedPtr<SOTGMinimap> Map;
 	TSharedPtr<SOTGWind> WindBox;
 	TSharedPtr<SOTGShotPanel> Shots;

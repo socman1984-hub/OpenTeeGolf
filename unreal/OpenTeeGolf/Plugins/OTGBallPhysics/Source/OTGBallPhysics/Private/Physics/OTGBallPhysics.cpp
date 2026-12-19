@@ -992,7 +992,7 @@ namespace otg
 		// the air alone. Nothing in light rain; from moderate rain up a few percent more drag - a storm
 		// costs a long shot a few yards of carry (the launch monitor already measures a wet clubface)
 		env.rainDragScale = 1 + 0.03 * std::min(1.0, std::max(0.0, (opts.rainMm - 1.5) / 5.5));
-		const double wet = std::min(1.0, std::max(0.0, opts.wet));
+		const double wet = std::min(1.0, std::max(-1.0, opts.wet));   // (below 0: firm ground)
 		const double greenRolling = of::GreenRollingFriction(std::max(6.0, opts.stimp - 1.8 * wet));
 		std::map<Surface, of::SurfaceParams> settings;
 		auto surfaceParams = [&](Surface surf) -> const of::SurfaceParams& {

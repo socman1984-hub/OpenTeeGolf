@@ -310,7 +310,7 @@ void FOTGRoundNet::SendWeather()
 	M->SetStringField(TEXT("k"), TEXT("wx"));
 	M->SetStringField(TEXT("key"), W.Key);
 	M->SetStringField(TEXT("label"), W.Label);
-	M->SetArrayField(TEXT("w"), NetArr({ W.WindMph, W.GustMph, W.WindFromMet, W.TempC, W.Humidity, W.PressureHpa, W.RainMm, W.Cloud, W.Fog, Round->SunHour }));
+	M->SetArrayField(TEXT("w"), NetArr({ W.WindMph, W.GustMph, W.WindFromMet, W.TempC, W.Humidity, W.PressureHpa, W.RainMm, W.Cloud, W.Fog, Round->SunHour, W.Ground }));
 	M->SetBoolField(TEXT("rel"), W.bRelative);
 	M->SetBoolField(TEXT("live"), W.bLive);
 	TArray<TSharedPtr<FJsonValue>> Rel;
@@ -331,6 +331,7 @@ void FOTGRoundNet::ApplyWeather(const TSharedPtr<FJsonObject>& M)
 	const TArray<double> D = NetDoubles(M, TEXT("w"), 10);
 	W.WindMph = D[0]; W.GustMph = D[1]; W.WindFromMet = D[2]; W.TempC = D[3]; W.Humidity = D[4];
 	W.PressureHpa = D[5]; W.RainMm = D[6]; W.Cloud = D[7]; W.Fog = D[8];
+	W.Ground = D.IsValidIndex(10) ? D[10] : 0.0;   // (an older host: none)
 	M->TryGetBoolField(TEXT("rel"), W.bRelative);
 	M->TryGetBoolField(TEXT("live"), W.bLive);
 	const TArray<double> Rel = NetDoubles(M, TEXT("windRel"), 0);

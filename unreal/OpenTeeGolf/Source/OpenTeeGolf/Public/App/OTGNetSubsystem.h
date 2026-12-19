@@ -28,6 +28,7 @@
 #include "Misc/SecureHash.h"
 #include "Round/OTGPlayers.h"
 #include "App/OTGCourseSync.h"   // (Private/App: this module's own)
+#include "App/OTGPortOpen.h"
 #include "OTGNetSubsystem.generated.h"
 
 class FSocket;
@@ -53,6 +54,8 @@ enum class EOTGNetRole : uint8 { None, Host, Client };
 enum class EOTGCourseChoice : uint8 { Overwrite, Copy, Leave };
 // (the host's address on the internet: asked of a what's-my-address service when hosting starts)
 enum class EOTGPublicAddress : uint8 { None, Looking, Found, Failed };
+// (the host's router asked to let the players in: OTGPortOpen.h)
+enum class EOTGRouterPort : uint8 { None, Asking, Open, Failed };
 
 UCLASS()
 class OPENTEEGOLF_API UOTGNetSubsystem : public UGameInstanceSubsystem
@@ -91,6 +94,12 @@ public:
 	// sent but the request), found when hosting starts
 	EOTGPublicAddress PublicAddressState() const { return PublicState; }
 	FString PublicAddress() const { return PublicAddr; }
+	// The router asked to send the port on to this computer when hosting starts (no forwarding by hand),
+	// why it couldn't, and the game code the others type in place of the address (empty until the
+	// address over the internet is known)
+	EOTGRouterPort RouterPortState() const { return RouterState; }
+	FString RouterPortWhy() const { return Opened.Why; }
+	FString GameCode() const;
 	FString Status() const { return StatusLine; }
 	FString LastError() const { return ErrorLine; }
 	int32 Revision() const { return Rev; }   // (changes whenever anything the menu shows does)
@@ -142,6 +151,8 @@ private:
 	void Changed() { Rev++; }
 	void Fail(const FString& Why) { Leave(Why); }
 	void FindPublicAddress();
+	void OpenRouterPort();
+	void CloseRouterPort();
 
 	// the connection
 	void Pump(FPeer& P);
@@ -187,6 +198,8 @@ private:
 	FString StatusLine, ErrorLine;
 	EOTGPublicAddress PublicState = EOTGPublicAddress::None;
 	FString PublicAddr;
+	EOTGRouterPort RouterState = EOTGRouterPort::None;
+	otg::net::FPortResult Opened;
 	int32 Rev = 0;
 	TArray<TSharedPtr<FJsonObject>> GameIn;
 

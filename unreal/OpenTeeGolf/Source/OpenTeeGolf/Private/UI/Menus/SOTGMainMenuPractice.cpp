@@ -28,6 +28,7 @@
 #include "UI/OTGUi.h"
 #include "UI/OTGUnits.h"
 #include "Round/OTGRange.h"
+#include "Round/OTGHistory.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -87,6 +88,66 @@ const FSlateBrush* SOTGMainMenu::PracticePicture(const FString& Name)
 	}
 	PracticePictures.Add(Name, Brush);
 	return Brush.Get();
+}
+
+// Your practice plan (otg::history::Plan): whose, what their rounds say, and for each part of the game
+// that costs strokes a button that opens the practice for it
+TSharedRef<SWidget> SOTGMainMenu::PracticePlan()
+{
+	const TArray<otg::history::FSaved> Rounds = otg::history::List();
+	// (everyone with a round kept, whoever played last first)
+	TArray<FString> Keys;
+	TMap<FString, FString> NameOf;
+	for (const otg::history::FSaved& S : Rounds)
+		if (S.Rec.IsValid()) for (const FOTGHistoryPlayer& P : S.Rec->Players) if (!NameOf.Contains(P.Key())) { Keys.Add(P.Key()); NameOf.Add(P.Key(), P.Name); }
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	// (no one picked: whoever played last and has rounds enough for a plan; none has: whoever played last)
+	if (!Keys.Contains(PlanPlayer))
+	{
+		PlanPlayer = Keys.Num() ? Keys[0] : FString();
+		for (const FString& K : Keys) if (otg::history::Plan(Rounds, K).Items.Num()) { PlanPlayer = K; break; }
+	}
+	const otg::history::FPlan Plan = otg::history::Plan(Rounds, PlanPlayer);
+	V->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Your practice plan"), 22, Ink, "Bold")]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			Keys.Num() > 1 ? StaticCastSharedRef<SWidget>(SNew(SBox).MinDesiredWidth(180)[Dropdown(Keys, PlanPlayer, [NameOf](const FString& K) { const FString* N = NameOf.Find(K); return N ? *N : K; }, [this](const FString& K) { PlanPlayer = K; Rebuild(); }, 14)])
+				: StaticCastSharedRef<SWidget>(SNullWidget::NullWidget)
+		]
+	];
+	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Para(Plan.Note, 14)];
+	for (const otg::history::FPlanItem& I : Plan.Items)
+	{
+		const FString Mode = I.Mode, Arg = I.Arg;
+		const FPracticeMode* M = PracticeModes.FindByPredicate([&](const FPracticeMode& X) { return X.Name == Mode; });
+		const TFunction<void()> Open = M ? M->Open : TFunction<void()>();
+		V->AddSlot().AutoHeight().Padding(0, 16, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(I.Area, 17, I.PerRound < -0.05 ? Gold : Accent, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Para(I.Why, 14, Ink)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Para(I.Do, 14)]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(20, 0, 0, 0)
+			[
+				SNew(SBox).IsEnabled(bool(Open))
+				[
+					Button(TEXT("Start: ") + Mode, [this, Open, Mode, Arg]() {
+						// (target practice: the plan's target, ten shots, scored where the ball stops)
+						if (Mode == TEXT("Target practice")) { TargetGame.Shots = 10; TargetGame.bWhereStops = true; TargetGame.Targets = Arg.IsEmpty() ? FString(TEXT("ladder")) : Arg; }
+						if (Open) Open();
+					}, 14)
+				]
+			]
+		];
+	}
+	return Card(V, FMargin(22, 18, 22, 20));
 }
 
 TSharedRef<SWidget> SOTGMainMenu::PracticePage()
@@ -407,6 +468,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Practice"), 30, Ink, "Bold")]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 22)[Para(TEXT("Warm up before a round, or work on one part of your game."), 15)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 22)[PracticePlan()]
 			+ SVerticalBox::Slot().AutoHeight()[Cards]
 		];
 	if (float Down = 0; FParse::Value(FCommandLine::Get(), TEXT("practicescroll="), Down)) PracticeScroll->SetScrollOffset(Down);
@@ -456,6 +518,13 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 			const FString T = PlayerTees[k];
 			Tees->AddSlot()[Chip(T.IsEmpty() ? FString(TEXT("Round's tees")) : T, [this, i, T]() { if (Draft.IsValidIndex(i)) { Draft[i].Tee = T; Rebuild(); } }, P.Tee == T, T.IsEmpty() ? FLinearColor::Transparent : TeeColour(T))];
 		}
+		TSharedRef<SWidget> FromRounds = SNullWidget::NullWidget;
+		if (double Idx = 0; otg::history::PlayerIndex(otg::history::List(), P.Id.IsEmpty() ? TEXT("name:") + P.Name : P.Id, Idx))
+		{
+			Idx = FMath::RoundToDouble(Idx * 10) / 10;
+			if (FMath::IsNearlyEqual(Idx, P.Handicap, 0.05)) FromRounds = Text(TEXT("as your rounds have it"), 12, Soft);
+			else FromRounds = Button(FString::Printf(TEXT("Use %s%.1f from your rounds"), Idx < 0 ? TEXT("+") : TEXT(""), FMath::Abs(Idx)), [this, i, Idx]() { if (Draft.IsValidIndex(i)) { Draft[i].Handicap = Idx; Rebuild(); } }, 13);
+		}
 		TSharedRef<SVerticalBox> CardBody = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)
 			[
@@ -474,6 +543,9 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 				[
 					Number(-10, 54, 0.1, [this, i]() { return Draft.IsValidIndex(i) ? Draft[i].Handicap : 0.0; }, [this, i](double X) { if (Draft.IsValidIndex(i)) Draft[i].Handicap = FMath::RoundToDouble(X * 10) / 10; })
 				]
+				// (the handicap their rounds in History work out to: one click to play off it)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 14, 0)
+[FromRounds]
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(Played ? FString::Printf(TEXT("%d round%s played"), Played, Played == 1 ? TEXT("") : TEXT("s")) : FString(), 12, Soft)]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(ConfirmRemove == i ? TEXT("Remove (sure?)") : TEXT("Remove"), [this, i]() {
 					if (ConfirmRemove != i) { ConfirmRemove = i; Rebuild(); return; }
