@@ -498,12 +498,29 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		];
 		if (bGimmes)
 		{
-			TSharedRef<SHorizontalBox> Sizes = SNew(SHorizontalBox);
-			for (const double Ft : { 2.0, 3.0, 4.0, 6.0 })
-				Sizes->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Chip(otg::units::Short(Ft / 3.2808399), [this, Ft]() { Setup.GimmeFt = Ft; Remember(); Rebuild(); }, FMath::IsNearlyEqual(Setup.GimmeFt, Ft))];
-			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Option(TEXT("Gimme circle"), Sizes)];
+			// (typed, whole numbers only: feet, or centimetres in metric - a metre's too coarse. The page isn't
+			// rebuilt on it, or leaving the box by clicking Start would lose that click: the texts follow it)
+			const bool bCm = otg::units::Metric();
+			const double PerFt = bCm ? 30.48 : 1.0;
+			const int32 Lo = bCm ? 30 : 1, Hi = bCm ? 300 : 10;
+			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+			[
+				Option(TEXT("Gimme circle"), SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBox).WidthOverride(72)[SAssignNew(GimmeBox, SSpinBox<int32>).Style(&SpinStyle()).MinValue(Lo).MaxValue(Hi).EnableSlider(false).Font(Font(13))
+							.TypeInterface(MakeShared<FWholeNumbers>())
+							.Value_Lambda([this, PerFt, Lo, Hi]() { return FMath::Clamp(FMath::RoundToInt32(Setup.GimmeFt * PerFt), Lo, Hi); })
+							.OnValueCommitted_Lambda([this, PerFt](int32 V, ETextCommit::Type) { Setup.GimmeFt = V / PerFt; Remember(); })]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
+					[Text(FString::Printf(TEXT("%s  (%d to %d)"), bCm ? TEXT("cm") : TEXT("ft"), Lo, Hi), 13, Soft)])
+			];
 			GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
-			[Para(FString::Printf(TEXT("Putt as usual. Once your ball stops on the green within %s of the hole (the circle on the green), the next putt is given: it counts, and the hole's done."), *otg::units::Short(Setup.GimmeFt / 3.2808399)), 12, Dim)];
+			[
+				SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Dim).AutoWrapText(true)
+				.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("Putt as usual. Once your ball stops on the green within %s of the hole (the circle on the green), the next putt is given: it counts, and the hole's done."), *GimmeSize(Setup.GimmeFt))); })
+			];
 		}
 		if (Setup.bAutoPutt)
 		{
@@ -585,7 +602,6 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 	FString Who = Setup.Picked.Num() == 0 ? FString(TEXT("On your own")) : Setup.Picked.Num() == 1 ? FString(TEXT("1 player")) : FString::Printf(TEXT("%d players"), Setup.Picked.Num());
 	FString Line2 = FString::Printf(TEXT("%s  ·  %s  ·  %s%s"), *F.Name, *Who, *WeatherName, Setup.bHandicaps ? TEXT("  ·  handicaps") : TEXT(""));
 	if (Setup.bAutoPutt) Line2 += TEXT("  ·  auto-putt");
-	else if (Setup.bGimmes) Line2 += FString::Printf(TEXT("  ·  %s gimmes"), *otg::units::Short(Setup.GimmeFt / 3.2808399));
 	TSharedRef<SWidget> Action = Card(
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
@@ -594,7 +610,8 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Line1)).Font(Font(15, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 			[
-				Problem.IsEmpty() ? StaticCastSharedRef<SWidget>(Para(Line2, 13)) : StaticCastSharedRef<SWidget>(Para(Problem, 13, Warn))
+				Problem.IsEmpty() ? StaticCastSharedRef<SWidget>(SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true)
+					.Text_Lambda([this, Line2]() { return FText::FromString(Setup.bGimmes && !Setup.bAutoPutt ? Line2 + FString::Printf(TEXT("  ·  %s gimmes"), *GimmeSize(Setup.GimmeFt)) : Line2); })) : StaticCastSharedRef<SWidget>(Para(Problem, 13, Warn))
 			]
 		]
 		// (an online game with this course and round: the Online page, to host it)

@@ -52,7 +52,7 @@ void SOTGCourseEditor::Rebuild()
 	if (!Side.IsValid()) return;
 	if (!bLoaded) { Side->SetContent(SNullWidget::NullWidget); return; }
 	// the tabs: one section at a time, no scrolling past the others
-	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings") };
+	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings, roads") };
 	TSharedRef<SWrapBox> Tabs = SNew(SWrapBox).UseAllottedSize(true);
 	for (int32 t = 0; t < UE_ARRAY_COUNT(Names); t++)
 		Tabs->AddSlot().Padding(0, 0, 4, 4)[Button(Names[t], [this, t]() { Tab = t; Changed(); }, 13, Tab == t)];
@@ -60,7 +60,7 @@ void SOTGCourseEditor::Rebuild()
 	auto Add = [&](TSharedRef<SWidget> W) { V->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[W]; };
 	// (what's picked on the map, over the tab: only while something is)
 	const bool bPicked = Src.Shapes.IsValidIndex(SelShape) || Src.UserTrees.IsValidIndex(SelTree) || Found.IsValidIndex(SelFound) || SelMany.Num()
-		|| Src.RemovedTrees.IsValidIndex(SelRemoved) || Buildings.IsValidIndex(SelBuilding);
+		|| Src.RemovedTrees.IsValidIndex(SelRemoved) || Buildings.IsValidIndex(SelBuilding) || Roads.IsValidIndex(SelRoad);
 	if (bPicked) Add(SelectionPanel());
 	switch (Tab)
 	{
@@ -74,7 +74,7 @@ void SOTGCourseEditor::Rebuild()
 	default: Add(BuildingPanel()); break;
 	}
 	if (!bPicked)
-		Add(Note(TEXT("Click something on the map to pick it: a shape, a tree, a building. Shift-drag a box round found trees. The mouse wheel zooms; drag (or right-drag) moves the map.")));
+		Add(Note(TEXT("Click something on the map to pick it: a shape, a tree, a building, a road. Delete takes it out. Shift-drag a box round found trees. The mouse wheel zooms; drag (or right-drag) moves the map.")));
 	// (built again after every click: the same tab stays scrolled where it was, not back at its top)
 	const float Was = SideScroll.IsValid() && SideScrollTab == Tab ? SideScroll->GetScrollOffset() : 0.f;
 	TSharedRef<SScrollBox> Scroll = SNew(SScrollBox) + SScrollBox::Slot()[V];
@@ -1153,7 +1153,7 @@ FString SOTGCourseEditor::GuessBuildingType(int32 Index) const
 		return FString();
 	};
 	TArray<FString> G;
-	for (const FBuilding& B : Buildings) G.Add(Tagged(B));
+	for (const FBuilding& B : Buildings) G.Add(IsGone(B) ? FString() : Tagged(B));
 	if (!G.Contains(TEXT("clubhouse")))
 	{
 		// (where the round starts and turns: hole 1's tee, 9's green, 10's tee, 18's green)
@@ -1172,7 +1172,7 @@ FString SOTGCourseEditor::GuessBuildingType(int32 Index) const
 		for (int32 i = 0; Start.Num() && i < Buildings.Num(); i++)
 		{
 			if (!G[i].IsEmpty() && G[i] != TEXT("house") && G[i] != TEXT("commercial")) continue;
-			if (Buildings[i].Area < 150) continue;
+			if (Buildings[i].Area < 150 || IsGone(Buildings[i])) continue;
 			const FVector2D C = Centroid(Buildings[i].Pts);
 			double D = 0;
 			for (const FVector2D& P : Start) D += FVector2D::Distance(P, C);
@@ -1203,6 +1203,12 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 	if (Buildings.IsValidIndex(SelBuilding))
 	{
 		const FBuilding& B = Buildings[SelBuilding];
+		if (IsGone(B))
+		{
+			V->AddSlot().AutoHeight()[Note(TEXT("Taken out: it isn't in the game."))];
+			V->AddSlot().AutoHeight().Padding(0, 4)[Button(TEXT("Put it back"), [this]() { Change(); Src.BuildingTypes.Remove(Buildings[SelBuilding].Key); Status.Reset(); Changed(); }, 12)];
+			return Section(TEXT("Building"), V);
+		}
 		const FString* T = Src.BuildingTypes.Find(B.Key);
 		auto TypeLabel = [](const FString& K) { for (const auto& BT : BuildingTypes()) if (BT.Key == K) return BT.Value; return K; };
 		// (the guess named: what the game draws it as when it's left to it - buildingtypes.js)
@@ -1220,7 +1226,18 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 				Changed();
 			}))];
 		V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%s%s about %d m²%s"), *B.Name, B.Name.IsEmpty() ? TEXT("") : TEXT(" ·"), FMath::RoundToInt(B.Area), B.Kind.IsEmpty() || B.Kind == TEXT("yes") ? TEXT("") : *(TEXT(" · mapped as ") + B.Kind)))];
+		V->AddSlot().AutoHeight().Padding(0, 4)[Button(TEXT("Delete building"), [this]() { DeleteSelected(); }, 12)];
 		return Section(TEXT("Building"), V);
+	}
+	if (Roads.IsValidIndex(SelRoad))
+	{
+		const bool bGone = IsGone(Roads[SelRoad]);
+		V->AddSlot().AutoHeight()[Note(bGone ? FString(TEXT("Taken out: it isn't in the game."))
+			: FString::Printf(TEXT("A public road from the map (%s), about %d m wide. The aerial photo may still show it faintly on the ground."), *Roads[SelRoad].Kind, FMath::RoundToInt(Roads[SelRoad].Width)))];
+		V->AddSlot().AutoHeight().Padding(0, 4)[bGone
+			? Button(TEXT("Put it back"), [this]() { Change(); Src.RemovedRoads.Remove(Roads[SelRoad].Key); Status.Reset(); Changed(); }, 12)
+			: Button(TEXT("Delete road"), [this]() { DeleteSelected(); }, 12)];
+		return Section(TEXT("Road"), V);
 	}
 	if (SelMany.Num())
 	{
@@ -1611,8 +1628,10 @@ TSharedRef<SWidget> SOTGCourseEditor::BuildingPanel()
 {
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	V->AddSlot().AutoHeight()[Row(TEXT("On the map"), Check(TEXT("Shown"), bShowBuildings, [this](bool b) { bShowBuildings = b; Changed(); }))];
-	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d buildings round the course. Click one to say what it is (it changes how the game draws it)."), Buildings.Num()))];
-	return Section(TEXT("Buildings"), V);
+	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d buildings round the course. Click one to say what it is (it changes how the game draws it), or to delete it."), Buildings.Num()))];
+	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Row(TEXT("Roads"), Check(TEXT("Shown"), bShowRoads, [this](bool b) { bShowRoads = b; Changed(); }))];
+	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d public roads. Click one to delete it. Cart paths and car parks are shapes: click one and delete it the same way."), Roads.Num()))];
+	return Section(TEXT("Buildings and roads"), V);
 }
 
 // ------------------------------------------------------------------ what's changed, and the popup
@@ -1730,6 +1749,8 @@ TArray<FString> SOTGCourseEditor::ChangeList() const
 		}
 	}
 	for (const auto& P : A.BuildingTypes) if (!B.BuildingTypes.Contains(P.Key)) Out.Add(FString::Printf(TEXT("Building at %s: back to as found"), *P.Key));
+	for (const FString& K : B.RemovedRoads) if (!A.RemovedRoads.Contains(K)) Out.Add(TEXT("Road taken out"));
+	for (const FString& K : A.RemovedRoads) if (!B.RemovedRoads.Contains(K)) Out.Add(TEXT("Road put back"));
 	// the looks
 	auto Look = [&](const TCHAR* What, bool X, bool Y) { if (X != Y) Out.Add(FString::Printf(TEXT("%s: %s"), What, Y ? TEXT("aerial photo colors") : TEXT("game colors"))); };
 	Look(TEXT("Fairways & tees"), A.bPhotoFairway, B.bPhotoFairway);

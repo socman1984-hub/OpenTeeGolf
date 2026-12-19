@@ -319,11 +319,22 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 			else PolyLine(Out, L, G, St.Pts, C, W, false);
 		}
 	L += 2;
-	// the buildings, in their type's colour
+	// the public roads (one taken out: a thin red line)
+	if (Ed->bShowRoads)
+		for (int32 r = 0; r < Ed->Roads.Num(); r++)
+		{
+			const SOTGCourseEditor::FRoad& R = Ed->Roads[r];
+			const bool bGone = Ed->IsGone(R), bSel = r == Ed->SelRoad;
+			PolyLine(Out, L, G, R.Pts, bSel ? FLinearColor(1.f, 1.f, 0.f, 0.8f) : bGone ? FLinearColor(1.f, 0.2f, 0.15f, 0.8f) : FLinearColor(0.16f, 0.17f, 0.2f, 0.6f),
+				bGone ? 2.f : FMath::Max(2.f, float(R.Width * Scale)), false);
+		}
+	L += 1;
+	// the buildings, in their type's colour (one taken out: a red outline)
 	if (Ed->bShowBuildings)
 		for (int32 b = 0; b < Ed->Buildings.Num(); b++)
 		{
 			const SOTGCourseEditor::FBuilding& B = Ed->Buildings[b];
+			if (Ed->IsGone(B)) { PolyLine(Out, L + 1, G, B.Pts, b == Ed->SelBuilding ? FLinearColor::Yellow : FLinearColor(1.f, 0.2f, 0.15f, 0.8f), b == Ed->SelBuilding ? 2.f : 1.f, true); continue; }
 			const FString* T = S.BuildingTypes.Find(B.Key);
 			const FLinearColor C = BuildingColour(T ? *T : FString());
 			PolyFill(Out, L, G, B.Pts, FLinearColor(C.R, C.G, C.B, b == Ed->SelBuilding ? 0.85f : 0.45f));
@@ -743,6 +754,17 @@ FReply SOTGEditCanvas::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& 
 				else if (Sh.IsLine()) bIn = LineDist(Sh.Pts, W) * Scale < FMath::Max(6.0, Sh.Width * Scale / 2 + 2);
 				else bIn = InPoly(Sh.Pts, W);
 				if (bIn) { Ed->SelShape = i; break; }
+			}
+			// (a public road: where there's no shape over it but a tree area)
+			if (Ed->bShowRoads && (!S.Shapes.IsValidIndex(Ed->SelShape) || S.Shapes[Ed->SelShape].Kind == TEXT("trees")))
+			{
+				double Best = TNumericLimits<double>::Max();
+				for (int32 r = 0; r < Ed->Roads.Num(); r++)
+				{
+					const double D = LineDist(Ed->Roads[r].Pts, W);
+					if (D < Best && D * Scale < FMath::Max(6.0, Ed->Roads[r].Width * Scale / 2 + 2)) { Best = D; Ed->SelRoad = r; }
+				}
+				if (Ed->SelRoad != INDEX_NONE) Ed->SelShape = INDEX_NONE;
 			}
 		}
 	}

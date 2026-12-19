@@ -193,7 +193,8 @@ TArray<FString> otg::FullNeedsFor(const FOTGCourseSource& Before, const FOTGCour
 		for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == TEXT("trees")) B.Add(&S);
 		for (const FOTGSourceShape* S : A) if (!B.ContainsByPredicate([&](const FOTGSourceShape* T) { return Same(*S, *T); })) { Full.AddUnique(TEXT("tree areas changed or taken away")); break; }
 	}
-	if (Before.BuildingTypes.OrderIndependentCompareEqual(After.BuildingTypes) == false) Full.Add(TEXT("building types"));
+	if (Before.BuildingTypes.OrderIndependentCompareEqual(After.BuildingTypes) == false) Full.Add(TEXT("buildings"));
+	if (!(Before.RemovedRoads.Num() == After.RemovedRoads.Num() && Before.RemovedRoads.Includes(After.RemovedRoads))) Full.Add(TEXT("roads"));
 	if (!(Before.TreesOff.Num() == After.TreesOff.Num() && Before.TreesOff.Includes(After.TreesOff))) Full.Add(TEXT("tree species"));
 	// (the mowing is play.json's, and the surfaces' colours, aerial photo or game: the quick update writes them)
 	if (!(Before.PlantsOff.Num() == After.PlantsOff.Num() && Before.PlantsOff.Includes(After.PlantsOff))

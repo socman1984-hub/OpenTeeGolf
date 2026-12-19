@@ -46,7 +46,7 @@ public:
 	bool bLoaded = false, bDirty = false;
 	bool bReviewFirst = false;             // (opened from Start the round: the shapes to review shown)
 	int32 HoleI = 0;
-	int32 SelShape = INDEX_NONE, SelTree = INDEX_NONE, SelFound = INDEX_NONE, SelRemoved = INDEX_NONE, SelBuilding = INDEX_NONE;
+	int32 SelShape = INDEX_NONE, SelTree = INDEX_NONE, SelFound = INDEX_NONE, SelRemoved = INDEX_NONE, SelBuilding = INDEX_NONE, SelRoad = INDEX_NONE;
 	TArray<int32> SelMany;                 // (found trees, picked together)
 	enum class EMode : uint8 { None, Draw, Place, AddTree, Cut, Paint, Erase, Forest, Patch, Join, Find };
 	EMode Mode = EMode::None;
@@ -55,7 +55,7 @@ public:
 	// the tools' settings
 	FString TreeSize = TEXT("medium"), TreeKind = TEXT("auto"), AreaDensity = TEXT("medium"), AreaKind = TEXT("auto");
 	double AreaHMin = 10, AreaHMax = 18, CutR = 6, BrushR = 4;
-	bool bShowPhoto = true, bShowTrees = true, bShowGrass = true, bShowBuildings = true, bColourSpecies = false;
+	bool bShowPhoto = true, bShowTrees = true, bShowGrass = true, bShowBuildings = true, bShowRoads = true, bColourSpecies = false;
 	// Photo only: nothing drawn over the photo (or the shading) - the shapes, holes, trees, grass,
 	// buildings all hidden - to see what's under them; H or the top bar's tick box goes between the two
 	bool bPhotoOnly = false;
@@ -85,6 +85,11 @@ public:
 	int32 CurrentTab() const { return Tab; }
 	struct FBuilding { TArray<FVector2D> Pts; FString Name, Kind, Use, Key; double Area = 0; };
 	TArray<FBuilding> Buildings;
+	bool IsGone(const FBuilding& B) const { const FString* T = Src.BuildingTypes.Find(B.Key); return T && *T == TEXT("removed"); }
+	// the public roads round it (the helper's roads.json); Key: public/js/roads.js roadKey
+	struct FRoad { TArray<FVector2D> Pts; FString Kind, Key; double Width = 6; };
+	TArray<FRoad> Roads;
+	bool IsGone(const FRoad& R) const { return Src.RemovedRoads.Contains(R.Key); }
 	// the map's picture: the aerial photo over [X0, X0 + SizeM] x [Z1 - SizeM, Z1], or the ground's shading
 	TStrongObjectPtr<UTexture2D> Photo, Shade, Heather;
 	TSharedPtr<FSlateBrush> PhotoBrush, ShadeBrush, HeatherBrush;
@@ -263,7 +268,7 @@ private:
 	struct FSnap
 	{
 		TArray<FOTGSourceHole> Holes; TArray<FOTGSourceShape> Shapes; TArray<FOTGSourceTree> UserTrees; TArray<FVector2D> RemovedTrees;
-		TArray<FOTGGrassStroke> TallGrass; TMap<FString, FString> BuildingTypes;
+		TArray<FOTGGrassStroke> TallGrass; TMap<FString, FString> BuildingTypes; TSet<FString> RemovedRoads;
 		FString Name, Location; double Stimp; bool bPF, bPG, bPR; FVector2D PhotoShift; FString MowF, MowG; float RS, NS; TSet<FString> TreesOff, PlantsOff, PlantsExtra; float PlantAmount;
 	};
 	FSnap Snap() const;

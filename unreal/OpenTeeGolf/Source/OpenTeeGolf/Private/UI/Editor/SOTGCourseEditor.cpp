@@ -341,6 +341,28 @@ void SOTGCourseEditor::LoadExtras()
 			}
 			Self->Changed();
 		});
+		// and the public roads
+		H->Get(FString::Printf(TEXT("/api/courses/%s/roads"), *Id), [Weak](int32 Code, TSharedPtr<FJsonValue> J, const FString&) {
+			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+			const TSharedPtr<FJsonObject>* O = nullptr;
+			const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+			if (!Self.IsValid() || Code != 200 || !J.IsValid() || !J->TryGetObject(O) || !(*O)->TryGetArrayField(TEXT("roads"), L)) return;
+			for (const TSharedPtr<FJsonValue>& V : *L)
+			{
+				const TSharedPtr<FJsonObject> Ro = V->AsObject();
+				const TArray<TSharedPtr<FJsonValue>>* P = nullptr;
+				if (!Ro.IsValid() || !Ro->TryGetArrayField(TEXT("pts"), P)) continue;
+				FRoad R;
+				for (const TSharedPtr<FJsonValue>& Q : *P) { const TArray<TSharedPtr<FJsonValue>>& A = Q->AsArray(); if (A.Num() >= 2) R.Pts.Add(FVector2D(A[0]->AsNumber(), A[1]->AsNumber())); }
+				if (R.Pts.Num() < 2) continue;
+				Ro->TryGetStringField(TEXT("kind"), R.Kind);
+				Ro->TryGetNumberField(TEXT("width"), R.Width);
+				auto At = [](const FVector2D& Q) { return FString::Printf(TEXT("%d,%d"), FMath::FloorToInt32(Q.X + 0.5), FMath::FloorToInt32(Q.Y + 0.5)); };
+				R.Key = At(R.Pts[0]) + TEXT(";") + At(R.Pts[R.Pts.Num() / 2]) + TEXT(";") + At(R.Pts.Last());
+				Self->Roads.Add(R);
+			}
+			Self->Changed();
+		});
 	}
 }
 
@@ -657,6 +679,37 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			TestAt = FPlatformTime::Seconds() + 1;
 		}
 		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestlook")) && !bColourSpecies) { bColourSpecies = true; Canvas->Scale = 2.5; Changed(); TestAt = FPlatformTime::Seconds() + 2; }
+		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestremove")) && !Src.RemovedRoads.Num())
+		{
+			// (testing: the building and the road nearest the first green taken out with Delete, brought
+			// back, taken out again and photographed - nothing saved)
+			const FVector2D G = Src.Holes.Num() ? Src.Holes[0].Green : FVector2D::ZeroVector;
+			auto Nearest = [&](const auto& List) { int32 I = INDEX_NONE; double D = 1e9; for (int32 i = 0; i < List.Num(); i++) for (const FVector2D& Q : List[i].Pts) if (FVector2D::Distance(Q, G) < D) { D = FVector2D::Distance(Q, G); I = i; } return I; };
+			const int32 Bd = Nearest(Buildings), Rd = Nearest(Roads);
+			UE_LOG(LogTemp, Display, TEXT("editortest: remove: %d buildings, %d roads"), Buildings.Num(), Roads.Num());
+			if (Bd == INDEX_NONE || Rd == INDEX_NONE) { TestStep = 9; FPlatformMisc::RequestExit(false, TEXT("editortest")); return EActiveTimerReturnType::Continue; }
+			for (int32 Go = 0; Go < 2; Go++)
+			{
+				// (each clicked on the map, then the Delete key, as a player would: the map centred on it, trees hidden)
+				bShowTrees = false;
+				auto ClickDelete = [&](const FVector2D& P)
+				{
+					Canvas->Cx = P.X; Canvas->Cz = P.Y;
+					const FGeometry Ge = Canvas->GetCachedGeometry();
+					const FVector2D At = Ge.LocalToAbsolute(Ge.GetLocalSize() / 2);
+					const FPointerEvent Pe(0, At, At, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState());
+					Canvas->OnMouseButtonDown(Ge, Pe); Canvas->OnMouseButtonUp(Ge, Pe);
+					UE_LOG(LogTemp, Display, TEXT("editortest: remove: clicked: building %d, road %d, shape %d (wanted building %d, road %d)"), SelBuilding, SelRoad, SelShape, Bd, Rd);
+					Canvas->OnKeyDown(Ge, FKeyEvent(EKeys::Delete, FModifierKeysState(), 0, false, 0, 0));
+				};
+				ClickDelete(Centroid(Buildings[Bd].Pts));
+				ClickDelete((Roads[Rd].Pts[0] + Roads[Rd].Pts[1]) / 2);
+				UE_LOG(LogTemp, Display, TEXT("editortest: remove: building gone %d, road gone %d (%s); the game needs: %s"), IsGone(Buildings[Bd]), IsGone(Roads[Rd]), *Roads[Rd].Key, *FString::Join(otg::FullNeedsFor(Saved, Src), TEXT(", ")));
+				if (Go == 0) { Undo(); Undo(); UE_LOG(LogTemp, Display, TEXT("editortest: remove: undone: building gone %d, road gone %d"), IsGone(Buildings[Bd]), IsGone(Roads[Rd])); }
+			}
+			Tab = 7; Changed();   // (nothing picked: the road's own red line shows)
+			TestAt = FPlatformTime::Seconds() + 2;
+		}
 		else if (TestStep == 1) { Shot(TEXT("editor_open")); TestStep = 2; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 2)
 		{

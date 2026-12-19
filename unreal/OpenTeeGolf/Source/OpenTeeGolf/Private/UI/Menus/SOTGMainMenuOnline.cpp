@@ -151,7 +151,7 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 		// (team games aren't played online: stroke play instead)
 		const FString Game = F.bTeams || !F.Shared.IsEmpty() ? FString(TEXT("Stroke play")) : F.Name;
 		return FString::Printf(TEXT("%s tees  ·  %s pins  ·  %s from hole %d  ·  %s%s"), *S.Tee, *S.Pin, S.Holes == 9 ? TEXT("9 holes") : TEXT("all the holes"), S.StartHole, *Game,
-			*(S.bAutoPutt ? FString(TEXT("  ·  auto-putt")) : S.bGimmes ? FString::Printf(TEXT("  ·  %s gimmes"), *otg::units::Short(S.GimmeFt / 3.2808399)) : FString()));
+			*(S.bAutoPutt ? FString(TEXT("  ·  auto-putt")) : S.bGimmes ? FString::Printf(TEXT("  ·  %s gimmes"), *GimmeSize(S.GimmeFt)) : FString()));
 	};
 	TSharedRef<SVerticalBox> Col = SNew(SVerticalBox);
 	if (!Error.IsEmpty())

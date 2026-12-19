@@ -27,6 +27,7 @@
 #include "Course/OTGCourseData.h"
 #include "OTGLaunchMonitorSubsystem.h"
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -63,6 +64,16 @@ namespace
 			.SetInactiveFillBrush(FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.06f), 7.f))
 			.SetForegroundColor(Ink).SetTextPadding(FMargin(10, 6));
 		return S;
+	}
+	// A number box that takes digits only (no point, minus or sums)
+	struct FWholeNumbers : TDefaultNumericTypeInterface<int32>
+	{
+		virtual bool IsCharacterValid(TCHAR C) const override { return C >= TEXT('0') && C <= TEXT('9'); }
+	};
+	// The gimme circle's size as it's typed: "4 ft" / "75 cm"
+	FString GimmeSize(double Ft)
+	{
+		return otg::units::Metric() ? FString::Printf(TEXT("%d cm"), FMath::RoundToInt32(Ft * 30.48)) : FString::Printf(TEXT("%d ft"), FMath::RoundToInt32(Ft));
 	}
 	TSharedRef<SWidget> Number(double Min, double Max, double Delta, TFunction<double()> Get, TFunction<void(double)> Set)
 	{

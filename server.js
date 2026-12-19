@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { normalizeSpin } from './public/js/physics.js';
 import { TREE_SPECIES, TREE_MIXES } from './public/js/treeplace.js';
-import { BUILDING_TYPES } from './public/js/buildingtypes.js';
+import { BUILDING_TYPES, REMOVED } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
@@ -45,7 +45,7 @@ import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clear
 import { commentaryScript, commentaryColour } from './lib/commentary.js';
 import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
 import { findRunning, portOwner, openBrowser } from './lib/startup.js';
-const BUILDING_TYPE_IDS = new Set(BUILDING_TYPES.map((t) => t.id));
+const BUILDING_TYPE_IDS = new Set([...BUILDING_TYPES.map((t) => t.id), REMOVED]);
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 let HTTP_PORT = +(process.env.PORT || 8080);
@@ -690,14 +690,14 @@ async function runUpdate(id, log) {
   let keepShapes = null;
   try {
     const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8'));
-    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, cartpath: old.features?.cartpath, parking: old.features?.parking };
+    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, cartpath: old.features?.cartpath, parking: old.features?.parking };
     keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
   } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
     const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes, area: b.area || null, farKm: b.farKm || null }, log);
-    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.cartpath || keep.parking) {
+    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
-      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {} });
+      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [] });
       // (and the cart paths and car parks drawn or moved in the course editor)
       if (keep.cartpath || keep.parking) nr.features = { ...nr.features, ...(keep.cartpath ? { cartpath: keep.cartpath } : {}), ...(keep.parking ? { parking: keep.parking } : {}) };
       fs.writeFileSync(rfNew, JSON.stringify(nr));
@@ -1532,6 +1532,8 @@ const httpServer = http.createServer(async (req, res) => {
           real.buildingTypes = Object.fromEntries(Object.entries(b.buildingTypes)
             .filter(([k, v]) => /^-?\d+,-?\d+$/.test(k) && BUILDING_TYPE_IDS.has(v)).slice(0, 20000));
         }
+        // (roads taken out in the editor: their keys, public/js/roads.js roadKey)
+        if (Array.isArray(b.removedRoads)) real.removedRoads = b.removedRoads.filter((k) => /^-?\d+,-?\d+;-?\d+,-?\d+;-?\d+,-?\d+$/.test(k)).slice(0, 20000);
         real.edited = new Date().toISOString();
         fs.writeFileSync(rf, JSON.stringify(real));
       }

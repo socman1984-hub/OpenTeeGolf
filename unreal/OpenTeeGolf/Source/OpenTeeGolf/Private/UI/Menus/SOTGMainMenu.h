@@ -128,6 +128,7 @@ private:
 	TSharedPtr<class SVerticalBox> CourseRows;
 	TSharedPtr<STextBlock> CourseCount;
 	TSharedPtr<class SScrollBox> CourseScroll, OptionsScroll;
+	TSharedPtr<SWidget> GimmeBox;   // (the gimme circle's number: -gimmetest types in it)
 	// (course thumbnails load one a frame, as their rows come into view)
 	const FSlateBrush* ThumbOf(const FString& Id);
 	TArray<FString> ThumbsWanted;

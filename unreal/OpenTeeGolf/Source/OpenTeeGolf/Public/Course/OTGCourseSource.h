@@ -111,7 +111,8 @@ public:
 	TArray<FOTGSourceTree> UserTrees;
 	TArray<FVector2D> RemovedTrees;
 	TArray<FOTGGrassStroke> TallGrass;
-	TMap<FString, FString> BuildingTypes;         // "x,z" -> type
+	TMap<FString, FString> BuildingTypes;         // "x,z" -> type, or "removed": taken out of the game
+	TSet<FString> RemovedRoads;                   // the public roads taken out (public/js/roads.js roadKey)
 	// The cart paths and car parks: the course's own once saved from the editor (real.json's
 	// features.cartpath / features.parking), else the map's (the helper's paths.json and parking.json,
 	// added by the editor as it opens: AddMapped) - written back only once known

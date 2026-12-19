@@ -1,6 +1,7 @@
 // OpenTeeGolf game loop: course setup, receiving shots, rules and HUD.
 import { buildCourse, TEE_TYPES, pointInPoly } from './course.js';
-import { smoothLine } from './roads.js';
+import { smoothLine, keptRoads } from './roads.js';
+import { keptBuildings } from './buildingtypes.js';
 import { fitRiverBanks, riverPhoto, needsBanks, markOldRivers, photoAround } from './riverbanks.js';
 import { fitBunkers, needsBunkerFit } from './bunkerfit.js';
 import { exportForUnreal } from './export-unreal.js';
@@ -642,7 +643,7 @@ $('btn-start').onclick = async () => {
       real.pools = await watch('pools', 'Swimming pools', `/api/courses/${id}/pools`, []);
       real.paths = (paths || []).map((p) => ({ ...p, pts: smoothLine(p.pts) })); // (straight runs straight, bends rounded)
       real.parking = parking;
-      real.roads = roads;
+      real.roads = keptRoads(roads, real.removedRoads); // (those taken out in the course editor left out)
       if (!manifest?.chunks) loader.fail('imagery', 'Not available; the course will be painted instead');
       if (cm?.available) {
         const buf = await fetchProgress(`/api/courses/${id}/canopy.bin`, (got, total) => loader.step('canopy-file', 'Tree height map', { done: got, total, msg: `${mb(got)} of ${mb(total)}` }), 'buffer').catch(() => null);
@@ -657,7 +658,7 @@ $('btn-start').onclick = async () => {
         loader.finish('farland-file');
         if (buf) farland = { ...fm, geo, heights: new Int16Array(buf), url: (f) => `/api/courses/${id}/satellite/${f}` };
       }
-      buildings = b;
+      buildings = keptBuildings(b, real.buildingTypes);
     }
     // Rivers mapped as a line: their real width from the aerial photo, the first time (kept with
     // the course's map data, so the editor shows them too)

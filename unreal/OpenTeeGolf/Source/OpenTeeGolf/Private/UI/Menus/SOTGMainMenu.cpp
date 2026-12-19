@@ -341,6 +341,31 @@ void SOTGMainMenu::Construct(const FArguments&)
 			return EActiveTimerReturnType::Continue;
 		}));
 	}
+	// (testing, -gimmetest: numbers typed into the Play page's gimme circle, what each came to logged, the
+	// page photographed - Saved/Screenshots/gimme.png - the setup put back, then the game closed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("gimmetest")))
+	{
+		Page = EPage::Play;
+		const FOTGRoundSetup Was = Setup;
+		Setup.bGimmes = true; Setup.bAutoPutt = false;
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this, Was](double, float) {
+			static int32 Step = -3;
+			static const TCHAR* Typed[] = { TEXT("99"), TEXT("0"), TEXT("-5.x"), TEXT("7") };
+			if (!GEngine || ++Step < 0) return EActiveTimerReturnType::Continue;
+			FSlateApplication& A = FSlateApplication::Get();
+			if (Step < UE_ARRAY_COUNT(Typed) && GimmeBox)
+			{
+				A.SetKeyboardFocus(GimmeBox, EFocusCause::SetDirectly);
+				for (const TCHAR* C = Typed[Step]; *C; ++C) A.ProcessKeyCharEvent(FCharacterEvent(*C, FModifierKeysState(), 0, false));
+				A.ProcessKeyDownEvent(FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 13, 13));
+				UE_LOG(LogTemp, Display, TEXT("gimmetest: typed \"%s\": %s (%.3f ft)"), Typed[Step], *GimmeSize(Setup.GimmeFt), Setup.GimmeFt);
+				if (OptionsScroll) OptionsScroll->ScrollToEnd();
+			}
+			else if (Step == 5) GEngine->Exec(nullptr, TEXT("OTG.Shot gimme"));
+			else if (Step == 8) { Setup = Was; Remember(); GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
 	// (testing, -courseviewtest: the Play page in each course list view - Saved/Screenshots/courses_large,
 	// _compact, _list - the view put back as it was, then the game closed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("courseviewtest")))

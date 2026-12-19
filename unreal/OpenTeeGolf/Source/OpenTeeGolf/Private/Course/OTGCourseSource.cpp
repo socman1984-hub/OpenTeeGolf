@@ -356,6 +356,8 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 	const TSharedPtr<FJsonObject>* Bt = nullptr;
 	if (Real.IsValid() && Real->TryGetObjectField(TEXT("buildingTypes"), Bt))
 		for (const auto& KV : (*Bt)->Values) BuildingTypes.Add(FString(KV.Key), KV.Value->AsString());
+	if (Real.IsValid() && Real->TryGetArrayField(TEXT("removedRoads"), Arr))
+		for (const TSharedPtr<FJsonValue>& V : *Arr) RemovedRoads.Add(V->AsString());
 
 	// ---- the ground's heights (real.grid: Float32 heights in base64, row by row from minZ)
 	const TSharedPtr<FJsonObject>* Grid = nullptr;
@@ -761,6 +763,9 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 	const TSharedRef<FJsonObject> Bt = MakeShared<FJsonObject>();
 	for (const auto& KV : BuildingTypes) Bt->SetStringField(KV.Key, KV.Value);
 	Body->SetObjectField(TEXT("buildingTypes"), Bt);
+	TArray<TSharedPtr<FJsonValue>> Roads;
+	for (const FString& K : RemovedRoads) Roads.Add(MakeShared<FJsonValueString>(K));
+	Body->SetArrayField(TEXT("removedRoads"), Roads);
 	return Body;
 }
 
