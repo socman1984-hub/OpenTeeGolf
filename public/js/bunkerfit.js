@@ -105,7 +105,7 @@ function hollowDepth(heightAt, cells, dx, dz) {
 const move = (pts, s) => (s ? pts.map(([x, z]) => [r2(x + s[0]), r2(z + s[1])]) : pts);
 
 // Ground height at a point, blended between the grid's points (null off the grid)
-function gridHeights(g) {
+export function gridHeights(g) {
   if (!g?.heights) return null;
   let H = g.heights;
   if (typeof H === 'string') {

@@ -5,16 +5,24 @@
 // photo is read across the channel, out each side from the centre, until it stops looking like
 // the river's own water; the banks found are then smoothed so the outline doesn't jitter.
 // Where the photo can't tell (a bridge, deep shade, trees hanging over), the mapped width stays.
+// Bare winter woods and the shade under trees are as dark as the water, so colour alone let rivers
+// spill out over the woods beside them: where the ground is known from lidar, a bank is also where
+// it rises out of the channel, and the line is first moved onto the channel's lowest ground. Banks
+// stop short of the mapped greens, tees and bunkers whatever the photo looks like.
 // A side channel beyond a gravel bar or an island becomes a stream of its own. Banks stop at any
 // other water (a pond beside the river, another river), and a stream ends where it runs into one,
 // so no two water surfaces overlap.
 
-import { streamChains } from './streams.js';
+import { streamChains, lineNormals } from './streams.js';
+import { gridHeights } from './bunkerfit.js';
 
 const STEP = 2;            // metres between cross-sections down the river
 const SCAN = 0.5;          // metres between photo samples across it
 const MAX_OUT = 110;       // furthest a bank is looked for from the centre line (m)
 const DRY = 3;             // this many metres of not-water in a row is the bank
+const NARROW = 3;          // half width (m) up to which it's a stream, not a river
+const RISE = { stream: 0.25, river: 0.7 }; // ground this far above the channel's level is bank (m)
+const TURF_GAP = 2;        // banks stay this far from mapped greens, tees and bunkers (m)
 const SIDE = 60;           // how far past a bank (over a gravel bar, an island) a side channel is looked for
 
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
@@ -39,10 +47,13 @@ export const needsBanks = (water) => (water || []).some((f) => f.flow && !f.hole
 // photo: { data (RGBA), w, h, res, minX, maxZ }. water: the course's water features. Returns the
 // list with every stream ribbon looked at (marked banks: true, refitted where the photo shows the
 // water clearly; a stream it can't make out keeps its mapped width), or null if there were none.
-export function fitRiverBanks(water, photo) {
+// ground: the terrain grid (real.grid) where it's from lidar (coarser heights don't show a channel);
+// turf: the mapped greens, tees and bunkers ({ pts }).
+export function fitRiverBanks(water, photo, { ground = null, turf = [] } = {}) {
   const { chains, rest } = streamChains(water);
   if (!chains.length) return null;
   const { data, w, h, res, minX, maxZ } = photo;
+  const heightAt = ground ? gridHeights(ground) : null;
   const px = (x, z) => {
     const i = Math.floor((x - minX) / res), j = Math.floor((maxZ - z) / res);
     if (i < 0 || j < 0 || i >= w || j >= h) return null;
@@ -53,6 +64,8 @@ export function fitRiverBanks(water, photo) {
   let fitted = 0;
   for (const c of chains) {
     if (c.banks) { out.push(...c.pieces); continue; } // (fitted already)
+    const bed = heightAt && channel(c, heightAt);
+    if (bed) Object.assign(c, { pts: bed.pts, nrm: lineNormals(bed.pts) });
     const { pts, hw, nrm } = c, n = pts.length;
     // The river's own colour near each cross-section: the middle of the mapped channel over
     // 30 m up and down stream (most of it is on the water even where the line wanders)
@@ -77,7 +90,12 @@ export function fitRiverBanks(water, photo) {
     // A river's water can be white over riffles and near black in the shade of its banks, far from
     // its usual colour, but it stays grey or teal: about as much blue as red, where trees, grass
     // and sandy paths have clearly less. (Not for a narrow stream: its bed and banks read the same.)
-    const river = hw.some((v) => v > 3);
+    const river = hw.some((v) => v > NARROW);
+    const rise = river ? RISE.river : RISE.stream;
+    const above = (i, x, z) => { const g = bed && heightAt(x, z); return Number.isFinite(g) && g > bed.level[i] + rise; };
+    // (a stream only a few metres wide doesn't grow into a river: one with no bank in sight by here
+    // has grass or shade beside it the same colour as itself, and keeps its mapped width)
+    const cap = (i) => (hw[i] <= NARROW ? hw[i] * 3 : MAX_OUT);
     const grey = (q) => river && q[2] >= q[0] * 0.92 && q[1] <= q[0] * 1.5 && q[0] + q[1] + q[2] > 75;
     // Water: like the river's own colour, or (shallows shade off into a lighter, greener colour
     // over the gravel) like the water just crossed and not too unlike the river's
@@ -89,36 +107,36 @@ export function fitRiverBanks(water, photo) {
       const r = ref[i];
       if (!r) return [NaN, null];
       const [x, z] = pts[i], [nx, nz] = nrm[i];
-      let last = -1, dry = 0, seen = 0, run = null, d = 0;
+      let last = -1, dry = 0, seen = 0, run = null, d = 0, rose = false;
       for (; d <= MAX_OUT; d += SCAN) {
-        const q = px(x + nx * d * s, z + nz * d * s);
+        const X = x + nx * d * s, Z = z + nz * d * s, q = px(X, Z);
         if (!q) break;
+        if (above(i, X, Z)) { if (d <= SCAN) return [NaN, null]; rose = true; break; }
         if (wet(q, r, run)) { last = d; dry = 0; seen++; run = mix(run, q); } else if ((dry += SCAN) >= DRY) break;
       }
       // (nothing like the river's water at the line itself: the photo can't tell here)
       if (seen < 2) return [NaN, null];
       const bank = last + SCAN / 2;
+      if (!river && bank > (rose ? Math.max(6, cap(i)) : cap(i))) return [NaN, null];
       // A side channel: at least 6 m of the river's own colour again (strictly: shade under the
       // trees on the far bank mustn't pass for water), within SIDE of the bank. (A river of many colours has a wide tolerance, so
       // there it must also be the grey of water: grass mustn't pass either)
       let a = -1, b = -1;
       dry = 0;
       for (d = bank + DRY; d <= bank + SIDE; d += SCAN) {
-        const q = px(x + nx * d * s, z + nz * d * s);
+        const X = x + nx * d * s, Z = z + nz * d * s, q = px(X, Z);
         if (!q) break;
-        if (far(q, r.m) < r.tol * 0.85 && (r.tol <= 30 || grey(q))) { if (a < 0) a = d; b = d; dry = 0; } else if (a >= 0 && (dry += SCAN) >= DRY) break;
+        if (!above(i, X, Z) && far(q, r.m) < r.tol * 0.85 && (r.tol <= 30 || grey(q))) { if (a < 0) a = d; b = d; dry = 0; } else if (a >= 0 && (dry += SCAN) >= DRY) break;
       }
       return [bank, a >= 0 && b - a >= 6 ? [a, b + SCAN / 2] : null];
     };
     const Ls = pts.map((_, i) => reach(i, 1)), Rs = pts.map((_, i) => reach(i, -1));
     let L = Ls.map((v) => v[0]), R = Rs.map((v) => v[0]);
     const good = L.filter((v, i) => Number.isFinite(v) && Number.isFinite(R[i])).length;
-    // Most of the river has to read clearly for the photo to be trusted at all
+    // Most of the river has to read clearly for the photo to be trusted at all (where the ground
+    // shows the channel its line is still right, and the gaps take the mapped width)
     fitted++;
-    if (good < n * 0.4) { out.push(...c.pieces.map((f) => ({ ...f, banks: true }))); continue; }
-    // (a stream only a few metres wide: whatever the photo shows next to it - grass the same
-    // colour as a weedy ditch - it doesn't grow into a river)
-    const cap = (i) => (hw[i] <= 3 ? hw[i] * 3 : MAX_OUT);
+    if (!bed && good < n * 0.4) { out.push(...c.pieces.map((f) => ({ ...f, banks: true }))); continue; }
     // Gaps (a bridge, shade) take the mapped half width; then a running median (over 30 m)
     // throws out single odd readings, and an average (over 20 m) rounds the banks off
     const fill = (A) => A.map((v, i) => (Number.isFinite(v) ? v : hw[i]));
@@ -127,7 +145,7 @@ export function fitRiverBanks(water, photo) {
     L = runMean(runMedian(fill(L), 7), 5).map((v, i) => Math.min(v, cap(i)));
     R = runMean(runMedian(fill(R), 7), 5).map((v, i) => Math.min(v, cap(i)));
     // (side channels only beside a river, not a narrow stream)
-    fits.push({ c, L, R, side: hw.some((v) => v > 3) ? [sides(Ls, 1), sides(Rs, -1)] : [] });
+    fits.push({ c, L, R, side: river ? [sides(Ls, 1), sides(Rs, -1)] : [] });
   }
   if (!fitted) return null;
 
@@ -135,6 +153,7 @@ export function fitRiverBanks(water, photo) {
   // (the longest river first: those after it stop at its banks)
   fits.sort((a, b) => b.c.pts.length - a.c.pts.length);
   const done = [];
+  const onTurf = nearTurf(turf);
   const others = () => {
     const cv = document.createElement('canvas');
     cv.width = w; cv.height = h;
@@ -158,22 +177,69 @@ export function fitRiverBanks(water, photo) {
     const keep = pts.map(([x, z], i) => {
       if (wetElse(x, z)) return false;
       for (const [A, s] of [[L, 1], [R, -1]]) {
-        for (let d = SCAN; d < A[i]; d += SCAN) if (wetElse(x + nrm[i][0] * d * s, z + nrm[i][1] * d * s)) { A[i] = Math.max(1, d - SCAN); break; }
+        for (let d = SCAN; d < A[i]; d += SCAN) if (wetElse(x + nrm[i][0] * d * s, z + nrm[i][1] * d * s) || onTurf(x + nrm[i][0] * d * s, z + nrm[i][1] * d * s)) { A[i] = Math.max(1, d - SCAN); break; }
       }
       return true;
     });
     for (const [i0, i1] of runs(keep, 3)) ribbon(done, pts, nrm, i0, i1, (i) => [L[i], -R[i]]);
-    // Side channels, also kept clear of other water
+    // Side channels, also kept clear of other water (and of the greens, tees and bunkers)
     for (const sd of o.side) for (const [i0, i1, iv] of sd) {
       const ok = [];
       for (let i = i0; i <= i1; i++) {
-        const m = ((iv[i][0] + iv[i][1]) / 2) * iv.s;
-        ok.push(!wetElse(pts[i][0] + nrm[i][0] * m, pts[i][1] + nrm[i][1] * m));
+        const [d0, d1] = iv[i], at = (d) => [pts[i][0] + nrm[i][0] * d * iv.s, pts[i][1] + nrm[i][1] * d * iv.s];
+        let clear = !wetElse(...at((d0 + d1) / 2));
+        for (let d = d0; clear && d <= d1; d += 1) clear = !onTurf(...at(d));
+        ok.push(clear);
       }
       for (const [a, b] of runs(ok, 10)) ribbon(done, pts, nrm, i0 + a, i0 + b, (i) => (iv.s > 0 ? [iv[i][1], iv[i][0]] : [-iv[i][0], -iv[i][1]]));
     }
   }
   return out.concat(done);
+}
+
+// A stream's channel in the ground: its line moved onto the lowest ground across it (the map's line
+// is often a few metres off), and the water's level at each cross-section. { pts, level }
+function channel({ pts, hw, nrm }, heightAt) {
+  const n = pts.length, at = (i, d) => heightAt(pts[i][0] + nrm[i][0] * d, pts[i][1] + nrm[i][1] * d);
+  // (looked for a few metres past the mapped width: further off it could be another ditch)
+  const lows = pts.map((_, i) => {
+    const R = Math.max(4, Math.min(hw[i] + 4, hw[i] * 2)), prof = [];
+    for (let d = -R; d <= R; d += SCAN) { const g = at(i, d); if (Number.isFinite(g)) prof.push([d, g]); }
+    if (!prof.length) return null;
+    const low = Math.min(...prof.map((v) => v[1]));
+    // (the middle of the ground within 15 cm of the lowest: a river's water is flat)
+    const flat = prof.filter((v) => v[1] < low + 0.15);
+    return [flat.reduce((s, v) => s + v[0], 0) / flat.length, low];
+  });
+  const near = (i, r, k) => lows.slice(Math.max(0, i - r), i + r + 1).filter(Boolean).map((v) => v[k]);
+  const off = pts.map((_, i) => { const a = near(i, 2, 0); return a.length ? median(a) : 0; });
+  const level = pts.map((_, i) => { const a = near(i, 5, 1); return a.length ? median(a) : NaN; });
+  const moved = pts.map((p, i) => {
+    const a = off.slice(Math.max(0, i - 2), i + 3);
+    // (the ends stay put: that's where it meets a pond or another stream)
+    const d = (a.reduce((s, v) => s + v, 0) / a.length) * Math.min(1, i / 4, (n - 1 - i) / 4);
+    return [p[0] + nrm[i][0] * d, p[1] + nrm[i][1] * d];
+  });
+  return { pts: moved, level };
+}
+
+// (x, z) -> within TURF_GAP of one of the shapes?
+function nearTurf(turf) {
+  const G = TURF_GAP, shapes = (turf || []).filter((f) => !f.hole && f.pts?.length > 2).map(({ pts }) => {
+    const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+    return { pts, x0: Math.min(...xs) - G, x1: Math.max(...xs) + G, z0: Math.min(...zs) - G, z1: Math.max(...zs) + G };
+  });
+  return (x, z) => shapes.some((f) => {
+    if (x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1) return false;
+    let inside = false;
+    for (let i = 0, j = f.pts.length - 1; i < f.pts.length; j = i++) {
+      const [ax, az] = f.pts[j], [bx, bz] = f.pts[i], dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < G) return true;
+      if (az > z !== bz > z && x < (dx * (z - az)) / dz + ax) inside = !inside;
+    }
+    return inside;
+  });
 }
 
 // Stretches [i0, i1] where keep[i] holds, at least min long
