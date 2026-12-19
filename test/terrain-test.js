@@ -90,5 +90,23 @@ deleteTerrainFile('feet.tif');
 assert.throws(() => deleteTerrainFile('feet.tif'), /No such/);
 assert.deepEqual(await listTerrainFiles(), []);
 
+// ---- Canada's lidar before USGS's coarse heights: which side of the border a course is on
+const { canadaSide } = await import('../lib/lidar.js');
+for (const [name, la, lo, side] of [
+  ['Glen Abbey', 43.437, -79.742, 'in'], ['Toronto', 43.7, -79.4, 'in'], ['Banff', 51.171, -115.54, 'in'], ['Cabot', 46.233, -61.305, 'in'],
+  ['Whitehorse', 60.72, -135.05, 'in'], ['Winnipeg', 49.885, -97.31, 'in'], ['Quebec City', 46.8, -71.2, 'in'], ['Halifax', 44.65, -63.6, 'in'],
+  ['Charlottetown', 46.27, -63.12, 'in'], ['London ON', 42.98, -81.25, 'in'], ['Ottawa', 45.4, -75.7, 'in'], ['Saint John', 45.27, -66.06, 'in'],
+  ['Nanaimo', 49.17, -123.95, 'in'], ['Prince Rupert', 54.31, -130.32, 'in'], ["St John's", 47.56, -52.71, 'in'],
+  ['Windsor', 42.3, -83.0, 'near'], ['Vancouver', 49.2, -123.1, 'near'], ['Victoria', 48.43, -123.36, 'near'], ['Niagara Falls', 43.09, -79.08, 'near'],
+  ['Buffalo', 42.9, -78.85, 'near'], ['Detroit', 42.35, -83.06, 'near'], ['St Andrews NB', 45.07, -67.05, 'near'], ['Sault Ste Marie', 46.5, -84.35, 'near'],
+  ['Seattle', 47.6, -122.3, 'out'], ['Cleveland', 41.45, -81.7, 'out'], ['Rochester', 43.1, -77.6, 'out'], ['Portland ME', 43.66, -70.26, 'out'],
+  ['Minneapolis', 44.97, -93.27, 'out'], ['Duluth', 46.8, -92.1, 'out'], ['Traverse City', 44.76, -85.6, 'out'], ['Bangor', 44.8, -68.8, 'out'],
+  ['Anchorage', 61.2, -149.9, 'out'], ['Juneau', 58.36, -134.58, 'out'], ['Pebble Beach', 36.57, -121.95, 'out'], ['St Andrews', 56.34, -2.8, 'out'],
+]) {
+  const got = canadaSide(la, lo);
+  // (a town on the edge of the 25 km band may fall either way; the wrong country never)
+  assert.ok(got === side || got === 'near', `${name}: ${got}, not ${side}`);
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('terrain files: ok');
