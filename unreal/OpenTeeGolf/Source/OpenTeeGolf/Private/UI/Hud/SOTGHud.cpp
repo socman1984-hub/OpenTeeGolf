@@ -37,6 +37,13 @@
 
 using namespace otg::ui;
 
+// (the hole box's labelled rows - LIE, CLUB, CADDIE - one width, so their values line up and the club
+// picked and the caddie's don't read as one thing said twice)
+static TSharedRef<SWidget> RowLabel(const TCHAR* What)
+{
+	return SNew(SBox).WidthOverride(64).VAlign(VAlign_Center)[Text(What, 12, Soft, "Bold")];
+}
+
 void SOTGHud::Construct(const FArguments&)
 {
 	// the parts the player places (LayoutHud): the hole, the lie, the club...
@@ -53,7 +60,7 @@ void SOTGHud::Construct(const FArguments&)
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("LIE"), 12, Soft, "Bold")]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("LIE"))]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
 							[
 								SNew(SBox).WidthOverride(14).HeightOverride(14)[SAssignNew(LieDot, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))]
@@ -64,20 +71,62 @@ void SOTGHud::Construct(const FArguments&)
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SAssignNew(LieFx, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380).Visibility(EVisibility::Collapsed)]
 					]
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[SAssignNew(ClubText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Gold)]
-				// (the caddie: its club for the shot, and why - SetCaddie)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 				[
+					SNew(SHorizontalBox).Visibility_Lambda([this]() { return ClubText.IsValid() && ClubText->GetText().IsEmpty() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("CLUB"))]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SAssignNew(ClubText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Gold)]
+				]
+				// (the caddie: its club for the shot, and why - SetCaddie; here only while its part is on the
+				// course screen - "caddie" in ScreenParts)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+				[
+					SNew(SBox).Visibility_Lambda([this]() { return bCaddieMain ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+					[
 					SAssignNew(CaddieBox, SVerticalBox).Visibility(EVisibility::Collapsed)
-					+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Caddie1, STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[SAssignNew(Caddie2, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380)]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("CADDIE"))]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SAssignNew(Caddie1, STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(64, 1, 0, 0)[SAssignNew(Caddie2, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(320)]
+					]
 				]
 				// (the caddie spoken to: the question heard, and its answer - SetCaddieTalk)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 				[
+					SNew(SBox).Visibility_Lambda([this]() { return bCaddieMain ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+					[
 					SAssignNew(TalkBox, SVerticalBox).Visibility(EVisibility::Collapsed)
 					+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Talk1, STextBlock).Font(Font(12)).ColorAndOpacity(Soft).WrapTextAt(380)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[SAssignNew(Talk2, STextBlock).Font(Font(13)).ColorAndOpacity(Ink).WrapTextAt(380)]
+					]
+				]
+				// (its answer gone: a line that shows it again, and hides it - ShowTalk)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+				[
+					SNew(SBox).Visibility_Lambda([this]() { return bCaddieMain && !bTalkLive && !RecallSaid.IsEmpty() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+					[
+						SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor::Transparent).Padding(FMargin(0, 2))
+						.Cursor(EMouseCursor::Hand)
+						.ToolTipText(FText::FromString(TEXT("What the caddie last said about this shot")))
+						.OnMouseButtonDown_Lambda([this](const FGeometry&, const FPointerEvent& E) {
+							if (E.GetEffectingButton() != EKeys::LeftMouseButton) return FReply::Unhandled();
+							bRecallOpen = !bRecallOpen;
+							ShowTalk(bRecallOpen ? RecallHeard : FString(), bRecallOpen ? RecallSaid : FString());
+							return FReply::Handled();
+						})
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("CADDIE"))]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+							[
+								SNew(STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold)
+								.Text_Lambda([this]() { return FText::FromString(bRecallOpen ? TEXT("Hide what it said") : TEXT("Show what it said")); })
+							]
+						]
+					]
 				]
 				// (players together: who's playing, whoever is up ringed - SetPlayers)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList, SVerticalBox).Visibility(EVisibility::Collapsed)]);
@@ -117,7 +166,7 @@ void SOTGHud::Construct(const FArguments&)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("LIE"), 12, Soft, "Bold")]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("LIE"))]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 7, 0)
 					[
 						SNew(SBox).WidthOverride(14).HeightOverride(14)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor_Lambda([Dot]() { return Dot->GetBorderBackgroundColor(); })]
@@ -126,14 +175,35 @@ void SOTGHud::Construct(const FArguments&)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Same(LieFx, 12, Soft)]
 			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[Same(ClubText, 16, Gold, "Bold")]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
 			[
-				SNew(SVerticalBox).Visibility(Shown(CaddieBox))
-				+ SVerticalBox::Slot().AutoHeight()[Same(Caddie1, 14, Ink, "Bold")]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[Same(Caddie2, 12, Soft)]
+				SNew(SHorizontalBox).Visibility_Lambda([C = ClubText]() { return C->GetText().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[RowLabel(TEXT("CLUB"))]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Same(ClubText, 16, Gold, "Bold")]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[SAssignNew(PlayerList2, SVerticalBox).Visibility(EVisibility::Collapsed)],
+			FMargin(14, 8), Solid);
+		// (the caddie's own part: its club and why, and what it was asked and said - a dash until it speaks)
+		const TSharedPtr<SVerticalBox> CBox = CaddieBox, TBox = TalkBox;
+		Caddie2Box = Box(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("CADDIE"), 12, Soft, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
+			[
+				SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).Text(FText::FromString(TEXT("–")))
+				.Visibility_Lambda([CBox, TBox]() { return CBox->GetVisibility() == EVisibility::Collapsed && TBox->GetVisibility() == EVisibility::Collapsed ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)
+			[
+				SNew(SVerticalBox).Visibility(Shown(CaddieBox))
+				+ SVerticalBox::Slot().AutoHeight()[Same(Caddie1, 16, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 1, 0, 0)[Same(Caddie2, 13, Soft)]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+			[
+				SNew(SVerticalBox).Visibility(Shown(TalkBox))
+				+ SVerticalBox::Slot().AutoHeight()[Same(Talk1, 13, Soft)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Same(Talk2, 14, Ink)]
+			],
 			FMargin(14, 8), Solid);
 	}
 	// (the launch monitor: its name, a dot - green ready, amber connected, grey not - how it is, its battery)
@@ -402,6 +472,29 @@ void SOTGHud::SetCaddie(const FString& Line1, const FString& Line2)
 }
 
 void SOTGHud::SetCaddieTalk(const FString& Heard, const FString& Said)
+{
+	// (an answer kept to be shown again once it's gone: the question with it, not a note on the voice)
+	if (!Said.IsEmpty() && Said != TEXT("..."))
+	{
+		FString Q = Heard, First, Rest;
+		if (Heard.Split(TEXT("\n"), &First, &Rest)) Q = First;
+		RecallHeard = Q.StartsWith(TEXT("You: ")) ? Q : FString();
+		RecallSaid = Said;
+	}
+	bTalkLive = !Heard.IsEmpty() || !Said.IsEmpty();
+	bRecallOpen = false;
+	ShowTalk(Heard, Said);
+}
+
+void SOTGHud::ClearCaddieRecall()
+{
+	RecallHeard.Reset();
+	RecallSaid.Reset();
+	if (bRecallOpen && !bTalkLive) ShowTalk(FString(), FString());
+	bRecallOpen = false;
+}
+
+void SOTGHud::ShowTalk(const FString& Heard, const FString& Said)
 {
 	TalkBox->SetVisibility(Heard.IsEmpty() && Said.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
 	Talk1->SetText(FText::FromString(Heard));
@@ -674,7 +767,10 @@ void SOTGHud::LayoutHud()
 		// (hidden: kept, out of every stack - the round still sets it; the same for one shown only on
 		// the second screen, or on neither)
 		if (I < 0 || !otg::prefs::OnMainScreen(P.Id)) continue;
-		Stacks[I]->AddSlot().AutoHeight().HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
+		// (the range's panel in the minimap's place: given the room that's left, down to the keys, and
+		// it scrolls in it - the coach's part can run taller than a 900-line screen)
+		if (bPractice && FString(P.Id) == TEXT("map")) Stacks[I]->AddSlot().FillHeight(1).HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
+		else Stacks[I]->AddSlot().AutoHeight().HAlign(Align[I]).Padding(0, 0, 0, 8)[PartWidget(P.Id)];
 	}
 	for (int32 i = 0; i < 6; i++)
 	{
@@ -682,6 +778,7 @@ void SOTGHud::LayoutHud()
 		if (i == 2) Stacks[i]->AddSlot().FillHeight(1).HAlign(HAlign_Right)[SideSlot.ToSharedRef()];
 		Stacks[i]->AddSlot().AutoHeight().HAlign(Align[i])[StackTiles[i].ToSharedRef()];
 	}
+	bCaddieMain = otg::prefs::OnMainScreen(TEXT("caddie"));
 	// (the launch monitor's status, bottom right: the course screen's part "lm")
 	if (StatusBox) StatusBox->SetVisibility(otg::prefs::OnMainScreen(TEXT("lm")) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed);
 	SyncSecond();
@@ -695,6 +792,7 @@ const TArray<SOTGHud::FScreenPart>& SOTGHud::ScreenParts()
 		{ TEXT("shots"), TEXT("The shot data (ball speed, carry...)"), TEXT("Shot data") },
 		{ TEXT("map"), TEXT("The minimap"), TEXT("Minimap") },
 		{ TEXT("hole"), TEXT("The hole, the lie and the club"), TEXT("Hole") },
+		{ TEXT("caddie"), TEXT("The caddie (its club, and what you asked it)"), TEXT("Caddie") },
 		{ TEXT("wind"), TEXT("The wind and weather"), TEXT("Wind") },
 		{ TEXT("standings"), TEXT("Who's winning (players together)"), TEXT("Standings") },
 		{ TEXT("lm"), TEXT("The launch monitor (connection, ready, battery)"), TEXT("Launch monitor") },
@@ -741,6 +839,7 @@ TSharedRef<SWidget> SOTGHud::SecondPart(const FString& Id) const
 	if (Id == TEXT("shots")) return Tiles2.ToSharedRef();
 	if (Id == TEXT("map")) return SNew(SBox).WidthOverride(250).HeightOverride(360)[Map2.ToSharedRef()];
 	if (Id == TEXT("hole")) return Hole2.ToSharedRef();
+	if (Id == TEXT("caddie")) return Caddie2Box.ToSharedRef();
 	if (Id == TEXT("wind")) return Wind2.ToSharedRef();
 	if (Id == TEXT("standings")) return StandBox2.ToSharedRef();
 	if (Id == TEXT("lm")) return Lm2.ToSharedRef();
@@ -1147,7 +1246,7 @@ void SOTGHud::SetPractice(const TSharedRef<SWidget>& Content, const FString& Key
 	MapBox->SetContent(Content);
 	Keys->SetText(FText::FromString(KeysText));
 	bPractice = true;   // (the range's panel is the course screen's alone: no minimap on the second)
-	SyncSecond();
+	LayoutHud();   // (its slot fills the column: LayoutHud; SyncSecond with it)
 }
 
 void SOTGHud::SetInfo(const FString& Line1, const FString& Line2, const FString& ClubLine)
@@ -1447,8 +1546,11 @@ void SOTGHud::ShowMenu(const TSharedRef<SWidget>& Content)
 {
 	PauseSlot->SetContent(
 		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0, 0, 0, 0.45f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		.Padding(FMargin(24, 24))
 		[
-			Box(Content, FMargin(28, 22), Solid)
+			// (taller than the window - the launch monitor's tab, a small screen - it scrolls, its
+			// bottom never cut off)
+			Box(SNew(SScrollBox) + SScrollBox::Slot()[Content], FMargin(28, 22), Solid)
 		]);
 	PauseSlot->SetVisibility(EVisibility::Visible);
 }

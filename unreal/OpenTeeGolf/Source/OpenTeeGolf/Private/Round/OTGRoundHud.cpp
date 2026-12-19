@@ -283,14 +283,40 @@ void FOTGRoundHud::UpdateHudInfo()
 {
 	UnitsShown = otg::units::Metric() ? 1 : 0;
 	if (!Round->Hud || !Round->Data) return;
-	if (Round->bRange)
+	if (Round->bRange || Round->RangeMode.Game)
 	{
 		UpdateWindBox();
 		const FClub& RC = Clubs[ClubIndex(Round->Club)];
+		// (target practice: the shot, the points so far, the target)
+		const FOTGRoundRangeMode& RM = Round->RangeMode;
+		if (RM.Game)
+		{
+			const FOTGTargetScore& S = RM.Score;
+			const FString Target = otg::units::Metric() ? otg::units::Distance(S.TargetYards / M_TO_YD) : FString::Printf(TEXT("%d yd"), S.TargetYards);
+			if (RM.Game->TakesTurns())
+			{
+				const int32 Ball = FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->TotalShots());
+				const int32 Hitter = Round->Phase == AOTGRound::EPhase::Resting && S.Shot > 0 ? (S.Shot - 1) % RM.Game->NumPlayers() : S.Turn();
+				FString L2 = S.bOver ? FString(TEXT("Game over"))
+					: RM.Game->NumPlayers() > 1 ? FString::Printf(TEXT("%s  ·  ball %d of %d"), *RM.Game->PlayerName(Hitter), (Ball - 1) / RM.Game->NumPlayers() + 1, RM.Game->Shots)
+					: FString::Printf(TEXT("Ball %d of %d"), Ball, RM.Game->Shots);
+				if (RM.Game->IsBocce() && !S.bOver) L2 += FString::Printf(TEXT("  ·  end %d"), S.End);
+				if (RM.Game->IsTwentyOne() && !S.bOver && S.Totals.IsValidIndex(Hitter)) L2 += FString::Printf(TEXT("  ·  on %d"), S.Totals[Hitter]);
+				Round->Hud->SetInfo(RM.Game->Title(), L2, RM.Game->IsTwentyOne() ? FString::Printf(TEXT("%s  ·  first to exactly 21"), RC.Name) : RM.Game->IsLong()
+					? FString::Printf(TEXT("%s  ·  %s"), RC.Name, RM.Game->GridYd > 0 ? *FString::Printf(TEXT("grid %s wide"), *otg::units::Distance(RM.Game->GridYd / M_TO_YD)) : TEXT("no grid"))
+					: FString::Printf(TEXT("%s  ·  pin %s"), RC.Name, *Target));
+				return;
+			}
+			const FString Line2 = S.bOver ? FString::Printf(TEXT("Game over  ·  %d points"), S.Points)
+				: FString::Printf(TEXT("Shot %d of %d  ·  %d point%s"), FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->Shots), RM.Game->Shots, S.Points, S.Points == 1 ? TEXT("") : TEXT("s"));
+			Round->Hud->SetInfo(RM.Game->Title(), Line2, RM.Game->UsesTargets() ? FString::Printf(TEXT("%s  ·  %d %s"), RC.Name, S.Down, *S.CountLabel().ToLower())
+				: FString::Printf(TEXT("%s  ·  %s %s"), RC.Name, RM.Game->IsKnock() ? TEXT("at") : TEXT("target"), *Target));
+			return;
+		}
 		const FString R2 = Round->Phase == AOTGRound::EPhase::Flying ? FString::Printf(TEXT("Ball %d  ·  on its way"), Round->RangeMode.RangeBalls + 1)
 			: Round->Phase == AOTGRound::EPhase::Resting ? FString::Printf(TEXT("Ball %d  ·  a new ball in a moment (Enter: now)"), Round->RangeMode.RangeBalls)
 			: FString::Printf(TEXT("Ball %d  ·  on the mat"), Round->RangeMode.RangeBalls + 1);
-		Round->Hud->SetInfo(TEXT("Driving range"), R2, FString::Printf(TEXT("%s  ·  aim %s"), RC.Name, *Round->Len(Round->AimDist)));
+		Round->Hud->SetInfo(TEXT("Driving range"), R2, FString::Printf(TEXT("%s  ·  aiming at %s"), RC.Name, *Round->Len(Round->AimDist)));
 		return;
 	}
 	const FOTGHole& H = Round->Hole();
@@ -325,7 +351,19 @@ void FOTGRoundHud::UpdateHudInfo()
 		return;
 	}
 	const FClub& C = Clubs[ClubIndex(Round->Club)];
-	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aim %s"), C.Name, *Round->Len(Round->AimDist));
+	FString L3 = Round->OnGreen() || Round->Club == TEXT("PT") ? FString(C.Name) : FString::Printf(TEXT("%s  ·  aiming at %s"), C.Name, *Round->Len(Round->AimDist));
+	// (putting: how far the aim's off the hole, at the hole - the marker's stick - "at the hole" inside 2 cm)
+	if (Round->OnGreen() && !Round->bMini && Round->AimTurn < 0)
+	{
+		const otg::V3 Pn = Round->Pin();
+		const double Off = Round->AimDist * FMath::Sin(FMath::UnwindRadians(Round->Heading - FMath::Atan2(Pn.x - Round->Ball.x, Pn.z - Round->Ball.z)));
+		// (breaks are inches: inches under a foot, then feet to a half; centimetres under a metre)
+		const double A = FMath::Abs(Off);
+		const FString By = otg::units::Metric() ? (A < 1 ? FString::Printf(TEXT("%d cm"), FMath::RoundToInt(A * 100)) : FString::Printf(TEXT("%.1f m"), A))
+			: A < 0.3048 ? FString::Printf(TEXT("%d in"), FMath::RoundToInt(A * 39.3701))
+			: FString::Printf(TEXT("%s ft"), *FString::SanitizeFloat(FMath::RoundToDouble(A * 3.28084 * 2) / 2, 0));
+		L3 += A < 0.02 ? FString(TEXT("  ·  aim at the hole")) : FString::Printf(TEXT("  ·  aim %s %s"), *By, Off > 0 ? TEXT("right") : TEXT("left"));
+	}
 	UpdateWindBox();
 	Round->Hud->SetInfo(L1, L2, L3);
 	PushSecond();

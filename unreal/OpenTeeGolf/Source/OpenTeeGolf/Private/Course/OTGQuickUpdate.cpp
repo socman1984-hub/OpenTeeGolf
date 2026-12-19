@@ -170,6 +170,46 @@ namespace
 	}
 }
 
+TArray<FString> otg::FullNeedsFor(const FOTGCourseSource& Before, const FOTGCourseSource& After)
+{
+	TArray<FString> Full;
+	// (a kind's shapes the same before and after: none gone, none new)
+	auto Diff = [&](const TCHAR* K)
+	{
+		TArray<const FOTGSourceShape*> A, B;
+		for (const FOTGSourceShape& S : Before.Shapes) if (S.Kind == K) A.Add(&S);
+		for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == K) B.Add(&S);
+		for (const FOTGSourceShape* S : A) if (!B.ContainsByPredicate([&](const FOTGSourceShape* T) { return Same(*S, *T); })) return true;
+		for (const FOTGSourceShape* S : B) if (!A.ContainsByPredicate([&](const FOTGSourceShape* T) { return Same(*S, *T); })) return true;
+		return false;
+	};
+	if (Diff(TEXT("water"))) Full.Add(TEXT("water"));
+	if (Diff(TEXT("oob"))) Full.Add(TEXT("the boundary"));
+	if (Diff(TEXT("penalty"))) Full.Add(TEXT("penalty areas"));
+	{
+		// tree areas: new ones planted by the quick update; changed or taken away: the full export
+		TArray<const FOTGSourceShape*> A, B;
+		for (const FOTGSourceShape& S : Before.Shapes) if (S.Kind == TEXT("trees")) A.Add(&S);
+		for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == TEXT("trees")) B.Add(&S);
+		for (const FOTGSourceShape* S : A) if (!B.ContainsByPredicate([&](const FOTGSourceShape* T) { return Same(*S, *T); })) { Full.AddUnique(TEXT("tree areas changed or taken away")); break; }
+	}
+	if (Before.BuildingTypes.OrderIndependentCompareEqual(After.BuildingTypes) == false) Full.Add(TEXT("buildings"));
+	if (!(Before.RemovedRoads.Num() == After.RemovedRoads.Num() && Before.RemovedRoads.Includes(After.RemovedRoads))) Full.Add(TEXT("roads"));
+	if (!(Before.TreesOff.Num() == After.TreesOff.Num() && Before.TreesOff.Includes(After.TreesOff))) Full.Add(TEXT("tree species"));
+	// (the mowing is play.json's, and the surfaces' colours, aerial photo or game: the quick update writes them)
+	if (!(Before.PlantsOff.Num() == After.PlantsOff.Num() && Before.PlantsOff.Includes(After.PlantsOff))
+		|| !(Before.PlantsExtra.Num() == After.PlantsExtra.Num() && Before.PlantsExtra.Includes(After.PlantsExtra)) || Before.PlantAmount != After.PlantAmount)
+		Full.Add(TEXT("the course's looks"));
+	// tall grass: strokes added after the ones there were go in; any other change to them doesn't
+	bool bStrokes = After.TallGrass.Num() > Before.TallGrass.Num();
+	for (int32 k = 0; k < Before.TallGrass.Num() && bStrokes; k++)
+		if (!After.TallGrass.IsValidIndex(k) || After.TallGrass[k].Pts != Before.TallGrass[k].Pts || After.TallGrass[k].bErase != Before.TallGrass[k].bErase) bStrokes = false;
+	if (After.TallGrass.Num() != Before.TallGrass.Num() && !bStrokes) Full.Add(TEXT("tall grass taken back"));
+	for (const FVector2D& P : Before.RemovedTrees)
+		if (!After.RemovedTrees.ContainsByPredicate([&](const FVector2D& Q) { return FVector2D::Distance(P, Q) < 0.2; })) { Full.Add(TEXT("trees put back")); break; }
+	return Full;
+}
+
 otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& Before, const FOTGCourseSource& After, FQuickProgress Progress)
 {
 	FQuickResult R;
@@ -293,23 +333,8 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 			}
 		}
 	}
-	if (Diff(TEXT("water"), false)) Full.Add(TEXT("water"));
-	if (Diff(TEXT("oob"), false)) Full.Add(TEXT("the boundary"));
-	if (Diff(TEXT("penalty"), false)) Full.Add(TEXT("penalty areas"));
-	{
-		// tree areas: new ones planted here; changed or taken away: the full export
-		TArray<const FOTGSourceShape*> A, B;
-		for (const FOTGSourceShape& S : Before.Shapes) if (S.Kind == TEXT("trees")) A.Add(&S);
-		for (const FOTGSourceShape& S : After.Shapes) if (S.Kind == TEXT("trees")) B.Add(&S);
-		for (const FOTGSourceShape* S : A) if (!B.ContainsByPredicate([&](const FOTGSourceShape* T) { return Same(*S, *T); })) Full.Add(TEXT("tree areas changed or taken away"));
-	}
-	if (Before.BuildingTypes.OrderIndependentCompareEqual(After.BuildingTypes) == false) Full.Add(TEXT("building types"));
-	if (!(Before.TreesOff.Num() == After.TreesOff.Num() && Before.TreesOff.Includes(After.TreesOff))) Full.Add(TEXT("tree species"));
-	// (the mowing is play.json's - written below - and needs nothing more)
-	// (the surfaces' colours, aerial photo or game, are play.json's too - written below)
-	if (!(Before.PlantsOff.Num() == After.PlantsOff.Num() && Before.PlantsOff.Includes(After.PlantsOff))
-		|| !(Before.PlantsExtra.Num() == After.PlantsExtra.Num() && Before.PlantsExtra.Includes(After.PlantsExtra)) || Before.PlantAmount != After.PlantAmount)
-		Full.Add(TEXT("the course's looks"));
+	// (what only the full export can do, from the two sources alone: FullNeedsFor)
+	for (const FString& Need : FullNeedsFor(Before, After)) Full.Add(Need);
 
 	// (each box grown to take in the whole of every green, fairway, tee and bunker whose field reaches into
 	// it, before and after: a box's edge cutting through one drew it in two pieces - the part inside drawn
@@ -461,7 +486,6 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 	bool bStrokes = After.TallGrass.Num() > Before.TallGrass.Num();
 	for (int32 k = 0; k < Before.TallGrass.Num() && bStrokes; k++)
 		if (!After.TallGrass.IsValidIndex(k) || After.TallGrass[k].Pts != Before.TallGrass[k].Pts || After.TallGrass[k].bErase != Before.TallGrass[k].bErase) bStrokes = false;
-	if (After.TallGrass.Num() != Before.TallGrass.Num() && !bStrokes) Full.Add(TEXT("tall grass taken back"));
 	if (bStrokes)
 		for (int32 k = Before.TallGrass.Num(); k < After.TallGrass.Num(); k++)
 		{
@@ -789,7 +813,6 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 		};
 		TArray<FVector2D> Gone;   // (where trees go: removed ones the game still has, your own moved or taken away)
 		for (const FVector2D& P : After.RemovedTrees) if (InGame(P, 0.5)) Gone.Add(P);
-		for (const FVector2D& P : Before.RemovedTrees) if (!After.RemovedTrees.ContainsByPredicate([&](const FVector2D& Q) { return FVector2D::Distance(P, Q) < 0.2; })) Full.Add(TEXT("trees put back"));
 		TArray<FOTGSourceTree> Added;
 		for (const FOTGSourceTree& T : Before.UserTrees)
 			if (!After.UserTrees.ContainsByPredicate([&](const FOTGSourceTree& U) { return U.P == T.P && U.Size == T.Size && U.Kind == T.Kind; })) Gone.Add(T.P);

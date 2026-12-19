@@ -26,6 +26,10 @@ public:
 	void Open(AOTGRuntimeCourse* Course);
 	// (the ground changed: the samples and by how many units; bFinal: the stroke's done - all it changed)
 	TFunction<void(const TMap<int32, int32>& Changed, bool bFinal)> OnChanged;
+	// The overhead view (AOTGRound::SetOverhead): the camera straight down, to pick out the ground to
+	// shape from above; whether it's on now (the tick box follows it - F or Esc end it too)
+	TFunction<void(bool bOn)> OnOverhead;
+	TFunction<bool()> IsOverhead;
 	// A click on the course (as SOTGTreeDesigner::WorldClick): the one-click tools, the height picked
 	// up; true while this tab shows (a click here never aims)
 	bool WorldClick(const FVector& Origin, const FVector& Dir);

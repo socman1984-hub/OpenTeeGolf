@@ -1,0 +1,2 @@
+[{"name":"intro","event":"intro","facts":{"hole":6,"par":4,"length":287,"first":false},"seed":3},
+ {"name":"drive","event":"shot","facts":{"hole":6,"par":4,"from":"tee","finish":"fairway","result":"","toPinBefore":287,"toPinAfter":67.7,"carry":225,"total":238.7,"flightSeconds":6.5},"seed":5}]

@@ -23,11 +23,15 @@
 // when it keeps summer time. -meridian on the command line: Meridian instead.
 
 #include "Round/OTGRound.h"
+#include "App/OTGPrefs.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Course/OTGCourseData.h"
+#include "World/OTGRuntimeCourse.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "EngineUtils.h"
 #include "Engine/PostProcessVolume.h"
 #include "HAL/IConsoleManager.h"
@@ -41,6 +45,7 @@ static TAutoConsoleVariable<float> CVarUdsSun(TEXT("OTG.Uds.Sun"), 1.f, TEXT("Ul
 static TAutoConsoleVariable<float> CVarUdsSky(TEXT("OTG.Uds.Sky"), 1.f, TEXT("Ultra Dynamic Sky's sky light (x)"));
 static TAutoConsoleVariable<float> CVarUdsCloud(TEXT("OTG.Uds.Cloud"), 10.f, TEXT("Ultra Dynamic Sky's cloud coverage at full cloud (its scale is 0-10)"));
 static TAutoConsoleVariable<float> CVarUdsFog(TEXT("OTG.Uds.Fog"), 7.f, TEXT("Ultra Dynamic Weather's fog at full fog (its scale is 0-10)"));
+static TAutoConsoleVariable<float> CVarUdsClearFog(TEXT("OTG.Uds.ClearFog"), .72f, TEXT("Clear-weather base fog relative to Ultra Dynamic Sky's default"));
 static TAutoConsoleVariable<bool> CVarUdsInstant(TEXT("OTG.Uds.InstantSun"), true, TEXT("A new hour or heading (the next hole) puts Ultra Dynamic Sky's sun there at once, instead of easing it round"));
 static TAutoConsoleVariable<float> CVarUdsCloudSky(TEXT("OTG.Uds.CloudSky"), 2.5f, TEXT("Ultra Dynamic Sky's sky light under full cloud (x; it goes dim and blue there, and the turf read navy in a storm)"));
 static TAutoConsoleVariable<float> CVarUdsCloudWarm(TEXT("OTG.Uds.CloudWarm"), 1400.f, TEXT("White balance warmer under full cloud (K added to OTG.Look.Temp: the storm light's blue taken out, as a camera would)"));
@@ -193,6 +198,25 @@ bool FOTGRoundScene::EnsureUds()
 	SetNum(S, TEXT("Day"), 21);                // (midsummer, as Meridian has it)
 	SetNum(S, TEXT("MoonLightIntensity"), 0.0); // (no night: no second light lit through the clouds)
 	SetNum(S, TEXT("TimeOfDay"), 1500.0);
+	// Use the blueprint's own layer and moving light function. This keeps
+	// the shadow tied to the formation as the sun and UDW wind change.
+	const float BaseKm = AOTGRuntimeCourse::MountainCloudBaseKm(W);
+	if (!otg::prefs::Cartoon())
+	{
+		SetNum(S,TEXT("CloudShadowsSoftness"),.34);
+		SetNum(S,TEXT("CloudShadowsIntensityWhenSunny"),.54);
+		SetNum(S,TEXT("CloudShadowsIntensityWhenOvercast"),.73);
+	}
+	if (BaseKm > GetNum(S,TEXT("BottomAltitude")))
+	{
+		SetNum(S,TEXT("BottomAltitude"),BaseKm);
+		SetNum(S,TEXT("ExtinctionScale"),GetNum(S,TEXT("ExtinctionScale"))*.84);
+		// Let the actual moving formation modulate the rays.
+		SetBool(S,TEXT("EnableVolumetricCloudLightRays"),true);
+	}
+	// Repeatable formation for matching camera captures. Wind still moves it.
+	if (FParse::Param(FCommandLine::Get(),TEXT("fixedclouds")))
+		SetBool(S,TEXT("RandomizeCloudFormationOnRun"),false);
 	S->FinishSpawning(FTransform::Identity);
 	Uds = S;
 
@@ -215,6 +239,12 @@ bool FOTGRoundScene::EnsureUds()
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
 		Sun->bUseRayTracedDistanceFieldShadows = bLevelDfShadows;
+		if (BaseKm>0.f)
+		{
+			Sun->bEnableLightShaftOcclusion=true;
+			Sun->OcclusionMaskDarkness=.83f;
+			Sun->OcclusionDepthRange=420000.f;
+		}
 		Sun->ContactShadowLength = 0.04f;
 		Sun->ContactShadowLengthInWS = false;
 		if (LevelShadowDist > 0) Sun->DynamicShadowDistanceMovableLight = LevelShadowDist;
@@ -271,6 +301,16 @@ void FOTGRoundScene::ApplyUds()
 	const float Dim = float(FMath::SmoothStep(0.3, 0.95, Cloudy));
 	const double RainHaze = Round->Weather.RainMist();
 	const double Foggy = FMath::Sqrt(Round->Weather.Haze());
+	// Let the middle distance keep its colour in fair weather. Always start
+	// from the blueprint default so changing holes cannot compound the gain.
+	const double DefaultUdsDensity = GetNum(S->GetClass()->GetDefaultObject(), TEXT("BaseFogDensity"));
+	const double WeatherFog = FMath::Clamp(FMath::Max3(Foggy, double(Over), Mm > .05 ? 1. : 0.), 0., 1.);
+	const double LowSun=1.-FMath::SmoothStep(5.,29.,double(At(Hour).SunElevation));
+	if (DefaultUdsDensity > 0.)
+	{
+		const double Valley=1.+LowSun*(Hour<12. ? .17 : .09);
+		SetNum(S, TEXT("BaseFogDensity"), DefaultUdsDensity * FMath::Lerp(CVarUdsClearFog.GetValueOnGameThread()*Valley, 1., WeatherFog));
+	}
 	double Mps = 0, FromDeg = 0;
 	Round->HoleWind(Mps, FromDeg);
 	const double F = FMath::DegreesToRadians(FromDeg);
@@ -293,6 +333,8 @@ void FOTGRoundScene::ApplyUds()
 		SetNum(S, TEXT("Fog"), Foggy * CVarUdsFog.GetValueOnGameThread());
 	}
 	SetNum(S, TEXT("CloudDirection"), ToYaw);
+	const double Drift=GetNum(S->GetClass()->GetDefaultObject(),TEXT("CloudSpeed"));
+	if (Drift>0.) SetNum(S,TEXT("CloudSpeed"),Drift*FMath::Clamp(.29+.12*Mps,.29,1.8));
 
 	// ---- the light: the look's strengths on the level's (UDS dims its sun under cloud itself)
 	SetNum(S, TEXT("SunLightIntensity"), OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * CVarUdsSun.GetValueOnGameThread());
@@ -304,6 +346,8 @@ void FOTGRoundScene::ApplyUds()
 	Call(S, TEXT("Update Static Variables"));
 	if (GetBool(S, TEXT("DaylightSavingsTime")) != bDst) SetClock();   // (its summer time worked out again: the clock with it)
 	Call(S, TEXT("Update Active Variables"));
+	UE_LOG(LogOTGUds, Verbose, TEXT("Cloud deck: %.2f km, shadow softness %.2f, speed %.2f, wind %.1f m/s"),
+		GetNum(S,TEXT("BottomAltitude")),GetNum(S,TEXT("CloudShadowsSoftness")),GetNum(S,TEXT("CloudSpeed")),Mps);
 	// (a new hour or a new heading - the next hole, "sun behind you" turning the sky down it: UDS would
 	// ease its sun and sky round to it over the next seconds from its cache, the shadows sweeping
 	// across the new hole as it comes up. Its cache rebuilt now, the sun is there at once.)
@@ -316,6 +360,7 @@ void FOTGRoundScene::ApplyUds()
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
 		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
+		Sun->SetLightSourceAngle(FMath::Lerp(Cv(TEXT("OTG.Look.SunSoft"),1.45f)+.32f*float(LowSun),4.5f,Dim));
 		SkyNow = -1.f;
 		// (where it should be: checked when UDS has moved it, on its next ticks - UpdateUds)
 		const FMeridianCelestialState C = At(Hour);

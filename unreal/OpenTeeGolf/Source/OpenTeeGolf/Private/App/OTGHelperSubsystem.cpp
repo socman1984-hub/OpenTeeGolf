@@ -213,6 +213,9 @@ void UOTGHelperSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	if (FParse::Value(FCommandLine::Get(), TEXT("helperexport="), Test) && !Test.IsEmpty())
 	{
 		OnJobDone.AddWeakLambda(this, [this](const FOTGHelperJob& J) {
+			// (only its own: courses left in the queue from before finish first, and told as done too.
+			//  No queue id: it wasn't added at all)
+			if (!J.QueueId.IsEmpty() && J.QueueId != FocusId) return;
 			UE_LOG(LogOTGHelper, Display, TEXT("-helperexport: %s %s (%s, %d s)"), *J.Id, *J.State, *J.Message, J.Seconds);
 			FPlatformMisc::RequestExit(false, TEXT("helperexport"));
 		});
@@ -325,7 +328,15 @@ void UOTGHelperSubsystem::Launch()
 	uint32 Pid = 0;
 	Proc = FPlatformProcess::CreateProc(*Node, *Args, false, true, true, &Pid, 0, *Dir, PipeWrite, nullptr, PipeWrite);
 	ProcId = Pid;
-	if (!Proc.IsValid()) { HelperLog(TEXT("CreateProc failed: ") + Node); Finish(false, FString::Printf(TEXT("The course helper didn't start (%s)"), *Node)); return; }
+	if (!Proc.IsValid())
+	{
+		// (Windows' reason: 5 access denied - antivirus or permissions, 2 not there, 193 not a program it can run)
+		const uint32 Err = FPlatformMisc::GetLastError();
+		HelperLog(FString::Printf(TEXT("CreateProc failed: %s (error %u)"), *Node, Err));
+		Finish(false, FString::Printf(TEXT("The course helper didn't start (%s, error %u%s)"), *Node, Err,
+			Err == 5 ? TEXT(": blocked - check your antivirus") : TEXT("")));
+		return;
+	}
 #if PLATFORM_WINDOWS
 	// (Windows runs a program with no window in front at its power-saving pace - on a CPU with slow
 	// cores, there: the caddie's voice, made in the helper, took 8 s a sentence for 2 with it off)

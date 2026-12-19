@@ -8,6 +8,8 @@
 // The charts are drawn here (Slate leaf widgets), as the Saved shots page's sketch.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "Round/OTGGameHistory.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Round/OTGHistory.h"
 #include "Round/OTGShotRecord.h"
 #include "UI/OTGUnits.h"
@@ -503,9 +505,14 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 		]
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(12, 0, 0, 0)[Para(HistoryExportNote, 12, Dim)];
 	if (!All.Num())
-		return SNew(SVerticalBox)
+	{
+		// (no rounds: the range's games, if there are any, under the note)
+		TSharedRef<SVerticalBox> V = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)[Head]
-			+ SVerticalBox::Slot().AutoHeight()[Card(Para(TEXT("No rounds yet. Play a round on any course - on your own, with friends or online - and it shows up here with its scorecard, your stats and every shot. A round takes about 10 KB."))) ];
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)[Card(Para(TEXT("No rounds yet. Play a round on any course - on your own, with friends or online - and it shows up here with its scorecard, your stats and every shot. A round takes about 10 KB."))) ];
+		if (otg::gamehistory::List().Num()) V->AddSlot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[Card(HistoryGames(FString()))]];
+		return V;
+	}
 
 	// the filters, and the view
 	TArray<FString> PlayerKeys = { FString() }, CourseIds = { FString() };
@@ -534,7 +541,8 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 		]
 		+ SHorizontalBox::Slot().FillWidth(1)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Rounds"), [this]() { HistoryView = 0; Rebuild(); }, HistoryView == 0)]
-		+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Trends and stats"), [this]() { HistoryView = 1; Rebuild(); }, HistoryView == 1)];
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Trends and stats"), [this]() { HistoryView = 1; Rebuild(); }, HistoryView == 1)]
+		+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Range games"), [this]() { HistoryView = 2; HistoryConfirm = 0; Rebuild(); }, HistoryView == 2)];
 
 	// the list: newest first, each with a tick box (to delete several)
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
@@ -609,6 +617,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 
 	TSharedRef<SWidget> Right = SNullWidget::NullWidget;
 	if (HistoryView == 1) Right = HistoryTrends(Shown);
+	else if (HistoryView == 2) Right = HistoryGames(HistoryPlayerKey.IsEmpty() ? FString() : PlayerNames.FindRef(HistoryPlayerKey));
 	else
 		for (const otg::history::FSaved& S : Shown)
 			if (S.Path == HistoryPath) { Right = HistoryRound(S.Rec, S.Path, S.Bytes); break; }
@@ -630,6 +639,145 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 		];
 }
 
+// ------------------------------------------------------------------ the range's games
+
+// Every game played on the range (and golf bocce on a course): for each game its count, the best and
+// the average, then the games newest first. A player picked in the filter: the games they played (and
+// those played on your own)
+TSharedRef<SWidget> SOTGMainMenu::HistoryGames(const FString& PlayerName)
+{
+	TArray<FOTGGameRecord> Games = otg::gamehistory::List();
+	if (!PlayerName.IsEmpty())
+		Games.RemoveAll([&PlayerName](const FOTGGameRecord& G) {
+			return G.Players.Num() > 1 && !G.Players.ContainsByPredicate([&PlayerName](const FOTGGameRecord::FPlayer& P) { return P.Name == PlayerName; });
+		});
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Range games"), 22, Ink, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 14)[Para(TEXT("Every game on the Practice page - target practice to sink the boats - keeps its result here when it finishes."), 12, Dim)];
+	if (!Games.Num())
+	{
+		V->AddSlot().AutoHeight()[Para(PlayerName.IsEmpty() ? TEXT("No games yet: start one from the Practice page.") : TEXT("No games for this player yet."), 13)];
+		return V;
+	}
+	static const TCHAR* Months[] = { TEXT("Jan"), TEXT("Feb"), TEXT("Mar"), TEXT("Apr"), TEXT("May"), TEXT("Jun"), TEXT("Jul"), TEXT("Aug"), TEXT("Sep"), TEXT("Oct"), TEXT("Nov"), TEXT("Dec") };
+	auto When = [](const FDateTime& D) { return FString::Printf(TEXT("%d %s %d, %02d:%02d"), D.GetDay(), Months[FMath::Clamp(D.GetMonth() - 1, 0, 11)], D.GetYear(), D.GetHour(), D.GetMinute()); };
+	auto Far = [](double M, bool bLong) { return M < 0 ? FString(TEXT("-")) : M < 20 && !bLong ? otg::units::Short(M) : otg::units::Distance(M); };
+	// (who won most, of the games played by more than one)
+	auto MostWins = [](const TArray<const FOTGGameRecord*>& Of, int32& Wins) {
+		TMap<FString, int32> N;
+		for (const FOTGGameRecord* G : Of) if (G->Players.IsValidIndex(G->Winner)) N.FindOrAdd(G->Players[G->Winner].Name)++;
+		FString Best;
+		Wins = 0;
+		for (const TPair<FString, int32>& W : N) if (W.Value > Wins) { Wins = W.Value; Best = W.Key; }
+		return Best;
+	};
+	const TCHAR* Kinds[] = { TEXT("targets"), TEXT("closest"), TEXT("long"), TEXT("bocce"), TEXT("knock"), TEXT("balloons"), TEXT("hoops"), TEXT("boats"), TEXT("twentyone") };
+	for (const TCHAR* K : Kinds)
+	{
+		TArray<const FOTGGameRecord*> Of;
+		for (const FOTGGameRecord& G : Games) if (G.Kind == K) Of.Add(&G);
+		if (!Of.Num()) continue;
+		TSharedRef<SWrapBox> Tiles = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 8));
+		auto Add = [&Tiles](const FString& L, const FString& Val, const FString& Sub = FString(), const FLinearColor& C = Ink) { Tiles->AddSlot()[HTile(L, Val, Sub, C)]; };
+		Add(TEXT("Games"), FString::FromInt(Of.Num()), When(Of[0]->When).LeftChop(7));
+		const FString Kind = K;
+		const bool bPoints = Kind == TEXT("targets") || Kind == TEXT("knock") || Kind == TEXT("balloons") || Kind == TEXT("hoops") || Kind == TEXT("boats");
+		if (bPoints)
+		{
+			int32 Best = 0, Sum = 0, Extra = 0, Extra2 = 0;
+			for (const FOTGGameRecord* G : Of)
+			{
+				const int32 P = G->Players.Num() ? G->Players[0].Score : 0;
+				Best = FMath::Max(Best, P); Sum += P;
+				Extra += Kind == TEXT("knock") ? G->Blocks : G->Bullseyes;
+				Extra2 += G->Cleared;
+			}
+			Add(TEXT("Best"), FString::Printf(TEXT("%d"), Best), TEXT("points"), Gold);
+			Add(TEXT("Average"), FString::Printf(TEXT("%.0f"), double(Sum) / Of.Num()), TEXT("points a game"));
+			if (Kind == TEXT("knock"))
+			{
+				Add(TEXT("Blocks down"), FString::FromInt(Extra), FString::Printf(TEXT("%.1f a game"), double(Extra) / Of.Num()));
+				Add(TEXT("Knocked down"), FString::FromInt(Extra2), TEXT("whole structures"));
+			}
+			else if (Kind == TEXT("targets")) Add(TEXT("Bullseyes"), FString::FromInt(Extra), FString::Printf(TEXT("%.1f a game"), double(Extra) / Of.Num()));
+			else
+			{
+				int32 Met = 0;
+				for (const FOTGGameRecord* G : Of) Met += G->Blocks;
+				Add(Kind == TEXT("balloons") ? TEXT("Popped") : Kind == TEXT("hoops") ? TEXT("Through") : TEXT("Sunk"), FString::FromInt(Met), FString::Printf(TEXT("%.1f a game"), double(Met) / Of.Num()));
+			}
+		}
+		else if (Kind == TEXT("closest") || Kind == TEXT("long"))
+		{
+			const bool bLong = Kind == TEXT("long");
+			double Best = -1, Sum = 0;
+			int32 N = 0;
+			for (const FOTGGameRecord* G : Of)
+				for (const FOTGGameRecord::FPlayer& P : G->Players)
+				{
+					if (!PlayerName.IsEmpty() && G->Players.Num() > 1 && P.Name != PlayerName) continue;
+					if (P.BestM < 0) continue;
+					if (Best < 0 || (bLong ? P.BestM > Best : P.BestM < Best)) Best = P.BestM;
+					Sum += P.BestM; N++;
+				}
+			Add(bLong ? TEXT("Longest") : TEXT("Closest"), Far(Best, bLong), TEXT("ever"), Gold);
+			Add(TEXT("Average"), N ? Far(Sum / N, bLong) : FString(TEXT("-")), bLong ? TEXT("best ball a game") : TEXT("closest ball a game"));
+		}
+		else if (Kind == TEXT("twentyone"))
+		{
+			int32 Made = 0;
+			for (const FOTGGameRecord* G : Of) for (const FOTGGameRecord::FPlayer& P : G->Players) if (P.Score == 21) { Made++; break; }
+			Add(TEXT("Made 21"), FString::FromInt(Made), FString::Printf(TEXT("of %d game%s"), Of.Num(), Of.Num() == 1 ? TEXT("") : TEXT("s")));
+		}
+		else
+		{
+			int32 Ends = 0;
+			for (const FOTGGameRecord* G : Of) Ends += G->Ends;
+			Add(TEXT("Ends"), FString::Printf(TEXT("%.1f"), double(Ends) / Of.Num()), TEXT("a game"));
+		}
+		if (!bPoints)
+		{
+			int32 Wins = 0;
+			const FString Who = MostWins(Of, Wins);
+			if (Wins) Add(TEXT("Most wins"), Who, FString::Printf(TEXT("%d win%s"), Wins, Wins == 1 ? TEXT("") : TEXT("s")));
+		}
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[HSection(Of[0]->Title, FString(), Tiles)];
+	}
+	// the games, newest first
+	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	for (int32 i = 0; i < FMath::Min(Games.Num(), 60); i++)
+	{
+		const FOTGGameRecord& G = Games[i];
+		const FString Sub = When(G.When) + TEXT("  ·  ") + G.Describe + (G.Where.IsEmpty() ? FString() : TEXT("  ·  ") + G.Where);
+		List->AddSlot().AutoHeight().Padding(0, 0, 0, 8)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Text(G.Title, 14, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight()[Text(Sub, 11, Dim)]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)
+			[
+				Text(G.Result() + (G.bNewBest ? TEXT("  ·  new best") : TEXT("")), 14, G.bNewBest ? Gold : Ink, "Bold")
+			]
+		];
+	}
+	V->AddSlot().AutoHeight()[HSection(TEXT("Games played"), Games.Num() > 60 ? FString(TEXT("The latest 60")) : FString(), List)];
+	// (clearing them all, asked first)
+	TSharedRef<SHorizontalBox> Clear = SNew(SHorizontalBox);
+	if (HistoryConfirm != 3) Clear->AddSlot().AutoWidth()[Button(TEXT("Clear the range games"), [this]() { HistoryConfirm = 3; Rebuild(); }, 12)];
+	else
+	{
+		Clear->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("Clear every range game for good (rounds are kept)?"), 12, Soft)];
+		Clear->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Yes, clear them"), [this]() { otg::gamehistory::Clear(); HistoryConfirm = 0; Rebuild(); }, 12)];
+		Clear->AddSlot().AutoWidth()[Button(TEXT("Keep them"), [this]() { HistoryConfirm = 0; Rebuild(); }, 12)];
+	}
+	V->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[Clear];
+	return V;
+}
+
 // ------------------------------------------------------------------ a round
 
 TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound> RP, const FString& Path, int64 Bytes)
@@ -647,6 +795,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 	if (!R.WeatherLabel.IsEmpty()) Bits.Add(FString::Printf(TEXT("%s, wind %s, %s"), *R.WeatherLabel, R.WindMph < 0.5 ? TEXT("calm") : *otg::units::Speed(R.WindMph), *otg::units::Temperature(R.TempC)));
 	if (R.bOnline) Bits.Add(TEXT("online"));
 	if (R.bAutoPutt) Bits.Add(TEXT("auto-putt"));
+	if (R.bGimmes) Bits.Add(TEXT("gimmes"));
 	if (R.bBoost) Bits.Add(TEXT("club boost on"));
 	if (!R.bFinished) Bits.Add(FString::Printf(TEXT("left after %d of %d holes"), R.Holes.Num(), R.HolesPlanned));
 	Bits.Add(HSized(Bytes));
@@ -1375,6 +1524,27 @@ void SOTGMainMenu::HistoryTest()
 	TArray<TPair<FString, FString>> Courses_;
 	for (const FOTGCourseInfo& I : CourseList) if (I.Holes >= 9 && Courses_.Num() < 3) Courses_.Emplace(I.Id, I.Name);
 	otg::history::MakeTestRounds(Courses_);
+	// (and made-up range games, one or two of each)
+	otg::gamehistory::Clear();
+	{
+		auto Game = [](const TCHAR* Kind, const TCHAR* Title, const TCHAR* Describe, int32 DaysAgo, TArray<FOTGGameRecord::FPlayer> Ps, int32 Winner) {
+			FOTGGameRecord R;
+			R.When = FDateTime::Now() - FTimespan::FromDays(DaysAgo) - FTimespan::FromHours(DaysAgo * 3 % 7);
+			R.Kind = Kind; R.Title = Title; R.Describe = Describe; R.Players = Ps; R.Winner = Winner; R.Shots = 10;
+			return R;
+		};
+		auto P = [](const TCHAR* N, FLinearColor C, int32 Score, double BestM = -1, int32 Balls = 0, int32 Counted = 0) {
+			FOTGGameRecord::FPlayer X; X.Name = N; X.Colour = C; X.Score = Score; X.BestM = BestM; X.Balls = Balls; X.Counted = Counted; return X;
+		};
+		const FLinearColor Red(0.9f, 0.2f, 0.15f), Blue(0.15f, 0.45f, 0.95f);
+		FOTGGameRecord T1 = Game(TEXT("targets"), TEXT("Target practice"), TEXT("10 shots, random targets"), 6, { P(TEXT("You"), Red, 31, -1, 10, 7) }, -1); T1.Bullseyes = 2;
+		FOTGGameRecord T2 = Game(TEXT("targets"), TEXT("Target practice"), TEXT("10 shots, random targets"), 1, { P(TEXT("You"), Red, 43, -1, 10, 8) }, -1); T2.Bullseyes = 3; T2.bNewBest = true;
+		FOTGGameRecord K1 = Game(TEXT("knock"), TEXT("Knock-down"), TEXT("10 shots, structures on a green picked at random"), 0, { P(TEXT("You"), Red, 380, -1, 10, 6) }, -1); K1.Blocks = 17; K1.OnTheFull = 5; K1.Cleared = 1; K1.bNewBest = true;
+		FOTGGameRecord C1 = Game(TEXT("closest"), TEXT("Closest to the pin"), TEXT("3 balls each, the 137 m pin, on the green to count"), 3, { P(TEXT("Sam"), Red, 0, 4.1, 3, 2), P(TEXT("Alex"), Blue, 0, 2.6, 3, 3) }, 1);
+		FOTGGameRecord L1 = Game(TEXT("long"), TEXT("Long drive"), TEXT("3 balls each, a 46 m grid"), 2, { P(TEXT("Sam"), Red, 0, 241.3, 3, 2), P(TEXT("Alex"), Blue, 0, 228.9, 3, 3) }, 0);
+		FOTGGameRecord B1 = Game(TEXT("bocce"), TEXT("Golf bocce"), TEXT("3 balls each, first to 11"), 0, { P(TEXT("Sam"), Red, 11), P(TEXT("Alex"), Blue, 7) }, 0); B1.Ends = 9; B1.Where = TEXT("Majestic Springs, hole 3");
+		for (const FOTGGameRecord* R : { &T1, &T2, &K1, &C1, &L1, &B1 }) otg::gamehistory::Add(*R);
+	}
 	// every view photographed in turn (Saved/Screenshots/history_*.png), then the game closed
 	TSharedRef<int32> Step = MakeShared<int32>(0);
 	RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this, Step](double, float) {
@@ -1430,7 +1600,11 @@ void SOTGMainMenu::HistoryTest()
 			break;
 		}
 		case 21: Shot(TEXT("history_delete")); break;
-		case 23: FPlatformMisc::RequestExit(false, TEXT("historytest")); return EActiveTimerReturnType::Stop;
+		case 22: HistoryTicked.Reset(); HistoryConfirm = 0; HistoryPlayerKey.Reset(); HistoryView = 2; Rebuild(); Scroll(0); break;
+		case 23: Shot(TEXT("history_games")); break;
+		case 24: Scroll(-1); break;
+		case 25: Shot(TEXT("history_games2")); break;
+		case 27: FPlatformMisc::RequestExit(false, TEXT("historytest")); return EActiveTimerReturnType::Stop;
 		default: break;
 		}
 		return EActiveTimerReturnType::Continue;

@@ -99,7 +99,7 @@ void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const floa
 		if (bNew) { if (Page == EPage::Play) Rebuild(); }
 	}
 	// (the caddie's setup with a download going: its progress asked for again)
-	if (Page == EPage::Caddie && CaddieNextPoll > 0 && FPlatformTime::Seconds() >= CaddieNextPoll) { CaddieNextPoll = 0; CaddieRefresh(); }
+	if ((Page == EPage::Caddie || Page == EPage::Commentary) && CaddieNextPoll > 0 && FPlatformTime::Seconds() >= CaddieNextPoll) { CaddieNextPoll = 0; CaddieRefresh(); }
 	// (the online game changed: its page again; and a new course here, the course list again)
 	if (UOTGNetSubsystem* N = Net(); N && N->Revision() != SeenNetRev)
 	{
@@ -331,13 +331,38 @@ void SOTGMainMenu::Construct(const FArguments&)
 					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); } }
 				: TArray<TFunction<void()>>{ [this]() { SettingsCat = 0; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 1; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 2; GoToPage(EPage::Settings); },
 					[this]() { SettingsCat = 3; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 4; GoToPage(EPage::Settings); },
-					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); } };
+					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); }, [this]() { GoToPage(EPage::Commentary); } };
 			++Step;
 			if (Step < 0) return EActiveTimerReturnType::Continue;
 			const int32 I = Step / 2;
 			if (I >= Views.Num()) { GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
 			if (Step % 2 == 0) Views[I]();
 			else GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot %s_%d"), bAll ? TEXT("menu") : TEXT("settings"), I));
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
+	// (testing, -gimmetest: numbers typed into the Play page's gimme circle, what each came to logged, the
+	// page photographed - Saved/Screenshots/gimme.png - the setup put back, then the game closed)
+	if (FParse::Param(FCommandLine::Get(), TEXT("gimmetest")))
+	{
+		Page = EPage::Play;
+		const FOTGRoundSetup Was = Setup;
+		Setup.bGimmes = true; Setup.bAutoPutt = false;
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this, Was](double, float) {
+			static int32 Step = -3;
+			static const TCHAR* Typed[] = { TEXT("99"), TEXT("0"), TEXT("-5.x"), TEXT("7") };
+			if (!GEngine || ++Step < 0) return EActiveTimerReturnType::Continue;
+			FSlateApplication& A = FSlateApplication::Get();
+			if (Step < UE_ARRAY_COUNT(Typed) && GimmeBox)
+			{
+				A.SetKeyboardFocus(GimmeBox, EFocusCause::SetDirectly);
+				for (const TCHAR* C = Typed[Step]; *C; ++C) A.ProcessKeyCharEvent(FCharacterEvent(*C, FModifierKeysState(), 0, false));
+				A.ProcessKeyDownEvent(FKeyEvent(EKeys::Enter, FModifierKeysState(), 0, false, 13, 13));
+				UE_LOG(LogTemp, Display, TEXT("gimmetest: typed \"%s\": %s (%.3f ft)"), Typed[Step], *GimmeSize(Setup.GimmeFt), Setup.GimmeFt);
+				if (OptionsScroll) OptionsScroll->ScrollToEnd();
+			}
+			else if (Step == 5) GEngine->Exec(nullptr, TEXT("OTG.Shot gimme"));
+			else if (Step == 8) { Setup = Was; Remember(); GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop; }
 			return EActiveTimerReturnType::Continue;
 		}));
 	}
@@ -427,19 +452,190 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// the Practice tab's ways in (SetPracticeMode gives one its start)
 	PracticeModes = {
 		{ TEXT("Driving range"), TEXT("Hit any club as often as you like, with the ball's flight and every number from the launch monitor."), nullptr },
-		{ TEXT("Putt-putt"), TEXT("A short course of fun putting holes, for a few minutes or a whole evening."), nullptr },
+		{ TEXT("Target practice"), TEXT("Rings round the range's greens: 10 points for the bullseye, then 5, 3 and 1. Pick how many shots, and beat your best."), nullptr },
+		{ TEXT("Closest to the pin"), TEXT("Everyone picked on the Play page takes turns at one of the range's pins. Every ball is marked where it stops, and the closest wins."), nullptr },
+		{ TEXT("Long drive"), TEXT("Everyone picked on the Play page takes turns with the driver down a grid on the range. Only balls that finish in the grid count, and the longest wins."), nullptr },
+		{ TEXT("Knock-down"), TEXT("A structure of blocks stands on a target green: knock it down. 10 points for each block that falls, double if the ball hits it before it lands."), nullptr },
+		{ TEXT("Balloon pop"), TEXT("Balloons bob in the air down the range: fly the ball through them. Further and higher ones score more, gold ones double."), nullptr },
+		{ TEXT("Hoops"), TEXT("Hoops stand in the air down the range: fly the ball through them. The smaller and further the hoop, the more it's worth."), nullptr },
+		{ TEXT("Sink the boats"), TEXT("Boats sail to and fro across a pond on the range: hit them to sink them. The small, quick ones score most."), nullptr },
+		{ TEXT("Exactly 21"), TEXT("Everyone picked on the Play page takes turns at the rings round every green: 10, 5, 3 and 1. Make exactly 21 to win - go over and it's back to 11."), nullptr },
+		{ TEXT("Golf bocce"), TEXT("A par 3 played in ends: everyone hits their balls in turn, and the closest on the green scores a point for each of theirs closer than everyone else's. First to 11 wins."), nullptr },
+		{ TEXT("Putt-putt"), TEXT("Nine fun putting holes, for a few minutes or a whole evening: three courses - the garden, lakeside's water and bridges, and the gauntlet's posts and humps."), nullptr },
 		{ TEXT("On a course"), TEXT("Any hole of any course, nothing scored. Drop the ball anywhere - fly there or click the minimap - and hit from that spot as often as you like."), nullptr },
 	};
 	// (their starts: the range on your own; the putt-putt with the players picked on the Play tab)
 	SetPracticeMode(TEXT("Driving range"), [this]() { if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(); });
+	// (target practice: as picked on its card, kept for next time)
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("TargetShots"), TargetGame.Shots, GGameUserSettingsIni);
+		GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("TargetPick"), TargetGame.Targets, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("TargetStops"), TargetGame.bWhereStops, GGameUserSettingsIni);
+		TargetGame.Shots = FMath::Clamp(TargetGame.Shots, 1, 50);
+	}
+	SetPracticeMode(TEXT("Target practice"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("TargetShots"), TargetGame.Shots, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("TargetPick"), *TargetGame.Targets, GGameUserSettingsIni);
+			GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("TargetStops"), TargetGame.bWhereStops, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&TargetGame);
+	});
+	// (balloon pop, hoops, sink the boats: just how many shots; exactly 21: shots each, and the players
+	// picked on the Play page)
+	{
+		struct FGameCard { FOTGTargetGame* G; const TCHAR* Kind; const TCHAR* Name; const TCHAR* Key; int32 Shots; };
+		const FGameCard Cards[] = {
+			{ &BalloonGame, TEXT("balloons"), TEXT("Balloon pop"), TEXT("BalloonShots"), 10 },
+			{ &HoopGame, TEXT("hoops"), TEXT("Hoops"), TEXT("HoopShots"), 10 },
+			{ &BoatGame, TEXT("boats"), TEXT("Sink the boats"), TEXT("BoatShots"), 10 },
+			{ &TwentyOneGame, TEXT("twentyone"), TEXT("Exactly 21"), TEXT("TwentyOneShots"), 10 },
+		};
+		for (const FGameCard& C : Cards)
+		{
+			C.G->Kind = C.Kind;
+			C.G->Shots = C.Shots;
+			if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), C.Key, C.G->Shots, GGameUserSettingsIni);
+			C.G->Shots = FMath::Clamp(C.G->Shots, 1, 50);
+			FOTGTargetGame* G = C.G;
+			const FString Key = C.Key;
+			SetPracticeMode(C.Name, [this, G, Key]() {
+				if (GConfig)
+				{
+					GConfig->SetInt(TEXT("OpenTeeGolf"), *Key, G->Shots, GGameUserSettingsIni);
+					GConfig->Flush(false, GGameUserSettingsIni);
+				}
+				FOTGTargetGame Play = *G;
+				Play.Players.Reset();
+				if (Play.TakesTurns())
+					for (const FString& Id : Setup.Picked)
+						if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
+							Play.Players.Add({ P->Name, P->Colour });
+				if (UOTGCourseSubsystem* Cs = Courses()) Cs->PlayRange(&Play);
+			});
+		}
+	}
+	// (knock-down: the same way)
+	KnockGame.Kind = TEXT("knock");
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("KnockShots"), KnockGame.Shots, GGameUserSettingsIni);
+		GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("KnockPick"), KnockGame.Targets, GGameUserSettingsIni);
+		GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("KnockStructure"), KnockGame.Structure, GGameUserSettingsIni);
+		KnockGame.Shots = FMath::Clamp(KnockGame.Shots, 1, 50);
+	}
+	SetPracticeMode(TEXT("Knock-down"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("KnockShots"), KnockGame.Shots, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("KnockPick"), *KnockGame.Targets, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("KnockStructure"), *KnockGame.Structure, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&KnockGame);
+	});
+	ClosestGame.Kind = TEXT("closest");
+	ClosestGame.Shots = 3;
+	ClosestGame.Targets = TEXT("150");
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("ClosestBalls"), ClosestGame.Shots, GGameUserSettingsIni);
+		GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("ClosestPin"), ClosestGame.Targets, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("ClosestGreenOnly"), ClosestGame.bGreenOnly, GGameUserSettingsIni);
+		ClosestGame.Shots = FMath::Clamp(ClosestGame.Shots, 1, 20);
+	}
+	// (closest to the pin: the players picked on the Play page, in their colours)
+	SetPracticeMode(TEXT("Closest to the pin"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("ClosestBalls"), ClosestGame.Shots, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("ClosestPin"), *ClosestGame.Targets, GGameUserSettingsIni);
+			GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("ClosestGreenOnly"), ClosestGame.bGreenOnly, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		FOTGTargetGame G = ClosestGame;
+		G.Players.Reset();
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
+				G.Players.Add({ P->Name, P->Colour });
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&G);
+	});
+	BocceGame.Kind = TEXT("bocce");
+	BocceGame.Shots = 3;
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("BocceBalls"), BocceGame.Shots, GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("BoccePlayTo"), BocceGame.PlayTo, GGameUserSettingsIni);
+		GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("BocceWhere"), BocceWhere, GGameUserSettingsIni);
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("BocceHole"), BocceHole, GGameUserSettingsIni);
+		BocceGame.Shots = FMath::Clamp(BocceGame.Shots, 1, 6);
+	}
+	// (golf bocce: the players picked on the Play page, on the range's 150 or a course's par 3)
+	SetPracticeMode(TEXT("Golf bocce"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BocceBalls"), BocceGame.Shots, GGameUserSettingsIni);
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BoccePlayTo"), BocceGame.PlayTo, GGameUserSettingsIni);
+			GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("BocceWhere"), *BocceWhere, GGameUserSettingsIni);
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BocceHole"), BocceHole, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		FOTGTargetGame G = BocceGame;
+		G.Players.Reset();
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
+				G.Players.Add({ P->Name, P->Colour });
+		UOTGCourseSubsystem* C = Courses();
+		if (!C) return;
+		const TArray<int32>& Holes = BocceWhere == TEXT("range") ? TArray<int32>() : Par3sOf(BocceWhere);
+		if (BocceWhere == TEXT("range") || !Holes.Num()) { C->PlayRange(&G); return; }
+		Remember();
+		C->PlayGameOn(BocceWhere, Holes.Contains(BocceHole) ? BocceHole : Holes[0], G, Setup);
+	});
+	LongGame.Kind = TEXT("long");
+	LongGame.Shots = 3;
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("LongBalls"), LongGame.Shots, GGameUserSettingsIni);
+		GConfig->GetDouble(TEXT("OpenTeeGolf"), TEXT("LongGrid"), LongGame.GridYd, GGameUserSettingsIni);
+		GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("LongLessOffline"), LongGame.bLessOffline, GGameUserSettingsIni);
+		LongGame.Shots = FMath::Clamp(LongGame.Shots, 1, 20);
+	}
+	// (long drive: the players picked on the Play page, as closest to the pin)
+	SetPracticeMode(TEXT("Long drive"), [this]() {
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("LongBalls"), LongGame.Shots, GGameUserSettingsIni);
+			GConfig->SetDouble(TEXT("OpenTeeGolf"), TEXT("LongGrid"), LongGame.GridYd, GGameUserSettingsIni);
+			GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("LongLessOffline"), LongGame.bLessOffline, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		FOTGTargetGame G = LongGame;
+		G.Players.Reset();
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; }))
+				G.Players.Add({ P->Name, P->Colour });
+		if (UOTGCourseSubsystem* C = Courses()) C->PlayRange(&G);
+	});
+	if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("PuttCourse"), PuttCourse, GGameUserSettingsIni);
+	PuttCourse = FMath::Clamp(PuttCourse, 0, AOTGMiniGolf::LayoutNames().Num() - 1);
 	SetPracticeMode(TEXT("Putt-putt"), [this]() {
 		UOTGCourseSubsystem* C = Courses();
 		if (!C) return;
 		Remember();
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("PuttCourse"), PuttCourse, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		const FString Id = AOTGMiniGolf::IdOf(PuttCourse);
 		C->PendingSetup = Setup;
-		C->PendingSetup.CourseId = AOTGMiniGolf::CourseId;
+		C->PendingSetup.CourseId = Id;
 		C->bHasPendingSetup = true;
-		C->PlayCourse(AOTGMiniGolf::CourseId);
+		C->PlayCourse(Id);
 	});
 	// (practice on a course: the one picked on its card - or the Play page's - one player, nothing scored)
 	SetPracticeMode(TEXT("On a course"), [this]() {
@@ -822,7 +1018,7 @@ void SOTGMainMenu::GoToPage(EPage P)
 	Page = P;
 	KeyAction.Reset();
 	if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
-	if (P == EPage::Caddie) bCaddieAsked = false;   // (looked at afresh each visit)
+	if (P == EPage::Caddie || P == EPage::Commentary) bCaddieAsked = false;   // (looked at afresh each visit)
 	Rebuild();
 }
 
@@ -832,11 +1028,11 @@ void SOTGMainMenu::Rebuild()
 	struct FGroup { const TCHAR* Name; TArray<TPair<const TCHAR*, EPage>> Pages; };
 	const FGroup Groups[] = {
 		{ TEXT("Play"), { { TEXT("On this computer"), EPage::Play }, { TEXT("Online"), EPage::Online } } },
-		{ TEXT("Practice"), { { TEXT("Range, putt-putt and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
+		{ TEXT("Practice"), { { TEXT("Range, games and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
 		{ TEXT("History"), { { TEXT("History"), EPage::History } } },
 		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
 		{ TEXT("Players"), { { TEXT("Players"), EPage::Players } } },
-		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Keys"), EPage::Keys }, { TEXT("Caddie"), EPage::Caddie } } },
+		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Keys"), EPage::Keys }, { TEXT("Caddie"), EPage::Caddie }, { TEXT("Commentary"), EPage::Commentary } } },
 		{ TEXT("Help"), { { TEXT("How to"), EPage::Guide }, { TEXT("What's new"), EPage::WhatsNew } } },
 	};
 	// (the course's studio and editor count as the page they were opened from)
@@ -891,7 +1087,13 @@ void SOTGMainMenu::Rebuild()
 		if (CourseScroll) CourseScroll->SetScrollOffset(CourseAt);
 		if (OptionsScroll) OptionsScroll->SetScrollOffset(OptionsAt);
 	}
-	else if (Page == EPage::Practice) Body->SetContent(PracticePage());
+	else if (Page == EPage::Practice)
+	{
+		// (a game's dropdowns rebuild the page: it stays where it was scrolled to)
+		const float At = PracticeScroll ? PracticeScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(PracticePage());
+		if (PracticeScroll && At > 0.f) PracticeScroll->SetScrollOffset(At);
+	}
 	else if (Page == EPage::Shots) Body->SetContent(ShotsPage());
 	else if (Page == EPage::History)
 	{
@@ -903,7 +1105,19 @@ void SOTGMainMenu::Rebuild()
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
 	else if (Page == EPage::Keys) Body->SetContent(KeysPage());
-	else if (Page == EPage::Caddie) Body->SetContent(CaddiePage());
+	else if (Page == EPage::Caddie)
+	{
+		// (a choice rebuilds the page: it stays where it was scrolled to)
+		const float At = CaddieScroll ? CaddieScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(CaddiePage());
+		if (CaddieScroll && At > 0.f) CaddieScroll->SetScrollOffset(At);
+	}
+	else if (Page == EPage::Commentary)
+	{
+		const float At = CommentaryScroll ? CommentaryScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(CommentaryPage());
+		if (CommentaryScroll && At > 0.f) CommentaryScroll->SetScrollOffset(At);
+	}
 	else if (Page == EPage::WhatsNew) Body->SetContent(WhatsNewPage());
 	else if (Page == EPage::Online) Body->SetContent(OnlinePage());
 	else if (Page == EPage::Guide) Body->SetContent(GuidePage());
@@ -995,7 +1209,7 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
 	// (settings<N>: Settings at its Nth part - settings3 the screen layout)
 	if (Name.StartsWith(TEXT("settings")) && Name.Len() > 8 && FChar::IsDigit(Name[8])) { SettingsCat = FCString::Atoi(*Name.Mid(8)); ShowPage(TEXT("settings")); return; }
-	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
+	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("commentary") ? EPage::Commentary : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();
 }

@@ -33,7 +33,7 @@ if os.environ.get("OTG_EXPORT_DIR"):
     BUILD = {k: True for k in BUILD}
 # Imported pictures and models are reused on later runs; True imports them all again (after a new
 # export of the course from the game)
-REIMPORT = True
+REIMPORT = not (os.environ.get("OTG_RUNTIME") and os.environ.get("OTG_ONLY") in ("forest", "scenery"))
 
 # The game's ground textures (CC0), next to the exports folder
 GAME_TEXTURES = os.path.normpath(os.path.join(EXPORT_DIR, "..", "..", "public", "textures"))
@@ -107,6 +107,13 @@ BED_SAND_TINT = (0.55, 0.52, 0.45)
 BANK_SAND_TINT = (0.8, 0.77, 0.7)
 BANK_STONE_TINT = (0.55, 0.55, 0.5)
 BED_TEXTURES = os.path.normpath(os.path.join(os.path.dirname(os.path.dirname(GAME_TEXTURES)), "unreal", "textures"))
+# GROUND TEXTURES: a shader can bind 64 textures (D3D12), and the ground's Nanite base pass has 62 - its
+# own 51 (37 the game sets: the photo, the 2 mask packs and 4 masks, the mowing, water look, forest floor
+# and terrain margin maps, the turf slots' 24 and the bunker's 2; and 14 fixed ones) and 11 of the
+# engine's. Past 64 the whole ground fails to compile when the game is cooked - only a warning in the
+# cook's log - and draws as Unreal's grey checkerboard in the packaged game (0.39.0 at 67, and 0.43.0
+# at 67 again, when each of the 11 masks was a texture). Count before adding a texture read to
+# build_ground; MASK_PACKS has an alpha channel free. make_release.ps1 stops on that warning.
 # The car parks' asphalt (Content/AsphaltMat's set 4: fine stones, even wear) and the cart paths'
 # (Content/Asphalt_Rough_01: newer, finer, even - set 4 read as a dusty dirt track close up), at 2048 and
 # as light on average as the web version's asphalt_color.jpg was, so PATH_TINT and ROAD_TINT (and the
@@ -312,7 +319,9 @@ TURF_GRASS = {
 # the blade's rise, and darkened they all but vanished)
 for _k, _d in {"rough_clump": (0.55, 0.7), "native": (0.45, 0.6), "native_short": (0.5, 0.65), "fescue_gold": (0.5, 0.6),
                "tussock": (0.45, 0.65)}.items():
-    TURF_GRASS[_k]["depth"] = _d
+    # Give cut_material the same matte finish as turf_material. Its glossy defaults
+    # turned the sunlit tips white. Set this before copying the distant patches.
+    TURF_GRASS[_k].update(depth=_d, rough=0.85, spec=0.06, sss=0.7)
 # The tall grass far off (150 to 450 m: past where the near grass fades): each kind again, with a
 # third of the blades but twice as wide, a fifth as many patches, each bigger - cheap enough to draw
 # that far, so the meadows keep their texture into the distance instead of going flat (the game
@@ -371,14 +380,15 @@ CONTENT = os.environ.get("OTG_CONTENT") or ("/Game/OpenTeeGolf/Game/Runtime" if 
 
 
 def tiny_png(path, w, h, rgb):
-    """A small one-colour PNG (8-bit grey when rgb is a number, else RGB): parameter defaults."""
+    """A small one-colour PNG (8-bit grey when rgb is a number, else RGB, or RGBA of four): parameter defaults."""
     import struct, zlib
     grey = isinstance(rgb, (int, float))
+    colour_type = 0 if grey else 6 if len(rgb) == 4 else 2
     row = bytes([int(rgb)] * w) if grey else bytes(list(rgb) * w)
     raw = b"".join(b"\0" + row for _ in range(h))
     def chunk(t, d):
         return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0 if grey else 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, colour_type, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
     open(path, "wb").write(png)
 
 
@@ -391,8 +401,9 @@ def default_texture(kind):
         return _defaults[kind]
     import tempfile
     path = os.path.join(tempfile.gettempdir(), "OTG_Default_%s.png" % kind)
-    tiny_png(path, 4, 4, {"mask": 0, "photo": (70, 90, 50), "data": (255, 128, 128), "masks": (255, 128, 0), "waterlook": (0, 0, 0)}[kind])
-    t = import_texture(path, "T_Default_" + kind, "data" if kind == "waterlook" else kind if kind not in ("photo", "masks") else "color")
+    tiny_png(path, 4, 4, {"mask": 0, "photo": (70, 90, 50), "data": (255, 128, 128), "masks": (255, 128, 0), "waterlook": (0, 0, 0),
+                           "maskpack": (0, 0, 0, 0)}[kind])
+    t = import_texture(path, "T_Default_" + kind, "data" if kind in ("waterlook", "maskpack") else kind if kind not in ("photo", "masks") else "color")
     if kind == "masks":
         # (packed masks - red, green, blue each a mask - as the tree packs' Mask textures are)
         t.set_editor_property("srgb", False)
@@ -402,8 +413,43 @@ def default_texture(kind):
     return t
 
 
+# The masks the game hands its materials four to a texture, a mask a channel (OTGCourseShared.h
+# MaskPacks, AOTGRuntimeCourse::PackMasks: keep the two the same) - with a texture a mask the ground was
+# past a shader's 64 textures (GROUND TEXTURES, above). The other four masks - water, rough, native,
+# stream - are a texture each, Mask_<key>. A pack's pixels are a mask's own, 8 bits a channel, so a
+# packed mask reads exactly as its own texture did.
+MASK_PACKS = {"Masks_A": ("fairway", "green", "tee", "bunker"), "Masks_B": ("path", "fringe", "road")}
+PACKED_MASK = {"Mask_" + k: (pack, "RGBA"[i]) for pack, keys in MASK_PACKS.items() for i, k in enumerate(keys)}
+_pack_reads = []      # (material, pack, uv, the read): one read of a pack at a uv, while a material is made
+_mask_channels = []   # (the packed masks' nodes: see _Mel)
+
+
+def packed_mask(mat, name, uv, x, y):
+    """A packed mask (PACKED_MASK) read at uv: its channel of its pack, as a node of its own with the one
+    output - which connects where the code names a mask texture's red, "R" (_Mel)."""
+    pack, channel = PACKED_MASK[name]
+    read = next((r[3] for r in _pack_reads if r[0] == mat and r[1] == pack and r[2] == uv), None)
+    if read is None:
+        read = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, x - 260, y)
+        read.set_editor_property("parameter_name", pack)
+        read.set_editor_property("texture", default_texture("maskpack"))
+        read.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        read.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+        mel.connect_material_expressions(uv, "", read, "UVs")
+        _pack_reads.append((mat, pack, uv, read))
+    n = mel.create_material_expression(mat, unreal.MaterialExpressionComponentMask, x, y)
+    for ch in "rgba":
+        n.set_editor_property(ch, ch == "r")
+    if not mel.connect_material_expressions(read, channel, n, ""):
+        raise RuntimeError("Packed mask %s: %s's %s not connected" % (name, pack, channel))
+    _mask_channels.append(n)
+    return n
+
+
 def param_sample(mat, name, uv, x, y, sampler):
     """A texture parameter (the course's picture, set at run time) read at uv."""
+    if RUNTIME and name in PACKED_MASK:
+        return packed_mask(mat, name, uv, x, y)
     kind = {unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE: "mask", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR: "data"}.get(sampler, "photo")
     if name == "WaterLook":
         kind = "waterlook"   # (black: the game's own edge and bottom everywhere)
@@ -416,7 +462,19 @@ def param_sample(mat, name, uv, x, y, sampler):
     return n
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-mel = unreal.MaterialEditingLibrary
+class _Mel(object):
+    """unreal.MaterialEditingLibrary, with one change: a packed mask's node (packed_mask) has one output,
+    so where the code connects a mask by its texture's red, "R", it connects by that."""
+    def __getattr__(self, name):
+        return getattr(unreal.MaterialEditingLibrary, name)
+
+    def connect_material_expressions(self, a, a_out, b, b_in):
+        if a_out == "R" and any(a == n for n in _mask_channels):
+            a_out = ""
+        return unreal.MaterialEditingLibrary.connect_material_expressions(a, a_out, b, b_in)
+
+
+mel = _Mel()
 
 
 def log(msg):
@@ -552,8 +610,10 @@ def import_ground_pair(stem, extension, source, suffix):
     for kind in ("color", "normal"):
         name = stem.lower() + "_" + kind
         asset = "T_" + stem + suffix + "_" + kind
-        if REIMPORT or not unreal.EditorAssetLibrary.does_asset_exist(folder + "/" + asset):
-            import_file(os.path.join(source, name + extension), folder, asset, save=False)
+        if not REIMPORT and unreal.EditorAssetLibrary.does_asset_exist(folder + "/" + asset):
+            maps.append(unreal.load_asset(folder + "/" + asset))
+            continue
+        import_file(os.path.join(source, name + extension), folder, asset, save=False)
         t = unreal.load_asset(folder + "/" + asset)
         t.set_editor_property("never_stream", True)
         t.set_editor_property("srgb", kind == "color")
@@ -573,6 +633,7 @@ def new_material(name):
     """An empty material: an existing one cleared and set back to plain lit and opaque (an existing
     one can't be deleted while the level uses it), or a new one"""
     path = CONTENT + "/" + name
+    del _pack_reads[:], _mask_channels[:]   # (the last material's nodes)
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         mat = unreal.load_asset(path)
         if isinstance(mat, unreal.Material):
@@ -801,6 +862,73 @@ def cup_material():
     unreal.EditorAssetLibrary.save_loaded_asset(mat)
 
 
+def terrain_margin(mat, base, normal, fine=None):
+    """Give both meshes identical colour and microdetail at exposed tile edges."""
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+
+    def custom(code, output, args, x, y):
+        node = E(unreal.MaterialExpressionCustom, x, y)
+        node.set_editor_property("code", code)
+        node.set_editor_property("output_type", output)
+        inputs = []
+        for name, _, _ in args:
+            item = unreal.CustomInput()
+            item.set_editor_property("input_name", name)
+            inputs.append(item)
+        node.set_editor_property("inputs", inputs)
+        for name, src, pin in args:
+            mel.connect_material_expressions(src, pin, node, name)
+        return node
+
+    out = unreal.CustomMaterialOutputType
+    wp = E(unreal.MaterialExpressionWorldPosition, -1760, 9750)
+    offset = E(unreal.MaterialExpressionVectorParameter, -1760, 9970)
+    offset.set_editor_property("parameter_name", "MarginUV")
+    offset.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
+    uv = custom("return (WP.xy*.01+Map.xy)*Map.z;", out.CMOT_FLOAT2,
+                [("WP", wp, ""), ("Map", offset, "")], -1500, 9800)
+    edge = param_sample(mat, "TerrainMargin", uv, -1220, 9800, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    edge.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+    distant = fine is not None
+    if fine is None:
+        grain_uv = custom("return WP.xy / 15400.;", out.CMOT_FLOAT2, [("WP", wp, "")], -1500, 10100)
+        fine = far_detail_sample(mat, grain_uv, -1220, 10100)
+    # A zero scale disables the blend on courses with no real surroundings.
+    weight = custom("""
+float2 border = min(UV,1-UV);
+return A*smoothstep(0,.003,min(border.x,border.y));
+""", out.CMOT_FLOAT1, [("A", edge, "A"), ("UV", uv, "")], -860, 9760)
+    # Only the survey mesh needs extra ground detail. Reuse its sampled
+    # colour and grain. Keep the course material's packed inputs unchanged.
+    finish = """
+float grain = .25*(1+.58*(Detail.b-.5)+.32*(Patch-.5));
+return lerp(Base,RGB*grain,Weight);
+"""
+    args = [("Base", base, ""), ("RGB", edge, "RGB"), ("Detail", fine, "RGB"),
+            ("Patch", fine, "A"), ("Weight", weight, "")]
+    if distant:
+        args.append(("WP", wp, ""))
+        finish = """
+float2 p = WP.xy*.01;
+float ground = smoothstep(.009,.072,RGB.g-RGB.r);
+float sealed = smoothstep(-.012,.009,RGB.b-RGB.r)*(1-ground);
+float2 uv = p * lerp(float2(9,9),float2(16,5),ground);
+float2 footprint = fwidth(uv);
+float3 hash = frac(floor(uv).xyx*float3(.1031,.1030,.0973));
+hash += dot(hash,hash.yzx+33.33);
+float grains = (frac((hash.x+hash.y)*hash.z)-.5)*(1-smoothstep(.33,1.4,max(footprint.x,footprint.y)));
+float mottling = .83*(Detail.b-.5)+.47*(Patch-.5)+.51*grains;
+float cut = sin(dot(p,float2(.82,1.19))) * ground * smoothstep(.18,.42,RGB.g);
+float3 c = RGB*.25*(1+mottling*(1-.67*sealed)+.056*cut);
+return lerp(Base,c,Weight);
+"""
+    colour = custom(finish, out.CMOT_FLOAT3, args, -340, 9740)
+    relief = custom("return lerp(N,normalize(float3((Detail.rg-.5)*.24,1)),Weight);",
+                    out.CMOT_FLOAT3, [("N", normal, ""), ("Detail", fine, "RGB"),
+                                      ("Weight", weight, "")], -340, 10060)
+    return colour, relief
+
+
 def build_ground(land):
     """Landscape material: the photo for colour; lawn, rough and sand textures for detail and
     relief up close, picked by the surface masks; 3D grass on the rough."""
@@ -958,7 +1086,7 @@ def build_ground(land):
     # course's). Red, green: the edge as a point on a square - mud (0, 0), grass (1, 0), sand (0, 1),
     # stones (1, 1); blue, 1 - alpha: the bottom - silt, mud, gravel, sand the same way. Black (alpha 1):
     # the game's own, mud and silt. Each of Bank_* and Bed_* worked out from it, as
-    # FOTGWaterDesign::MaterialParams has them for each look (one texture read: 61 of the shader's 64)
+    # FOTGWaterDesign::MaterialParams has them for each look (one texture read: see GROUND TEXTURES)
     water_look = {}
     WL_CODE = {
         "Bank_Width":  "1.0 - 0.5*g + 2.0*s + 0.8*t",
@@ -1265,6 +1393,7 @@ def build_ground(land):
         return UV + float2(0.09*sin(1.73*UV.y + 0.42*UV.x), 0.07*sin(1.31*UV.x - 0.53*UV.y));
     """, unreal.CustomMaterialOutputType.CMOT_FLOAT2,
         [("UV", coords(bunker["tile_m"] / meta["metresPerSample"], 2150, "Bunker_TileM"), "")], -2000, 2150)
+    duff_maps = None
     for i, (k, w, wout) in enumerate((("rough", rough_w, ""), ("bunker", m["bunker"], ""))):
         uv = sand_uv if k == "bunker" else fine
         c = sample(tex[k], uv, -1800, 1600 + i * 500, S.SAMPLERTYPE_COLOR, "Bunker_Colour" if k == "bunker" else None)
@@ -1317,6 +1446,7 @@ def build_ground(land):
                 mel.connect_material_expressions(tn, "RGB", nt, "B")
                 mel.connect_material_expressions(near_t, "", nt, "Alpha")
                 n = nt
+                duff_maps = (tc, tn)
             except Exception:
                 warn("Thatch under the rough skipped:" + chr(10) + traceback.format_exc())
         dk = op(unreal.MaterialExpressionMultiply, r, w, -1200, 1600 + i * 500, "", wout)
@@ -1885,6 +2015,69 @@ def build_ground(land):
         normal = bed_nrm
     except Exception:
         warn("Stream bed skipped:\n" + traceback.format_exc())
+    else:
+        if RUNTIME and duff_maps:
+            # Reuse the existing thatch, soil, gravel, patch and normal reads.
+            # Only one new texture binding on the ground's tight sampler budget.
+            trees = sample("ForestFloor", coords(N-1, 9000), -1800, 9000, S.SAMPLERTYPE_LINEAR_GRAYSCALE)
+            trees.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+            # The lie map protects playable rough. Its visual texture extends
+            # over all countryside, so only the other masks clip the edges here.
+            exclusion = None
+            for i, key in enumerate(k for k in MASK_KEYS if k != "rough"):
+                exclusion = raw[key] if i == 0 else op(unreal.MaterialExpressionMax, exclusion, raw[key],
+                                                     -1900+i*80, 9300, "R" if i == 1 else "", "R")
+            floor_mask = custom("""
+float edge = 1-smoothstep(.26,.45,Protected);
+// rock_color's linear green is around .09, mostly between .065 and .125.
+float fleck = saturate((dot(Patch,float3(.3,.59,.11))-.048)*11)-.5;
+float wide = saturate((Wide.g-.05)*11);
+float shade = saturate(Cover*(1+.78*fleck));
+float stony = 1-smoothstep(.015,.26,wide+.42*fleck-.36*(1-Up));
+float moss = smoothstep(.19,.63,wide+.44*fleck+.28*(shade-.5))*(1-stony);
+return float4(edge*smoothstep(.065,.89,shade),moss,stony,shade);
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT4,
+                    [("Protected", exclusion, ""), ("Cover", trees, "R"), ("Patch", patches, "RGB"),
+                     ("Wide", silt_p, "RGB"), ("Up", nz, "")], -950, 9070)
+            base = custom("""
+// World-anchored flecks disappear when they are smaller than a pixel.
+float footprint = max(length(ddx(P)),length(ddy(P)));
+if (F.x < .001) return Ground;
+float grain = clamp(dot(Thatch,float3(1.0,1.7,1.1)),.18,2.2);
+float3 earth = float3(.032,.024,.017)*grain + .05*Soil;
+float3 green = float3(.026,.047,.016)*grain;
+float3 c = lerp(lerp(earth,green,F.y),Pebbles*float3(.29,.31,.33),F.z);
+if (footprint < .045) {
+    // An irregular scatter of pointed leaves and longer, narrow needles.
+    // Offset the two grids so no line of cells stays visible.
+    [unroll] for (int k=0; k<2; ++k) {
+        float scale = k==0 ? 6.5 : 10.3;
+        float2 q = P*scale + float2(1.27,3.21)*k;
+        float3 r = frac(floor(q).xyx*float3(.1031,.1030,.0973));
+        r += dot(r,r.yzx+33.33);
+        r = frac((r.xxy+r.yzz)*r.zyx);
+        float2 v = frac(q)-.5-.32*(r.xy-.5);
+        float2 axis = normalize(r.yz-.5+.0001);
+        float x = dot(v,axis), y = dot(v,float2(-axis.y,axis.x));
+        float taper = saturate(1-abs(x)/(.16+.17*r.x));
+        float width = k==0 ? (.065+.039*r.y)*taper : .014*taper;
+        float aa = max(.002,.48*footprint*scale);
+        float a = saturate((width-abs(y))/aa+.5)*saturate(2*width/aa);
+        a *= (1-smoothstep(.004,.045,footprint))*smoothstep(.35,.67,r.z+.25*grain-.3*F.z);
+        float3 litter = lerp(float3(.035,.021,.012),float3(.121,.078,.035),r.x);
+        c = lerp(c,litter*(.82+.3*step(0,y)),a);
+    }
+}
+c *= lerp(.92,.48,F.w);
+return lerp(Ground,c,.92*F.x);
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                    [("Ground", base, ""), ("F", floor_mask, ""), ("P", coords(1.0 / meta["metresPerSample"], 9600), ""),
+                     ("Thatch", duff_maps[0], "RGB"), ("Pebbles", small, "RGB"), ("Soil", mud, "RGB")], -620, 9050)
+            normal = custom("""
+return lerp(Ground,lerp(Duff,Stones,F.z),F.x*.84);
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                    [("Ground", normal, ""), ("F", floor_mask, ""), ("Duff", duff_maps[1], "RGB"),
+                     ("Stones", bed_n, "RGB")], -620, 9450)
     # The mown turf seen at a low angle: darker, as real turf is - looking along it you see the blades'
     # sides and the shade between them, not the lit tops. Drawn as a flat floor it took the sun full
     # on and read as a bright lime carpet next to the rough's own blades (the green 2.6 times as
@@ -1918,7 +2111,6 @@ def build_ground(land):
     except Exception:
         wet = None
         warn("Wet ground skipped:\n" + traceback.format_exc())
-    mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     # On the paths and car parks the asphalt's own relief, not the turf's: under the asphalt's colour
     # the turf's normal map read as grass blades close up
     if "uv" in paved_uv:
@@ -1934,6 +2126,9 @@ def build_ground(land):
             normal = pn
         except Exception:
             warn("Asphalt relief skipped:" + chr(10) + traceback.format_exc())
+    if RUNTIME:
+        base, normal = terrain_margin(mat, base, normal)
+    mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
     # roughness: dull ground, the mown turf a little less so where its blades lie flat (the grass's own map)
     rough_out = const(0.88, -400, 400)
@@ -2644,7 +2839,7 @@ def wind_collection():
 # rain, drying slowly after (the ground, paths and buildings darker and glossier); Rain, 0 none .. 1
 # a downpour, as it falls (rings spreading on the water).
 WEATHER_MPC = "/Game/OpenTeeGolf/Game/MPC_Weather"
-WEATHER_PARAMS = ("Wet", "Rain")
+WEATHER_PARAMS = ("Wet", "Rain", "Overcast")
 
 
 def weather_collection():
@@ -3877,6 +4072,7 @@ def prop_material(kind):
         c.set_editor_property("r", v)
         return c
 
+    dry_finish = None
     if kind.startswith("path"):
         tint = PATH_TINT if kind == "path" else (0.42, 0.355, 0.27)
         tex = import_texture(PATH_ASPHALT_COLOR if kind == "path" else ASPHALT_COLOR, "T_path_asphalt_color" if kind == "path" else "T_asphalt_color")
@@ -3919,9 +4115,56 @@ def prop_material(kind):
         mel.connect_material_expressions(bm, "", vc, "B")
         col_node, col_out = vc, ""
         rough = 0.35 if kind == "car" else 0.85
+        if kind == "building" and RUNTIME:
+            # Project coursed masonry in metres along each facade. Filter
+            # out joints and individual blocks before they become subpixel.
+            wp = E(unreal.MaterialExpressionWorldPosition, -900, 550)
+            n = E(unreal.MaterialExpressionVertexNormalWS, -900, 740)
+            finish = E(unreal.MaterialExpressionCustom, -250, 580)
+            finish.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+            finish.set_editor_property("code", """
+float3 p = WP*.01;
+float3 N = normalize(Normal);
+float3 axis = normalize(float3(-N.y,N.x,.0001));
+float slope = smoothstep(.12,.26,abs(N.z));
+float2 coords = float2(dot(p,axis),lerp(p.z,dot(p,normalize(cross(N,axis)+.0001)),slope));
+float2 uv = coords * lerp(float2(1.22,2.54),float2(2.3,3.4),slope);
+float2 footprint = fwidth(uv);
+uv.x += .5*frac(floor(uv.y)*.5)*2;
+float2 cell = floor(uv);
+float3 hash = frac(cell.xyx*float3(.1031,.1030,.0973));
+hash += dot(hash,hash.yzx+33.33);
+float fleck = frac((hash.x+hash.y)*hash.z);
+float2 d = abs(frac(uv)-.5);
+float2 mortar = smoothstep(.47-footprint*.4,.5+footprint*.4,d);
+float filterWeight = 1-smoothstep(.55,1.65,max(footprint.x,footprint.y));
+float relief = 1+filterWeight*(.31*(fleck-.5)-.22*max(mortar.x,mortar.y));
+if (Base.b>1.65*Base.r && Base.b>1.2*Base.g && Base.r<.033) {
+    float3 ray = reflect(-ViewDir,N);
+    float sky = smoothstep(-.09,.25,ray.z);
+    float rim = pow(1-saturate(abs(dot(N,ViewDir))),4);
+    return Base*(.68+.26*fleck)+float3(.062,.098,.132)*(.58*sky+rim);
+}
+return Base*relief;
+""")
+            inputs = []
+            for name in ("Base", "WP", "Normal", "ViewDir"):
+                item = unreal.CustomInput()
+                item.set_editor_property("input_name", name)
+                inputs.append(item)
+            finish.set_editor_property("inputs", inputs)
+            eye = E(unreal.MaterialExpressionCameraVectorWS, -900, 900)
+            for item, pin in ((vc, "Base"), (wp, "WP"), (n, "Normal"), (eye, "ViewDir")):
+                mel.connect_material_expressions(item, "", finish, pin)
+            col_node = finish
+            dry_finish = E(unreal.MaterialExpressionCustom, -250, 950)
+            dry_finish.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+            dry_finish.set_editor_property("code", "return (Base.b>1.65*Base.r && Base.b>1.2*Base.g && Base.r<.033) ? .19 : .85;")
+            dry_finish.set_editor_property("inputs", [inputs[0]])
+            mel.connect_material_expressions(vc, "", dry_finish, "Base")
     # (wet in rain: paths darker and shining - asphalt glistens - roofs and walls darker)
     try:
-        col_node, rough_node = wet_surface(mat, col_node, col_out, const(rough, -400, 300), 0.55 if kind.startswith("path") else 0.75,
+        col_node, rough_node = wet_surface(mat, col_node, col_out, dry_finish or const(rough, -400, 300), 0.55 if kind.startswith("path") else 0.75,
                                            0.12 if kind.startswith("path") else min(rough, 0.3))
         col_out = ""
     except Exception:
@@ -4378,12 +4621,304 @@ def turf_preview_material():
     return mat
 
 
+def far_detail_sample(mat, uv, x, y):
+    # Farcrest's seamless ridged normals (RG), fine grain (B) and broad patches (A).
+    sample = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, x, y)
+    sample.set_editor_property("texture", unreal.load_asset("/Farcrest/Textures/T_FC_Detail"))
+    sample.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    sample.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+    mel.connect_material_expressions(uv, "", sample, "UVs")
+    return sample
+
+
+def coastal_nodes(mat):
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    wp = E(unreal.MaterialExpressionWorldPosition, -1800, 0)
+
+    def custom(code, args, x, y, output=unreal.CustomMaterialOutputType.CMOT_FLOAT3):
+        node = E(unreal.MaterialExpressionCustom, x, y)
+        node.set_editor_property("code", code)
+        node.set_editor_property("output_type", output)
+        inputs = []
+        for name, _, _ in args:
+            ci = unreal.CustomInput()
+            ci.set_editor_property("input_name", name)
+            inputs.append(ci)
+        node.set_editor_property("inputs", inputs)
+        for name, src, pin in args:
+            mel.connect_material_expressions(src, pin, node, name)
+        return node
+
+    return E, wp, custom
+
+
+def surf_material():
+    """Moving crests, impact and backwash on the strip built in OTGCoast.cpp."""
+    mat = new_material("M_Surf")
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE)
+    E, wp, custom = coastal_nodes(mat)
+    tm = E(unreal.MaterialExpressionTime, -1800, 150)
+    coast = E(unreal.MaterialExpressionTextureCoordinate, -1800, 300)
+    bed = E(unreal.MaterialExpressionTextureCoordinate, -1800, 450)
+    bed.set_editor_property("coordinate_index", 1)
+    inputs = [("P", wp, ""), ("T", tm, ""), ("Coast", coast, ""), ("Bed", bed, "")]
+    # The crest moves towards decreasing distance. Its arrival at zero
+    # starts both the impact on a rock and a much slower sheet on sand.
+    wave = """
+float2 p = P.xy*.01;
+float d = Coast.x, rock = saturate(Coast.y), h = max(0.,Bed.x);
+float clock = T/7.6 + dot(p,float2(-.010,.008))
+            + .115*sin(dot(p,float2(.077,.044))+.22*T)
+            + .049*sin(dot(p,float2(-.14,.105))-.31*T) + .016*sin(.43*p.x+.17*p.y);
+float energy = .68 + .20*sin(dot(p,float2(.087,-.045))-.37*T)
+                   + .12*sin(.267*p.y+.136*p.x+.63*T);
+float age = frac(clock+.065);
+float impact = smoothstep(.0,.09,age)*(1.-smoothstep(.09,.32,age));
+float uprush = 1.-pow(1.-saturate(age/.34),2.);
+float wash = uprush*(1.-smoothstep(.34,.96,age));
+// The wave slows as it shoals. A short steep front leaves a longer wake.
+float phase = frac(clock + .074*max(d,0.)/(1.+.027*max(d,0.)) + .28)-.28;
+float crest = smoothstep(-.095,.0,phase)*(1.-smoothstep(.0,.19,phase));
+float swell = energy*crest*smoothstep(-.6,1.4,d)*(1.-smoothstep(6.,13.,d));
+float hit = rock*impact*energy*(1.-smoothstep(0.,2.4,abs(d)));
+"""
+    motion = custom(wave + """
+float lift = .47*swell + .76*hit + .055*wash*(1.-rock)*saturate(1.-abs(d)/6.);
+return float3(0,0,100.*lift);
+""", inputs, -850, -230)
+    mel.connect_material_property(motion, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    # Two scales of drifting, sheared noise. Use height on vertical rock
+    # so the wash breaks up there too.
+    noise = []
+    for i, expr in enumerate(("p/19. + float2(.016,-.025)*T",
+                              "float2(.8*p.x+.6*p.y,.8*p.y-.6*p.x)/5.1 + float2(-.036,.051)*T")):
+        uv = custom("float2 p=P.xy*.01+max(0.,Bed.x)*float2(.18,.47); return " + expr + ";",
+                    [inputs[0], inputs[1], inputs[3]], -1470, 650+i*260, unreal.CustomMaterialOutputType.CMOT_FLOAT2)
+        sample = far_detail_sample(mat, uv, -1140, 650+i*260)
+        noise.append(("Fine" if i else "Broad", sample, "RGB"))
+    colour = custom(wave + """
+float n = Broad.b-.5, f = Fine.b-.5;
+float churn = .7*n+.42*f + .23*(Fine.r+Broad.g-1.);
+float lacing = smoothstep(.04,.19,abs(churn));
+float spray = hit*saturate(.60+2.3*churn);
+float offshore = smoothstep(-.2,1.,d)*(1.-smoothstep(6.,12.,d));
+float arrival = phase + n*.098 + f*.044;
+float breaker = smoothstep(-.035,.006,arrival)*(1.-smoothstep(.006,.21,arrival));
+float froth = breaker*offshore*smoothstep(.37,.94,energy + .87*n);
+// The advancing tongue reaches further over a gentle beach. Its upper
+// edge thins on the return, leaving scattered bubbles on the wet sand.
+float rise = lerp(.53*wash,1.85*impact+.48*wash,rock)*energy;
+float reach = lerp(7.6*wash,1.4*impact+1.15*wash,rock)*energy;
+float edge = min(d+reach, (rise-h)*lerp(10.,2.,rock)) + n*.83 + f*.37;
+float sheet = smoothstep(-.20,.14,edge)*(1.-smoothstep(.1,1.5,d));
+float lip = (1.-smoothstep(.09,1.02,abs(edge)))*smoothstep(.01,.12,age)*(1.-smoothstep(.4,.94,age));
+float spent = (1.-smoothstep(.8,5.8,d))*smoothstep(-.3,.4,d);
+float trail = smoothstep(.02,.21,age)*(1.-smoothstep(.21,.85,age));
+float suds = spent*(.06+.54*trail+.33*impact)*(.29+.68*lacing);
+float beach = (1.-rock)*sheet;
+// A thin darker film persists just behind the receding edge of the
+// swash. Fade it before the next wave and keep it off the high beach.
+float wet = (1.-rock)*smoothstep(-2.6,.15,edge)*(1.-smoothstep(-.5,.4,d))
+          * smoothstep(.28,.50,age)*(1.-smoothstep(.72,1.,age))*(1.-smoothstep(.29,.56,h));
+float foam = saturate(froth*(.65+.83*churn) + suds + spray
+           + beach*(.22*lip+.15*lacing+.06*wash)
+           + sheet*(lip*.52 + (.055+.36*lacing)*(.51+.49*wash+.6*churn)));
+float film = max(.21*wet,sheet*(.12+.14*wash)+beach*.075) + .14*swell*offshore;
+float3 water = lerp(float3(.008,.043,.053),float3(.037,.125,.131),swell);
+float3 white = float3(.27,.34,.34)*(.81+.65*f+.53*n);
+float3 rgb = lerp(water,white,smoothstep(.12,.76,foam));
+return float4(rgb,min(.86,foam*.88+film)*(1.-smoothstep(2.1,2.7,h)));
+""", inputs + noise, -630, 420, unreal.CustomMaterialOutputType.CMOT_FLOAT4)
+    for channels, prop, y in (("rgb", unreal.MaterialProperty.MP_BASE_COLOR, 200),
+                              ("a", unreal.MaterialProperty.MP_OPACITY, 420)):
+        part = E(unreal.MaterialExpressionComponentMask, -300, y)
+        for ch in "rgba":
+            part.set_editor_property(ch, ch in channels)
+        mel.connect_material_expressions(colour, "", part, "")
+        mel.connect_material_property(part, "", prop)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+
+
+def hill_rock_material(coast=False):
+    """Triplanar stone with soil on hills or a wet sand transition on the coast."""
+    mat = new_material("M_Coast" if coast else "M_HillRock")
+    mat.set_editor_property("tangent_space_normal", False)
+    E, wp, custom = coastal_nodes(mat)
+    normal = E(unreal.MaterialExpressionVertexNormalWS, -1800, 200)
+    mask = E(unreal.MaterialExpressionTextureCoordinate, -1800, 400)
+
+    def coords(expr, y):
+        return custom("return " + expr + ";", [("WP", wp, "")], -1480, y,
+                      unreal.CustomMaterialOutputType.CMOT_FLOAT2)
+
+    # Two scales of ridges plus the existing stone photo projected from three
+    # sides. The projection keeps texture on the steepest faces and ledge lips.
+    broad = far_detail_sample(mat, coords("WP.xy / 15600.", 0), -1150, 0)
+    fine = far_detail_sample(mat, coords("float2(.8*WP.x+.6*WP.y,.8*WP.y-.6*WP.x)/3300.", 260), -1150, 260)
+    stone = unreal.load_asset(CONTENT + "/Textures/T_rock_color")
+    args = [("WP", wp, ""), ("N", normal, ""), ("Mask", mask, ""),
+            ("Large", broad, "RGB"), ("Small", fine, "RGB")]
+    samples = []
+    for i, axes in enumerate(("yz", "xz", "xy")):
+        y = 520 + 260*i
+        sample = E(unreal.MaterialExpressionTextureSample, -1150, y)
+        sample.set_editor_property("texture", stone)
+        sample.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+        mel.connect_material_expressions(coords("WP." + axes + " / 1650.", y), "", sample, "UVs")
+        samples.append(("Tex" + "XYZ"[i], sample, "RGB"))
+
+    rock = """
+float3 w = N*N;
+w *= w;
+float3 tex = (w.x*TexX + w.y*TexY + w.z*TexZ) / max(.01,w.x+w.y+w.z);
+float grain = clamp(dot(tex,float3(.3,.59,.11)) / .075, .32, 1.9);
+float ridge = Large.b - .5;
+float chips = Small.b - .5;
+// Dark broken seams along the tilted rock beds, fading below pixel size.
+float bed = dot(WP,float3(.15,-.08,1))*.01;
+float layer = bed*.36 + 1.65*ridge + .46*chips;
+float seam = 1-smoothstep(.025,.19,abs(frac(layer)-.5));
+seam *= 1-smoothstep(.15,.54,fwidth(layer));
+float tone = saturate(.20 + .46*Mask.x + .80*ridge + .5*chips);
+"""
+    if coast:
+        height = E(unreal.MaterialExpressionTextureCoordinate, -1800, 660)
+        height.set_editor_property("coordinate_index", 1)
+        sand = E(unreal.MaterialExpressionTextureSample, -1150, 1400)
+        sand.set_editor_property("texture", unreal.load_asset(CONTENT + "/Textures/T_sand_color"))
+        mel.connect_material_expressions(coords("WP.xy / 350.", 1400), "", sand, "UVs")
+        samples.extend([("HeightM", height, ""), ("Sand", sand, "RGB")])
+        rock += """
+// The tide leaves a dark apron under pale, weathered ledges. UV1.x is
+// height above still water, independent of the course's world origin.
+float wet = 1-smoothstep(.18,1.55,HeightM.x + .42*chips + .34*ridge);
+float3 cliff = lerp(float3(.025,.021,.016),float3(.176,.139,.106),tone);
+// Let bedding disappear in the fractured portions of the face.
+cliff *= (.31 + .69*grain) * (1-.19*seam*smoothstep(-.2,.2,ridge)) * (1-.56*wet);
+float grit = clamp(dot(Sand,float3(.3,.59,.11)) / .42, .55, 1.45);
+float3 beach = lerp(float3(.30,.249,.18),float3(.121,.096,.074),wet);
+beach *= .74 + .26*grit + .10*chips + .11*ridge;
+float cover = smoothstep(.26,.75,Mask.y + .48*chips + .15*(grain-1));
+return lerp(cliff,beach,cover);
+"""
+    else:
+        rock += """
+float3 cliff = lerp(float3(.010,.012,.011),float3(.069,.071,.064),tone);
+cliff *= (.49 + .51*grain) * (1-.43*seam);
+float soil = smoothstep(.22,.78,Mask.y + .56*chips + .18*(grain-1));
+float3 earth = lerp(float3(.029,.021,.013),float3(.089,.059,.030),
+                    saturate(.43 + ridge + chips + .24*(grain-1)));
+return lerp(cliff,earth,soil);
+"""
+    colour = custom(rock, args + samples, -540, 0)
+    mel.connect_material_property(colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    # On steep coastal walls the survey triangles can be several metres
+    # tall. Use the continuous slope normal and keep the stone's fine relief.
+    base_normal = "float3 base = normalize(N);" if coast else """
+float3 face = cross(ddx(WP),ddy(WP));
+face *= (face.z < 0 ? -1 : 1) * rsqrt(max(dot(face,face),1.e-10));
+float3 base = normalize(lerp(N,face,.42-.32*Mask.y));
+"""
+    bump = custom(base_normal + """
+float2 f = 2*Small.rg-1;
+float2 relief = .49*(2*Large.rg-1) + .31*float2(.8*f.x-.6*f.y,.6*f.x+.8*f.y);
+float3 offset = float3(relief,0) * (1-.67*Mask.y);
+return normalize(base + offset - dot(offset,base)*base);
+""", args, -540, 420)
+    mel.connect_material_property(bump, "", unreal.MaterialProperty.MP_NORMAL)
+    for prop, value, y in ((unreal.MaterialProperty.MP_ROUGHNESS, .96, 740),
+                           (unreal.MaterialProperty.MP_SPECULAR, .12, 860)):
+        node = E(unreal.MaterialExpressionConstant, -500, y)
+        node.set_editor_property("r", value)
+        mel.connect_material_property(node, "", prop)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    return mat
+
+
+def mountain_light(mat, wp, cam):
+    """Shared by mountain ground and the trees rooted on it."""
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+
+    def expression(code, kind, args, x, y):
+        node = E(unreal.MaterialExpressionCustom, x, y)
+        node.set_editor_property("code", code)
+        node.set_editor_property("output_type", kind)
+        inputs = []
+        for name, _, _ in args:
+            arg = unreal.CustomInput()
+            arg.set_editor_property("input_name", name)
+            inputs.append(arg)
+        node.set_editor_property("inputs", inputs)
+        for name, source, pin in args:
+            mel.connect_material_expressions(source, pin, node, name)
+        return node
+
+    centre = E(unreal.MaterialExpressionVectorParameter, -2550, -2000)
+    centre.set_editor_property("parameter_name", "TerrainOriginM")
+    scale = E(unreal.MaterialExpressionScalarParameter, -2550, -1810)
+    scale.set_editor_property("parameter_name", "HorizonScale")
+    scale.set_editor_property("default_value", 0.)
+    # Invert the survey's quadratic spacing, with the outermost survey
+    # points at texel centres. The survey may be wider than the last photo.
+    coord = expression("""
+float2 q = WP.xy * .01 - Origin.xy;
+return .5 + .5 * sign(q) * sqrt(abs(q)) * Scale;
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+                       [("WP", wp, ""), ("Origin", centre, ""), ("Scale", scale, "")], -2150, -1750)
+    sun = E(unreal.MaterialExpressionSkyAtmosphereLightDirection, -1680, -1170)
+    normal = E(unreal.MaterialExpressionVertexNormalWS, -1680, -1050)
+    over = weather_param(mat, "Overcast", -1680, -2250)
+    args = [("WP", wp, ""), ("CP", cam, ""), ("Origin", centre, ""), ("Scale", scale, ""),
+            ("Sun", sun, ""), ("N", normal, ""), ("Over", over, "")]
+    for i, name in enumerate(("Axes", "Diagonals")):
+        tex = param_sample(mat, "Horizon" + name, coord, -1680, -1930 + i*340,
+                           unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+        tex.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+        args.extend([(name, tex, "RGB"), (name + "A", tex, "A")])
+    lighting = expression("""
+// Slopes towards E,S,W,N and SE,SW,NW,NE. Project the horizontal
+// light vector onto the two compass bearings flanking the sun.
+float4 a = 2*float4(Axes, AxesA);
+float4 b = 2*float4(Diagonals, DiagonalsA);
+float4 v = max(0, float4(Sun.xy,-Sun.xy));
+float4 diagonal = min(v,v.yzwx);
+float4 axial = v - diagonal - diagonal.wxyz;
+float skyline = dot(a,axial) + 1.414214*dot(b,diagonal);
+float daylight = smoothstep(.01,.17,Sun.z)*(1-.92*Over);
+float shade = smoothstep(-.08,.13,skyline-Sun.z)*daylight;
+// High ground on opposing sides blocks skylight even under cloud.
+float shelter = dot(min(a.xy,a.zw)+min(b.xy,b.zw),float2(.25,.25));
+float hollow = smoothstep(.015,.31,shelter);
+float light = (1-.23*hollow)*(1-.49*shade);
+float glint = smoothstep(.24,.93,dot(normalize(N),Sun))*daylight*(1-shade);
+// Keep a thin veil in low valleys. High ridges see less of the dense
+// lower air. Unreal's atmosphere and weather fog still act on both.
+float d = length(WP-CP)*.01;
+float low = 1-smoothstep(60,1050,WP.z*.01-Origin.z);
+float mist = smoothstep(500,6300,d)*(.005 + .015*low + .009*hollow);
+mist += smoothstep(4000,37000,d)*lerp(.43,.66,low);
+float warm = daylight*(1-smoothstep(.10,.59,Sun.z));
+// The air between hills picks up low sun. Shelter keeps valley wisps
+// below the exposed skyline, especially when looking toward the light.
+float forward = saturate(dot(normalize(WP-CP),Sun));
+float pool = smoothstep(440,4100,d)*low*hollow;
+float veil = .6+.4*sin(dot(WP.xy,float2(.000033,.000061)) + WP.z*.00012);
+mist += pool*(.026+.074*warm)*veil + warm*.062*pow(forward,8)*smoothstep(650,8500,d);
+glint *= 1+.55*warm;
+return Scale > 0 ? float4(light,glint,mist*(1+.28*Over),warm) : float4(1,0,0,0);
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT4, args, -1150, -1690)
+    return lighting, scale, centre
+
+
 def far_land_material():
     """The land round the course out to 40 km (OTGRuntimeCourse.cpp's BuildRealFarLand): its satellite
     photos, up to three squares round the course, each sharper over less ground (Photo0 the nearest).
-    The mesh's uvs run over the widest (Photo2); Zoom0 and Zoom1 say how much bigger it is than the
+    World coordinates run over the widest (Photo2); Zoom0 and Zoom1 say how much bigger it is than the
     other two. Each spot takes the sharpest photo covering it, fading into the next one out over the
-    last tenth of its square, so no seam shows where one ends (as the web version's far land does)."""
+    outer band of its square to soften changes in exposure and resolution."""
     mat = new_material("M_FarLand")
     E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
 
@@ -4405,7 +4940,16 @@ def far_land_material():
         c.set_editor_property("inputs", ins)
         return c
 
-    uv = E(unreal.MaterialExpressionTextureCoordinate, -1400, 0)
+    # At 80 km across, half-precision mesh UVs can miss the actual hillside by
+    # tens of metres. Project in metres and keep UV0 for valley and shore masks.
+    wp = E(unreal.MaterialExpressionWorldPosition, -2150, 0)
+    centre = E(unreal.MaterialExpressionVectorParameter, -2150, 200)
+    centre.set_editor_property("parameter_name", "PhotoCentreM")
+    uv = custom("return 0.5 + (WP.xy * 0.01 - Centre.xy) / Width;",
+                unreal.CustomMaterialOutputType.CMOT_FLOAT2, ["WP", "Centre", "Width"], -1650, 0)
+    mel.connect_material_expressions(wp, "", uv, "WP")
+    mel.connect_material_expressions(centre, "", uv, "Centre")
+    mel.connect_material_expressions(scalar("PhotoWidthM", 80000.0, -2150, 350), "", uv, "Width")
     zooms = [scalar("Zoom0", 1.0, -1400, 200), scalar("Zoom1", 1.0, -1400, 300)]
     uvs = []
     for k, z in enumerate(zooms):
@@ -4414,54 +4958,415 @@ def far_land_material():
         mel.connect_material_expressions(z, "", c, "Z")
         uvs.append(c)
     uvs.append(uv)
-    samples = []
-    for k, u in enumerate(uvs):
-        s = param_sample(mat, "Photo%d" % k, u, -850, k * 300, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-        s.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
-        samples.append(s)
-    blend = custom(
-        "float e0 = max(abs(U0.x - 0.5), abs(U0.y - 0.5));\n"
-        "float e1 = max(abs(U1.x - 0.5), abs(U1.y - 0.5));\n"
-        "float3 c = C2;\n"
-        "c = lerp(c, C1, 1 - smoothstep(0.45, 0.5, e1));\n"
-        "c = lerp(c, C0, 1 - smoothstep(0.45, 0.5, e0));\n"
-        "return c;",
-        unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["C0", "C1", "C2", "U0", "U1"], -500, 0)
-    for k, s in enumerate(samples):
-        mel.connect_material_expressions(s, "RGB", blend, "C%d" % k)
-    mel.connect_material_expressions(uvs[0], "", blend, "U0")
-    mel.connect_material_expressions(uvs[1], "", blend, "U1")
-    # the photo toned down (taken from straight above in full sun, it glowed beside the course) and
-    # hazed with distance into the air's colour: a few km off a little, the horizon mostly
-    wp = E(unreal.MaterialExpressionWorldPosition, -700, 500)
-    cam = E(unreal.MaterialExpressionCameraPositionWS, -700, 600)
-    haze_col = E(unreal.MaterialExpressionVectorParameter, -700, 700)
+    # Use the very same footprint and crossfade for the image and its
+    # woodland, meadow and bare ground weights (OTGCourseFarLand.cpp).
+    def layers(prefix, sampler, y, mips=None):
+        result = custom("""
+float e0 = max(abs(U0.x - 0.5), abs(U0.y - 0.5));
+float e1 = max(abs(U1.x - 0.5), abs(U1.y - 0.5));
+float3 c = lerp(C2, C1, 1 - smoothstep(0.41, 0.5, e1));
+return lerp(c, C0, 1 - smoothstep(0.41, 0.5, e0));
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["C0", "C1", "C2", "U0", "U1"], -500, y)
+        for k, u in enumerate(uvs):
+            s = param_sample(mat, prefix + str(k), u, -850, y + k * 300, sampler)
+            if mips:
+                s.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_LEVEL)
+                s.set_editor_property("const_mip_value", mips[k])
+            s.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+            mel.connect_material_expressions(s, "RGB", result, "C%d" % k)
+        for k in range(2):
+            mel.connect_material_expressions(uvs[k], "", result, "U%d" % k)
+        return result
+
+    blend = layers("Photo", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, 0)
+    # Reuse the photo pyramids for a broad exposure reference (roughly
+    # 200-300 m across on the standard 12, 32 and 80 km exports).
+    neighbourhood = layers("Photo", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, -3050, (6, 4, 3))
+    ground_cover = layers("LandCover", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR, -950)
+    sites = param_sample(mat, "LandUse", uvs[0], -1720, 3800, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    sites.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+    # Different rotations and scales keep the small pattern from repeating over
+    # the face of a mountain. Texture mips filter out detail below a pixel.
+    fine_uv = custom("return WP.xy / 15400.0;", unreal.CustomMaterialOutputType.CMOT_FLOAT2,
+                     ["WP"], -1650, 950)
+    broad_uv = custom("return float2(dot(WP.xy, float2(.8,.6)), dot(WP.xy, float2(-.6,.8))) / 108000.0;",
+                      unreal.CustomMaterialOutputType.CMOT_FLOAT2, ["WP"], -1650, 1200)
+    for coord in (fine_uv, broad_uv):
+        mel.connect_material_expressions(wp, "", coord, "WP")
+    fine = far_detail_sample(mat, fine_uv, -1350, 950)
+    broad = far_detail_sample(mat, broad_uv, -1350, 1250)
+    cliff_uv = custom("return float2(dot(WP.xy,float2(.6,-.8)),dot(WP.xy,float2(.8,.6))) / 42500.;",
+                      unreal.CustomMaterialOutputType.CMOT_FLOAT2, ["WP"], -1650, 2650)
+    mel.connect_material_expressions(wp, "", cliff_uv, "WP")
+    cliff = far_detail_sample(mat, cliff_uv, -1350, 2650)
+    # BuildWoodland paints the crowns' shade over a 12 km square about the
+    # course. Independent of the number and resolution of satellite layers.
+    cover_uv = custom("return 0.5 + (WP.xy * .01 - Centre.xy) / 12000.0;",
+                      unreal.CustomMaterialOutputType.CMOT_FLOAT2, ["WP", "Centre"], -1650, 2300)
+    mel.connect_material_expressions(wp, "", cover_uv, "WP")
+    mel.connect_material_expressions(centre, "", cover_uv, "Centre")
+    cover = param_sample(mat, "Canopy", cover_uv, -1350, 2300, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE)
+    cover.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+    cam = E(unreal.MaterialExpressionCameraPositionWS, -1350, 1600)
+    terrain = E(unreal.MaterialExpressionTextureCoordinate, -1350, 1750)
+    normal = E(unreal.MaterialExpressionVertexNormalWS, -1350, 1900)
+    detail = scalar("Detail", 1.0, -1350, 2050)
+    # Evaluate water and built-up ground before the photo is graded.
+    # Low, level ground and colour must agree. The central map fades at
+    # the photo boundary and the wider photos still contribute waterways.
+    land_use = custom("""
+float grade = length(normalize(N).xy);
+float rise = WP.z*.01-Origin.z;
+float e = max(abs(UV.x-.5),abs(UV.y-.5));
+float local = Ready*(1-smoothstep(.435,.5,e));
+float dryland = Enable*Mask.y*smoothstep(125,480,length(WP-CP)*.01);
+float low = 1-smoothstep(220,450,rise);
+float level = 1-smoothstep(.065,.24,grade);
+float blue = smoothstep(.015,.097,C.b-C.r)*smoothstep(.012,.09,C.g-C.r)
+           * smoothstep(.23,.56,C.b/max(C.g,.01))*(1-smoothstep(.42,.75,C.r));
+float water = max(blue*.93,Site.r*local)*level*(1-smoothstep(330,800,rise));
+float road = smoothstep(.035,.56,Site.g)*local*low*(1-smoothstep(.12,.35,grade));
+float town = Site.b*local*low*level;
+return float4(water,road,town,Shadow*local)*dryland;
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT4,
+                      ["Site", "Shadow", "Ready", "UV", "WP", "CP", "N", "C", "Mask", "Enable", "Origin"], -750, 3790)
+    for expr, out, name in ((sites, "RGB", "Site"), (sites, "A", "Shadow"),
+                            (scalar("HasSites", 0., -1580, 4120), "", "Ready"), (uvs[0], "", "UV"),
+                            (wp, "", "WP"), (cam, "", "CP"), (normal, "", "N"), (blend, "", "C"),
+                            (terrain, "", "Mask"), (detail, "", "Enable"), (centre, "", "Origin")):
+        mel.connect_material_expressions(expr, out, land_use, name)
+    haze_col = E(unreal.MaterialExpressionVectorParameter, -700, 2100)
     haze_col.set_editor_property("parameter_name", "Haze")
     haze_col.set_editor_property("default_value", unreal.LinearColor(0.32, 0.38, 0.46, 1))
-    mul = custom(
-        "float d = length(WP - CP) / 100.0;\n"
-        "float3 c = C * B;\n"
-        "float g = dot(c, float3(0.3, 0.59, 0.11));\n"
-        "c = lerp(float3(g, g, g), c, S);\n"
-        "return lerp(c, H, smoothstep(1500.0, 36000.0, d) * HM);",
-        unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["C", "B", "S", "WP", "CP", "H", "HM"], -250, 0)
-    mel.connect_material_expressions(blend, "", mul, "C")
-    mel.connect_material_expressions(scalar("Bright", 0.62, -450, 250), "", mul, "B")
-    mel.connect_material_expressions(scalar("Saturation", 0.8, -450, 320), "", mul, "S")
-    mel.connect_material_expressions(wp, "", mul, "WP")
-    mel.connect_material_expressions(cam, "", mul, "CP")
+    light, horizon_scale, _ = mountain_light(mat, wp, cam)
+    # Use the ungraded photograph for all terrain and snow decisions.
+    masks = custom("""
+float d = length(WP - CP) * .01;
+float green = smoothstep(.055,.41,(C.g-max(C.r,C.b))/max(C.g,.012));
+float water = smoothstep(.24,.51,C.b/max(.008,C.g)) * smoothstep(.012,.09,C.b-C.r);
+float grade = length(normalize(N).xy);
+float trees = green * (1-smoothstep(.075,.31,C.g));
+float3 local = float3(trees,green-trees,1-green);
+float3 cover = lerp(local,Map,.79*Ready);
+float bare = cover.b * (1-.65*green);
+float rugged = grade + .17*(Patch-.5) + .14*(Grain-.5);
+// Clipped highlights lose the colour cue. Preserve light snow while
+// carrying the rough underlying face through it on steep terrain.
+float bright = smoothstep(.51,.84,min(C.r,min(C.g,C.b)));
+float rock = max(smoothstep(.20,.59,rugged)*smoothstep(.10,.82,bare),
+                 bright*smoothstep(.29,.64,rugged)*.93);
+float wood = saturate(cover.r*1.10) * (1-rock);
+float grass = saturate(cover.g) * (1-rock);
+float land = saturate(wood + grass + rock + .35*bare*smoothstep(.09,.31,grade));
+float amount = Enable * Mask.y * smoothstep(160,850,d) * land * (1-water);
+return float4(wood,rock,amount,grass);
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT4,
+                   ["WP", "CP", "C", "N", "Patch", "Grain", "Mask", "Enable", "Map", "Ready"], -750, 1150)
+    mel.connect_material_expressions(ground_cover, "", masks, "Map")
+    has_cover = scalar("HasLandCover", 0., -990, 910)
+    mel.connect_material_expressions(has_cover, "", masks, "Ready")
+    for expr, out, name in ((wp, "", "WP"), (cam, "", "CP"), (blend, "", "C"), (normal, "", "N"),
+                            (broad, "A", "Patch"), (fine, "B", "Grain"), (terrain, "", "Mask"), (detail, "", "Enable")):
+        mel.connect_material_expressions(expr, out, masks, name)
+    # UV1.x rises through the elevation band identified by SummitSnow. The
+    # local photo must also support snow, even on the tallest peaks.
+    summit = E(unreal.MaterialExpressionTextureCoordinate, -1350, 3000)
+    summit.set_editor_property("coordinate_index", 1)
+    snow = custom("""
+float bright = smoothstep(.26,.82,min(C.r,min(C.g,C.b)));
+float cool = 1 - smoothstep(.13,.52,C.r-C.b);
+float photo = bright * (.27+.73*cool);
+float high = High.x;
+float grade = length(normalize(N).xy);
+float hold = 1 - smoothstep(.43,.88,grade);
+float fold = Patch-.5;
+float ledge = Cliff-.5;
+float drift = .40*fold + .31*ledge + .17*(Grain-.5) + .24*Mask.x;
+float accumulation = .56*high + .39*photo + .28*hold + drift;
+float depth = smoothstep(.54,.86,accumulation) * smoothstep(.03,.39,high);
+float scrub = saturate(1 - 1.7*(Cover.r+Cover.g));
+return Enable * Ready * Mask.y * scrub * smoothstep(.02,.36,photo) * depth;
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                  ["C", "N", "High", "Mask", "Cover", "Enable", "Ready", "Patch", "Cliff", "Grain"], -740, 2780)
+    for expr, out, name in ((blend, "", "C"), (normal, "", "N"), (summit, "", "High"), (terrain, "", "Mask"),
+                            (ground_cover, "", "Cover"), (detail, "", "Enable"), (has_cover, "", "Ready"), (broad, "A", "Patch"),
+                            (cliff, "B", "Cliff"), (fine, "B", "Grain")):
+        mel.connect_material_expressions(expr, out, snow, name)
+    mul = custom("""
+float d = length(WP - CP) * .01;
+float3 c = C * B;
+float g = dot(c, float3(.3,.59,.11));
+c = lerp(g.xxx, c, S);
+// Compress baked lighting, especially on bright valley floors. The broad
+// reference eases exposure differences across the source mosaic. Keep
+// some local contrast so roads, fields and tree lines remain legible.
+float water = smoothstep(.24,.51,C.b/max(.008,C.g)) * smoothstep(.012,.09,C.b-C.r);
+float dry = Enable * Mask.y * (1-water) * smoothstep(90,560,d);
+float avg = dot(Mean,float3(.30,.59,.11))*B;
+float gain = clamp(sqrt(.11/(.025+avg)),.60,1.46);
+float luma = g*gain;
+float toneMapped = .009 + .205*luma/(.155+luma);
+float3 balanced = (c+.008) * (toneMapped/(g+.008));
+float vegetation = saturate(M.x+M.w);
+float yellow = smoothstep(.16,.64,(g-c.b)/max(g,.01));
+float3 muted = toneMapped * lerp(float3(1.02,1,.95),float3(.88,1.11,.65),vegetation);
+balanced = lerp(balanced,muted,.21+.34*yellow);
+c = lerp(c,balanced,dry*(1-.44*M.y));
+float grain = Fine.b - .5;
+float patch = Patch - .5;
+float broken = grain * .58 + (Broad.b - .5) * .62 + patch * .36;
+float3 meadow = lerp(c, float3(.085,.111,.043)*(.78+.58*Clump), .62*M.w);
+float3 canopy = lerp(float3(.010,.021,.009), float3(.056,.085,.027), saturate(.38 + 1.4*broken));
+// Continue the stand colours beyond the last trees. Reuse the
+// existing terrain detail at two scales; preserve the satellite clearings.
+float grove = saturate(.34 + .46*Forest.y + 1.25*patch + .83*(Cliff.b-.5));
+float alpine = Forest.z > 0 ? smoothstep(Forest.z-325,Forest.z+35,WP.z*.01+86*patch) : 0;
+float3 tint = lerp(float3(.63,.80,1.09),float3(1.29,1.13,.76),grove*(1-.55*alpine));
+canopy *= lerp(1,tint,Forest.x);
+float3 scrub = lerp(float3(.041,.045,.028),float3(.078,.073,.052),saturate(.48+broken));
+// At long range the photo carries the unbroken parts of the canopy.
+// Follow its woodland confidence even on a level valley floor.
+float distant = smoothstep(2650,6600,d) * smoothstep(.42,.93,M.x) * (1-alpine);
+float3 wood = lerp(lerp(c,canopy,.74+.20*distant),scrub,.74*alpine);
+float3 field = lerp(meadow,wood,M.x);
+// Sunlit saplings, straw and exposed soil in the transition to grass.
+float edge = smoothstep(.05,.38,M.x)*(1-smoothstep(.47,.89,M.x))*(1-M.y);
+float3 verge = lerp(float3(.064,.046,.025),float3(.077,.108,.036),smoothstep(.20,.72,Clump+broken));
+field = lerp(field,verge*(.88+.41*broken),.64*edge);
+// From a steep camera, the floor between crowns becomes visible.
+float overhead = smoothstep(.18,.65,(CP.z-WP.z)/max(1,length(CP-WP)));
+float tuft = smoothstep(-.22,.25,grain+.32*patch+.23*(Clump-.5));
+field = lerp(field,canopy*(.41+.86*tuft),overhead*M.x*.62*(1-alpine));
+// Close the gaps below overlapping crowns. Open meadows retain the aerial colour.
+float shade = max(saturate(Cover * (1.12 + .6*grain)) * M.x, distant * (.61+.22*broken));
+field = lerp(field, canopy * .60, shade);
+// At a distance only the broad masses of litter, shade and moss resolve.
+// Keep the same crown footprint as the trees above, leaving meadows open.
+float floorWeight = Understory * shade * (1-M.y);
+float moss = smoothstep(.32,.73,Clump + .27*Mask.x + .16*patch);
+float3 duff = lerp(float3(.033,.019,.009),float3(.022,.038,.012),moss);
+field = lerp(field,duff * clamp(.78 + .8*broken,.44,1.15),.61*floorWeight);
+// Broken beds of rock follow elevation, tilted across the face. Fade their
+// fine bands when several metres of elevation fall within a single pixel.
+float bed = dot(WP,float3(.15,-.08,1))*.01;
+float fracture = Cliff.b - .5;
+float layer = bed/51. + 1.94*patch + .87*fracture + .26*grain;
+float seam = (1-smoothstep(.02,.20,abs(frac(layer)-.5))) * (1-smoothstep(.12,.49,fwidth(layer)));
+float joint = 1-smoothstep(.014,.12,abs(fracture+.42*grain+.24*patch));
+float vertical = dot(WP.xy,float2(.83,.56))*.00019+.84*fracture+.24*patch;
+float split = (1-smoothstep(.01,.095,abs(frac(vertical)-.5)))*(1-smoothstep(.12,.64,fwidth(vertical)));
+float tone = saturate(.45 + 1.44*broken + 1.17*fracture + .18*(C.g-.34));
+float3 stone = lerp(float3(.012,.014,.014),float3(.098,.097,.087),tone);
+stone *= (1-.43*seam-.27*joint)*(1-.38*split);
+// Patches of earth at the foot of the rock and within the sheltered folds.
+float soil = smoothstep(.13,.45,patch + .42*grain + .35*Mask.x) * (1-.78*M.y);
+stone = lerp(stone, float3(.074,.046,.024)*(.82+broken),soil);
+float white = smoothstep(.49,.92,min(C.r,min(C.g,C.b)));
+float highlight = white*smoothstep(-.28,.23,.35*patch + broken + .58*fracture - .13*joint);
+float3 outcrop = lerp(stone, c*(.71+.24*broken), .23*white+.72*highlight);
+float3 surface = lerp(field,outcrop,M.y);
+// Angular talus collects in sheltered folds below steep, barren faces.
+float grade = length(normalize(Normal).xy);
+float scree = smoothstep(.12,.46,grade)*(1-smoothstep(.52,.8,grade))
+              *saturate(Mask.x*1.5+.26+fracture)*(1-saturate(M.x+M.w));
+surface = lerp(surface,stone*clamp(1.18+1.35*grain+.32*joint,.5,1.8),.74*scree);
+surface *= max(.48,1 + broken*(.32 + .52*M.x + .42*M.y) + .24*(Clump-.5));
+surface *= 1 - .25*Mask.x;
+c = lerp(c,surface,M.z);
+// Bare ground on a valley floor, with separate tonal ranges for roads,
+// paved yards and roof shadows. Keep woodland and bright rock distinct.
+float earth = dry*(1-smoothstep(.09,.35,grade))*saturate(1-M.x-M.w-M.y)*smoothstep(.045,.23,g);
+float3 dirt = lerp(float3(.045,.038,.026),float3(.133,.122,.09),saturate(.47+broken));
+c = lerp(c,dirt,.74*earth);
+c = lerp(c,float3(.052,.056,.047)*(.92+.38*broken),.82*Use.b);
+c = lerp(c,float3(.038,.041,.041)*(.94+.20*grain),.94*Use.g);
+c *= 1-.66*Use.a;
+// Aerial colour drives depth and hue. Grazing views reflect more sky.
+float fresnel = pow(1-saturate((CP.z-WP.z)/max(length(CP-WP),1)),4);
+float3 deep = lerp(float3(.005,.043,.052),float3(.008,.13,.115),smoothstep(.035,.50,C.g));
+float3 river = lerp(deep,float3(.085,.17,.22),.25*fresnel);
+float shore = smoothstep(.04,.36,Use.r)*(1-smoothstep(.38,.82,Use.r));
+c = lerp(c,lerp(float3(.034,.048,.023),dirt,.38),.62*shore);
+c = lerp(c,river*(.97+.18*grain+.16*patch),smoothstep(.13,.85,Use.r));
+// Soften the small fractures under the snow and keep the larger folds.
+float3 powder = float3(.73,.79,.86) * clamp(.96 + .19*broken - .16*Mask.x,.68,1.06);
+c = lerp(c,powder,Snow);
+// Terrain occlusion also reaches the snow. A sunlit, exposed rib
+// picks up more warm light than soil in a seam.
+float rib = M.y * (1-Snow) * (1-.65*joint) * (1-.7*seam);
+float3 sunlit = 1 + Light.y * rib * float3(.29,.22,.14);
+c *= lerp(1, Light.x * sunlit,dry);
+float farAir = smoothstep(1500,36000,d);
+float air = smoothstep(420,13800,d);
+float3 haze = lerp(H,float3(.51,.385,.29),Light.w);
+c = lerp(c, dot(c,float3(.3,.59,.11)).xxx, .24 * air * Enable);
+return lerp(c,haze,HM * (HasHorizon > 0 ? Light.z : farAir));
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                 ["C", "B", "S", "WP", "CP", "H", "HM", "Fine", "Broad", "Patch", "Clump", "M", "Mask", "Enable", "Cover", "Cliff", "Snow", "Mean", "Light", "HasHorizon", "Understory", "Forest", "Use", "Normal"], -300, 0)
+    mel.connect_material_expressions(land_use, "", mul, "Use")
+    mel.connect_material_expressions(normal, "", mul, "Normal")
+    forest = E(unreal.MaterialExpressionVectorParameter, -720, 3270)
+    forest.set_editor_property("parameter_name", "ForestMix")
+    forest.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
+    mel.connect_material_expressions(forest, "", mul, "Forest")
+    mel.connect_material_expressions(scalar("Understory", 0., -600, 825), "", mul, "Understory")
+    mel.connect_material_expressions(neighbourhood, "", mul, "Mean")
+    mel.connect_material_expressions(light, "", mul, "Light")
+    mel.connect_material_expressions(horizon_scale, "", mul, "HasHorizon")
+    mel.connect_material_expressions(snow, "", mul, "Snow")
+    mel.connect_material_expressions(cliff, "RGB", mul, "Cliff")
+    mel.connect_material_expressions(cover, "R", mul, "Cover")
+    for expr, out, name in ((blend, "", "C"), (wp, "", "WP"), (cam, "", "CP"), (fine, "RGB", "Fine"),
+                            (broad, "RGB", "Broad"), (broad, "A", "Patch"), (fine, "A", "Clump"),
+                            (masks, "", "M"), (terrain, "", "Mask"), (detail, "", "Enable")):
+        mel.connect_material_expressions(expr, out, mul, name)
+    mel.connect_material_expressions(scalar("Bright", 0.62, -550, 350), "", mul, "B")
+    mel.connect_material_expressions(scalar("Saturation", 0.8, -550, 480), "", mul, "S")
     mel.connect_material_expressions(haze_col, "", mul, "H")
     mel.connect_material_expressions(scalar("HazeMax", 0.75, -450, 800), "", mul, "HM")
+    bump = custom("""
+float2 n = (Broad.rg * 2 - 1);
+n = float2(.8*n.x - .6*n.y, .6*n.x + .8*n.y);
+float2 f = Fine.rg * 2 - 1;
+float2 r = Cliff.rg*2-1;
+r = float2(.6*r.x+.8*r.y,-.8*r.x+.6*r.y);
+float amount = M.z * (1 - .70*smoothstep(6500,26000,length(WP-CP)*.01));
+float2 relief = n*(.07+.62*M.y) + f*(.09+.29*M.x+.39*M.y) + r*.78*M.y;
+float2 result = lerp(amount*relief,.24*n+.10*r,Snow);
+result = lerp(result,.026*f+.016*n,smoothstep(.15,.78,Use.r));
+return normalize(float3(result,1));
+""", unreal.CustomMaterialOutputType.CMOT_FLOAT3, ["Fine", "Broad", "M", "WP", "CP", "Cliff", "Snow", "Use"], -300, 1250)
+    mel.connect_material_expressions(land_use, "", bump, "Use")
+    mel.connect_material_expressions(snow, "", bump, "Snow")
+    mel.connect_material_expressions(cliff, "RGB", bump, "Cliff")
+    for expr, out, name in ((fine, "RGB", "Fine"), (broad, "RGB", "Broad"), (masks, "", "M"),
+                            (wp, "", "WP"), (cam, "", "CP")):
+        mel.connect_material_expressions(expr, out, bump, name)
+    if RUNTIME:
+        mul, bump = terrain_margin(mat, mul, bump, fine)
     mel.connect_material_property(mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    rough = E(unreal.MaterialExpressionConstant, -250, 300)
-    rough.set_editor_property("r", 1.0)
+    mel.connect_material_property(bump, "", unreal.MaterialProperty.MP_NORMAL)
+    rough = custom("return lerp(1,.59,smoothstep(.16,.83,Use.r));",
+                   unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["Use"], -250, 300)
+    mel.connect_material_expressions(land_use, "", rough, "Use")
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    spec = E(unreal.MaterialExpressionConstant, -250, 400)
-    spec.set_editor_property("r", 0.2)
+    spec = custom("return .2-.14*Use.r;", unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["Use"], -250, 400)
+    mel.connect_material_expressions(land_use, "", spec, "Use")
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_loaded_asset(mat)
     return mat
+
+
+def far_buildings_material():
+    """Low-detail, single-batch town blocks. UV0 carries face type and palette."""
+    mat = new_material("M_FarBuildings")
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    uv = E(unreal.MaterialExpressionTextureCoordinate, -1500, 0)
+    wp = E(unreal.MaterialExpressionWorldPosition, -1500, 250)
+    cam = E(unreal.MaterialExpressionCameraPositionWS, -1500, 450)
+    light, _, _ = mountain_light(mat, wp, cam)
+    colour = E(unreal.MaterialExpressionCustom, -630, 0)
+    colour.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    colour.set_editor_property("code", """
+float seed = UV.y;
+float3 roof = lerp(float3(.041,.047,.046),float3(.101,.091,.077),seed);
+roof = lerp(roof,float3(.089,.037,.022),smoothstep(.87,.94,seed));
+float3 wall = lerp(float3(.102,.095,.085),float3(.202,.187,.161),frac(seed*7.53));
+float d = length(WP-CP)*.01;
+float2 w = abs(frac(float2(dot(WP.xy,float2(.0037,.0043))+seed,WP.z/318.))-.5);
+float window = (1-smoothstep(.21,.27,w.x))*(1-smoothstep(.22,.31,w.y));
+wall = lerp(wall,float3(.021,.033,.046),window*(1-smoothstep(650,2000,d)));
+float3 base = lerp(wall,roof,UV.x)*Light.x;
+return lerp(base,lerp(float3(.32,.38,.46),float3(.51,.385,.29),Light.w),.75*Light.z);
+""")
+    args = [("UV", uv), ("WP", wp), ("CP", cam), ("Light", light)]
+    inputs = []
+    for name, _ in args:
+        item = unreal.CustomInput()
+        item.set_editor_property("input_name", name)
+        inputs.append(item)
+    colour.set_editor_property("inputs", inputs)
+    for name, src in args:
+        mel.connect_material_expressions(src, "", colour, name)
+    mel.connect_material_property(colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    rough = E(unreal.MaterialExpressionConstant, -350, 400)
+    rough.set_editor_property("r", .83)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    return mat
+
+
+def far_woods_material():
+    """Three instanced crown shapes share the mountain detail and horizon maps."""
+    mat = new_material("M_FarWoods")
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    mat.set_editor_property("dithered_lod_transition", True)
+    E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
+    uv = E(unreal.MaterialExpressionTextureCoordinate, -1500, 0)
+    stand = E(unreal.MaterialExpressionTextureCoordinate, -1500, 670)
+    stand.set_editor_property("coordinate_index", 1)
+    wp = E(unreal.MaterialExpressionWorldPosition, -1500, 250)
+    cam = E(unreal.MaterialExpressionCameraPositionWS, -1500, 450)
+    scale = E(unreal.MaterialExpressionMultiply, -1150, 0)
+    scale.set_editor_property("const_b", .21)
+    mel.connect_material_expressions(uv, "", scale, "A")
+    noise = far_detail_sample(mat, scale, -950, 0)
+    light, _, _ = mountain_light(mat, wp, cam)
+    seed = E(unreal.MaterialExpressionPerInstanceRandom, -1500, 860)
+    crowns = E(unreal.MaterialExpressionCustom, -600, 0)
+    crowns.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT4)
+    crowns.set_editor_property("code", """
+float d = length(WP-CP)*.01;
+float broad = step(1.5,Stand.x);
+float bark = step(Stand.x,-.5);
+float h = saturate(UV.y);
+float warmth = saturate(.12+.53*Seed+.15*Stand.x);
+float3 tip = lerp(float3(.016,.036,.026),float3(.044,.069,.033),warmth);
+tip = lerp(tip,float3(.048,.076,.035)*(.78+.44*Seed),broad);
+float shade = saturate(.17+.35*h+.24*Stand.y+1.08*(Grain-.5));
+float3 c = lerp(float3(.004,.009,.005),tip,shade);
+c = lerp(c,float3(.033,.023,.015),bark);
+c = lerp(c * Light.x, lerp(float3(.32,.38,.46),float3(.51,.385,.29),Light.w),.75*Light.z);
+// Fray branch ends close up. Keep distant, subpixel crowns continuous.
+float fringe = (1-smoothstep(650,1850,d))*saturate(Stand.y)*(1-bark);
+float3 cell = floor(WP.xyz/(10+18*Seed));
+float3 hash = frac(cell*float3(.1031,.1030,.0973));
+hash += dot(hash,hash.yzx+33.33);
+float clump = frac((hash.x+hash.y)*hash.z);
+float gaps = .62*(1-Grain)+.68*clump;
+float alpha = 1-smoothstep(.46,.69,fringe*gaps);
+alpha *= 1-smoothstep(8300+700*Seed,10500,d);
+return float4(c,alpha);
+""")
+    args = [("UV", uv, ""), ("Grain", noise, "B"), ("WP", wp, ""), ("CP", cam, ""),
+            ("Light", light, ""), ("Stand", stand, ""), ("Seed", seed, "")]
+    inputs = []
+    for name, _, _ in args:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        inputs.append(ci)
+    crowns.set_editor_property("inputs", inputs)
+    for name, source, pin in args:
+        mel.connect_material_expressions(source, pin, crowns, name)
+    for channels, prop, y in (("rgb", unreal.MaterialProperty.MP_BASE_COLOR, 0),
+                              ("a", unreal.MaterialProperty.MP_OPACITY_MASK, 200)):
+        mask = E(unreal.MaterialExpressionComponentMask, -350, y)
+        for ch in "rgba":
+            mask.set_editor_property(ch, ch in channels)
+        mel.connect_material_expressions(crowns, "", mask, "")
+        mel.connect_material_property(mask, "", prop)
+    rough = E(unreal.MaterialExpressionConstant, -350, 400)
+    rough.set_editor_property("r", 1.0)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    spec = E(unreal.MaterialExpressionConstant, -350, 500)
+    spec.set_editor_property("r", 0.0)
+    mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat)
 
 
 # The Simple (cartoon) quality's ground (FOTGCourseGround::PrepareGround picks it): each surface a flat
@@ -4708,6 +5613,48 @@ def build_runtime_assets():
     """Game-assets mode: everything an exported course is built from at run time."""
     import time
     t0 = time.time()
+    if os.environ.get("OTG_ONLY") == "buildings":
+        prop_material("building")
+        far_buildings_material()
+        log("Building materials saved")
+        return
+    if os.environ.get("OTG_ONLY") == "scenery":
+        prop_material("building")
+        far_land_material()
+        far_woods_material()
+        log("Scenery materials saved")
+        return
+    if os.environ.get("OTG_ONLY") == "woodland":
+        far_land_material()
+        far_woods_material()
+        far_buildings_material()
+        log("Woodland and distant land materials saved")
+        return
+    if os.environ.get("OTG_ONLY") == "forest":
+        build_ground(None)
+        far_land_material()
+        log("Forest floor and distant land materials saved")
+        return
+    if os.environ.get("OTG_ONLY") == "hillrock":
+        hill_rock_material()
+        log("Hillside rock material saved")
+        return
+    if os.environ.get("OTG_ONLY") == "surf":
+        surf_material()
+        log("Surf material saved")
+        return
+    if os.environ.get("OTG_ONLY") == "coast":
+        hill_rock_material(coast=True)
+        surf_material()
+        log("Coast material saved")
+        return
+    if os.environ.get("OTG_ONLY") == "farland":
+        far_land_material()
+        far_woods_material()
+        far_buildings_material()
+        hill_rock_material()
+        log("Far land, woodland and hillside rock materials saved")
+        return
     # (OTG_ONLY=toon: just the cartoon quality's pieces, for trying them out)
     if os.environ.get("OTG_ONLY") == "toon":
         for name, fn in TOON_STEPS:
@@ -4736,6 +5683,11 @@ def build_runtime_assets():
     step("Water material", water_material)
     step("Sea material", sea_material)
     step("Far land material", far_land_material)
+    step("Distant woodland material", far_woods_material)
+    step("Distant buildings material", far_buildings_material)
+    step("Hillside rock material", hill_rock_material)
+    step("Coast material", lambda: hill_rock_material(coast=True))
+    step("Surf material", surf_material)
     for kind in ("path", "path_gravel", "building", "car", "bridge"):
         step("Prop material " + kind, lambda kind=kind: prop_material(kind))
     wind_collection()

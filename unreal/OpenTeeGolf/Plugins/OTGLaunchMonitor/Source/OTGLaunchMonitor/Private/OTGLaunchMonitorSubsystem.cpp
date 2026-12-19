@@ -39,14 +39,15 @@ namespace
 		case EOTGConnection::Rela: return TEXT("rela");
 		case EOTGConnection::Rapsodo: return TEXT("rapsodo");
 		case EOTGConnection::ProTee: return TEXT("protee");
+		case EOTGConnection::R50: return TEXT("r50");
 		default: return TEXT("fsgolf");
 		}
 	}
 	// the ones that send to the OpenConnect listener (no device of the game's own to run)
-	bool ViaOpenConnect(EOTGConnection K) { return K == EOTGConnection::FSGolf || K == EOTGConnection::Rela || K == EOTGConnection::Rapsodo || K == EOTGConnection::ProTee; }
+	bool ViaOpenConnect(EOTGConnection K) { return K == EOTGConnection::FSGolf || K == EOTGConnection::Rela || K == EOTGConnection::Rapsodo || K == EOTGConnection::ProTee || K == EOTGConnection::R50; }
 	bool KindOf(const FString& S, EOTGConnection& Out)
 	{
-		for (EOTGConnection K : { EOTGConnection::FSGolf, EOTGConnection::Direct, EOTGConnection::R10, EOTGConnection::Square, EOTGConnection::Frp, EOTGConnection::Rela, EOTGConnection::Rapsodo, EOTGConnection::ProTee })
+		for (EOTGConnection K : { EOTGConnection::FSGolf, EOTGConnection::Direct, EOTGConnection::R10, EOTGConnection::Square, EOTGConnection::Frp, EOTGConnection::Rela, EOTGConnection::Rapsodo, EOTGConnection::ProTee, EOTGConnection::R50 })
 			if (S.Equals(KindName(K), ESearchCase::IgnoreCase)) { Out = K; return true; }
 		return false;
 	}
@@ -87,10 +88,10 @@ namespace
 			if (!St.PortError.IsEmpty()) UE_LOG(LogOTGLM, Display, TEXT("OpenConnect: %s"), *St.PortError);
 		}
 	}));
-	FAutoConsoleCommandWithWorldAndArgs ConnectCmd(TEXT("OTG.LM.Connect"), TEXT("OTG.LM.Connect fsgolf|direct|r10|square|frp|rela|rapsodo|protee [address]: how shots arrive"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs ConnectCmd(TEXT("OTG.LM.Connect"), TEXT("OTG.LM.Connect fsgolf|direct|r10|square|frp|rela|rapsodo|protee|r50 [address]: how shots arrive"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		EOTGConnection K;
 		if (UOTGLaunchMonitorSubsystem* S = Of(W); S && A.Num() && KindOf(A[0], K)) S->SetConnection(K, A.Num() > 1 ? A[1] : FString());
-		else UE_LOG(LogOTGLM, Warning, TEXT("OTG.LM.Connect fsgolf|direct|r10|square|frp|rela|rapsodo|protee [address]"));
+		else UE_LOG(LogOTGLM, Warning, TEXT("OTG.LM.Connect fsgolf|direct|r10|square|frp|rela|rapsodo|protee|r50 [address]"));
 	}));
 	FAutoConsoleCommandWithWorldAndArgs TurnCmd(TEXT("OTG.LM.Turn"), TEXT("OTG.LM.Turn 1|0: the player's turn to hit, or not"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (UOTGLaunchMonitorSubsystem* S = Of(W)) S->SetTurn(!A.Num() || A[0] != TEXT("0"));
@@ -541,11 +542,12 @@ void UOTGLaunchMonitorSubsystem::MakeTestSwingClip()
 				for (int32 x = FMath::Max(0, int32(Cx - R)); x < FMath::Min(W, int32(Cx + R) + 1); x++)
 					if (FMath::Square(x - Cx) + FMath::Square(y - Cy) <= R * R) Px[y * W + x] = Col;
 		};
-		// (impact at 3.0 s: the club round an arc, the ball away after it)
-		const double A = FMath::Clamp((T - 1.5) / 1.5, 0.0, 1.6);
-		const double Ang = -2.4 + A * 2.4 * (A < 1 ? A : 1.0);
-		const double Swing = T < 1.5 ? -0.3 : T < 2.4 ? -0.3 - 2.0 * (T - 1.5) / 0.9 : -2.3 + 3.9 * FMath::Min(1.0, (T - 2.4) / 0.6);
-		(void)Ang;
+		// (impact at 3.0 s: the club round an arc as a swing goes - away smoothly for 0.9 s, still at the
+		// top, down in 0.3 s gathering speed, through to the finish - and the ball away after it: a 3 to 1
+		// tempo for the swing coach's reading of it, OTGCoach.h)
+		auto Smooth = [](double U) { U = FMath::Clamp(U, 0.0, 1.0); return U * U * (3 - 2 * U); };
+		const double Swing = T < 1.8 ? -0.3 : T < 2.7 ? -0.3 - 2.0 * Smooth((T - 1.8) / 0.9)
+			: T < 3.0 ? -2.3 + 2.3 * FMath::Square((T - 2.7) / 0.3) : 1.6 * Smooth((T - 3.0) / 0.5);
 		Disc(160 + 90 * FMath::Sin(Swing), 168 - 90 * (1 - FMath::Cos(Swing)), 9, FColor(200, 200, 210));
 		if (T < 3.0) Disc(160, 165, 6, FColor::White);
 		else Disc(160 + (T - 3.0) * 600, 165 - (T - 3.0) * 260, 6, FColor::White);
@@ -615,7 +617,7 @@ void UOTGLaunchMonitorSubsystem::Compose()
 	const FOTGLMDeviceState Oc = OcOut ? OcOut->Read() : FOTGLMDeviceState();
 	S.PortError = Oc.PortError;
 	const FOTGLMDeviceState D = DevOut ? DevOut->Read() : FOTGLMDeviceState();
-	// (FS Golf, rēlā, the MLM2PRO Connector and VX Connector all send to the OpenConnect listener)
+	// (FS Golf, rēlā, the MLM2PRO Connector, VX Connector and the R50 Connector all send to the OpenConnect listener)
 	if (ViaOpenConnect(Connection))
 	{
 		S.bConnected = Oc.bConnected;
@@ -623,7 +625,7 @@ void UOTGLaunchMonitorSubsystem::Compose()
 		S.Device = Oc.Device;
 		S.State = Oc.State;
 		const TCHAR* Who = Connection == EOTGConnection::Rela ? TEXT("rēlā") : Connection == EOTGConnection::Rapsodo ? TEXT("the MLM2PRO Connector")
-			: Connection == EOTGConnection::ProTee ? TEXT("VX Connector") : TEXT("FS Golf");
+			: Connection == EOTGConnection::ProTee ? TEXT("VX Connector") : Connection == EOTGConnection::R50 ? TEXT("the R50 Connector") : TEXT("FS Golf");
 		S.Text = !Oc.PortError.IsEmpty() ? Oc.PortError : !Oc.bConnected ? FString::Printf(TEXT("Waiting for %s on port %d"), Who, OpenConnectPort) : S.bReady ? TEXT("ready") : TEXT("connected, not ready");
 	}
 	else if (bDeviceOff)

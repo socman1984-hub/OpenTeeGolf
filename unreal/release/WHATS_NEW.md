@@ -4,6 +4,55 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.44.1 - 18 December 2026
+- Fixed: an update could stop over and over with "The update didn't download" and need Try again pressed many times. A dropped connection on one of the big files now picks up again by itself from where it stopped, and the message only comes up if the connection keeps failing.
+
+## 0.44.0 - 18 December 2026
+- Commentators: a round on a course can be called like a broadcast, by one voice or two, in a serious, funny or mean mood, on every shot or the highlights only. The hole introduced, a word on where the ball's heading, what came of it and the score when it drops. Two commentators talk to each other and call each other by name, remember your round (the second ball in the water, a run of pars, a birdie after a bogey), sound livelier for an ace, an eagle, a chip-in or a long putt, and name each player as the turn changes. The caddie's model can write a line about your round as you play. On the driving range's games they call each ball and the result. Off as the game comes: Settings has a new Commentary page, and the round's menu has it too.
+- The crowd under the commentators: a roar for a hole in one, an eagle, a chip-in or a long putt dropping, applause for a close approach, a birdie or a big drive, "aww" for a lip-out, a groan for the water and a gasp for out of bounds. It can be turned off on its own.
+- Caddie voices: a faster voice engine and 19 voices to pick from (with Hear it), on the Caddie page and in the round's menu. A line said before is reused instead of made again.
+- The caddie always says where to aim: at the pin, or so many yards left or right of it, from the wind and your own shot shape. Its answer can be shown again after it fades (CADDIE - Show what it said, under the hole box), and the HUD labels the lie, club and caddie rows.
+- Gimmes: a third way to putt beside Putt everything and Auto-putt. Putt until the ball stops inside a 2, 3, 4 or 6 ft circle, then the next putt is given. Kept with the round in History and shown online.
+- Every putt shows where it's aimed: a dashed line along the green to a marker at the hole's distance, and the HUD says how far left or right of the hole you're aimed. Putt auto-aim (Settings > Help while you play, off as the game comes) starts the aim already turned for the break.
+- Garmin R50 (experimental): a launch monitor choice, through the community KG2L Universal R50 Connector sending to this PC on port 921. Not yet tried with a real R50.
+- rela set to OpenGolfSim now shows ready and plays its shots on port 921.
+- Square Home: the green light comes on for every club, not only with the ball straight in front of the monitor. The game's Square bridge now tells the Home its real clubs (the Omni is as before).
+- Your own terrain: in the Course builder or the lost course page, add GeoTIFF heights of your own (latitude/longitude, UTM, the British, Canadian and New Zealand grids and more, in metres or feet), and a build uses them wherever they cover the course, blended into the downloaded heights at their edge.
+- Hole numbers: the builder keeps the map's own hole numbers ("7A", "Hole 7"), and two nines mapped with the same numbers are offered as Nine A, Nine B or all 18. In the editor, typing a number another hole has swaps the two, and Earlier / Later move a hole in the round.
+- Scenery fitted to each course: the aerial photo, the ground and the trees decide a dry, alpine, warm, links or temperate look. Young trees and scrub along the forest edges, tee signs with the hole and par, 100, 150 and 200 yard posts, rakes by the bunkers, parked carts, weathered wooden bridges, birds circling and hares feeding, cloud shadows, and flags, grass and trees moving in the same gusts.
+- Roads fitted to the ground with kerbs, shoulders and road markings, car parks with parked cars, and drives and paths up to the buildings.
+- Distant woods are real instanced forests instead of flat strips of trees, and Banff's clubhouse, terrace and grounds are detailed.
+- Riverbanks with stones, reeds and sedges, smoother creek banks with no steps, creeks that sit in their banks, and water that ripples and foams round the stones.
+- Coastal courses: smooth rock cliffs and wet sand along the shore, no grass on bare faces, and waves that break and wash back.
+- Tall grass no longer glares or glows against a low sun.
+- Big buildings no longer get towering, pyramid roofs, and a tee the map is missing gets a tee box, so you play off tee instead of rough.
+- If the course helper doesn't start, the message gives Windows' reason, with a hint to check the antivirus when access is denied.
+
+## 0.43.1 - 16 December 2026
+- Fixed: in 0.43.0 the course's ground drew as a grey checkerboard. The ground's material used more textures than the graphics card allows; it now packs the fairway, green, tee, bunker, path, fringe and road into two.
+
+## 0.43.0 - 16 December 2026
+- Games on the driving range (Practice): Target practice (rings round the target greens, 10 for the bullseye, a set number of shots), Closest to the pin and Long drive (players take turns, every ball marked in its player's colour, the best kept), Golf bocce (a par 3 played in ends, on the range or any course's par 3, first to 11, 15 or 21), Knock-down (towers, walls, pyramids, castles and a city block of physics blocks to knock over), Balloon pop, Hoops, Sink the boats (a pond with boats sailing across the range) and Exactly 21. Each card shows a picture of its game, and every game you finish is kept in History's new Range games view.
+- Swing coach on the driving range: each shot read for face, path and strike (from club data when your launch monitor gives it, else from the ball's start and curve), the faults ranked by the yards they cost you, eight drills graded ball by ball at three levels, a 12-ball skills test out of 100, your tempo, and Ask the coach or Look at my swing for Claude's view of it.
+- The caddie can give its thoughts before each shot without being asked: turn on Before each shot in the round's menu or Settings > Caddie. The answer is worked out the moment the shot is ready, so it's there as you set up, and waits for the hole's flyover to finish.
+- The round's menu (Settings) now chooses who the caddie's answers come from (the best there is, Claude, a model on this computer or the game's own words) and turns its voice on or off, mid-round.
+- A caddie model on your own computer is much quicker: it runs on the processor, where it answers in seconds, instead of waiting for the graphics card the game is using. Settings > Caddie picks the model that fits your PC (Gemma 4, the larger one on 12 threads and 16 GB of memory or more), downloads it with one button and uses it straight away.
+- The caddie is its own part of the screen layout: its club, why, and what you asked, on the course screen, the second screen, both or neither.
+- Putt-putt: two more courses of nine holes, Lakeside (water, narrow bridges, a volcano, a mill race) and The gauntlet (a post slalom, a tunnel, a windmill behind a hump, a moat), picked on the Putt-putt card.
+- Recreate a lost course: in the Course builder, rebuild a course that's gone from an old aerial photo. Pin a few spots that haven't changed, click each hole's line, and the greens, tees, fairways, bunkers, ponds and trees come from the old photo.
+- Distant land: woodland all the way out to 9.6 km and denser near the course, mixed pine, spruce and broadleaf woods on the hills, a treeline and snow on the summits, a forest floor under the trees, rock ledges and ridges on the mountains, and shading along the ridges. Beyond the course, streams, roads and the roofs of valley towns, and the course blends into the land round it without a seam. Clouds sit above the mountains instead of across them.
+- Mapped buildings near the course get their own architecture, sit properly on the ground instead of floating, and have their grounds landscaped from the aerial photo: trees and shrubs round them, and their paved and gravel drives and paths kept.
+- Tees, greens and fairways have smooth, rounded edges instead of corners, the trees' shadows in the aerial photo no longer show as a dark rim along their edges, and tee grass stays on the tee's flat top instead of running down its bank. Rebuild a course in the Course builder to get these.
+- Where the map gives no hole locations, the pins go where a greenkeeper would cut them: well in from the edge, on flat ground away from tiers and banks, and spread front, back, left and right over the days.
+- New Zealand courses are built on the national 1 m lidar.
+- Putts skid before they roll, as a struck putt does, so a putt hit for 4 m goes about 4 m instead of running nearly twice as far. The slope grid's colours read like a real green (red from 4%), and its dots move at a calmer pace.
+- O watches the hole's flyover again. The round's menu has a tick box for the keys along the bottom, and scrolls on small screens.
+- The Ground tab has an overhead view, straight down over the ground (W A S D to slide across, Q and E lower and higher), for shaping a bunker or hollow from above.
+- The minimap's Front / Pin / Back line always fits, with the numbers beside their marks on the map.
+- The Mevo+ live view keeps its shape, centred with its guide box.
+- A log of everything that connects on port 921 (Saved\Logs\port921-log.txt), to send if a connector says it's connected but no shots come through.
+- Every fourth "Did you know?" on the loading screen is a Chuck Norris golf fact.
+
 ## 0.42.1 - 14 December 2026
 - Fixed: on some PCs the scenery and updates wouldn't download, and Download the scenery and Check for updates did nothing ("the release's file list didn't download"). The game now carries its own list of trusted certificates instead of relying on the ones Windows happens to have, and if GitHub can't be asked about updates, missing scenery still downloads.
 
@@ -16,6 +65,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 - The second screen: lock a part in place, parts snap to edges and each other and never pile up, and a menu ticks each part on or off and tidies them up. New parts: the last shot traced from the side and above, this round's shots, the scorecard, round stats and strokes gained, the hole and the course in your past rounds, and your averages with the club in hand.
 - Swing replay with any launch monitor: pick a webcam (or the Mevo+'s own camera) and each swing is cut out and kept to watch again, slowed or a frame at a time.
 - Course designer: a Water tab to grow lily pads, cattails and reeds and choose each pond's edge (wet mud, grassy bank, sandy beach, stones) and bottom, and a Deep rough tab to paint deep rough onto the rough or rub it back out.
+- Course defaults: set up a course's grass as you like it (the turf, sand, rough and tall grass), then Save as course defaults in the grass designer, and every new course starts with it. Clear defaults goes back to the game's own.
 - The minimap gives the distance to the front and back of the green as well as the pin.
 - The course list shows a photo of each course or its club's logo, fills in at once, and has Large, Compact and List views.
 - Collars round the greens are an even, smooth band, and pond banks are a dark wet edge with the bottom fading out as the water deepens.

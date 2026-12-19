@@ -62,6 +62,13 @@ struct OPENTEEGOLF_API FOTGSourceShape
 	FString Density = TEXT("medium");             // sparse medium dense
 	FString Species = TEXT("auto");
 	double HMin = NAN, HMax = NAN;                // m (none: the measured heights)
+	// A pond and its penalty area (the builder draws one round each pond, and the game reads a
+	// penalty area as water: course.js surfaceAt) kept together - FOTGCourseSource::SyncPonds. Uid
+	// names a pond (0: drawn since the course opened, not yet seen); PondUid, the pond a penalty area
+	// is for, PondPts that pond's outline and PenPts its own when last in step. Not saved: matched as
+	// the course loads.
+	int32 Uid = 0, PondUid = 0;
+	TArray<FVector2D> PondPts, PenPts;
 };
 
 struct OPENTEEGOLF_API FOTGSourceTree
@@ -91,6 +98,10 @@ public:
 	bool HasHeights() const { return Heights.Num() > 0; }
 	FBox2D GridBounds() const { return Heights.Num() ? FBox2D(FVector2D(GridMinX, GridMinZ), FVector2D(GridMinX + (Nx - 1) * GridCell, GridMinZ + (Nz - 1) * GridCell)) : FBox2D(ForceInit); }
 	FString Summary() const;
+	// Each pond's penalty area kept with it: taken away with the pond, moved or reshaped with it (one
+	// drawn on its outline follows it; a wider one moves with it), and one made for a pond drawn in the
+	// editor. OnRemoved(i): Shapes[i] went (the editor's picks after it move up). True if any changed.
+	bool SyncPonds(TFunctionRef<void(int32)> OnRemoved);
 
 	FString Id;
 	FString Name, Location;
@@ -100,7 +111,8 @@ public:
 	TArray<FOTGSourceTree> UserTrees;
 	TArray<FVector2D> RemovedTrees;
 	TArray<FOTGGrassStroke> TallGrass;
-	TMap<FString, FString> BuildingTypes;         // "x,z" -> type
+	TMap<FString, FString> BuildingTypes;         // "x,z" -> type, or "removed": taken out of the game
+	TSet<FString> RemovedRoads;                   // the public roads taken out (public/js/roads.js roadKey)
 	// The cart paths and car parks: the course's own once saved from the editor (real.json's
 	// features.cartpath / features.parking), else the map's (the helper's paths.json and parking.json,
 	// added by the editor as it opens: AddMapped) - written back only once known

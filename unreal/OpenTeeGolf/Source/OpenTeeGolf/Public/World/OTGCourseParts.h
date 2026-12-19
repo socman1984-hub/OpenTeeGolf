@@ -33,6 +33,7 @@ class AActor;
 class ATidewrightWater;
 class ATidewrightRiver;
 namespace otg { struct FGlbMesh; }
+namespace otg::architecture { struct FGrounds; }
 
 // A tree or rock picked on the course (AOTGRuntimeCourse::Pick): where it stands, as its edit in
 // the tree design is keyed (FOTGTreeDesign::TreeEdit, RockEdit), and what it is
@@ -82,6 +83,7 @@ struct FOTGCourseGround
 	void BuildGround(TFunction<void(float, const FString&)> Progress);
 	void BuildGroundTiles(int32 From, int32 To);
 	void PrepareGround();
+	void ExtendSeabed();
 	void LiftPondBanks();
 	void SettleWater();
 	void HoldPonds();
@@ -108,6 +110,11 @@ struct FOTGCourseGround
 	// the rest left out, the land round it showing there: PlanGroundTiles. Empty: all drawn)
 	void PlanGroundTiles();
 	bool GroundDrawnAt(double XCm, double YCm) const;
+	// (a left-out tile where the land round it couldn't follow the real heights - a mountainside its
+	// coarse grid cut through - drawn instead from the course's own heights in the land's material:
+	// OTGCourseFarLand.cpp, BuildRealFarLand. Not ground: no grass, the land's woods on it)
+	bool SceneryAt(double XCm, double YCm) const;
+	TArray<bool> TileScenery;
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	TArray<FIntPoint> FillCells;   // (the hollow between two ponds PlanCreeks filled: rough, not the export's water or stream bed - painted before the shores, RedrawPondMasks)
@@ -155,11 +162,14 @@ struct FOTGCourseWater
 	TArray<TArray<FVector2D>> EwsLakeOutlines;   // (EwsLakes' rounded outlines, world cm, in step)
 	void BuildSea();
 	void RedrawPondMasks();
-	void RiverAroundRocks(ATidewrightRiver* R);   // (OTGRiverRocks.cpp: the water parts round a rock)
+	struct FRiverRock { double Along, Across, R; }; // river space in cm
+	void BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock>& Breakers);
+	void RiverAroundRocks(ATidewrightRiver* River, TArray<FRiverRock>& Obstacles, bool bWhitewater);
 	// The creeks as drawn (OTGWater.cpp PlanCreeks): each piece of a river between the ponds it runs
 	// through - its centre line (cm, the level's frame; z its water level, falling downstream) and width
 	void PlanCreeks();
-	void AddBeach(const TArray<float>& FromWater, const TArray<double>& Gs, int32 Size, const FVector2D& Min, const FVector2D& Cell, double Level);
+	void AddBeach(const FSeaGrid& Grid, double Level);
+	bool BuildCoast(const FSeaGrid& Grid, double Level);
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	struct FPondHold { int32 Pond = 0; FVector2D At; };
@@ -265,8 +275,18 @@ struct FOTGCourseFarLand
 {
 	AOTGRuntimeCourse* Course = nullptr;
 
+	// Out-of-bounds hills. Tree sites are in land metres (east, south, cover).
+	void PlanHills(const otg::FPicture& Photo);
+	void BuildHillWoods(const struct FOTGForestMix& Forest);
+	void UpdateForestFloor();
+	void BuildHillRock();
+	TArray<FVector3f> HillSites;
+	TArray<FIntPoint> RockCells;
 	void BuildFarLand();
 	bool BuildRealFarLand();   // (the export's farland.json: real heights and photos; false if it hasn't one)
+	// (PlanGroundTiles: the tiles the land round it can't follow - drawn from the course's heights in its
+	// material, FOTGCourseGround::TileScenery - and the drawn ones near no surface handed to it there)
+	void PlanSceneryTiles(const TArray<bool>& Surfaces);
 	// Distant mountains past it all, Farcrest backdrop arcs (OTGCourseMountains.cpp), only where the real
 	// land has mountains: CentreM the arcs' middle (the export's frame, metres x / z), RingM their first
 	// row out, BaseM the ground's level they stand on, Peaks how high the real land rises over that in
@@ -289,9 +309,20 @@ struct FOTGCourseProps
 	AOTGRuntimeCourse* Course = nullptr;
 
 	void BuildProps();
-	void RedrawPathMask(const otg::FGlbMesh& G);
-	// (the parked cars: a car pack's on the export's box cars' spots, or none - OTGCars.cpp. False: draw the boxes)
-	bool PlaceCars(const otg::FGlbMesh& G);
+	// The terrain visible in gaps between course tiles. Needed only while
+	// fitting foundations, before the temporary survey grid is released.
+	TFunction<double(FVector2D)> SurroundingHeight;
+	double BuildingGroundAt(FVector2D P) const;
+	void BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::FGrounds& Site);
+	void RedrawPathMask(const otg::FGlbMesh& G, const otg::architecture::FGrounds& Site, bool bAppend);
+	// Temporary planting candidates from the original aerial (east, south, canopy weight).
+	TArray<FVector3f> GardenSites;
+	TSharedPtr<otg::architecture::FGrounds> BuildingYards;
+	void BuildGrounds(const otg::architecture::FGrounds& Site);
+	// Temporary CPU survey, keyed by texel of the existing road distance field.
+	TArray<uint8> PavingEvidence;
+	void SurveyRoads(const otg::FPicture& Photo);
+	void BuildParking(otg::FGlbMesh& Mesh, otg::FGlbMesh& Asphalt, otg::architecture::FGrounds& Site);
 	void DrawBayLines(const TArray<FVector4>& Lines, bool bExport);   // (the car parks' white bay lines: OTGCars.cpp)
 	// (the houses as Hearthline houses - OTGHouses.cpp - and the footprints they stand on, in the
 	// buildings glb's frame: the export's own blocks there go)
@@ -395,6 +426,7 @@ struct FOTGCourseTurf
 	TMap<FString, TArray<FGrassTint>> GrassTints;
 	TMap<UMaterialInterface*, UMaterialInterface*> GrassSwaps;
 	TSharedPtr<class otg::FGrass> Grass;
+	TBitArray<> Coast;   // exposed rock and sand at height samples, for grass placement only
 	// (the course's own kinds, as the grass designer has them - grass.json; what grows is these with
 	// the course's grass biomes - biomes.json, OTGBiomes.h: Regrow)
 	TSharedPtr<TArray<otg::FGrassKind>> OwnKindsP;   // (a pointer: the kinds are only declared here)

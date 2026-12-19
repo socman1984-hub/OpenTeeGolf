@@ -94,6 +94,28 @@ namespace
 		TEXT("On Apollo 14, while Alan Shepard hit golf balls, Edgar Mitchell threw a scoop handle like a javelin."),
 	};
 	constexpr int32 NumFacts = UE_ARRAY_COUNT(Facts);
+	// (now and then, a Chuck Norris "fact" among the real ones: every fourth one shown - jokes, not facts)
+	const TCHAR* const ChuckFacts[] = {
+		TEXT("Chuck Norris doesn't play through. The group ahead leaves."),
+		TEXT("Chuck Norris once hit a hole-in-one on a par 5. The ball was afraid to stop anywhere else."),
+		TEXT("Chuck Norris doesn't read greens. Greens read Chuck Norris, and they break the way he wants."),
+		TEXT("Chuck Norris's divots are listed as water hazards."),
+		TEXT("Chuck Norris never yells fore. Everyone already knows."),
+		TEXT("Chuck Norris doesn't need a launch monitor. The ball reports its own numbers to him."),
+		TEXT("The dimples on a golf ball are where Chuck Norris tested it."),
+		TEXT("Chuck Norris carries 15 clubs. The rules official counted 14 and decided that was close enough."),
+		TEXT("Chuck Norris's mulligans count as eagles."),
+		TEXT("When Chuck Norris tees off, the fairway moves to where the ball is going."),
+		TEXT("Chuck Norris once three-putted. The green was replaced the next morning."),
+		TEXT("Chuck Norris doesn't take a drop. The ball comes back out of the water on its own."),
+		TEXT("Chuck Norris's backswing is the reason the clocks change twice a year."),
+		TEXT("Chuck Norris has never been in a bunker. The bunker has been near Chuck Norris."),
+		TEXT("Chuck Norris's handicap is everybody else."),
+		TEXT("Chuck Norris shot a 59 once. With one hand. While wearing a cowboy hat."),
+		TEXT("Gimmes don't apply to Chuck Norris. He gives them to the hole."),
+		TEXT("Chuck Norris's slice is just the ball taking the scenic route back to him."),
+	};
+	constexpr int32 NumChuckFacts = UE_ARRAY_COUNT(ChuckFacts);
 }
 
 void SOTGLoading::Construct(const FArguments& Args)
@@ -110,7 +132,11 @@ void SOTGLoading::Construct(const FArguments& Args)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Building the course"), 14, Gold)]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 16)[Text(Args._Title, 28, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 16)
+				[
+					// (a long course name wraps onto a second line rather than running off the box)
+					SNew(STextBlock).Text(FText::FromString(Args._Title)).Font(Font(28, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)
+				]
 				+ SVerticalBox::Slot().AutoHeight()
 				[
 					SNew(SBox).HeightOverride(12)[SNew(SProgressBar).Percent_Lambda([this]() { return TOptional<float>(Frac); }).FillColorAndOpacity(FLinearColor(0.3f, 0.75f, 0.4f, 1.f))]
@@ -143,7 +169,8 @@ void SOTGLoading::Construct(const FArguments& Args)
 FString SOTGLoading::Fact() const
 {
 	const int32 Step_ = int32((FPlatformTime::Seconds() - StartedAt) / FactSeconds);
-	return Facts[(FactStart + Step_) % NumFacts];
+	if (Step_ % 4 == 3) return ChuckFacts[(FactStart * 7 + Step_ / 4) % NumChuckFacts];
+	return Facts[(FactStart + Step_ - Step_ / 4) % NumFacts];
 }
 
 void SOTGLoading::Set(float Fraction, const FString& What)

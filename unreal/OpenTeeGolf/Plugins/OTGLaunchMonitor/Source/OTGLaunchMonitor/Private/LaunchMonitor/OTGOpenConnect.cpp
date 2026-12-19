@@ -3,10 +3,13 @@
 #include "OTGOpenConnect.h"
 
 #include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/RunnableThread.h"
 #include "IPAddress.h"
+#include "Misc/DateTime.h"
+#include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Sockets.h"
@@ -39,6 +42,8 @@ FOTGOpenConnectServer::~FOTGOpenConnectServer()
 		Thread->Kill(true);
 		delete Thread;
 	}
+	FlushRepeats();
+	if (LogFile) LogFile->Close();
 }
 
 void FOTGOpenConnectServer::SetPlayer(const FString& InHanded, const FString& InClub, double InDistance)
@@ -77,6 +82,7 @@ bool FOTGOpenConnectServer::Listen()
 		Out->Update([&](FOTGLMDeviceState& D) { bNew = D.PortError != Why; D.PortError = Why; });
 		if (bNew)
 		{
+			Log(Why);
 			if (E == SE_EADDRINUSE) { UE_LOG(LogOTGLM, Warning, TEXT("Port %d is already in use. Close any other simulator or connector using it so OpenTeeGolf can receive shots through OpenConnect."), Port); }
 			else { UE_LOG(LogOTGLM, Warning, TEXT("%s"), *Why); }
 		}
@@ -86,6 +92,7 @@ bool FOTGOpenConnectServer::Listen()
 	Listener = S;
 	Out->Update([](FOTGLMDeviceState& D) { D.PortError.Reset(); });
 	UE_LOG(LogOTGLM, Display, TEXT("OpenConnect listener on port %d (point FS Golf here)"), Port);
+	Log(FString::Printf(TEXT("listening on port %d"), Port));
 	return true;
 }
 
@@ -104,6 +111,8 @@ uint32 FOTGOpenConnectServer::Run()
 {
 	ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	double NextTry = 0;
+	LogFile.Reset(IFileManager::Get().CreateFileWriter(*FPaths::Combine(FPaths::ProjectLogDir(), TEXT("port921-log.txt")), FILEWRITE_AllowRead));
+	Log(FString::Printf(TEXT("OpenTeeGolf port %d log (FS Golf, rela, the MLM2PRO Connector, VX Connector, the R50 Connector), %s"), Port, *FDateTime::Now().ToString(TEXT("%Y-%m-%d"))));
 	Publish();
 	while (bRunning)
 	{
@@ -123,6 +132,8 @@ uint32 FOTGOpenConnectServer::Run()
 				Cl.Sock = C;
 				Cl.Addr = From->ToString(true);
 				UE_LOG(LogOTGLM, Display, TEXT("Launch monitor connected from %s"), *Cl.Addr);
+				FlushRepeats();
+				Log(FString::Printf(TEXT("%s connected"), *Cl.Addr));
 				SendJson(Cl, PlayerJson());
 				Publish();
 			}
@@ -139,6 +150,8 @@ uint32 FOTGOpenConnectServer::Run()
 			if (!Clients[i].Sock)
 			{
 				UE_LOG(LogOTGLM, Display, TEXT("Launch monitor disconnected (%s)"), *Clients[i].Addr);
+				FlushRepeats();
+				Log(FString::Printf(TEXT("%s disconnected"), *Clients[i].Addr));
 				Clients.RemoveAt(i);
 				Publish();
 			}
@@ -199,9 +212,35 @@ void FOTGOpenConnectServer::Read(FClient& C)
 	if (C.Buf.Num() > 1000000) C.Buf.Reset();
 }
 
+void FOTGOpenConnectServer::Log(const FString& Line)
+{
+	if (!LogFile || LogFile->TotalSize() > 5000000) return;
+	const FTCHARToUTF8 U(*(FDateTime::Now().ToString(TEXT("%H:%M:%S.%s ")) + Line + TEXT("\n")));
+	LogFile->Serialize((void*)U.Get(), U.Length());
+	LogFile->Flush();
+}
+
+void FOTGOpenConnectServer::FlushRepeats()
+{
+	if (Repeats > 0) Log(FString::Printf(TEXT("  (and %d more the same)"), Repeats));
+	Repeats = 0;
+}
+
+// (a connector's heartbeat every second or so: logged once, then counted until something changes)
+void FOTGOpenConnectServer::LogIn(const FClient& C, const FString& Json)
+{
+	const FString Line = C.Addr + TEXT(" -> game ") + Json;
+	if (Line == LastIn) { Repeats++; return; }
+	FlushRepeats();
+	LastIn = Line;
+	Log(Line);
+}
+
 void FOTGOpenConnectServer::SendJson(FClient& C, const FString& Json)
 {
 	if (!C.Sock) return;
+	// (the game's answers to heartbeats aren't logged: one per heartbeat, always the same)
+	if (!Json.Contains(TEXT("Heartbeat received"))) { FlushRepeats(); LastIn.Reset(); Log(TEXT("game -> ") + C.Addr + TEXT(" ") + Json); }
 	const FTCHARToUTF8 U(*Json);
 	int32 Sent = 0;
 	C.Sock->Send((const uint8*)U.Get(), U.Length(), Sent);
@@ -209,14 +248,45 @@ void FOTGOpenConnectServer::SendJson(FClient& C, const FString& Json)
 
 void FOTGOpenConnectServer::Handle(FClient& C, const FString& Json)
 {
+	LogIn(C, Json);
 	TSharedPtr<FJsonObject> Msg;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Msg) || !Msg)
 	{
+		Log(TEXT("  (not JSON the game can read)"));
 		UE_LOG(LogOTGLM, Warning, TEXT("Bad JSON from launch monitor"));
 		return;
 	}
 	FString Id;
 	if (Msg->TryGetStringField(TEXT("DeviceID"), Id) && !Id.IsEmpty() && Id != Device) { Device = Id; Publish(); }
+	// OpenGolfSim's own messages (rela set to "OpenGolfSim" rather than "GSPro"): {"type":"device",
+	// "status":"ready"|"busy"} and {"type":"shot","unit":"imperial"|"metric","shot":{ballSpeed,
+	// verticalLaunchAngle, horizontalLaunchAngle, spinSpeed, spinAxis}}; nothing is answered
+	FString Type;
+	Msg->TryGetStringField(TEXT("type"), Type);
+	if (Type == TEXT("device"))
+	{
+		FString St;
+		Msg->TryGetStringField(TEXT("status"), St);
+		const bool bNow = St == TEXT("ready");
+		if (bNow != bReady) { bReady = bNow; Publish(); }
+		return;
+	}
+	const TSharedPtr<FJsonObject>* OgsP = nullptr;
+	if (Type == TEXT("shot") && Msg->TryGetObjectField(TEXT("shot"), OgsP))
+	{
+		const TSharedPtr<FJsonObject> Sh = *OgsP;
+		FString Unit;
+		Msg->TryGetStringField(TEXT("unit"), Unit);
+		FOTGBallData D;
+		D.Speed = Num(Sh, TEXT("ballSpeed"));
+		if (D.Speed.IsSet() && Unit == TEXT("metric")) D.Speed = *D.Speed * 2.2369363; // m/s
+		D.VLA = Num(Sh, TEXT("verticalLaunchAngle"));
+		D.HLA = Num(Sh, TEXT("horizontalLaunchAngle"));
+		D.TotalSpin = Num(Sh, TEXT("spinSpeed"));
+		D.SpinAxis = Num(Sh, TEXT("spinAxis"));
+		Play(C, D, -1, false);
+		return;
+	}
 	const TSharedPtr<FJsonObject>* OptsP = nullptr;
 	TSharedPtr<FJsonObject> Opts = Msg->TryGetObjectField(TEXT("ShotDataOptions"), OptsP) ? *OptsP : MakeShared<FJsonObject>();
 	bool B;
@@ -256,13 +326,18 @@ void FOTGOpenConnectServer::Handle(FClient& C, const FString& Json)
 		D.Club.Loft = Get(TEXT("Loft"));
 		D.Club.SmashFactor = Get(TEXT("SmashFactor"));
 	}
-	double Number = -1;
 	const TOptional<double> ShotNo = Num(Msg, TEXT("ShotNumber"));
-	FOTGShot S = OTGToShot(D, TEXT("launch-monitor"), Device, ShotNo.IsSet() ? int32(*ShotNo) : -1);
-	(void)Number;
+	Play(C, D, ShotNo.IsSet() ? int32(*ShotNo) : -1, true);
+}
+
+// A shot from either kind of connector, to the game (bAnswer: OpenConnect's replies)
+void FOTGOpenConnectServer::Play(FClient& C, const FOTGBallData& D, int32 ShotNo, bool bAnswer)
+{
+	FOTGShot S = OTGToShot(D, TEXT("launch-monitor"), Device, ShotNo);
 	if (S.SpeedMph <= 0)
 	{
-		SendJson(C, TEXT("{\"Code\":501,\"Message\":\"Ball speed missing\"}"));
+		if (bAnswer) SendJson(C, TEXT("{\"Code\":501,\"Message\":\"Ball speed missing\"}"));
+		else Log(TEXT("  (no ball speed: not played)"));
 		return;
 	}
 	// Some connectors resend a shot; ignore exact duplicates within a few seconds
@@ -270,11 +345,13 @@ void FOTGOpenConnectServer::Handle(FClient& C, const FString& Json)
 	const double Now = FPlatformTime::Seconds();
 	if (Key == LastKey && Now - LastKeyAt < 5)
 	{
-		SendJson(C, TEXT("{\"Code\":200,\"Message\":\"Shot received successfully\"}"));
+		Log(TEXT("  (the same shot again: not played twice)"));
+		if (bAnswer) SendJson(C, TEXT("{\"Code\":200,\"Message\":\"Shot received successfully\"}"));
 		return;
 	}
 	LastKey = Key;
 	LastKeyAt = Now;
 	Out->Shot(S);
-	SendJson(C, TEXT("{\"Code\":200,\"Message\":\"Shot received successfully\"}"));
+	Log(FString::Printf(TEXT("  shot %d to the game: %.1f mph, VLA %.1f, HLA %.1f, spin %.0f, axis %.1f"), S.ShotNumber, S.SpeedMph, S.VLA, S.HLA, S.TotalSpin, S.SpinAxis));
+	if (bAnswer) SendJson(C, TEXT("{\"Code\":200,\"Message\":\"Shot received successfully\"}"));
 }

@@ -147,7 +147,10 @@ function plan(b, kind, photo) {
     porch: r(3) < 0.6 ? 'gabled' : 'hipped', large: fp.area < 2500 && r(2) > 0.25 ? 'hipped' : 'flat',
   }[type];
   const deg = { house: 28 + r(4) * 14, club: 24, garage: 24, shed: 20, barn: 38, porch: 20, large: 18 }[type];
-  const pitch = deg * Math.PI / 180;
+  // (the ridge no higher over the eaves than a real roof that wide: the pitch over half the short
+  // side, box.B, stood a 25 m-wide outline's gable 9 m and more tall - pyramids over Pebble Beach)
+  const maxRise = { barn: 7, club: 5.5, large: 5.5 }[type] ?? 4.5;
+  const pitch = Math.min(deg * Math.PI / 180, Math.atan(maxRise / Math.max(box.B, 0.1)));
   // Walls
   const mat = String(b.material || '').toLowerCase();
   const style = type === 'shed' || type === 'barn' ? STYLE.shed : type === 'large' || type === 'club' ? STYLE.large

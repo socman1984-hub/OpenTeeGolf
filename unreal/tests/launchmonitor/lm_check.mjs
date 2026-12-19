@@ -267,9 +267,45 @@ async function proteeRun() {
   check((all.match(/"Code":200/g) || []).length >= 3, 'both shots and the late club data answered');
 }
 
+// ---------------------------------------------------------------- Garmin R50 (KG2L Universal R50 Connector)
+// The connector's muni mode sends to the OpenConnect listener. What it sends hasn't been seen from
+// a real R50 yet: this checks the game's side only (its own name while it waits, and an ordinary
+// OpenConnect shot played).
+async function r50Run() {
+  console.log('Garmin R50 through the R50 Connector (OpenConnect)');
+  const ocPort = await freePort();
+  const replies = [];
+  let sent = false;
+  const send = () => {
+    if (sent) return;
+    sent = true;
+    const sock = net.connect(ocPort, '127.0.0.1', () => {
+      const base = { DeviceID: 'Garmin R50', Units: 'Yards', ShotNumber: 3, APIversion: '1' };
+      sock.write(JSON.stringify({ ...base, ShotDataOptions: { ContainsBallData: false, IsHeartBeat: true, LaunchMonitorIsReady: true } }));
+      setTimeout(() => sock.write(JSON.stringify({ ...base, BallData: { Speed: 148.6, SpinAxis: -2.4, TotalSpin: 2900, HLA: -1.1, VLA: 12.8 }, ClubData: { Speed: 101.3 }, ShotDataOptions: { ContainsBallData: true, ContainsClubData: true, IsHeartBeat: false, LaunchMonitorIsReady: true } })), 300);
+      setTimeout(() => sock.end(), 1500);
+    });
+    sock.setEncoding('utf8');
+    sock.on('data', (d) => replies.push(d));
+    sock.on('error', () => {});
+  };
+  const { shots, lines } = await runGame(['-lm=r50', `-ocport=${ocPort}`, '-execat="2:OTG.LM.Status|10:OTG.LM.Status"'], {
+    seconds: 13,
+    onLine: (l) => { if (/OpenConnect listener on port/.test(l)) setTimeout(send, 4000); },
+  });
+  check(lines.some((l) => /Waiting for the R50 Connector on port/.test(l)), 'waits for the R50 Connector (its own name)');
+  const oc = shots.filter((s) => s.source === 'launch-monitor');
+  check(oc.length === 1, `one R50 shot (got ${oc.length})`);
+  if (oc[0]) sameShot(oc[0], toShot({ Speed: 148.6, SpinAxis: -2.4, TotalSpin: 2900, HLA: -1.1, VLA: 12.8 }), 'R50 shot');
+  check(oc[0]?.device === 'Garmin R50', `device "${oc[0]?.device}"`);
+  check(Math.abs((oc[0]?.clubSpeedMph ?? NaN) - 101.3) < 1e-3, `club speed ${oc[0]?.clubSpeedMph?.toFixed(2)} mph`);
+  check((replies.join('').match(/"Code":200/g) || []).length >= 2, 'heartbeat and shot answered');
+}
+
 await mevoRun();
 await rapsodoRun();
 await proteeRun();
+await r50Run();
 await mevoDropRun();
 await frpRun();
 await bridgeRun();

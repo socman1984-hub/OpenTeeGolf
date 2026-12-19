@@ -14,6 +14,7 @@
 #include "Engine/Texture2D.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformProcess.h"
 #include "Rendering/DrawElements.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -130,6 +131,23 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 							SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Grass biomes"), [this]() { if (OnStudio) OnStudio(false); }, 12)]
 							+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 0)[Button(TEXT("Forests"), [this]() { if (OnStudio) OnStudio(true); }, 12)]
+						], FMargin(12, 8), Solid)
+				]
+				// a course that's gone, rebuilt from an old aerial photo: pinned and clicked on a page
+				// the helper serves (public/lost.html), opened in the player's browser; the build comes
+				// back through the queue like any other
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+				[
+					Box(SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[Text(TEXT("A course that's gone? Rebuild it from an old photo"), 13, Soft)]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Recreate a lost course"), [this]() {
+								UOTGHelperSubsystem* H = Helper();
+								if (H && H->GetPort() > 0) FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://127.0.0.1:%d/lost.html"), H->GetPort()), nullptr, nullptr);
+								else Status = TEXT("The course helper isn't running yet: try again in a moment");
+							}, 12)]
 						], FMargin(12, 8), Solid)
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)

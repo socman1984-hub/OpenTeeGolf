@@ -37,6 +37,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Course/OTGCourseData.h"
+#include "World/OTGRuntimeCourse.h"
 #include "WeatherSound/OTGWeatherSound.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGSky, Log, All);
@@ -152,6 +153,7 @@ bool FOTGRoundScene::EnsureSky()
 	// (what it costs, kept to what the level's sky cost: no moonlight - the game has no night, and a
 	// second atmosphere light is lit through every cloud; no cloud shadows on the air; our clouds'
 	// layer, 1.5 km up and 3 km thick, not 6)
+	const float CloudBaseKm = AOTGRuntimeCourse::MountainCloudBaseKm(W);
 	if (UDirectionalLightComponent* Moon = Part<UDirectionalLightComponent>(Sky, TEXT("MoonLight")))
 	{
 		Moon->bCastCloudShadows = false;
@@ -164,7 +166,13 @@ bool FOTGRoundScene::EnsureSky()
 		Sun->bCastShadowsOnAtmosphere = false;
 		// (the clouds' shadows 30 km round the camera, as ours were - not 150)
 		Sun->CloudShadowExtent = 30.f;
-		Sun->CloudShadowOnSurfaceStrength = 0.85f;
+		Sun->CloudShadowOnSurfaceStrength = CloudBaseKm > 0.f ? .64f : .73f;
+		if (CloudBaseKm>0.f && !bCartoon)
+		{
+			Sun->bEnableLightShaftOcclusion=true;
+			Sun->OcclusionMaskDarkness=.83f;
+			Sun->OcclusionDepthRange=420000.f;
+		}
 		Sun->CloudShadowMapResolutionScale = 0.5f;   // (soft shadows anyway: a quarter of the cost)
 		Sun->bUseRayTracedDistanceFieldShadows = bDfShadows;
 		// (contact shadows: the grass's blades shading each other and the ground at their roots - it casts
@@ -184,7 +192,7 @@ bool FOTGRoundScene::EnsureSky()
 		}
 	if (UVolumetricCloudComponent* VC = Part<UVolumetricCloudComponent>(Sky, TEXT("VolumetricCloud")))
 	{
-		VC->SetLayerBottomAltitude(1.5f);
+		VC->SetLayerBottomAltitude(FMath::Max(1.5f, CloudBaseKm));
 		VC->SetLayerHeight(3.f);
 		// (the Simple (cartoon) quality: none - the clouds are most of what a sky costs; a clear blue sky)
 		if (bCartoon) VC->SetVisibility(false);
@@ -284,6 +292,22 @@ void FOTGRoundScene::ApplySky()
 
 void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, float Dim, float Over)
 {
+	// Use solar elevation at this course. Preserve the player's white
+	// balance and the weather's own overcast compensation on every update.
+	double Elev=45.,Az=0.;
+	if (Round->SunHour>=0.) Round->SunAt(Round->SunHour,Elev,Az);
+	const float Low=float(1.-FMath::SmoothStep(5.,29.,Elev))*(1.f-Over);
+	const bool Morning=Round->SunHour<12.;
+	if (LookVolume && !otg::prefs::Cartoon())
+	{
+		auto& Grade=LookVolume->Settings;
+		const float Base=Cv(TEXT("OTG.Look.Temp"),6900.f);
+		Grade.WhiteTemp=(Uds ? Grade.WhiteTemp : Base)+Low*(Morning ? 170.f:410.f);
+		const float Lift=Cv(TEXT("OTG.Look.Shadows"),1.f);
+		Grade.ColorGainShadows=FVector4(Lift*1.015f,Lift*1.026f,Lift*(1.038f+.036f*Low),1.f);
+		const float Contrast=Cv(TEXT("OTG.Look.Contrast"),1.1f)+.018f*(1.f-Dim);
+		Grade.ColorContrast=FVector4(Contrast,Contrast,Contrast,1.f);
+	}
 	// (Ultra Dynamic Sky: the haze is its fog, and it sets its own exposure for cloud and rain - the
 	// look's grade stays, without our darkening for the weather on top)
 	if (Uds)
@@ -294,7 +318,7 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	}
 	if (UExponentialHeightFogComponent* LF = LevelFog.Get())
 	{
-		LF->SetFogDensity(FMath::Lerp(OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f), 0.25f, float(Round->Weather.Haze())));
+		LF->SetFogDensity(FMath::Lerp(OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f)*(1.f+Low*(Morning ? .17f:.09f)), 0.25f, float(Round->Weather.Haze())));
 		// (rain's mist grey, not the sky's colour: lit by the dark storm sky, thicker fog only reads as
 		// a darker blue - grey spray hanging in the air, the far end of the hole washed out, is what
 		// makes heavy rain look heavy)

@@ -16,6 +16,11 @@ Shots from a launch monitor, inside the game (what the web version's `server.js`
   connector to get the shots, so a ProTee Labs update can stop it working. It tells ProTee Labs the game
   is ready for the next shot when the game sends the player's information, which the round does on
   every turn.
+  The Garmin R50 comes the same way (the `R50` connection, experimental and not yet tried with a real
+  R50), through the community KG2L Universal R50 Connector (github.com/chrisk8635/R50-Universal-Downloads).
+  It runs on this PC in its "muni" mode and relays the shots GSPro's `GSPconnect.exe` gets from the R50
+  (Connect > GSPro on the R50) to port 921 (only that port in that mode, only this PC). It is unsigned,
+  its source isn't published, and it needs GSPro installed; an R50 or GSPro update can stop it working.
 - **Mevo+ directly:** the PC joins the Mevo+'s Wi-Fi and talks to the radar itself (`OTGMevoClient`, `OTGMevoWire`), plus the camera's live view for lining up the ball (`OTGMevoVideo`).
 - **Garmin R10 / Square Golf:** through their bridge programs (`bridges/`), over FRP (Flight Relay Protocol).
 - **Any FRP device** at an address (`OTGFrp`).

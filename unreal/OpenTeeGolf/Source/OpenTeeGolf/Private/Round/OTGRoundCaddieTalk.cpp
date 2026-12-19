@@ -1,6 +1,7 @@
 // The caddie spoken to (FOTGRoundCaddieTalk, OTGRoundParts.h): the question - typed, said with the talk
 // key held, or said after "Hey Caddie" - sent with the shot's situation to the course helper
-// (lib/caddie.js: /api/helper/caddie/ask, /hear, /say), the answer shown and spoken. The microphone
+// (lib/caddie.js: /api/helper/caddie/ask, /hear, /say), the answer shown and spoken. On the driving
+// range with the swing coach on, the coach is asked instead (its numbers: FOTGRoundCoach::Situation). The microphone
 // is the engine's (AudioCaptureCore), brought down to 16 kHz mono here and handed to the helper as a
 // WAV file in Saved/Caddie; the helper's spoken answer comes back as a WAV file too.
 
@@ -275,40 +276,66 @@ void FOTGRoundCaddieTalk::Tell(const FString& What, double Seconds)
 	Show();
 }
 
-void FOTGRoundCaddieTalk::Ask(const FString& Question)
+// Each shot ready (the next shot, a hole's first): the caddie's thoughts asked for straight away, when
+// the player wants them unasked - the model's answer and the first of its voice made while the player
+// walks up to the ball, not after. A hole's flyover is let finish first: its answer waits for it
+void FOTGRoundCaddieTalk::ShotReady()
+{
+	AutoGen++;
+	AutoHeld.Reset();
+	SpeakHeld.Reset();
+	if (Round && Round->Hud) Round->Hud->ClearCaddieRecall();   // (the last shot's words: not this one's)
+	if (!Round || !otg::prefs::CaddieTalk() || !otg::prefs::CaddieAuto() || !Round->Caddie.Wanted()) return;
+	if (Checked == 0) Check();   // (and the voice readied with it)
+	AskAbout(TEXT("What's the play here? Your club and your thoughts on this shot."), true);
+}
+
+void FOTGRoundCaddieTalk::AskAbout(const FString& Question, bool bAuto)
 {
 	AOTGRound* R = Round;
 	const FString Q = Question.TrimStartAndEnd();
 	UOTGHelperSubsystem* HS = TalkHelper(R);
 	if (Q.IsEmpty() || !R || !R->Data || !R->Turns.Game || !HS) return;
+	// (a question of the player's own: the unasked thoughts still coming are left)
+	if (!bAuto) { AutoGen++; AutoHeld.Reset(); SpeakHeld.Reset(); }
+	const int32 Gen = bAuto ? AutoGen : -1;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("question"), Q);
-	const TSharedRef<FJsonObject> Sit = R->Caddie.Situation();
+	// (on the range with the swing coach on, it's the coach that's asked: its numbers, and lib/caddie.js
+	// answering as a coach - OTGRoundCoach.cpp)
+	const bool bCoach = R->bRange && !R->RangeMode.Game && R->Coach.On();
+	const TSharedRef<FJsonObject> Sit = bCoach ? R->Coach.Situation() : R->Caddie.Situation();
 	const FString Plain = Sit->GetStringField(TEXT("plain"));
 	Body->SetObjectField(TEXT("situation"), Sit);
+	if (bCoach) Body->SetStringField(TEXT("role"), TEXT("coach"));
 	const FString Brain = otg::prefs::CaddieBrain();
 	Body->SetStringField(TEXT("brain"), Brain);
-	Heard = Q;
-	Said = TEXT("...");
-	Note.Reset();
-	ShowUntil = 0;
-	Show();
-	UE_LOG(LogOTGRound, Display, TEXT("Caddie asked: %s"), *Q);
+	// (unasked: nothing on screen till the answer's there)
+	if (!bAuto)
+	{
+		Heard = Q;
+		Said = TEXT("...");
+		Note.Reset();
+		ShowUntil = 0;
+		Show();
+	}
+	UE_LOG(LogOTGRound, Display, TEXT("Caddie %s: %s"), bAuto ? TEXT("asked for its thoughts") : TEXT("asked"), *Q);
 	if (Brain == TEXT("plain"))
 	{
 		// (the game's own words: no helper, no model)
-		Said = Plain;
-		ShowUntil = FPlatformTime::Seconds() + 12;
-		Show();
 		UE_LOG(LogOTGRound, Display, TEXT("Caddie says (numbers): %s"), *Plain);
-		Speak(Plain);
+		if (bAuto && R->Flyover.bOn) AutoHeld = Plain;
+		else Answer(Plain, bAuto);
 		return;
 	}
 	TWeakObjectPtr<AOTGRound> Weak(R);
-	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/ask"), TalkJson(Body), [Weak, Plain](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+	const double T0 = FPlatformTime::Seconds();
+	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/ask"), TalkJson(Body), [Weak, Plain, bAuto, Gen, T0](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
 		AOTGRound* R = Weak.Get();
 		if (!R) return;
 		FOTGRoundCaddieTalk& T = R->CaddieTalk;
+		// (unasked thoughts on a shot that's gone - hit, or the player asked something themselves)
+		if (bAuto && (T.AutoGen != Gen || R->Phase != AOTGRound::EPhase::Ready)) { UE_LOG(LogOTGRound, Display, TEXT("Caddie: its thoughts came too late for that shot (%.1f s)"), FPlatformTime::Seconds() - T0); return; }
 		FString Text, Source = TEXT("numbers"), Why;
 		const TSharedPtr<FJsonObject>* O = nullptr;
 		if (Code == 200 && Json.IsValid() && Json->TryGetObject(O))
@@ -319,17 +346,32 @@ void FOTGRoundCaddieTalk::Ask(const FString& Question)
 		}
 		else Why = FString::Printf(TEXT("the helper answered %d: %s"), Code, *Raw.Left(200));
 		if (Text.IsEmpty()) Text = Plain;   // (no helper at all: the game's own words)
-		T.Said = Text;
-		T.ShowUntil = FPlatformTime::Seconds() + FMath::Clamp(6.0 + Text.Len() * 0.07, 9.0, 30.0);
-		T.Show();
-		UE_LOG(LogOTGRound, Display, TEXT("Caddie says (%s%s%s): %s"), *Source, Why.IsEmpty() ? TEXT("") : TEXT(" - "), *Why, *Text);
-		T.Speak(Text);
+		UE_LOG(LogOTGRound, Display, TEXT("Caddie says (%s%s%s, %.1f s): %s"), *Source, Why.IsEmpty() ? TEXT("") : TEXT(" - "), *Why, FPlatformTime::Seconds() - T0, *Text);
+		if (bAuto && (R->Flyover.bOn || R->bHeld)) T.AutoHeld = Text;
+		else T.Answer(Text, bAuto);
 	});
 }
 
-void FOTGRoundCaddieTalk::Speak(const FString& Text)
+void FOTGRoundCaddieTalk::Answer(const FString& Text, bool bAuto)
 {
 	AOTGRound* R = Round;
+	if (!R) return;
+	if (bAuto) { Heard.Reset(); Note.Reset(); }
+	Said = Text;
+	ShowUntil = FPlatformTime::Seconds() + FMath::Clamp(6.0 + Text.Len() * 0.07, 9.0, 30.0);
+	Show();
+	if (R->bRange && !R->RangeMode.Game && R->Coach.On()) R->Coach.Heard(Text);   // (the coach's words kept in its panel)
+	Speak(Text, bAuto);   // (unasked: after the commentators; asked for: now, the commentators quieted)
+}
+
+void FOTGRoundCaddieTalk::Speak(const FString& Text, bool bWait)
+{
+	AOTGRound* R = Round;
+	// (the commentators talking, or about to: unasked thoughts wait their turn - Tick gives them; an answer
+	// the player asked for is said now, over nobody)
+	SpeakHeld.Reset();
+	if (R && bWait && R->Commentary.Busy()) { SpeakHeld = Text; return; }
+	if (R && !bWait) R->Commentary.Hush();
 	UOTGHelperSubsystem* HS = TalkHelper(R);
 	// (the helper is asked what it can do before the first answer is spoken; a typed question that
 	// comes before that is answered in text only)
@@ -398,6 +440,7 @@ void FOTGRoundCaddieTalk::SayNext()
 	if (!HS || bSaying || !SayQueue.Num()) return;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("text"), SayQueue[0]);
+	Body->SetStringField(TEXT("voice"), otg::prefs::CaddieVoice());   // (the one picked; "" the helper's own)
 	SayQueue.RemoveAt(0);
 	bSaying = true;
 	const int32 Gen = SayGen;
@@ -456,6 +499,27 @@ void FOTGRoundCaddieTalk::SayNext()
 	});
 }
 
+// The helper readies what will answer, ahead of the first question: the voice (the first time it's
+// downloaded, a minute or more - left to the first answer, that answer came on screen and the voice
+// never did), and the local model when it's the one that answers (loaded into memory, 7 s or so).
+// Again when who answers is changed mid-round (the round menu)
+void FOTGRoundCaddieTalk::Warm()
+{
+	UOTGHelperSubsystem* HS = TalkHelper(Round);
+	if (!HS || Checked != 2) return;
+	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("brain"), otg::prefs::CaddieBrain());
+	// (the voice picked, to be loaded - a newly picked one too; false for none)
+	if (bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound"))) Body->SetStringField(TEXT("voice"), otg::prefs::CaddieVoice());
+	else Body->SetBoolField(TEXT("voice"), false);
+	TWeakObjectPtr<AOTGRound> Weak(Round);
+	HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/warm"), TalkJson(Body), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString&) {
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		if (AOTGRound* R = Weak.Get(); R && Code == 200 && Json.IsValid() && Json->TryGetObject(O))
+			(*O)->TryGetBoolField(TEXT("voice"), R->CaddieTalk.bVoiceReady);
+	});
+}
+
 // ------------------------------------------------------------------ listening
 
 void FOTGRoundCaddieTalk::Check()
@@ -476,16 +540,18 @@ void FOTGRoundCaddieTalk::Check()
 			(*O)->TryGetBoolField(TEXT("hear"), T.bCanHear);
 			(*O)->TryGetBoolField(TEXT("say"), T.bCanSay);
 			(*O)->TryGetBoolField(TEXT("ask"), bAsk);
+			// (the voices to pick from: the round menu's drop-down)
+			const TArray<TSharedPtr<FJsonValue>>* Vs = nullptr;
+			T.Voices.Reset();
+			if ((*O)->TryGetArrayField(TEXT("voices"), Vs))
+				for (const TSharedPtr<FJsonValue>& V : *Vs)
+				{
+					const TSharedPtr<FJsonObject>* VO = nullptr;
+					FString Id, Label;
+					if (V.IsValid() && V->TryGetObject(VO) && (*VO)->TryGetStringField(TEXT("id"), Id) && (*VO)->TryGetStringField(TEXT("label"), Label)) T.Voices.Add({ Id, Label });
+				}
 		}
-		// (the voice loaded now, while the question's being asked: the first time it's downloaded, a
-		// minute or more - left to the first answer, that answer came on screen and the voice never did)
-		if (T.bCanSay && otg::prefs::CaddieSpeak() && !FParse::Param(FCommandLine::Get(), TEXT("nosound")))
-			if (UOTGHelperSubsystem* HS = TalkHelper(R))
-				HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/warm"), TEXT("{}"), [Weak](int32 Code, TSharedPtr<FJsonValue> Json, const FString&) {
-					const TSharedPtr<FJsonObject>* O = nullptr;
-					if (AOTGRound* R = Weak.Get(); R && Code == 200 && Json.IsValid() && Json->TryGetObject(O))
-						(*O)->TryGetBoolField(TEXT("voice"), R->CaddieTalk.bVoiceReady);
-				});
+		T.Warm();
 		UE_LOG(LogOTGRound, Display, TEXT("Caddie: it can %s, %s and %s%s"), T.bCanHear ? TEXT("listen") : TEXT("not listen (speech packages not installed)"), T.bCanSay ? TEXT("speak") : TEXT("not speak"),
 			bAsk ? TEXT("ask a model (Claude, or a local one)") : TEXT("not ask a model (it answers in the game's own words)"), Code == 200 ? TEXT("") : *FString::Printf(TEXT(" - the helper answered %d: %s"), Code, *Raw.Left(160)));
 	});
@@ -498,6 +564,7 @@ void FOTGRoundCaddieTalk::Key(bool bDown)
 	if (!otg::prefs::CaddieTalk()) return;
 	if (bDown)
 	{
+		if (Round) Round->Commentary.Hush();   // (the player's talking: the commentators stop)
 		if (Checked == 0) Check();
 		if (Checked == 2 && !bCanHear)
 		{
@@ -508,6 +575,15 @@ void FOTGRoundCaddieTalk::Key(bool bDown)
 		if (!bBusy) Tell(TEXT("Caddie: listening..."), 30);
 	}
 	else if (Mic && Mic->bOpen && !bBusy) Send(true);
+}
+
+void FOTGRoundCaddieTalk::Hush()
+{
+	SpeakHeld.Reset();
+	SayGen++;
+	SayQueue.Reset();
+	bSaying = false;
+	if (Sound) Sound->Stop();
 }
 
 void FOTGRoundCaddieTalk::Stop()
@@ -532,10 +608,23 @@ void FOTGRoundCaddieTalk::Tick(float Dt)
 		Note.Reset();
 		Show();
 	}
+	if (!SpeakHeld.IsEmpty() && !Round->Commentary.Busy())
+	{
+		const FString Held = MoveTemp(SpeakHeld);
+		SpeakHeld.Reset();
+		Speak(Held, true);
+	}
 	if (SpeakUntil > 0 && Now > SpeakUntil && !bSaying && !SayQueue.Num())
 	{
 		SpeakUntil = 0;
 		if (Sound) Sound->Stop();
+	}
+	// (unasked thoughts held through the hole's flyover: given as it ends, if the shot's still to play)
+	if (!AutoHeld.IsEmpty() && !Round->Flyover.bOn && !Round->bHeld)
+	{
+		const FString Text = MoveTemp(AutoHeld);
+		AutoHeld.Reset();
+		if (Round->Phase == AOTGRound::EPhase::Ready) Answer(Text, true);
 	}
 	Listen(Dt);
 }
@@ -605,7 +694,7 @@ void FOTGRoundCaddieTalk::Listen(float Dt)
 
 	// (nothing is listened to while the last thing said is being written out, or the caddie is talking)
 	const double Now = FPlatformTime::Seconds();
-	if (bBusy || SpeakUntil > 0)
+	if (bBusy || SpeakUntil > 0 || (Round && Round->Commentary.Speaking()))
 	{
 		M.Said.Reset();
 		M.Pre.Reset();

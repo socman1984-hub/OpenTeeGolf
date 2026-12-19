@@ -215,6 +215,7 @@ void FOTGRoundCamera::ToggleFreeView()
 	}
 	else
 	{
+		bOverhead = false;
 		AddressView(false);
 		CamPos = FreePos; // (and glide back from there)
 	}
@@ -229,8 +230,10 @@ void FOTGRoundCamera::FreeFly(float Dt, const FVector& Move, const FVector2D& Lo
 {
 	if (!bFreeView) return;
 	FreeRot.Yaw += Look.X;
-	FreeRot.Pitch = FMath::Clamp(FreeRot.Pitch + Look.Y, -85.0, 85.0);
-	const FRotationMatrix R(FreeRot);
+	FreeRot.Pitch = bOverhead ? -90.0 : FMath::Clamp(FreeRot.Pitch + Look.Y, -85.0, 85.0);
+	// (overhead: forward and right are level - the way the top of the screen points - so the keys
+	// slide it across the course instead of diving it into the ground)
+	const FRotationMatrix R(bOverhead ? FRotator(0, FreeRot.Yaw, 0) : FreeRot);
 	// (faster the higher it is: a metre a second near the ground, tens of metres up high)
 	const FVector C = Round->Data->WorldToCourse(FreePos);
 	const double G = Round->Course.HeightAt(C.X, C.Z);
@@ -245,6 +248,54 @@ void FOTGRoundCamera::FreeFly(float Dt, const FVector& Move, const FVector2D& Lo
 	// (nor under the water: AOTGRuntimeCourse::WaterTopAt)
 	for (TActorIterator<AOTGRuntimeCourse> It(Round->GetWorld()); It; ++It) { FreePos.Z = FMath::Max(FreePos.Z, It->WaterTopAt(FreePos) + 40); break; }
 	if (Cam) Cam->SetActorLocationAndRotation(FreePos, FreeRot);
+}
+
+// (how high the overhead view starts over the ground: enough to see a green and its bunkers whole)
+static TAutoConsoleVariable<float> CVarOverheadM(TEXT("OTG.Camera.OverheadHeight"), 70.f, TEXT("How high over the ground the overhead view starts, metres"));
+
+void FOTGRoundCamera::SetOverhead(bool bOn)
+{
+	if (bOn == (bFreeView && bOverhead)) return;
+	if (!bFreeView) ToggleFreeView();
+	if (!Round->Data) return;
+	const UOTGCourseData* D = Round->Data;
+	// the ground's height (world) under a world point; NaN off the course
+	auto GroundZ = [&](const FVector& W) {
+		const FVector C = D->WorldToCourse(W);
+		const double G = Round->Course.HeightAt(C.X, C.Z);
+		return FMath::IsFinite(G) ? D->CourseToWorld(FVector(C.X, G, C.Z)).Z : G;
+	};
+	if (bOn)
+	{
+		// over the ground it looked at: where its line meets the ground (stepped along it), or a little
+		// ahead when it looked up at the sky
+		const FVector Fwd = FreeRot.Vector();
+		FVector Target = FreePos + Fwd.GetSafeNormal2D() * 3000.0;
+		for (double T = 200.0; T < 60000.0; T += 200.0)
+		{
+			const FVector P = FreePos + Fwd * T;
+			const double Z = GroundZ(P);
+			if (FMath::IsFinite(Z) && P.Z <= Z) { Target = P; break; }
+		}
+		const double Gz = GroundZ(Target);
+		FreePos = FVector(Target.X, Target.Y, (FMath::IsFinite(Gz) ? Gz : FreePos.Z) + FMath::Max(10.f, CVarOverheadM.GetValueOnGameThread()) * 100.0);
+		bOverhead = true;
+		FreeRot = FRotator(-90.0, FreeRot.Yaw, 0);
+		Round->HudView.Toast(TEXT("Overhead: W A S D to slide across, Q / E lower and higher, hold the right mouse button to turn, F to come back"), 5.f);
+	}
+	else
+	{
+		// (tilted back up where it is, looking ahead and down at what it was over)
+		bOverhead = false;
+		FreeRot = FRotator(-50.0, FreeRot.Yaw, 0);
+		const double Gz = GroundZ(FreePos);
+		if (FMath::IsFinite(Gz))
+		{
+			const double Above = FMath::Max(500.0, FreePos.Z - Gz);
+			FreePos -= FRotator(0, FreeRot.Yaw, 0).Vector() * Above / FMath::Tan(FMath::DegreesToRadians(50.0));
+		}
+	}
+	FreeFly(0.f, FVector::ZeroVector, FVector2D::ZeroVector, false);   // (kept off the ground and water, put there)
 }
 
 // ------------------------------------------------------------------ wet ground
@@ -269,6 +320,12 @@ void FOTGRoundRain::UpdateWet(float Dt)
 		if (!Round->GsMPC) Round->GsMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Greensward/Materials/MPC_Greensward.MPC_Greensward"));
 		if (Round->GsMPC) UKismetMaterialLibrary::SetVectorParameterValue(Round, Round->GsMPC, TEXT("Environment"), FLinearColor(0.f, 0.f, 0.f, WetLook));
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Rain"), Round->Weather.RainMm > 0.05 ? float(FMath::Clamp(0.25 + Round->Weather.RainMm / 6.0, 0.0, 1.0)) : 0.f);
+		// Older material builds only have Wet and Rain.
+		if (Round->WeatherMPC->GetScalarParameterByName(TEXT("Overcast")))
+		{
+			const double Cover = Round->Weather.RainMm > .05 ? 1. : Round->Weather.Cloud;
+			UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Overcast"), float(FMath::SmoothStep(.45, .95, Cover)));
+		}
 	}
 }
 
@@ -350,7 +407,10 @@ void FOTGRoundFlag::UpdateFlag(float Dt)
 	Round->HoleWind(Mps, FromDeg);
 	const double Mph = Mps / 0.44704;
 	// (gusting: the strength wanders a little)
-	const double Gust = Round->Weather.GustMph > Round->Weather.WindMph ? (Round->Weather.GustMph - Round->Weather.WindMph) * 0.5 * (0.5 + 0.5 * FMath::Sin(FlagTime * 0.7) * FMath::Sin(FlagTime * 1.9)) : 0.0;
+	// Longer lulls and short gusts shared by the cloth, grass and tree
+	// materials. Only change displacement, keeping animation phase continuous.
+	const double Pulse=.5+.25*FMath::Sin(FlagTime*.67)+.16*FMath::Sin(FlagTime*1.37)+.09*FMath::Sin(FlagTime*2.73);
+	const double Gust=FMath::Max(0.,Round->Weather.GustMph-Round->Weather.WindMph)*Pulse*Pulse;
 	const double S = FMath::Clamp((Mph + Gust) / 16.0, 0.0, 1.0);
 	const double F = FMath::DegreesToRadians(FromDeg);
 	// downwind, in the level (course (-sin, -cos) is world (-sin, +cos)); in calm air any way
@@ -366,7 +426,7 @@ void FOTGRoundFlag::UpdateFlag(float Dt)
 	{
 		const float K = float(FMath::Clamp((Mph + Gust) * 0.44704 / 12.0, 0.0, 1.0));
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->FabWindMPC, TEXT("Wind Direction"), float(FMath::RadiansToDegrees(FMath::Atan2(Down.Y, Down.X))));
-		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->FabWindMPC, TEXT("Wind Strength Plants"), FMath::Lerp(0.25f, 3.0f, K));
+		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->FabWindMPC, TEXT("Wind Strength Plants"), FMath::Lerp(.04f, 2.8f, K));
 	}
 	FlagPhase += Dt * FMath::Lerp(1.2, 7.5, S);
 	// (this hole's flag, and every other hole's - their own way downwind, as hard - each a cloth)
@@ -490,6 +550,8 @@ void AOTGRound::ToggleGrassDesigner(int32 Tab)
 		Hud->Designer()->GrassTab()->OnShow = [Self](const FString& Kind) { if (Self.IsValid()) Self->ShowGrass(Kind); };
 		Hud->Designer()->BridgeTab()->OnChanged = [Self]() { if (Self.IsValid()) Self->RefreshBridges(); };
 		Hud->Designer()->GroundTab()->OnChanged = [Self](const TMap<int32, int32>& Changed, bool bFinal) { if (Self.IsValid()) Self->GroundShaped(Changed, bFinal); };
+		Hud->Designer()->GroundTab()->OnOverhead = [Self](bool bOn) { if (Self.IsValid()) Self->SetOverhead(bOn); };
+		Hud->Designer()->GroundTab()->IsOverhead = [Self]() { return Self.IsValid() && Self->IsOverhead(); };
 		Hud->Designer()->RoughTab()->OnChanged = [Self](bool bFinal) { if (Self.IsValid()) Self->SurfacesPainted(bFinal); };
 		Hud->Designer()->MakeFlyover = [Self]() { return Self.IsValid() ? Self->Flyovers().DesignerPanel() : SNullWidget::NullWidget; };
 		Hud->Designer()->Open(C);

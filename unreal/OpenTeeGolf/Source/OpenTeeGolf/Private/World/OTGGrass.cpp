@@ -264,6 +264,14 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// cm inside the outline; the blades of tufts just outside still lean over it and are cut there)
 	if (Mask(TEXT("bunker"), X, Y) > 0.5f + 0.04f / 6.f) return 0.f;
 	if (UnderBridge(X, Y)) return 0.f;
+	// The underlying turf must still shade the gaps along the cliff edge.
+	if (Coast.Num())
+	{
+		const int32 N = Data->HeightSamples;
+		const double Step = Data->MetresPerSample * 100.;
+		const int32 I = FMath::RoundToInt(X / Step), J = FMath::RoundToInt(Y / Step);
+		if (I >= 0 && J >= 0 && I < N && J < N && Coast[J*N+I]) return 0.f;
+	}
 	// (on a swimming pool's deck: SetPaved)
 	if (PavedN > 0)
 	{

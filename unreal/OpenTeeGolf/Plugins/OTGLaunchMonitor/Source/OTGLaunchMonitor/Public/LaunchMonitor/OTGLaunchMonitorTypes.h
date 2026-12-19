@@ -13,7 +13,9 @@
 // the OpenConnect listener), or a Rapsodo MLM2PRO through the community MLM2PRO Connector, which
 // also sends to the OpenConnect listener, or a ProTee VX through the community VX Connector
 // (github.com/zonkey-acoustic/vx-connector), which relays ProTee Labs' shots to the OpenConnect
-// listener on this PC
+// listener on this PC, or a Garmin R50 through the community KG2L Universal R50 Connector
+// (github.com/chrisk8635/R50-Universal-Downloads), which relays the shots GSPro's GSPconnect.exe
+// gets from the R50 to the OpenConnect listener on this PC
 UENUM(BlueprintType)
 enum class EOTGConnection : uint8
 {
@@ -25,6 +27,7 @@ enum class EOTGConnection : uint8
 	Rela UMETA(DisplayName = "rela (OpenConnect)"),
 	Rapsodo UMETA(DisplayName = "Rapsodo MLM2PRO (MLM2PRO Connector, OpenConnect)"),
 	ProTee UMETA(DisplayName = "ProTee VX (VX Connector, OpenConnect)"),
+	R50 UMETA(DisplayName = "Garmin R50 (R50 Connector, OpenConnect)"),
 };
 
 USTRUCT(BlueprintType)

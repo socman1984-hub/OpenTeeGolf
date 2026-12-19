@@ -67,7 +67,7 @@ void AOTGRound::ChangeClub(int32 Step)
 	HudView.Toast(Clubs[I].Name, 1.2f);
 	if (bRange)
 	{
-		AimDist = RangeMode.ClubCarryM();
+		if (!RangeMode.Game) AimDist = RangeMode.ClubCarryM();   // (target practice: still at the target)
 		ShowAim();
 		RangeMode.UpdateRange();
 	}

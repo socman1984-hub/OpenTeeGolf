@@ -6,6 +6,7 @@
 
 #include "Round/OTGRound.h"
 #include "App/OTGNetSubsystem.h"
+#include "App/OTGKeys.h"
 #include "App/OTGPrefs.h"
 #include "UI/OTGUi.h"
 #include "UI/OTGUnits.h"
@@ -72,7 +73,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 			];
 			// ---- this hole
 			Section(TEXT("This hole"));
-			if (!bMini) Btn(TEXT("Watch the hole's flyover"), Closed([](AOTGRound& R) { R.WatchFlyover(); }), Phase == EPhase::Ready);
+			if (!bMini) Btn(otg::keys::Get(TEXT("flyover")).Num() ? FString::Printf(TEXT("Watch the hole's flyover (%s)"), *otg::keys::Names(TEXT("flyover"))) : FString(TEXT("Watch the hole's flyover")), Closed([](AOTGRound& R) { R.WatchFlyover(); }), Phase == EPhase::Ready);
 			// finishing it: the strokes it would likely take from here, and a penalty stroke (practice: nothing to score)
 			if (!bPractice)
 			{
@@ -166,11 +167,94 @@ void AOTGRound::ShowMenu(int32 Tab)
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },
 			[Again](const FString& M) { otg::prefs::SetBallMarker(M); Again(); }, 14));
 		Row(TEXT("Trees in the way"), Check(TEXT("See through them"), otg::prefs::SeeThrough(), [Again](bool b) { otg::prefs::SetSeeThrough(b); Again(); }, 14));
+		// (putting: aimed for the break, at once on the green while the putt's being lined up)
+		Row(TEXT("Putt auto-aim"), Check(TEXT("Aim for the green's break"), otg::prefs::PuttAutoAim(), [Self, Again](bool b) {
+			otg::prefs::SetPuttAutoAim(b);
+			if (Self.IsValid() && Self->Phase == EPhase::Ready && Self->OnGreen() && !Self->bMini) Self->ResetAim(true);
+			Again();
+		}, 14));
+		// (the keys along the bottom: the same as the shot data settings' "keys" part, Shown or Hidden)
+		Row(TEXT("Keys along the bottom"), Check(TEXT("Show them"), otg::prefs::HudPlace(TEXT("keys"), TEXT("bc")) != TEXT("off"), [Self, Again](bool b) {
+			otg::prefs::SetHudPlace(TEXT("keys"), b ? TEXT("bc") : TEXT("off"));
+			if (Self.IsValid() && Self->Hud) Self->Hud->LayoutHud();
+			Again();
+		}, 14));
 		Row(TEXT("Club suggestions"), Check(TEXT("The caddie picks"), otg::prefs::Caddie(), [Self, Again](bool b) {
 			otg::prefs::SetCaddie(b);
 			if (Self.IsValid() && Self->Phase == EPhase::Ready) Self->AutoClub();
 			Again();
 		}, 14));
+		// (who answers when the caddie's asked: the main menu's Caddie page has the same, and how to set
+		// each up; the next question goes to the one picked)
+		Row(TEXT("The caddie's answers"), Dropdown({ TEXT("auto"), TEXT("claude"), TEXT("local"), TEXT("plain") }, otg::prefs::CaddieBrain(),
+			[](const FString& V) {
+				return V == TEXT("claude") ? FString(TEXT("Claude")) : V == TEXT("local") ? FString(TEXT("A model on this computer"))
+					: V == TEXT("plain") ? FString(TEXT("The game's own words")) : FString(TEXT("Best there is"));
+			},
+			[Self, Again](const FString& V) {
+				otg::prefs::SetCaddieBrain(V);
+				if (Self.IsValid()) Self->CaddieWarm();
+				Again();
+			}, 14));
+		Row(TEXT("Before each shot"), Check(TEXT("The caddie gives its thoughts unasked"), otg::prefs::CaddieAuto(), [Self, Again](bool b) {
+			otg::prefs::SetCaddieBool(TEXT("CaddieAuto"), b);
+			if (Self.IsValid() && b && Self->Phase == AOTGRound::EPhase::Ready) Self->CaddieShotReady();   // (this shot's at once)
+			Again();
+		}, 14));
+		// (off: the answers only on screen; on again, the voice readied for the next one)
+		Row(TEXT("The caddie's voice"), Check(TEXT("Say the answers out loud"), otg::prefs::CaddieSpeak(), [Self, Again](bool b) {
+			otg::prefs::SetCaddieBool(TEXT("CaddieSpeak"), b);
+			if (Self.IsValid()) { if (b) Self->CaddieWarm(); else Self->CaddieHush(); }
+			Again();
+		}, 14));
+		// (which voice: the helper's list, once it's said what there is - the quicker ones marked fast.
+		// What's being said stops; the next answer is in the new voice, readied now)
+		if (CaddieVoices().Num() && otg::prefs::CaddieSpeak())
+		{
+			TArray<FString> Ids = { FString() };
+			TMap<FString, FString> VoiceNames;
+			for (const TPair<FString, FString>& V : CaddieVoices()) { Ids.Add(V.Key); VoiceNames.Add(V.Key, V.Value); }
+			const FString Cur = otg::prefs::CaddieVoice();
+			Row(TEXT("Which voice"), Dropdown(Ids, Ids.Contains(Cur) ? Cur : FString(),
+				[VoiceNames](const FString& V) { const FString* N = VoiceNames.Find(V); return N ? *N : FString(TEXT("The usual one")); },
+				[Self, Again](const FString& V) {
+					otg::prefs::SetCaddieVoice(V);
+					if (Self.IsValid()) { Self->CaddieHush(); Self->CaddieWarm(); }
+					Again();
+				}, 14));
+		}
+		// (the commentators: how much they say, how many, and in what mood - their voices are on the main
+		// menu's Commentary page. A change takes effect from the next shot; turned off, they stop at once)
+		if (!bRange && !bMini)
+		{
+			Section(TEXT("Commentary"));
+			Row(TEXT("Commentary"), Dropdown({ TEXT("off"), TEXT("highlights"), TEXT("all") }, otg::prefs::Commentary(),
+				[](const FString& V) { return V == TEXT("all") ? FString(TEXT("Every shot")) : V == TEXT("highlights") ? FString(TEXT("Highlights only")) : FString(TEXT("Off")); },
+				[Self, Again](const FString& V) {
+					otg::prefs::SetCommentary(TEXT("Commentary"), V);
+					if (Self.IsValid() && V == TEXT("off")) Self->CommentaryHush();
+					Again();
+				}, 14));
+			if (otg::prefs::Commentary() != TEXT("off"))
+			{
+				Row(TEXT("Commentators"), Dropdown({ TEXT("1"), TEXT("2") }, FString::FromInt(otg::prefs::CommentaryCount()),
+					[](const FString& V) { return V == TEXT("1") ? FString(TEXT("One")) : FString(TEXT("Two: a lead and an analyst")); },
+					[Again](const FString& V) { otg::prefs::SetCommentaryCount(FCString::Atoi(*V)); Again(); }, 14));
+				Row(TEXT("Their mood"), Dropdown({ TEXT("serious"), TEXT("funny"), TEXT("mean") }, otg::prefs::CommentaryMood(),
+					[](const FString& V) { return V == TEXT("funny") ? FString(TEXT("Funny")) : V == TEXT("mean") ? FString(TEXT("Mean")) : FString(TEXT("Serious")); },
+					[Again](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryMood"), V); Again(); }, 14));
+				// (a line about this round, written by whoever answers the caddie: none with "the game's own words")
+				if (otg::prefs::CaddieBrain() != TEXT("plain"))
+					Row(TEXT("Lines about your round"), Check(TEXT("Written as you play, by the caddie's model"), otg::prefs::CommentaryColour(), [Again](bool b) {
+						otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b);
+						Again();
+					}, 14));
+				Row(TEXT("The crowd"), Check(TEXT("Cheers and groans under the commentary"), otg::prefs::CommentaryCrowd(), [Again](bool b) {
+					otg::prefs::SetCaddieBool(TEXT("CommentaryCrowd"), b);
+					Again();
+				}, 14));
+			}
+		}
 		Section(TEXT("More"));
 		{
 			TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
@@ -178,7 +262,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 			Line->AddSlot().AutoWidth()[Button(TEXT("Weather and time of day"), Closed([](AOTGRound& R) { R.ToggleWeatherPanel(); }), 15)];
 			Body->AddSlot().AutoHeight().Padding(0, 3)[Line];
 		}
-		Note(TEXT("Everything else - the display, sound, keys and the caddie's voice - is in the main menu's Settings."));
+		Note(TEXT("Everything else - the display, sound, keys, the caddie's voice and setting up Claude or a local model - is in the main menu's Settings."));
 	}
 	else
 	{
@@ -316,6 +400,12 @@ void AOTGRound::WatchFlyover()
 	if (bRange || bMini || Phase != EPhase::Ready) return;
 	if (Camera.bFreeView) Camera.ToggleFreeView();
 	if (!Flyover.Start()) HudView.Toast(TEXT("This hole has no flyover"), 2.f);
+}
+
+void AOTGRound::FlyoverKey()
+{
+	if (Flyover.bOn) { Flyover.Stop(true); return; }   // (flying: skipped, to the ball)
+	WatchFlyover();
 }
 
 void AOTGRound::EditFlyover()

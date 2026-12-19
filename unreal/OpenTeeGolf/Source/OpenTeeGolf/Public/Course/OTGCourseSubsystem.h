@@ -14,6 +14,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Round/OTGPlayers.h"
+#include "Round/OTGRange.h"
 #include "OTGCourseSubsystem.generated.h"
 
 class UOTGCourseData;
@@ -57,8 +58,10 @@ public:
 	bool PlayCourse(const FString& Id);
 
 	// Open the driving range (otg::range, OTGRange.h: written by the game the first time, then built
-	// in the template level as an exported course is)
-	bool PlayRange();
+	// in the template level as an exported course is); with a game, target practice on it
+	bool PlayRange(const FOTGTargetGame* Game = nullptr);
+	// Golf bocce on a course's par 3 (hole number): practice on that hole, played as the range's games are
+	bool PlayGameOn(const FString& Id, int32 Hole, const FOTGTargetGame& Game, const FOTGRoundSetup& Base);
 
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf")
 	TObjectPtr<UOTGCourseData> Current;
@@ -75,4 +78,6 @@ public:
 	// (a saved shot to watch - its file: the menu's Saved shots sets it, and the round that starts plays
 	// only that - FOTGRoundReplay::BeginWatch)
 	FString PendingReplay;
+	// (target practice: the game the range opened last plays - unset, the plain range)
+	TOptional<FOTGTargetGame> RangeGame;
 };

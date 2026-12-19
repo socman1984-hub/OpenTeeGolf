@@ -5,6 +5,7 @@
 #include "UI/OTGUi.h"
 #include "World/OTGRuntimeCourse.h"
 #include "Course/OTGCourseData.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -402,7 +403,7 @@ void SOTGGroundDesigner::Rebuild()
 		];
 	}
 	V->AddSlot().AutoHeight().Padding(18, 4, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(460).Text(FText::FromString(
-		TEXT("Mouse wheel: size  ·  Ctrl + wheel: strength  ·  Ctrl+Z: undo  ·  Ctrl+Y: do again. Fly with F (W A S D, right mouse to look) to see it from any side.")))];
+		TEXT("Mouse wheel: size  ·  Ctrl + wheel: strength  ·  Ctrl+Z: undo  ·  Ctrl+Y: do again. Fly with F (W A S D, right mouse to look) to see it from any side, or tick Overhead below to work on it from straight above.")))];
 
 	// where it works
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Where"), 15, Gold, "Bold")];
@@ -413,6 +414,14 @@ void SOTGGroundDesigner::Rebuild()
 
 	// the land's shape alone
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("See"), 15, Gold, "Bold")];
+	// (the tick box follows the camera: F or Esc end the overhead view too)
+	V->AddSlot().AutoHeight().Padding(18, 0, 0, 4)
+	[
+		SNew(SCheckBox)
+		.IsChecked_Lambda([this]() { return IsOverhead && IsOverhead() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([this](ECheckBoxState St) { if (OnOverhead) OnOverhead(St == ECheckBoxState::Checked); })
+		[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Ink).Text(FText::FromString(TEXT("Overhead: look straight down (W A S D slide across, Q / E lower and higher)")))]
+	];
 	V->AddSlot().AutoHeight().Padding(18, 0, 0, 0)[Check(TEXT("Bare ground: hide the grass, trees, bushes, rocks, cars and houses"), Course.IsValid() && Course->IsBareGround(),
 		[this](bool b) { if (Course.IsValid()) Course->SetBareGround(b); Rebuild(); })];
 

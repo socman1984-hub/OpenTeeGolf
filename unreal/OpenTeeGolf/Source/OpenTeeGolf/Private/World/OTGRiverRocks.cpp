@@ -1,14 +1,14 @@
 // Water that goes round the rocks in a creek (Tidewright's rivers can't: their current is a flow map
 // along the channel - the ripples and foam slide down it in straight lines and ran under a rock).
-// A river with a rock breaking its surface gets the plugin's surface mesh finer (rows every half
+// A river with a rock breaking its surface gets the plugin's surface mesh finer (rows every
 // metre) and then, round each rock:
 // - its texture coordinates (river space, metres: across and along) bent as potential flow bends round
 //   a post - the ripples, which the material slides along "along", part in front of the rock, pass it
 //   on both sides and close up behind it; they slow where the water piles up against it
 // - the water raised a few cm on the upstream side (it banks up against the rock) and a touch lower
 //   in the eddy behind it
-// (no foam of its own: the river's foams by its banks and rapids alone - BankFoamWidth, off on our
-//  creeks - and a ring of it made from the vertex colour lit the shallows along the banks too)
+// Broad alpine channels use the material's rapid response on the shoulders
+// of exposed stones and in their wakes. Bank foam stays off.
 // -nowaterrocks: as the plugin draws it.
 
 #include "World/OTGRuntimeCourse.h"
@@ -21,12 +21,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRiverRocks, Log, All);
 
-namespace
-{
-	struct FObstacle { double Along = 0, Across = 0, R = 0; };   // (river space, cm)
-}
-
-void FOTGCourseWater::RiverAroundRocks(ATidewrightRiver* R)
+void FOTGCourseWater::RiverAroundRocks(ATidewrightRiver* R, TArray<FRiverRock>& Obs, bool bWhitewater)
 {
 	if (!R || FParse::Param(FCommandLine::Get(), TEXT("nowaterrocks"))) return;
 	USplineComponent* Sp = R->GetSpline();
@@ -46,7 +41,6 @@ void FOTGCourseWater::RiverAroundRocks(ATidewrightRiver* R)
 	};
 
 	// the rocks standing up through this river's water
-	TArray<FObstacle> Obs;
 	for (const FOTGCourseTrees::FDrawn& D : Course->Trees.DrawnRocks)
 	{
 		FVector S, N, V;
@@ -64,11 +58,23 @@ void FOTGCourseWater::RiverAroundRocks(ATidewrightRiver* R)
 		UE_LOG(LogOTGRiverRocks, Display, TEXT("Rock in the water at %s (level %s), %.0f cm across"), *D.Base.ToString(), *(D.Base - Course->Data->LevelOrigin).ToString(), D.R * 2);
 	}
 	if (!Obs.Num()) return;
+	Obs.Sort([](const FRiverRock& A,const FRiverRock& B) { return A.Along<B.Along; });
+	double Reach=0.;
+	for (const FRiverRock& O : Obs) Reach=FMath::Max(Reach,O.R*8.);
 
 	// the plugin's own surface, made finer (rows every half metre: its material, vertex colours and
 	// normals as it makes them - a mesh of our own, however like it, drew bright bands across the
 	// water), then bent in place round the rocks
 	R->SegmentLength = 1.0f;
+	if (bWhitewater)
+	{
+		// Aim for one metre across the flow, subject to a per-river budget.
+		double Width=0.;
+		for (int32 I=0; I<Sp->GetNumberOfSplinePoints(); ++I)
+			Width=FMath::Max(Width,Sp->GetScaleAtSplinePoint(I).Y*R->River.Width);
+		const int32 Budget=FMath::Clamp(140000/(FMath::CeilToInt(Length/100.)+1),10,88);
+		R->WidthSegments=2*FMath::Clamp(FMath::CeilToInt(Width*.5),5,Budget/2);
+	}
 	R->RebuildRiver();
 	if (FParse::Param(FCommandLine::Get(), TEXT("waterrocksseg"))) return;   // (testing: the plugin's own, finer)
 	const FProcMeshSection* Sec = PM->GetProcMeshSection(0);
@@ -81,7 +87,8 @@ void FOTGCourseWater::RiverAroundRocks(ATidewrightRiver* R)
 	// (its slope - the vertex colour's G, which sets the current's speed - smoothed along it over 3 m:
 	// read at every half metre, each little step in the river's spline was a row of faster water, a
 	// bright band across it)
-	constexpr int32 Across = 11;   // (TidewrightRiver.cpp WidthSegments + 1)
+	const int32 Across = R->SurfaceColumns();
+	if (NV % Across != 0) return;
 	const int32 NRows = NV / Across;
 	TArray<float> G;
 	G.SetNumZeroed(NRows);
@@ -105,21 +112,34 @@ void FOTGCourseWater::RiverAroundRocks(ATidewrightRiver* R)
 			for (int32 k = FMath::Max(0, r - 6); k <= FMath::Min(NRows - 1, r + 6); k++) { Sum += Sec->ProcVertexBuffer[k * Across + c].Position.Z; N++; }
 			ZS[r * Across + c] = Sum / FMath::Max(N, 1);
 		}
-	int32 Index = 0;
+	int32 Index = 0, First=0;
 	for (const FProcMeshVertex& V : Sec->ProcVertexBuffer)
 	{
 		const int32 Row = FMath::Min(Index++ / Across, NRows - 1);
 		// (river space: its UV, metres across and along)
 		const double X = V.UV0.X * 100.0, D = V.UV0.Y * 100.0;
 		double U = X, Vv = D, Lift = 0, GX = 0, GD = 0;
-		for (const FObstacle& O : Obs)
+		double Wake=0.;
+		while (First<Obs.Num() && Obs[First].Along < D-Reach) ++First;
+		for (int32 I=First; I<Obs.Num() && Obs[I].Along<=D+Reach; ++I)
 		{
+			const FRiverRock& O=Obs[I];
 			const double Lx = D - O.Along, Ly = X - O.Across;   // (along the flow, across)
 			if (FMath::Abs(Lx) > O.R * 8 || FMath::Abs(Ly) > O.R * 8) continue;
 			const double Rho2 = FMath::Max(Lx * Lx + Ly * Ly, O.R * O.R);
 			const double Rho = FMath::Sqrt(Rho2);
 			const double K = O.R * O.R / Rho2;
 			const double Fade = FMath::Exp(-FMath::Square(Rho / (O.R * 5.0)));
+			if (bWhitewater)
+			{
+				// A split lip and a short broken trail downstream. The material
+				// advects its own foam and ripples through this stationary field.
+				const double A=Lx/O.R, B=FMath::Abs(Ly)/O.R;
+				const double Lip=FMath::Exp(-FMath::Square(A+.25)-FMath::Square((B-.92)/.67));
+				const double Tail=FMath::SmoothStep(-.2,1.,A)*(1.-FMath::SmoothStep(1.,6.5,A))
+					* FMath::Exp(-FMath::Square((B-.84-.12*A)/.78));
+				Wake=FMath::Max(Wake,FMath::Max(Lip,Tail*.87));
+			}
 			// potential flow round a post: phi = x (1 + r2/rho2) along, psi = y (1 - r2/rho2) across
 			if (!bNoUV) { Vv += Lx * K * Fade; U -= Ly * K * Fade; }
 			// banked up in front, a little low in the eddy behind
@@ -139,16 +159,16 @@ void FOTGCourseWater::RiverAroundRocks(ATidewrightRiver* R)
 		// hard at every step - and tilted by the banking-up; along is the tangent's turn from across)
 		const FVector Right = V.Tangent.TangentX.GetSafeNormal2D();
 		const FVector Along(Right.Y, -Right.X, 0);
-		const double Slope = (NRows > 0 && NV % Across == 0) ? GS[Row] / 255.0 : V.Color.G / 255.0;
+		const double Slope = GS[Row] / 255.0;
 		const FVector N = (FVector(0, 0, 1) + Along * Slope - Right * GX - Along * GD).GetSafeNormal();
 		if (Lift != 0) Moved++;
 		FVector P = V.Position;
-		if (NV % Across == 0) P.Z = ZS[Index - 1];
+		P.Z = ZS[Index - 1];
 		Pos.Add(P + FVector(0, 0, Lift));
 		Nrm.Add(N);
 		UV.Add(FVector2D(U * 0.01, Vv * 0.01));
 		FColor C = V.Color;
-		if (NRows > 0 && NV % Across == 0) C.G = GS[Row];
+		C.G = FMath::Max(GS[Row],uint8(FMath::Clamp(255.*R->River.RapidsSlope*2.6*Wake,0.,255.)));
 		Cols.Add(C);
 		Tans.Add(V.Tangent);
 	}

@@ -1,6 +1,7 @@
 // The main menu's Practice and Players pages (see SOTGMainMenu.h).
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "Round/OTGKnockdown.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
@@ -25,6 +26,8 @@
 #include "Course/OTGCourseData.h"
 #include "OTGLaunchMonitorSubsystem.h"
 #include "UI/OTGUi.h"
+#include "UI/OTGUnits.h"
+#include "Round/OTGRange.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -44,61 +47,50 @@ using namespace otg::ui;
 
 // ------------------------------------------------------------------ Practice
 
+// (a course's par 3s - hole numbers - read from its data the first time it's asked for)
+const TArray<int32>& SOTGMainMenu::Par3sOf(const FString& Id)
+{
+	if (const TArray<int32>* Have = Par3s.Find(Id)) return *Have;
+	TArray<int32> Out;
+	if (UOTGCourseSubsystem* C = Courses())
+		if (const UOTGCourseData* D = C->LoadCourse(Id))
+			for (const FOTGHole& H : D->Holes) if (H.Par == 3) Out.Add(H.Number);
+	return Par3s.Add(Id, MoveTemp(Out));
+}
+
 void SOTGMainMenu::SetPracticeMode(const FString& Name, TFunction<void()> Open)
 {
 	if (FPracticeMode* M = PracticeModes.FindByPredicate([&](const FPracticeMode& X) { return X.Name == Name; })) M->Open = MoveTemp(Open);
 	else PracticeModes.Add({ Name, FString(), MoveTemp(Open) });
-	if (Page == EPage::Practice) Rebuild();
+	if (Page == EPage::Practice && SubBar.IsValid()) Rebuild();   // (not while the menu's still being made: -menupractice)
+}
+
+const FSlateBrush* SOTGMainMenu::PracticePicture(const FString& Name)
+{
+	if (const TSharedPtr<FSlateBrush>* B = PracticePictures.Find(Name)) return B->Get();
+	// (the texture make_game_assets.py makes from unreal/practice_cards/<name>.png: "Golf bocce" ->
+	// T_PracticeCard_Golf_bocce)
+	FString Safe;
+	for (TCHAR C : Name) Safe.AppendChar(FChar::IsAlnum(C) ? C : TEXT('_'));
+	const FString Path = FString::Printf(TEXT("/Game/OpenTeeGolf/Game/Runtime/PracticeCards/T_PracticeCard_%s.T_PracticeCard_%s"), *Safe, *Safe);
+	TSharedPtr<FSlateBrush> Brush;
+	if (UTexture2D* T = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		PracticePictureTextures.Emplace(T);
+		// (drawn to the card's picture box, its corners rounded as the cards' are)
+		Brush = MakeShared<FSlateBrush>();
+		Brush->SetResourceObject(T);
+		Brush->ImageSize = FVector2D(T->GetSizeX(), T->GetSizeY());
+		Brush->DrawAs = ESlateBrushDrawType::RoundedBox;
+		Brush->OutlineSettings = FSlateBrushOutlineSettings(FVector4(9, 9, 9, 9), FSlateColor(FLinearColor::Transparent), 0);
+		Brush->OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	}
+	PracticePictures.Add(Name, Brush);
+	return Brush.Get();
 }
 
 TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 {
-	// a simple picture for each: a range's distance boards, a green with its cup
-	auto RangeArt = []() {
-		TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-		const TCHAR* Boards[] = { TEXT("250"), TEXT("200"), TEXT("150"), TEXT("100"), TEXT("50") };
-		for (const TCHAR* B : Boards)
-			V->AddSlot().FillHeight(1).VAlign(VAlign_Center)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SBox).HeightOverride(1)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.18f))]]
-				+ SHorizontalBox::Slot().AutoWidth().Padding(10, 0, 0, 0)[Caps(B, 9, FLinearColor(1, 1, 1, 0.55f))]
-			];
-		return StaticCastSharedRef<SWidget>(V);
-	};
-	auto PuttArt = []() {
-		return StaticCastSharedRef<SWidget>(SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
-			[
-				SNew(SBox).WidthOverride(150).HeightOverride(110)
-				[
-					SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.22f, 0.55f, 0.28f, 1.f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-					[
-						SNew(SBox).WidthOverride(18).HeightOverride(18)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.02f, 0.03f, 0.02f, 1.f))]
-					]
-				]
-			]);
-	};
-	// (a fairway running up to a green with its flag)
-	auto CourseArt = []() {
-		return StaticCastSharedRef<SWidget>(SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[
-					SNew(SBox).WidthOverride(190).HeightOverride(46)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.30f, 0.62f, 0.30f, 1.f))]
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(-20, 0, 0, 0)
-				[
-					SNew(SBox).WidthOverride(96).HeightOverride(80).HAlign(HAlign_Center).VAlign(VAlign_Center)
-					[
-						SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.38f, 0.74f, 0.36f, 1.f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-						[
-							SNew(SBox).WidthOverride(12).HeightOverride(12)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.9f, 0.1f, 0.08f, 1.f))]
-						]
-					]
-				]
-			]);
-	};
 	static const FSlateRoundedBoxBrush ArtBrush(FLinearColor::White, 9.f);
 	// (practice on a course: the courses to pick from - the Play page's at first)
 	TSharedRef<SWidget> CoursePick = SNullWidget::NullWidget;
@@ -117,14 +109,264 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 						[this](const FString& Id) { PracticeCourse = Id; Rebuild(); }, 14)
 				];
 	}
-	TSharedRef<SHorizontalBox> Cards = SNew(SHorizontalBox);
+	// (target practice: how many shots, which targets, where it's scored)
+	TSharedRef<SWidget> TargetPick = SNullWidget::NullWidget;
+	{
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> ShotChoices = { TEXT("5"), TEXT("10"), TEXT("15"), TEXT("20"), TEXT("25") };
+		TArray<FString> Picks = { TEXT("random"), TEXT("ladder") };
+		for (const otg::range::FTarget& T : otg::range::Targets()) Picks.Add(FString::FromInt(T.Yards));
+		const FString Shots = FString::FromInt(TargetGame.Shots);
+		ShotChoices.AddUnique(Shots);   // (one set some other way: -targetshots, the console)
+		TargetPick = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Shots"), Dropdown(ShotChoices, Shots,
+					[](const FString& V) { return V + TEXT(" shots"); },
+					[this](const FString& V) { TargetGame.Shots = FCString::Atoi(*V); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Targets"), Dropdown(Picks, Picks.Contains(TargetGame.Targets) ? TargetGame.Targets : FString(TEXT("random")),
+					[](const FString& V) {
+						if (V == TEXT("random")) return FString(TEXT("A different one each shot"));
+						if (V == TEXT("ladder")) return FString(TEXT("Up and down the range"));
+						return FString::Printf(TEXT("Only the %s"), *otg::units::Distance(FCString::Atoi(*V) / 1.0936133));
+					},
+					[this](const FString& V) { TargetGame.Targets = V; Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Row(TEXT("Scored"), Dropdown(TArray<FString>{ TEXT("lands"), TEXT("stops") }, TargetGame.bWhereStops ? TEXT("stops") : TEXT("lands"),
+					[](const FString& V) { return V == TEXT("stops") ? FString(TEXT("Where the ball stops")) : FString(TEXT("Where the ball lands")); },
+					[this](const FString& V) { TargetGame.bWhereStops = V == TEXT("stops"); Rebuild(); }, 14))
+			];
+	}
+	// (the shots for these four, and exactly 21's players)
+	auto ShotsPick = [this](FOTGTargetGame& G, bool bPlayers) {
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> Choices = { TEXT("5"), TEXT("10"), TEXT("15"), TEXT("20") };
+		const FString Shots = FString::FromInt(G.Shots);
+		Choices.AddUnique(Shots);
+		FOTGTargetGame* Gp = &G;
+		TSharedRef<SVerticalBox> V = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Shots"), Dropdown(Choices, Shots, [bPlayers](const FString& X) { return X + (bPlayers ? TEXT(" shots each, at most") : TEXT(" shots")); },
+					[this, Gp](const FString& X) { Gp->Shots = FCString::Atoi(*X); Rebuild(); }, 14))
+			];
+		if (bPlayers)
+		{
+			TArray<FString> Names;
+			for (const FString& Id : Setup.Picked)
+				if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; })) Names.Add(P->Name);
+			V->AddSlot().AutoHeight()[Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))];
+		}
+		return StaticCastSharedRef<SWidget>(V);
+	};
+	// (putt-putt: which course)
+	TSharedRef<SWidget> PuttPick = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(TEXT("Course"), 14, Soft)]]
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+		[
+			Dropdown(AOTGMiniGolf::LayoutNames(), AOTGMiniGolf::LayoutNames()[FMath::Clamp(PuttCourse, 0, AOTGMiniGolf::LayoutNames().Num() - 1)], [](const FString& X) { return X; },
+				[this](const FString& X) { PuttCourse = FMath::Max(0, AOTGMiniGolf::LayoutNames().IndexOfByKey(X)); Rebuild(); }, 14)
+		];
+	const TSharedRef<SWidget> BalloonPick = ShotsPick(BalloonGame, false), HoopPick = ShotsPick(HoopGame, false), BoatPick = ShotsPick(BoatGame, false), TwentyOnePick = ShotsPick(TwentyOneGame, true);
+	// (knock-down: shots, where, what's built)
+	TSharedRef<SWidget> KnockPick = SNullWidget::NullWidget;
+	{
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> ShotChoices = { TEXT("5"), TEXT("10"), TEXT("15"), TEXT("20") };
+		const FString Shots = FString::FromInt(KnockGame.Shots);
+		ShotChoices.AddUnique(Shots);
+		TArray<FString> Picks = { TEXT("random"), TEXT("ladder") };
+		for (const otg::range::FTarget& T : otg::range::Targets()) Picks.Add(FString::FromInt(T.Yards));
+		TArray<FString> Builds = { TEXT("random") };
+		Builds.Append(AOTGKnockdown::Kinds());
+		KnockPick = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Shots"), Dropdown(ShotChoices, Shots, [](const FString& V) { return V + TEXT(" shots"); },
+					[this](const FString& V) { KnockGame.Shots = FCString::Atoi(*V); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Where"), Dropdown(Picks, Picks.Contains(KnockGame.Targets) ? KnockGame.Targets : FString(TEXT("random")),
+					[](const FString& V) {
+						if (V == TEXT("random")) return FString(TEXT("A different green each time"));
+						if (V == TEXT("ladder")) return FString(TEXT("Up and down the range"));
+						return FString::Printf(TEXT("Only the %s"), *otg::units::Distance(FCString::Atoi(*V) / 1.0936133));
+					},
+					[this](const FString& V) { KnockGame.Targets = V; Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Row(TEXT("Build"), Dropdown(Builds, Builds.Contains(KnockGame.Structure) ? KnockGame.Structure : FString(TEXT("random")),
+					[](const FString& V) { return AOTGKnockdown::KindName(V); },
+					[this](const FString& V) { KnockGame.Structure = V; Rebuild(); }, 14))
+			];
+	}
+	// (closest to the pin: balls each, the pin, what counts, and who's playing)
+	TSharedRef<SWidget> ClosestPick = SNullWidget::NullWidget;
+	{
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> BallChoices = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("5"), TEXT("10") };
+		const FString Balls = FString::FromInt(ClosestGame.Shots);
+		BallChoices.AddUnique(Balls);
+		TArray<FString> Pins = { TEXT("random") };
+		for (const otg::range::FTarget& T : otg::range::Targets()) Pins.Add(FString::FromInt(T.Yards));
+		TArray<FString> Names;
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; })) Names.Add(P->Name);
+		ClosestPick = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Balls"), Dropdown(BallChoices, Balls, [](const FString& V) { return V == TEXT("1") ? FString(TEXT("1 ball each")) : V + TEXT(" balls each"); },
+					[this](const FString& V) { ClosestGame.Shots = FCString::Atoi(*V); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Pin"), Dropdown(Pins, Pins.Contains(ClosestGame.Targets) ? ClosestGame.Targets : FString(TEXT("150")),
+					[](const FString& V) { return V == TEXT("random") ? FString(TEXT("Any, picked at random")) : FString::Printf(TEXT("The %s"), *otg::units::Distance(FCString::Atoi(*V) / 1.0936133)); },
+					[this](const FString& V) { ClosestGame.Targets = V; Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Counts"), Dropdown(TArray<FString>{ TEXT("green"), TEXT("any") }, ClosestGame.bGreenOnly ? TEXT("green") : TEXT("any"),
+					[](const FString& V) { return V == TEXT("green") ? FString(TEXT("Only on the green")) : FString(TEXT("Anywhere on the range")); },
+					[this](const FString& V) { ClosestGame.bGreenOnly = V == TEXT("green"); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))
+			];
+	}
+	// (long drive: balls each, the grid, how it's scored, and who's playing)
+	TSharedRef<SWidget> LongPick = SNullWidget::NullWidget;
+	{
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> BallChoices = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("5"), TEXT("6") };
+		const FString Balls = FString::FromInt(LongGame.Shots);
+		BallChoices.AddUnique(Balls);
+		TArray<FString> Grids = { TEXT("30"), TEXT("50"), TEXT("70"), TEXT("0") };
+		const FString Grid = FString::FromInt(FMath::RoundToInt32(LongGame.GridYd));
+		Grids.AddUnique(Grid);
+		TArray<FString> Names;
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; })) Names.Add(P->Name);
+		LongPick = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Balls"), Dropdown(BallChoices, Balls, [](const FString& V) { return V == TEXT("1") ? FString(TEXT("1 ball each")) : V + TEXT(" balls each"); },
+					[this](const FString& V) { LongGame.Shots = FCString::Atoi(*V); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Grid"), Dropdown(Grids, Grid,
+					[](const FString& V) { return V == TEXT("0") ? FString(TEXT("No grid: anywhere counts")) : FString::Printf(TEXT("%s wide"), *otg::units::Distance(FCString::Atof(*V) / 1.0936133)); },
+					[this](const FString& V) { LongGame.GridYd = FCString::Atof(*V); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Scored"), Dropdown(TArray<FString>{ TEXT("total"), TEXT("less") }, LongGame.bLessOffline ? TEXT("less") : TEXT("total"),
+					[](const FString& V) { return V == TEXT("less") ? FString(TEXT("Distance less how far off line")) : FString(TEXT("Distance down the range")); },
+					[this](const FString& V) { LongGame.bLessOffline = V == TEXT("less"); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))
+			];
+	}
+	// (golf bocce: balls each, the points to win, where, and who's playing)
+	TSharedRef<SWidget> BoccePick = SNullWidget::NullWidget;
+	{
+		auto Row = [](const TCHAR* Label, const TSharedRef<SWidget>& W) {
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(70)[Text(Label, 14, Soft)]]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[W];
+		};
+		TArray<FString> BallChoices = { TEXT("2"), TEXT("3"), TEXT("4") };
+		const FString Balls = FString::FromInt(BocceGame.Shots);
+		BallChoices.AddUnique(Balls);
+		TArray<FString> To = { TEXT("11"), TEXT("15"), TEXT("21") };
+		const FString PlayTo = FString::FromInt(BocceGame.PlayTo);
+		To.AddUnique(PlayTo);
+		// (where: the range, then every course by name)
+		TArray<FString> Where = { TEXT("range") };
+		TMap<FString, FString> NameOf;
+		NameOf.Add(TEXT("range"), TEXT("The range's 150"));
+		TArray<FString> Ids;
+		for (const FOTGCourseInfo& I : CourseList) { Ids.Add(I.Id); NameOf.Add(I.Id, I.Name.IsEmpty() ? I.Id : I.Name); }
+		Ids.Sort([&NameOf](const FString& A, const FString& B) { return NameOf[A] < NameOf[B]; });
+		Where.Append(Ids);
+		if (!Where.Contains(BocceWhere)) BocceWhere = TEXT("range");
+		TArray<FString> Holes;
+		if (BocceWhere != TEXT("range"))
+			for (int32 H : Par3sOf(BocceWhere)) Holes.Add(FString::FromInt(H));
+		if (Holes.Num() && !Holes.Contains(FString::FromInt(BocceHole))) BocceHole = FCString::Atoi(*Holes[0]);
+		TArray<FString> Names;
+		for (const FString& Id : Setup.Picked)
+			if (const FOTGPlayerProfile* P = Profiles.FindByPredicate([&Id](const FOTGPlayerProfile& X) { return X.Id == Id; })) Names.Add(P->Name);
+		TSharedRef<SVerticalBox> V = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Balls"), Dropdown(BallChoices, Balls, [](const FString& X) { return X + TEXT(" balls each"); },
+					[this](const FString& X) { BocceGame.Shots = FCString::Atoi(*X); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Play to"), Dropdown(To, PlayTo, [](const FString& X) { return X + TEXT(" points"); },
+					[this](const FString& X) { BocceGame.PlayTo = FCString::Atoi(*X); Rebuild(); }, 14))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Where"), Dropdown(Where, BocceWhere, [NameOf](const FString& X) { const FString* N = NameOf.Find(X); return N ? *N : X; },
+					[this](const FString& X) { BocceWhere = X; Rebuild(); }, 14))
+			];
+		if (BocceWhere != TEXT("range"))
+			V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				Row(TEXT("Hole"), Holes.Num()
+					? Dropdown(Holes, FString::FromInt(BocceHole), [](const FString& X) { return FString::Printf(TEXT("Hole %s  ·  par 3"), *X); },
+						[this](const FString& X) { BocceHole = FCString::Atoi(*X); Rebuild(); }, 14)
+					: StaticCastSharedRef<SWidget>(Text(TEXT("No par 3s: played on the range"), 14, Soft)))
+			];
+		V->AddSlot().AutoHeight()
+		[
+			Row(TEXT("Players"), Text(Names.Num() ? FString::Join(Names, TEXT(", ")) : FString(TEXT("Just you (pick players on the Play page)")), 14, Names.Num() ? Ink : Soft))
+		];
+		BoccePick = V;
+	}
+	TSharedRef<SWrapBox> Cards = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(20, 20));
 	for (int32 i = 0; i < PracticeModes.Num(); i++)
 	{
 		const FPracticeMode& M = PracticeModes[i];
 		const bool bReady = bool(M.Open);
 		const TFunction<void()> Open = M.Open;
 		const FLinearColor Tint = i % 2 ? FLinearColor(0.10f, 0.30f, 0.30f, 1.f) : FLinearColor(0.12f, 0.32f, 0.16f, 1.f);
-		Cards->AddSlot().AutoWidth().Padding(0, 0, 20, 0)
+		const FSlateBrush* Picture = PracticePicture(M.Name);
+		Cards->AddSlot()
 		[
 			SNew(SBox).WidthOverride(PracticeModes.Num() > 2 ? 400 : 440)
 			[
@@ -134,8 +376,9 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					[
 						SNew(SBox).HeightOverride(180)
 						[
-							SNew(SBorder).BorderImage(&ArtBrush).BorderBackgroundColor(Tint).Padding(FMargin(20, 14))
-							[i == 2 ? CourseArt() : i % 2 ? PuttArt() : RangeArt()]
+							// (its picture; a plain panel if it has none)
+							Picture ? StaticCastSharedRef<SWidget>(SNew(SImage).Image(Picture))
+								: StaticCastSharedRef<SWidget>(SNew(SBorder).BorderImage(&ArtBrush).BorderBackgroundColor(Tint))
 						]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
@@ -146,7 +389,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[SNew(SBox).MinDesiredHeight(60)[Para(M.About, 14)]]
 					// (on a course: which one)
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : SNullWidget::NullWidget]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[M.Name == TEXT("On a course") ? CoursePick : M.Name == TEXT("Target practice") ? TargetPick : M.Name == TEXT("Closest to the pin") ? ClosestPick : M.Name == TEXT("Long drive") ? LongPick : M.Name == TEXT("Golf bocce") ? BoccePick : M.Name == TEXT("Knock-down") ? KnockPick : M.Name == TEXT("Balloon pop") ? BalloonPick : M.Name == TEXT("Hoops") ? HoopPick : M.Name == TEXT("Sink the boats") ? BoatPick : M.Name == TEXT("Exactly 21") ? TwentyOnePick : M.Name == TEXT("Putt-putt") ? PuttPick : SNullWidget::NullWidget]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0).HAlign(HAlign_Left)
 					[
 						SNew(SBox).IsEnabled(bReady)
@@ -158,13 +401,16 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 			]
 		];
 	}
-	return SNew(SScrollBox) + SScrollBox::Slot()
+	// (testing, -practicescroll=<px>: the page opened scrolled down that far, for a picture of the cards below)
+	TSharedRef<SWidget> Out = SAssignNew(PracticeScroll, SScrollBox) + SScrollBox::Slot()
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Practice"), 30, Ink, "Bold")]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 22)[Para(TEXT("Warm up before a round, or work on one part of your game."), 15)]
 			+ SVerticalBox::Slot().AutoHeight()[Cards]
 		];
+	if (float Down = 0; FParse::Value(FCommandLine::Get(), TEXT("practicescroll="), Down)) PracticeScroll->SetScrollOffset(Down);
+	return Out;
 }
 
 TSharedRef<SWidget> SOTGMainMenu::PlayersPage()

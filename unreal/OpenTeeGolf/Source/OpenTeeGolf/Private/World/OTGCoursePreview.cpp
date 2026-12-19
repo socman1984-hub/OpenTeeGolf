@@ -70,9 +70,11 @@ void AOTGRuntimeCourse::BuildPreview(double SizeM)
 
 				Pic.Pixels[j * P + i] = uint8(FMath::Clamp(V, 0.0, 1.0) * 255);
 			}
-		if (UTexture2D* T = otg::MakeTexture(Pic, otg::ETexKind::Mask, this)) Textures.Add(FName(FString::Printf(TEXT("Mask_%s"), K)), T);
+		if (!IsPackedMask(K))
+			if (UTexture2D* T = otg::MakeTexture(Pic, otg::ETexKind::Mask, this)) Textures.Add(FName(FString::Printf(TEXT("Mask_%s"), K)), T);
 		MaskPixels.Add(Key, MoveTemp(Pic));
 	}
+	PackMasks();
 	{
 		// (the "photo": a dull green, where the ground material mixes one in)
 		otg::FPicture Pic;
@@ -95,8 +97,21 @@ void AOTGRuntimeCourse::BuildPreview(double SizeM)
 		Round = UMaterialInstanceDynamic::Create(Base, this);
 		SetPictures(Round);
 		Round->CopyParameterOverrides(GroundMat);
+		{
+			// (and none of the packed masks: one blank texture for them all)
+			otg::FPicture Pic;
+			Pic.W = Pic.H = 4;
+			Pic.Channels = 4;
+			Pic.Pixels.Init(0, 64);
+			if (UTexture2D* T = otg::MakeTexture(Pic, otg::ETexKind::Data, this))
+			{
+				for (const FMaskPack& Pack : MaskPacks) Round->SetTextureParameterValue(Pack.Name, T);
+				Textures.Add(TEXT("Plain_packed"), T);   // (kept)
+			}
+		}
 		for (const TCHAR* K : MaskKeys)
 		{
+			if (IsPackedMask(K)) continue;
 			otg::FPicture Pic;
 			Pic.W = Pic.H = 4;
 			Pic.Channels = 1;

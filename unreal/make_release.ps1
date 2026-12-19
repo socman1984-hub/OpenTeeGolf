@@ -37,9 +37,15 @@ Write-Host "OpenTeeGolf $version"
 & (Join-Path $Here 'make_assets.ps1')
 $out = Join-Path $Here 'OpenTeeGolf\Release'
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+$cookLog = Join-Path $Here 'OpenTeeGolf\Saved\release_cook.log'
 & (Join-Path $Engine 'Build\BatchFiles\RunUAT.bat') BuildCookRun "-project=$Project" -platform=Win64 -clientconfig=Shipping `
-  -build -cook -stage -pak -iostore -archive "-archivedirectory=$out" -prereqs -nodebuginfo -unattended -utf8output -nop4 -noP4
+  -build -cook -stage -pak -iostore -archive "-archivedirectory=$out" -prereqs -nodebuginfo -unattended -utf8output -nop4 -noP4 | Tee-Object -FilePath $cookLog
 if ($LASTEXITCODE -ne 0) { throw "Packaging failed ($LASTEXITCODE)" }
+# (a material that fails to compile is only a warning in the cook - and draws as Unreal's grey checkerboard in
+# the packaged game: the whole ground in 0.39.0 and 0.43.0, over a shader's 64 textures - build_course.py
+# GROUND TEXTURES. So the cook's output is kept and read, and a release with one stops here)
+$bad = @(Select-String -Path $cookLog -SimpleMatch 'Default Material will be used in game' | ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique)
+if ($bad.Count) { throw "Packaging: $($bad.Count) material(s) failed to compile and would draw as a grey checkerboard (see $cookLog):`n$($bad -join "`n")" }
 # (the root certificates the updater needs: without them only Windows' own, and on some PCs GitHub's
 # release files won't download - see n.VerifyPeer in DefaultEngine.ini)
 if (-not (Select-String -Quiet -SimpleMatch 'cacert.pem' (Join-Path $out 'Windows\Manifest_UFSFiles_Win64.txt'))) { throw 'cacert.pem was not packaged: the game could not download updates or the scenery on some PCs.' }
@@ -68,6 +74,9 @@ Copy-Item (Join-Path $Root 'bridges\*.exe') $bridgesOut
 foreach ($b in @(@('10over', 'v0.2.0'), @('allsquare', 'v0.3.0'))) {
   Invoke-WebRequest "https://raw.githubusercontent.com/divotmaker/$($b[0])/$($b[1])/LICENSE-MIT" -OutFile (Join-Path $bridgesOut "$($b[0])-LICENSE-MIT.txt") -UseBasicParsing
 }
+# (the Square bridge is our patched build: what changed and how to rebuild it, with its patch)
+Copy-Item (Join-Path $Root 'vendor\allsquare\README.md') (Join-Path $bridgesOut 'allsquare-PATCHED.md')
+Copy-Item (Join-Path $Root 'vendor\allsquare\home-club-codes.patch') (Join-Path $bridgesOut 'allsquare-home-club-codes.patch')
 
 # ---- the world's golf courses for the course builder's map (lib/world-courses.json.gz): brought up
 # to date from OpenStreetMap (tiles fetched in the last month come from data\cache)

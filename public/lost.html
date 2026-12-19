@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recreate a lost course · OpenTeeGolf</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/tools.css">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <style>
+    .lost { max-width: 1500px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .lost .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+    .lost label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+    .lost label.f input { min-width: 220px; }
+    .projects { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .panes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .pane { position: relative; }
+    .pane h3 { margin: 0 0 6px; font-size: 14px; }
+    .pane .map { height: 68vh; min-height: 420px; border-radius: 10px; border: 1px solid var(--line); background: #0f1810; }
+    .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .tools button.on { background: #2f8f4e; border-color: #3fae63; }
+    .help { font-size: 13px; color: var(--muted); margin: 8px 0 0; line-height: 1.45; }
+    .side { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; font-size: 13px; }
+    .list .it { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: #0f1810; }
+    .list .it.sel { border-color: var(--accent, #3fae63); }
+    .list .it .grow { flex: 1; }
+    .list .it button, .list .it select { padding: 2px 8px; font-size: 12px; }
+    .bad { color: #ff9d7a; }
+    .good { color: #8fe0a0; }
+    .pinmark { width: 22px; height: 22px; border-radius: 50%; background: #ff9d2e; border: 2px solid #fff; color: #000; font: 700 11px system-ui; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.6); box-sizing: border-box; }
+    .pinmark.wait { background: #ffe14a; }
+    .holemark { color: #fff; font: 700 12px system-ui; text-shadow: 0 0 3px #000, 0 0 3px #000; white-space: nowrap; }
+    .log { font: 12px ui-monospace, monospace; white-space: pre-wrap; max-height: 200px; overflow-y: auto; color: var(--muted); }
+    .hidden { display: none !important; }
+    @media (max-width: 1000px) { .panes, .side { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body class="page">
+  <header class="topbar">
+    <h1>Recreate a lost course</h1>
+    <span class="muted">Rebuild a course that's gone from an old aerial photo</span>
+  </header>
+
+  <main class="lost">
+    <section class="card" id="start-card">
+      <h2>1. The old photo and where it is</h2>
+      <div class="row">
+        <label class="f">Course name <input id="n-name" placeholder="e.g. Pine Hills Golf Club"></label>
+        <label class="f">Town (optional) <input id="n-loc" placeholder="e.g. Lakeville, Indiana"></label>
+        <label class="f">Year of the photo (optional) <input id="n-year" placeholder="e.g. 2005" style="min-width:120px"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="f">Where it is <input id="n-pos" placeholder="41°26'58.16&quot;N 86°14'27.46&quot;W  or  41.4495, -86.2410" style="min-width:340px"></label>
+        <label class="f">Old aerial photo (JPEG, PNG or WebP) <input id="n-photo" type="file" accept="image/*"></label>
+        <button class="primary" id="n-go">Start</button>
+      </div>
+      <p class="help">The sharper the photo, the better the greens, tees and bunkers come out. Use a photo looking straight down, with north roughly up. Google Earth Pro's historical imagery (the clock button) saved at full zoom works well, and so do old aerial photos from the USGS EarthExplorer. Only you see the photo: it's used to trace the course and as the ground under it on this computer.</p>
+      <p id="n-msg" class="help bad"></p>
+      <div id="projects" class="projects"></div>
+    </section>
+
+    <section class="card hidden" id="work-card">
+      <div class="row" style="justify-content:space-between">
+        <h2 id="w-title" style="margin:0">2. Line up the photo, then click the holes</h2>
+        <div class="tools">
+          <button id="m-pins" class="on">Pin spots</button>
+          <button id="m-holes">Click holes</button>
+          <label class="muted small">Old photo on today's map <input id="ov" type="range" min="0" max="100" value="0" style="vertical-align:middle"></label>
+          <button id="w-close">Close</button>
+        </div>
+      </div>
+      <p class="help" id="w-help"></p>
+      <div class="panes">
+        <div class="pane"><h3>The old photo</h3><div id="photo-map" class="map"></div></div>
+        <div class="pane"><h3>Today's map</h3><div id="today-map" class="map"></div></div>
+      </div>
+      <div class="side" style="margin-top:12px">
+        <div>
+          <h3 style="margin:0 0 6px;font-size:14px">Pinned spots <span id="fit" class="small"></span></h3>
+          <div id="pin-list" class="list"></div>
+        </div>
+        <div>
+          <h3 style="margin:0 0 6px;font-size:14px">Holes <span id="hole-sum" class="small muted"></span></h3>
+          <div id="hole-list" class="list"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card hidden" id="build-card">
+      <h2>3. Build it</h2>
+      <p class="help">The build traces each hole's green, tee, fairway and bunkers from the old photo, uses today's terrain (or your own, below) and water, takes out today's trees and the buildings in play, and plants the trees the old photo shows. When it's built, check the shapes in the course editor, the same as for any course.</p>
+      <div class="row"><button class="primary" id="b-go">Build the course</button><span id="b-msg" class="help"></span></div>
+      <div id="b-log" class="log"></div>
+      <h3 style="margin:16px 0 0;font-size:14px">Your own terrain (optional)</h3>
+      <p class="help">Have heights from before the course went, such as an older lidar survey? Add them as a GeoTIFF (heights in metres or feet, in UTM or latitude/longitude) and the build uses them where they cover the course, with today's terrain around them.</p>
+      <div id="terrain"></div>
+    </section>
+  </main>
+
+  <script src="/vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="/js/lost.js"></script>
+</body>
+</html>

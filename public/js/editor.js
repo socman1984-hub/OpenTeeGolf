@@ -1,7 +1,7 @@
 // Course editor: a top-down map of a built course where holes (tees, aim points, green center,
 // pins) and shapes (greens, fairways, bunkers, tee boxes, water, penalty areas, OOB) can be edited.
 import { makeCourseData, TEE_ORDER, PIN_DAYS } from './coursefile.js';
-import { smoothPoly } from './course.js';
+import { turfOutline } from './course.js';
 import { fitBunkers, needsBunkerFit } from './bunkerfit.js';
 import { treesFromCanopy, treesFromPhoto, removeTrees, addMappedTrees, addTreeAreas, TREE_SIZES, TREE_SPECIES, TREE_MIXES, AREA_HEIGHTS, holeDistance, nearHoles, assignSpecies, swapSpecies, treeRegion } from './treeplace.js';
 import { MOW_PATTERNS, MOW_WIDTH, courseMowing, mowShade, GRASS_RANGE, grassCm, nearestGrass, courseGrass, SURFACE_PARTS, courseSurface } from './mowing.js';
@@ -600,8 +600,20 @@ function resize() {
 window.addEventListener('resize', resize);
 
 // Shapes are drawn with the same rounded curves the game uses; their points stay the handles
-function tracePoly(pts, smooth = true) {
-  if (smooth && pts.length > 2) pts = smoothPoly(pts);
+// (rounded by what the shape is, as the game does - turfOutline; kept until its points change, as
+// evening out a long fairway is too much to do every frame)
+const rounded = new WeakMap();
+function roundedPts(pts, kind) {
+  let sig = kind + pts.length;
+  for (const [x, z] of pts) sig += ',' + x.toFixed(3) + ',' + z.toFixed(3);
+  const have = rounded.get(pts);
+  if (have?.sig === sig) return have.out;
+  const out = turfOutline(pts, kind);
+  rounded.set(pts, { sig, out });
+  return out;
+}
+function tracePoly(pts, smooth = true, kind = '') {
+  if (smooth && pts.length > 2) pts = roundedPts(pts, kind);
   ctx.beginPath();
   pts.forEach(([x, z], i) => { const [sx, sy] = toScreen(x, z); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
   ctx.closePath();
@@ -633,7 +645,7 @@ function draw() {
     shapes.forEach((s, i) => {
       if (s.kind !== kind) return;
       const st = SHAPES[kind];
-      tracePoly(s.pts, kind !== 'oob'); // the OOB line is used as drawn
+      tracePoly(s.pts, kind !== 'oob', kind); // the OOB line is used as drawn
       if (st.fill) { ctx.fillStyle = s.inner ? 'rgba(60,100,45,0.95)' : st.fill; ctx.fill(); }
       ctx.lineWidth = i === sel.shape ? 2.5 : kind === 'oob' || kind === 'penalty' ? 2 : 1;
       ctx.setLineDash(kind === 'oob' ? [8, 6] : []);
@@ -1437,6 +1449,21 @@ function renderHoles() {
 const pathLen = (pts) => pts.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - pts[i].x, p.z - pts[i].z), 0);
 const teeLen = (h, t) => (h.tees[t] ? pathLen([h.tees[t], ...h.aims, h.green]) : null);
 
+// A hole given another number: the hole that had it takes this one's (a swap), the shapes traced for
+// each go with them, and the holes are put back in playing order
+function renumber(h, v) {
+  if (v === h.number) return;
+  change();
+  const other = holes.find((o) => o !== h && o.number === v), was = h.number;
+  for (const s of shapes) { if (s.forHole === was) s.forHole = v; else if (other && s.forHole === v) s.forHole = was; }
+  if (other) other.number = was;
+  h.number = v;
+  holes.sort((a, b) => a.number - b.number);
+  sel.hole = holes.indexOf(h);
+  setStatus(other ? `Holes ${was} and ${v} swapped` : `Hole ${was} is now hole ${v}`);
+  renderHoles(); draw();
+}
+
 function renderHolePanel() {
   const box = $('hole-panel');
   const h = holes[sel.hole];
@@ -1454,6 +1481,8 @@ function renderHolePanel() {
       <label>Par <input id="h-par" type="number" min="3" max="6" value="${h.par}"></label>
       <label>Handicap <input id="h-idx" type="number" min="1" max="18" value="${h.index ?? ''}"></label>
     </div>
+    <div class="btn-row"><button id="h-earlier" title="Play this hole one earlier: it swaps numbers with the hole before it">◀ Earlier</button><button id="h-later" title="Play this hole one later: it swaps numbers with the hole after it">Later ▶</button></div>
+    <div class="muted small">Typing a number another hole has swaps the two.</div>
     <div class="pt-group"><h4>Tees</h4>
       ${TEE_ORDER.map((t) => row(`background:${TEE_COLORS[t]}`, t, h.tees[t] ? yd(teeLen(h, t)) : 'not set', 'tee', t, !!h.tees[t])).join('')}
     </div>
@@ -1468,11 +1497,16 @@ function renderHolePanel() {
   const num = (id, key, min) => {
     $(id).onchange = () => {
       const v = Math.max(min, Math.round(+$(id).value || min));
-      if (key === 'number' && holes.some((o) => o !== h && o.number === v)) { setStatus(`Hole ${v} already exists`); $(id).value = h.number; return; }
+      if (key === 'number') return renumber(h, Math.min(99, v));
       change(); h[key] = v; renderHoles(); draw();
     };
   };
   num('h-num', 'number', 1); num('h-par', 'par', 3); num('h-idx', 'index', 1);
+  // (one earlier or later in the round: numbers swapped with the hole next to it)
+  const order = [...holes].sort((a, b) => a.number - b.number), at = order.indexOf(h);
+  $('h-earlier').disabled = at <= 0; $('h-later').disabled = at >= order.length - 1;
+  $('h-earlier').onclick = () => renumber(h, order[at - 1].number);
+  $('h-later').onclick = () => renumber(h, order[at + 1].number);
   box.querySelectorAll('[data-place]').forEach((b) => {
     const [kind, key] = b.dataset.place.split(':');
     b.onclick = () => {

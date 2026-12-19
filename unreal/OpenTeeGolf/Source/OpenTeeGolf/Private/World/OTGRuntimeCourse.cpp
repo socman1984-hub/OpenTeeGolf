@@ -45,6 +45,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
+#include "World/OTGScenery.h"
 
 AOTGRuntimeCourse::AOTGRuntimeCourse()
 {
@@ -85,6 +86,7 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 	Props.BuildProps();
 	Pools.Build();
 	BuildBridges();
+	if (Scenery) Scenery->Build();
 	Turf.BuildGrass();
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%s built in %.1f s"), *D->CourseName, FPlatformTime::Seconds() - T0);
 }
@@ -113,6 +115,8 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 	Steps.Add({ TEXT("The land round it"), [this]() { FarLand.BuildFarLand(); } });
 	Steps.Add({ TEXT("Houses"), [this]() { Props.BuildHouses(); } });   // (OTGHouses.cpp: before the props - the export's blocks under them left out there)
 	Steps.Add({ TEXT("Paths and buildings"), [this]() { Props.BuildProps(); Pools.Build(); BuildBridges(); } });
+	// LoadPictures creates the survey in the first queued step.
+	Steps.Add({ TEXT("Course details"), [this]() { if (Scenery) Scenery->Build(); } });
 	Steps.Add({ TEXT("Grass"), [this]() { Turf.BuildGrass(); } });
 	StepsTotal = Steps.Num();
 	if (Progress) Progress(0.f, Steps[0].Key);
@@ -854,7 +858,12 @@ void AOTGRuntimeCourse::LoadPictures()
 	for (const TCHAR* K : MaskKeys)
 	{
 		otg::FPicture Pix;
-		if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, FString::Printf(TEXT("layer_%s.png"), K)), otg::ETexKind::Mask, PictureMax, this, &Pix))
+		// (a packed mask: its pixels only - PackMasks, below, makes the texture it shares)
+		if (IsPackedMask(K))
+		{
+			if (otg::LoadMaskPixels(FPaths::Combine(Dir, FString::Printf(TEXT("layer_%s.png"), K)), PictureMax, Pix)) MaskPixels.Add(K, MoveTemp(Pix));
+		}
+		else if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, FString::Printf(TEXT("layer_%s.png"), K)), otg::ETexKind::Mask, PictureMax, this, &Pix))
 		{
 			Textures.Add(FName(FString::Printf(TEXT("Mask_%s"), K)), T);
 			MaskPixels.Add(K, MoveTemp(Pix));   // (the grass reads them where it grows)
@@ -864,17 +873,21 @@ void AOTGRuntimeCourse::LoadPictures()
 	const bool bBunkers = RoundBunkers(MaskPixels, LandCm, Data);
 	// (the masks changed here made into textures again: the fringe's after SmoothCollars, below)
 	for (const TCHAR* K : { TEXT("green"), TEXT("fairway"), TEXT("tee"), TEXT("bunker"), TEXT("rough") })
-		if (bSeams || (bBunkers && (FCString::Strcmp(K, TEXT("bunker")) == 0 || FCString::Strcmp(K, TEXT("rough")) == 0)))
+		if (!IsPackedMask(K) && (bSeams || (bBunkers && (FCString::Strcmp(K, TEXT("bunker")) == 0 || FCString::Strcmp(K, TEXT("rough")) == 0))))
 			if (const otg::FPicture* P = MaskPixels.Find(K))
 				if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(FName(FString::Printf(TEXT("Mask_%s"), K)), T);
 	double CollarM = 0;
 	bool bCollars = false;
 	SmoothCollars(MaskPixels, LandCm, CollarM, bCollars);
 	if (CollarM > 0) UE_LOG(LogTemp, Display, TEXT("Collars: their outer edge redrawn round the greens, %.1f m wide"), CollarM);
-	const bool bPads = FringePads(MaskPixels, LandCm, Data);
-	if (const otg::FPicture* P = MaskPixels.Find(TEXT("fringe")); P && (bCollars || bSeams || bPads))
-		if (UTexture2D* T = otg::MakeTexture(*P, otg::ETexKind::Mask, this)) Textures.Add(TEXT("Mask_fringe"), T);
+	FringePads(MaskPixels, LandCm, Data);
+	Props.SurveyRoads(PhotoPix);
+	Scenery = FOTGScenery::Survey(*this,PhotoPix);
+	// (the packed masks' textures, once their pixels are final: the fringe's after its collars and pads)
+	PackMasks();
 	if (UTexture2D* T = otg::LoadTexture(FPaths::Combine(Dir, TEXT("layer_mow.png")), otg::ETexKind::Data, MowMax, this)) Textures.Add(TEXT("Mow"), T);
+	// Use the sharper aerial photo's original vegetation before applying the turf palette.
+	FarLand.PlanHills(PhotoPix);
 	// (the photo in each surface's summer colour, once its masks are final: made into the texture again)
 	if (RecolourPhoto(PhotoPix, MaskPixels))
 		if (UTexture2D* T = otg::MakeTexture(PhotoPix, otg::ETexKind::Photo, this)) Textures.Add(TEXT("Photo"), T);
@@ -887,6 +900,63 @@ void AOTGRuntimeCourse::LoadPictures()
 static TAutoConsoleVariable<float> CVarMowFairway(TEXT("OTG.Mow.Fairway"), 0.6f, TEXT("The fairways' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
 
 static TAutoConsoleVariable<float> CVarMowGreen(TEXT("OTG.Mow.Green"), 1.f, TEXT("The greens' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
+
+void AOTGRuntimeCourse::PackMasks(const TCHAR* Changed)
+{
+	for (const FMaskPack& Pack : MaskPacks)
+	{
+		const otg::FPicture* Src[4] = {};
+		int32 W = 0, H = 0;
+		bool bWanted = !Changed;
+		for (int32 c = 0; c < 4; c++)
+		{
+			if (!Pack.Keys[c]) continue;
+			if (Changed && FCString::Strcmp(Pack.Keys[c], Changed) == 0) bWanted = true;
+			const otg::FPicture* P = MaskPixels.Find(Pack.Keys[c]);
+			if (!P || P->Channels != 1 || P->W <= 0 || P->H <= 0 || P->Pixels.Num() != P->W * P->H) continue;
+			Src[c] = P;
+			if (P->W * P->H > W * H) { W = P->W; H = P->H; }
+		}
+		if (!bWanted) continue;
+		// (a mask the course hasn't: nothing in its channel, as its own blank texture was)
+		if (!W) W = H = 4;
+		otg::FPicture Pic;
+		Pic.W = W; Pic.H = H; Pic.Channels = 4;
+		Pic.Pixels.SetNumZeroed(W * H * 4);
+		static const int32 Byte[4] = { 2, 1, 0, 3 };   // (the pixels are BGRA: where red, green, blue and alpha are)
+		for (int32 c = 0; c < 4; c++)
+		{
+			const otg::FPicture* P = Src[c];
+			if (!P) continue;
+			uint8* Out = Pic.Pixels.GetData() + Byte[c];
+			const uint8* In = P->Pixels.GetData();
+			if (P->W == W && P->H == H)
+			{
+				for (int32 q = 0, N = W * H; q < N; q++) Out[q * 4] = In[q];
+				continue;
+			}
+			// (a mask of another size - the export writes them all the same - stretched to fit)
+			for (int32 j = 0; j < H; j++)
+			{
+				const double v = FMath::Clamp((j + 0.5) * P->H / H - 0.5, 0.0, P->H - 1.0);
+				const int32 j0 = int32(v), j1 = FMath::Min(j0 + 1, P->H - 1);
+				for (int32 i = 0; i < W; i++)
+				{
+					const double u = FMath::Clamp((i + 0.5) * P->W / W - 0.5, 0.0, P->W - 1.0);
+					const int32 i0 = int32(u), i1 = FMath::Min(i0 + 1, P->W - 1);
+					const double a = FMath::Lerp(double(In[j0 * P->W + i0]), double(In[j0 * P->W + i1]), u - i0);
+					const double b = FMath::Lerp(double(In[j1 * P->W + i0]), double(In[j1 * P->W + i1]), u - i0);
+					Out[(j * W + i) * 4] = uint8(FMath::Lerp(a, b, v - j0) + 0.5);
+				}
+			}
+		}
+		if (UTexture2D* T = otg::MakeTexture(Pic, otg::ETexKind::Data, this))
+		{
+			Textures.Add(Pack.Name, T);
+			if (GroundMat) GroundMat->SetTextureParameterValue(Pack.Name, T);
+		}
+	}
+}
 
 void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 {
@@ -951,6 +1021,7 @@ void AOTGRuntimeCourse::Tick(float Dt)
 		return;
 	}
 	if (!bWaterPlantsBuilt && Data) { bWaterPlantsBuilt = true; BuildWaterPlants(); DrawWaterLook(); }   // (and the water's looks: the ponds' outlines known now)
+	if (Scenery) Scenery->Tick(Dt);
 	if (PondMarks && PondMarks->IsVisible() && FPlatformTime::Seconds() - PondMarksAt > 0.25) PondMarks->SetVisibility(false);   // (the water there to stand them on)
 	if (!Turf.Grass.IsValid()) return;
 	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;

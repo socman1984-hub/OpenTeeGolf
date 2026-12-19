@@ -25,6 +25,10 @@ namespace otg
 	// A picture's pixels kept on the CPU too (the grass reads the masks where it grows)
 	UTexture2D* LoadTexture(const FString& File, ETexKind Kind, int32 MaxSize, UObject* Outer, FPicture* OutPixels);
 
+	// A mask's pixels alone, no texture of its own, no bigger than MaxSize a side (false if it isn't
+	// there or doesn't read): the masks the materials read packed, AOTGRuntimeCourse::PackMasks
+	bool LoadMaskPixels(const FString& File, int32 MaxSize, FPicture& OutPixels);
+
 	// A course's aerial photo small (Size a side at most), for a list: read from CacheFile once that's
 	// been written, else made from the photo - coloured as the full one is - and written there, so the
 	// next time it's a small file instead of the whole 4096 x 4096 photo

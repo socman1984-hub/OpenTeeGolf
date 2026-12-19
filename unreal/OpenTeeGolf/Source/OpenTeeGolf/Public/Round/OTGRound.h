@@ -68,6 +68,11 @@ public:
 	void CaddieAsk(const FString& Question) { CaddieTalk.Ask(Question); }   // (OTG.Caddie.Ask: a typed question)
 	void CaddieKey(bool bDown) { CaddieTalk.Key(bDown); }                   // (OTG.Caddie.Key: testing the talk key)
 	void CaddieTalkKey(bool bDown) { CaddieTalk.Key(bDown); }               // (the talk key, held)
+	void CaddieWarm() { CaddieTalk.Warm(); }                                // (who answers changed: readied)
+	void CaddieHush() { CaddieTalk.Hush(); }                                // (its voice turned off mid-round)
+	void CommentaryHush() { Commentary.Hush(); }                            // (the commentary turned off or changed mid-round)
+	const TArray<TPair<FString, FString>>& CaddieVoices() const { return CaddieTalk.Voices; }   // (for the round menu's picker)
+	void CaddieShotReady() { CaddieTalk.ShotReady(); }                      // (its thoughts turned on mid-shot)
 	void AimAt(double X, double Z);    // (course metres: the minimap, a click on the ground)
 	void AimAtWorld(const FVector& W);
 	void AimAlongRay(const FVector& Origin, const FVector& Dir);   // (a click: where the line meets the ground)
@@ -78,6 +83,9 @@ public:
 	// The slope grid on the green (the G key): on unless turned off
 	void ToggleSlopeGrid() { SlopeGrid.ToggleSlopeGrid(); }
 	bool IsFreeView() const { return Camera.bFreeView; }
+	// the overhead view (the Ground tab): the free view looking straight down
+	void SetOverhead(bool bOn) { Camera.SetOverhead(bOn); }
+	bool IsOverhead() const { return Camera.bFreeView && Camera.bOverhead; }
 	// Behind the loading screen: set up and looking at the first hole's top view (so the grass, trees and
 	// textures there load), but standing still - no clock, no keys - until Reveal starts the top view
 	void Hold() { bHeld = true; }
@@ -159,6 +167,7 @@ public:
 	void PickTurn(int32 Side);         // (a click on a player's name: their turn now - taking turns)
 	void SwitchTurn(int32 Side);       // (done: the side's ball, the view behind it)
 	void WatchFlyover();               // (the hole's flyover again)
+	void FlyoverKey();                 // (its key: the flyover again, or, while it flies, skipped to the ball)
 	void EditFlyover();                // (the course designer open on its Flyover tab)
 	FOTGRoundFlyover& Flyovers() { return Flyover; }
 	FOTGRoundHoleVote& Votes() { return HoleVote; }
@@ -206,6 +215,7 @@ private:
 	friend struct FOTGRoundCamera;
 	friend struct FOTGRoundHud;
 	friend struct FOTGRoundScene;
+	friend struct FOTGScenery;
 	friend struct FOTGRoundChanging;
 	friend struct FOTGRoundRain;
 	friend struct FOTGRoundWaterFx;
@@ -230,6 +240,8 @@ private:
 	FOTGRoundCaddie Caddie;     // (the club for the shot, from the player's own distances: OTGCaddie.h)
 	friend struct FOTGRoundCaddieTalk;
 	FOTGRoundCaddieTalk CaddieTalk;   // (the caddie asked out loud, and answering)
+	friend struct FOTGRoundCommentary;
+	FOTGRoundCommentary Commentary;   // (the commentators: each shot called as it's played)
 	FOTGRoundTurns Turns;
 	FOTGRoundCamera Camera;
 	FOTGRoundHud HudView;
@@ -240,6 +252,8 @@ private:
 	FOTGRoundFlag Flag;
 	FOTGRoundSlopeGrid SlopeGrid;
 	FOTGRoundRangeMode RangeMode;
+	friend struct FOTGRoundCoach;
+	FOTGRoundCoach Coach;          // (the swing coach on the range: OTGRoundCoach.cpp)
 	FOTGRoundNet Online;
 	FOTGRoundReplay Replay;
 	FOTGRoundHistory History;   // (the round kept to look back at: OTGHistory.h)
@@ -268,6 +282,12 @@ private:
 	// Auto-putt (the round's setup): on the green, the putts counted - 1 inside the circle, 2 outside - and the hole done
 	bool AutoPutting() const { return Setup_.bAutoPutt && !bMini && !bRange; }
 	double AutoPuttRadiusM() const { return FMath::Max(0.3, Setup_.AutoPuttFt * 0.3048); }
+	// Gimmes (the round's setup): putting on, and stopped on the green inside the circle the next putt's given
+	bool Gimmes() const { return Setup_.bGimmes && !Setup_.bAutoPutt && !bMini && !bRange; }
+	double GimmeRadiusM() const { return FMath::Max(0.15, Setup_.GimmeFt * 0.3048); }
+	// (the circle round the hole: auto-putt's or the gimme's)
+	bool PuttCircleOn() const { return AutoPutting() || Gimmes(); }
+	double PuttCircleRadiusM() const { return AutoPutting() ? AutoPuttRadiusM() : GimmeRadiusM(); }
 	void AutoPutt();
 	void ShowPuttCircle();
 	void SetPuttCircleIn(bool bIn);
@@ -320,6 +340,10 @@ private:
 	double PuttMps(double Extra) const;   // (a putt's pace for the test shot, m/s: to the pin, Extra beyond it)
 	double FlagTopCm = 228;               // (the flag's top above the cup)
 	int32 AimTurn = -1;                   // (aimed at one of the hole's turns - its aim point - not the cup)
+	// (putting, Settings > Putt auto-aim: the heading that holes a putt at a good pace - one that would
+	// stop about 45 cm past - allowing for the green's slopes; false if it can't find one)
+	bool PuttAutoAim(double& OutHeading) const;
+	void ShowPuttAimLine();
 
 	UPROPERTY() TObjectPtr<UOTGCourseData> Data;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> BallMesh;
@@ -336,6 +360,7 @@ private:
 	void PlaceCourseMarks();
 	void PlaceHoleMarks();   // (this hole's flag, cup and tee, and PlaceCourseMarks: on the ground as it is now)
 	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttCircle;   // (auto-putt: the circle round the hole, painted on the green)
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> PuttAimLine;  // (putting: dashes along the green from the ball to the aim)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WindMPC;   // (the wind for the trees and grass)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> FabWindMPC;   // (the Megascans plants' wind)
 	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> WeatherMPC;   // (MPC_Weather: Wet, Rain)

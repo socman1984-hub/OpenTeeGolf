@@ -82,6 +82,14 @@ namespace
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World) {
 			if (UOTGCourseSubsystem* S = SubsystemOf(World)) S->PlayRange();
 		}));
+	FAutoConsoleCommandWithWorldAndArgs TargetCommand(TEXT("OTG.Range.Targets"), TEXT("OTG.Range.Targets [shots] [random|ladder|50..250] [stops]: target practice on the range"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+			FOTGTargetGame G;
+			if (Args.Num() > 0) G.Shots = FMath::Clamp(FCString::Atoi(*Args[0]), 1, 50);
+			if (Args.Num() > 1) G.Targets = Args[1];
+			G.bWhereStops = Args.Num() > 2 && Args[2] == TEXT("stops");
+			if (UOTGCourseSubsystem* S = SubsystemOf(World)) S->PlayRange(&G);
+		}));
 }
 
 void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -93,13 +101,91 @@ void UOTGCourseSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// (-course=<id>: straight onto it, once the game is up)
 	// (-minigolf: the putt-putt)
 	FString Id;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("course="), Id) && FParse::Param(FCommandLine::Get(), TEXT("minigolf"))) Id = AOTGMiniGolf::CourseId;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("course="), Id) && FParse::Param(FCommandLine::Get(), TEXT("minigolf")))
+	{
+		// (-minigolfcourse=lakeside or gauntlet: that one of its courses)
+		FString Which;
+		Id = FParse::Value(FCommandLine::Get(), TEXT("minigolfcourse="), Which) && AOTGMiniGolf::IsId(TEXT("minigolf_") + Which) ? TEXT("minigolf_") + Which : FString(AOTGMiniGolf::CourseId);
+	}
 	if (!Id.IsEmpty())
 	{
 		FTimerDelegate Open = FTimerDelegate::CreateWeakLambda(this, [this, Id]() { PlayCourse(Id); });
 		GetGameInstance()->GetTimerManager().SetTimerForNextTick(Open);
 	}
-	// (-range: straight onto the driving range)
+	// (-range: straight onto the driving range; -targetpractice [-targetshots=N] [-targets=random|ladder|150]
+	// [-targetstops]: target practice on it)
+	else if (FParse::Param(FCommandLine::Get(), TEXT("targetpractice")) || FParse::Param(FCommandLine::Get(), TEXT("closest")) || FParse::Param(FCommandLine::Get(), TEXT("longdrive")) || FParse::Param(FCommandLine::Get(), TEXT("bocce")) || FParse::Param(FCommandLine::Get(), TEXT("knockdown"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("balloons")) || FParse::Param(FCommandLine::Get(), TEXT("hoops")) || FParse::Param(FCommandLine::Get(), TEXT("boats")) || FParse::Param(FCommandLine::Get(), TEXT("twentyone")))
+	{
+		// (-balloons, -hoops, -boats, -twentyone: those games, -targetshots for the shots - each, for exactly 21 - and -closestplayers its players)
+		// (-knockdown: knock-down [-structure=tower|wall|pyramid|castle], -targetshots and -targets as target practice's)
+		// (-closest: closest to the pin instead [-closestanywhere] [-closestplayers=Sam,Alex], the same
+		// -targetshots for balls each and -targets for the pin)
+		// (-longdrive: long drive [-longgrid=yards, 0 none] [-longlessoffline], the players and balls the same way)
+		FOTGTargetGame G;
+		const bool bLong = FParse::Param(FCommandLine::Get(), TEXT("longdrive"));
+		// (-bocce: golf bocce [-playto=N] [-bocceat=<course id> -boccenumber=<hole>: on that par 3, not the range])
+		const bool bBocce = FParse::Param(FCommandLine::Get(), TEXT("bocce"));
+		if (bBocce)
+		{
+			G.Kind = TEXT("bocce");
+			G.Shots = 3;
+			FParse::Value(FCommandLine::Get(), TEXT("playto="), G.PlayTo);
+		}
+		for (const TCHAR* K : { TEXT("balloons"), TEXT("hoops"), TEXT("boats"), TEXT("twentyone") })
+			if (FParse::Param(FCommandLine::Get(), K)) G.Kind = K;
+		if (G.IsTwentyOne())
+		{
+			FString Names;
+			if (FParse::Value(FCommandLine::Get(), TEXT("closestplayers="), Names, false))
+			{
+				TArray<FString> Parts;
+				Names.ParseIntoArray(Parts, TEXT(","));
+				const TArray<FLinearColor> Colours = FOTGPlayers::Colours();
+				for (int32 i = 0; i < Parts.Num(); i++) G.Players.Add({ Parts[i], Colours.Num() ? Colours[i % Colours.Num()] : FLinearColor::Red });
+			}
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("knockdown")))
+		{
+			G.Kind = TEXT("knock");
+			FParse::Value(FCommandLine::Get(), TEXT("structure="), G.Structure);
+		}
+		if (bLong)
+		{
+			G.Kind = TEXT("long");
+			G.Shots = 3;
+			FParse::Value(FCommandLine::Get(), TEXT("longgrid="), G.GridYd);
+			G.bLessOffline = FParse::Param(FCommandLine::Get(), TEXT("longlessoffline"));
+		}
+		if (bLong || bBocce || FParse::Param(FCommandLine::Get(), TEXT("closest")))
+		{
+			if (!bLong && !bBocce)
+			{
+				G.Kind = TEXT("closest");
+				G.Shots = 3;
+				G.Targets = TEXT("150");
+			}
+			G.bGreenOnly = !FParse::Param(FCommandLine::Get(), TEXT("closestanywhere"));
+			FString Names;
+			if (FParse::Value(FCommandLine::Get(), TEXT("closestplayers="), Names, false))
+			{
+				TArray<FString> Parts;
+				Names.ParseIntoArray(Parts, TEXT(","));
+				const TArray<FLinearColor> Colours = FOTGPlayers::Colours();
+				for (int32 i = 0; i < Parts.Num(); i++) G.Players.Add({ Parts[i], Colours.Num() ? Colours[i % Colours.Num()] : FLinearColor::Red });
+			}
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("targetshots="), G.Shots);
+		FParse::Value(FCommandLine::Get(), TEXT("targets="), G.Targets);
+		G.bWhereStops = FParse::Param(FCommandLine::Get(), TEXT("targetstops"));
+		G.Shots = FMath::Clamp(G.Shots, 1, 50);
+		FString OnCourse;
+		int32 OnHole = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("boccenumber="), OnHole);
+		if (bBocce && FParse::Value(FCommandLine::Get(), TEXT("bocceat="), OnCourse))
+			GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, G, OnCourse, OnHole]() { PlayGameOn(OnCourse, OnHole, G, FOTGRoundSetup()); }));
+		else GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, G]() { PlayRange(&G); }));
+	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("range")))
 		GetGameInstance()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]() { PlayRange(); }));
 	// (-shot=<seconds>: a screenshot of the game that long after it starts, then quit - for checking
@@ -244,9 +330,11 @@ TArray<FOTGCourseInfo> UOTGCourseSubsystem::ListCourses() const
 UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 {
 	// the putt-putt: made by the game itself
-	if (Id == AOTGMiniGolf::CourseId)
+	if (AOTGMiniGolf::IsId(Id))
 	{
-		if (!MiniGolf) MiniGolf = AOTGMiniGolf::MakeCourse(const_cast<UOTGCourseSubsystem*>(this));
+		// (one of its courses at a time: another made in its place)
+		if (!MiniGolf || MiniGolf->CourseId != Id) MiniGolf = AOTGMiniGolf::MakeCourse(const_cast<UOTGCourseSubsystem*>(this), Id);
+		AOTGMiniGolf::Layout = AOTGMiniGolf::LayoutOf(Id);
 		return MiniGolf;
 	}
 	// an exported course: its play data read from the folder, built in the template level
@@ -279,6 +367,7 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 {
 	const double T0 = FPlatformTime::Seconds();
+	RangeGame.Reset();   // (a round, not a game: PlayGameOn sets it again)
 	UOTGCourseData* D = LoadCourse(Id);
 	if (!D || D->Level.IsNull())
 	{
@@ -291,8 +380,23 @@ bool UOTGCourseSubsystem::PlayCourse(const FString& Id)
 	return true;
 }
 
-bool UOTGCourseSubsystem::PlayRange()
+bool UOTGCourseSubsystem::PlayGameOn(const FString& Id, int32 Hole, const FOTGTargetGame& Game, const FOTGRoundSetup& Base)
 {
+	PendingSetup = Base;
+	PendingSetup.CourseId = Id;
+	PendingSetup.StartHole = FMath::Max(1, Hole);
+	PendingSetup.bPractice = true;
+	bHasPendingSetup = true;
+	if (!PlayCourse(Id)) return false;
+	RangeGame = Game;
+	UE_LOG(LogOTGCourses, Display, TEXT("%s on %s, hole %d"), *Game.Title(), *Id, Hole);
+	return true;
+}
+
+bool UOTGCourseSubsystem::PlayRange(const FOTGTargetGame* Game)
+{
+	RangeGame.Reset();
+	if (Game) RangeGame = *Game;
 	FString Dir, Why;
 	if (!otg::range::Ensure(Dir, &Why)) { UE_LOG(LogOTGCourses, Warning, TEXT("No driving range: %s"), *Why); return false; }
 	UOTGCourseData* D = NewObject<UOTGCourseData>(this);

@@ -10,6 +10,7 @@
 #include "World/OTGTreeDesign.h"
 #include "Course/OTGQuickUpdate.h"
 #include "Async/Async.h"
+#include "HAL/FileManager.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -72,11 +73,80 @@ void SOTGCourseEditor::Construct(const FArguments& Args, const FString& CourseId
 	});
 }
 
+FString SOTGCourseEditor::FullNeedsFile() const
+{
+	const UGameInstance* G = GI();
+	const UOTGCourseSubsystem* C = G ? G->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
+	return C ? FPaths::Combine(C->CoursesFolder(), Id, TEXT("needs_full.txt")) : FString();
+}
+
+void SOTGCourseEditor::SetFullNeeds(const TArray<FString>& Needs)
+{
+	FullNeeds = Needs;
+	const FString F = FullNeedsFile();
+	if (F.IsEmpty() || !FPaths::DirectoryExists(FPaths::GetPath(F))) return;
+	if (Needs.Num()) FFileHelper::SaveStringArrayToFile(Needs, *F);
+	else IFileManager::Get().Delete(*F, false, false, true);
+}
+
+void SOTGCourseEditor::LoadFullNeeds()
+{
+	FullNeeds.Reset();
+	const FString F = FullNeedsFile();
+	if (F.IsEmpty()) return;
+	const FString Play = FPaths::Combine(FPaths::GetPath(F), TEXT("play.json"));
+	// (not in the game yet: the full export, the first time)
+	if (!FPaths::FileExists(Play)) { FullNeeds.Add(TEXT("putting the course in the game the first time")); return; }
+	TArray<FString> L;
+	if (!FFileHelper::LoadFileToStringArray(L, *F)) return;
+	// (a full export since - from here, or the menu - has them all)
+	if (IFileManager::Get().GetTimeStamp(*Play) > IFileManager::Get().GetTimeStamp(*F)) { IFileManager::Get().Delete(*F, false, false, true); return; }
+	for (const FString& S : L) if (!S.TrimStartAndEnd().IsEmpty()) FullNeeds.AddUnique(S.TrimStartAndEnd());
+}
+
+FString SOTGCourseEditor::FullSecondsFile() const
+{
+	const FString F = FullNeedsFile();
+	return F.IsEmpty() ? F : FPaths::Combine(FPaths::GetPath(F), TEXT("full_seconds.txt"));
+}
+
+TArray<FString> SOTGCourseEditor::PlanFull() const
+{
+	TArray<FString> Needs = FullNeeds;
+	for (const FString& N : otg::FullNeedsFor(Applied, Src)) Needs.AddUnique(N);
+	return Needs;
+}
+
+FString SOTGCourseEditor::FullTime() const
+{
+	FString Text;
+	const FString F = FullSecondsFile();
+	if (!F.IsEmpty() && FFileHelper::LoadFileToString(Text, *F))
+	{
+		const int32 S = FCString::Atoi(*Text);
+		if (S > 30) return FString::Printf(TEXT("about %d minute%s, as last time"), FMath::Max(1, FMath::RoundToInt(S / 60.0)), FMath::RoundToInt(S / 60.0) > 1 ? TEXT("s") : TEXT(""));
+	}
+	return TEXT("about 5 to 15 minutes");
+}
+
+void SOTGCourseEditor::QueueFull(const TArray<FString>& Why)
+{
+	UOTGHelperSubsystem* H = Helper();
+	if (!H || bExporting) return;
+	H->Export(Id);
+	bExporting = true;
+	Applied = Src;
+	Status = FString::Printf(TEXT("Rebuilding the course for the game in the background%s: %s. Keep editing or play meanwhile."),
+		Why.Num() ? *(TEXT(" (") + FString::Join(Why, TEXT(", ")) + TEXT(")")) : TEXT(""), *FullTime());
+	Changed();
+}
+
 void SOTGCourseEditor::Loaded()
 {
 	bLoaded = true;
 	Applied = Src;
 	Saved = Src;
+	LoadFullNeeds();
 	Status = Src.CourseJson.IsValid() && Src.CourseJson->HasField(TEXT("GolfSimBuilder")) && Src.CourseJson->GetObjectField(TEXT("GolfSimBuilder"))->HasTypedField<EJson::Boolean>(TEXT("needsReview"))
 		&& Src.CourseJson->GetObjectField(TEXT("GolfSimBuilder"))->GetBoolField(TEXT("needsReview")) ? FString(TEXT("Some parts were guessed: check the tees, pins and par on each hole.")) : FString();
 	// (shapes the builder traced from the aerial photo or generated, still to look over: said, and the
@@ -271,6 +341,28 @@ void SOTGCourseEditor::LoadExtras()
 			}
 			Self->Changed();
 		});
+		// and the public roads
+		H->Get(FString::Printf(TEXT("/api/courses/%s/roads"), *Id), [Weak](int32 Code, TSharedPtr<FJsonValue> J, const FString&) {
+			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+			const TSharedPtr<FJsonObject>* O = nullptr;
+			const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+			if (!Self.IsValid() || Code != 200 || !J.IsValid() || !J->TryGetObject(O) || !(*O)->TryGetArrayField(TEXT("roads"), L)) return;
+			for (const TSharedPtr<FJsonValue>& V : *L)
+			{
+				const TSharedPtr<FJsonObject> Ro = V->AsObject();
+				const TArray<TSharedPtr<FJsonValue>>* P = nullptr;
+				if (!Ro.IsValid() || !Ro->TryGetArrayField(TEXT("pts"), P)) continue;
+				FRoad R;
+				for (const TSharedPtr<FJsonValue>& Q : *P) { const TArray<TSharedPtr<FJsonValue>>& A = Q->AsArray(); if (A.Num() >= 2) R.Pts.Add(FVector2D(A[0]->AsNumber(), A[1]->AsNumber())); }
+				if (R.Pts.Num() < 2) continue;
+				Ro->TryGetStringField(TEXT("kind"), R.Kind);
+				Ro->TryGetNumberField(TEXT("width"), R.Width);
+				auto At = [](const FVector2D& Q) { return FString::Printf(TEXT("%d,%d"), FMath::FloorToInt32(Q.X + 0.5), FMath::FloorToInt32(Q.Y + 0.5)); };
+				R.Key = At(R.Pts[0]) + TEXT(";") + At(R.Pts[R.Pts.Num() / 2]) + TEXT(";") + At(R.Pts.Last());
+				Self->Roads.Add(R);
+			}
+			Self->Changed();
+		});
 	}
 }
 
@@ -293,17 +385,10 @@ void SOTGCourseEditor::Save(int32 Then)
 		Self->bDirty = Self->ChangeList().Num() > 0;   // (changed again while it saved)
 		Self->Status = FString::Printf(TEXT("Saved %s"), *FDateTime::Now().ToString(TEXT("%H:%M:%S")));
 		// (every save goes in the game at once - only the parts it changed, OTGQuickUpdate - so the next
-		// round on the course has it; closing waits for that)
-		if (Then == 3) { Self->Quick(true); return; }
-		if (Then == 0 || Then == 1) Self->Quick();
-		if (Then == 2)
-		{
-			if (UOTGHelperSubsystem* H2 = Self->Helper())
-			{
-				H2->Export(Self->Id); Self->bExporting = true; Self->Applied = Self->Src;
-				Self->Status = TEXT("Saved, and queued to be put in the game");
-			}
-		}
+		// round on the course has it, and the full export after it for what that can't do; closing waits
+		// for the quick update, the full export carrying on without the editor)
+		if (Then == 2) Self->QueueFull(Self->PlanFull());
+		else Self->Quick(Then == 3);
 		Self->Changed();
 	});
 }
@@ -336,7 +421,8 @@ void SOTGCourseEditor::Quick(bool bThenClose)
 	auto Close = [this, bThenClose]() { if (bThenClose && OnClose) OnClose(bExported); };
 	if (!C || bQuicking) { Close(); return; }
 	const FString Dir = FPaths::Combine(C->CoursesFolder(), Id);
-	if (!FPaths::FileExists(FPaths::Combine(Dir, TEXT("play.json")))) { Status = TEXT("Saved. It isn't in the game yet: put it in the game (full) once"); Changed(); Close(); return; }
+	// (not in the game yet: the full export, the first time - no quick update without it)
+	if (!FPaths::FileExists(FPaths::Combine(Dir, TEXT("play.json")))) { LoadFullNeeds(); QueueFull(FullNeeds); Changed(); Close(); return; }
 	bQuicking = true;
 	QuickFrac = 0.f;
 	QuickStep.Reset();
@@ -362,8 +448,16 @@ void SOTGCourseEditor::Quick(bool bThenClose)
 			{
 				Self->Applied = After;
 				if (!(After.PhotoShift - Self->PhotoApplied).IsNearlyZero(0.005)) Self->ReloadPhoto();   // (its photo moved in the game's folder too)
-				Self->Status = FString::Printf(TEXT("In the game (%.1f s)."), R.Seconds) + (R.NeedsFull.Num() ? TEXT(" Still to come with Put in the game (full): ") + FString::Join(R.NeedsFull, TEXT(", ")) : FString());
+				// (what this save couldn't do, with what earlier ones couldn't: the full export does them all)
+				TArray<FString> Needs = Self->FullNeeds;
+				for (const FString& N : R.NeedsFull) Needs.AddUnique(N);
+				Self->SetFullNeeds(Needs);
 				Self->bExported = true;
+				// (and the rest: the full export, in the background, by itself)
+				if (Needs.Num()) Self->QueueFull(Needs);
+				else Self->Status = FString::Printf(TEXT("In the game (%.1f s)."), R.Seconds);
+				if (Needs.Num()) Self->Status = FString::Printf(TEXT("Most of it in the game (%.1f s). Rebuilding the course for %s in the background: %s."),
+					R.Seconds, *FString::Join(Needs, TEXT(", ")), *Self->FullTime());
 			}
 			else Self->Status = TEXT("Saved, but the game couldn't be updated: ") + R.Message;
 			Self->Changed();
@@ -388,7 +482,18 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 					ExportFrac = J.IsRunning() ? FMath::Clamp(J.Frac, 0.f, 1.f) : J.IsWaiting() ? 0.f : -1.f;
 					if (J.IsWaiting()) Status = TEXT("Queued to be put in the game: ") + J.Message;
 					else if (J.IsRunning()) Status = FString::Printf(TEXT("Putting it in the game: %d%%  %s"), FMath::RoundToInt(J.Frac * 100), *J.Message);
-					else { bExporting = false; bExported = J.State == TEXT("done"); if (bExported) ReloadPhoto(); Status = bExported ? FString(TEXT("In the game: play it from the menu")) : TEXT("Putting it in the game didn't work: ") + J.Message; }
+					else
+					{
+						bExporting = false; bExported = J.State == TEXT("done");
+						if (bExported)
+						{
+							ReloadPhoto(); SetFullNeeds({});
+							// (how long it took, for the next save's estimate)
+							const int32 Took = J.Seconds > 0 ? J.Seconds : J.EndedAt > J.StartedAt && J.StartedAt > 0 ? FMath::RoundToInt(J.EndedAt - J.StartedAt) : 0;
+							if (Took > 30 && !FullSecondsFile().IsEmpty()) FFileHelper::SaveStringToFile(FString::FromInt(Took), *FullSecondsFile());
+						}
+						Status = bExported ? FString(TEXT("All of it in the game: play it from the menu")) : TEXT("Rebuilding the course for the game didn't work: ") + J.Message + TEXT(". Save tries again.");
+					}
 					if (Top.IsValid()) Top->SetContent(TopBar());
 				}
 			}
@@ -525,7 +630,86 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			UE_LOG(LogTemp, Display, TEXT("editortest: close asks about: %s"), *FString::Join(ChangeList(), TEXT(" | ")));
 			TestAt = FPlatformTime::Seconds() + 1;
 		}
+		// (-editortestnext: the button to press next - Save lit after a change, then lit as if a save had left
+		// water for the full export - and what Save says it'll do then, with nothing changed and with a change:
+		// shot each; put back, no button in a dialog pressed, nothing saved or written)
+		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestnext")) && NextTest < 9)
+		{
+			// (a step apart: a shot is taken as the next frame draws)
+			if (NextTest == 0) { Change(); Src.Stimp += 0.5; Changed(); }
+			else if (NextTest == 1) Shot(TEXT("editor_next_save"));
+			else if (NextTest == 2) { Undo(); bDirty = false; FullNeeds = { TEXT("water"), TEXT("penalty areas") }; Changed(); }
+			else if (NextTest == 3) Shot(TEXT("editor_next_full"));
+			else if (NextTest == 4) AskSave(0);
+			else if (NextTest == 5) Shot(TEXT("editor_next_finish"));
+			else if (NextTest == 6) { HideDialog(); Change(); Src.Stimp += 0.5; Changed(); AskSave(0); }
+			else if (NextTest == 7) Shot(TEXT("editor_next_savedialog"));
+			else { HideDialog(); Undo(); bDirty = false; LoadFullNeeds(); Changed(); }
+			NextTest++;
+			TestAt = FPlatformTime::Seconds() + 2;
+		}
+		// (-editortestpond: a pond's penalty area kept with it - the first pond moved, then taken away, a
+		// pond drawn, each logged with the penalty areas; undone, nothing saved)
+		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestpond")) && !bPondTested)
+		{
+			bPondTested = true;
+			auto Count = [this](const TCHAR* K) { int32 N = 0; for (const FOTGSourceShape& S : Src.Shapes) N += S.Kind == K && !S.bInner; return N; };
+			auto Log = [&](const TCHAR* What) { UE_LOG(LogTemp, Display, TEXT("editortest: pond: %s - %d ponds, %d penalty areas"), What, Count(TEXT("water")), Count(TEXT("penalty"))); };
+			auto PenOf = [this](const FOTGSourceShape& P) { return Src.Shapes.IndexOfByPredicate([&](const FOTGSourceShape& S) { return S.Kind == TEXT("penalty") && S.PondUid == P.Uid; }); };
+			Log(TEXT("opened"));
+			const int32 Steps = UndoStack.Num();
+			const int32 Pond = Src.Shapes.IndexOfByPredicate([](const FOTGSourceShape& S) { return S.Kind == TEXT("water") && !S.bInner && S.Pts.Num() >= 3; });
+			if (Src.Shapes.IsValidIndex(Pond))
+			{
+				const int32 Pen = PenOf(Src.Shapes[Pond]);
+				UE_LOG(LogTemp, Display, TEXT("editortest: pond: the first pond's penalty area %s"), Pen == INDEX_NONE ? TEXT("not found") : TEXT("found"));
+				Change(); for (FVector2D& Q : Src.Shapes[Pond].Pts) Q += FVector2D(5, 0); Changed();
+				const int32 Pen2 = PenOf(Src.Shapes[Pond]);
+				if (Pen2 != INDEX_NONE) UE_LOG(LogTemp, Display, TEXT("editortest: pond: moved 5 m east, its penalty area's first corner %.2f m from the pond's"), FVector2D::Distance(Src.Shapes[Pen2].Pts[0], Src.Shapes[Pond].Pts[0]));
+				ClearPick(); SelShape = Pond; DeleteSelected();
+				Log(TEXT("first pond taken away"));
+			}
+			const FVector2D G = Src.Holes.IsValidIndex(HoleI) ? Src.Holes[HoleI].Green : FVector2D::ZeroVector;
+			SetMode(EMode::Draw, TEXT("water"));
+			DrawPts = { G + FVector2D(40, 0), G + FVector2D(60, 5), G + FVector2D(58, 25), G + FVector2D(38, 20) };
+			FinishDraw();
+			Log(TEXT("a pond drawn"));
+			while (UndoStack.Num() > Steps) Undo();
+			Log(TEXT("all undone"));
+			TestAt = FPlatformTime::Seconds() + 1;
+		}
 		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestlook")) && !bColourSpecies) { bColourSpecies = true; Canvas->Scale = 2.5; Changed(); TestAt = FPlatformTime::Seconds() + 2; }
+		else if (TestStep == 1 && FParse::Param(FCommandLine::Get(), TEXT("editortestremove")) && !Src.RemovedRoads.Num())
+		{
+			// (testing: the building and the road nearest the first green taken out with Delete, brought
+			// back, taken out again and photographed - nothing saved)
+			const FVector2D G = Src.Holes.Num() ? Src.Holes[0].Green : FVector2D::ZeroVector;
+			auto Nearest = [&](const auto& List) { int32 I = INDEX_NONE; double D = 1e9; for (int32 i = 0; i < List.Num(); i++) for (const FVector2D& Q : List[i].Pts) if (FVector2D::Distance(Q, G) < D) { D = FVector2D::Distance(Q, G); I = i; } return I; };
+			const int32 Bd = Nearest(Buildings), Rd = Nearest(Roads);
+			UE_LOG(LogTemp, Display, TEXT("editortest: remove: %d buildings, %d roads"), Buildings.Num(), Roads.Num());
+			if (Bd == INDEX_NONE || Rd == INDEX_NONE) { TestStep = 9; FPlatformMisc::RequestExit(false, TEXT("editortest")); return EActiveTimerReturnType::Continue; }
+			for (int32 Go = 0; Go < 2; Go++)
+			{
+				// (each clicked on the map, then the Delete key, as a player would: the map centred on it, trees hidden)
+				bShowTrees = false;
+				auto ClickDelete = [&](const FVector2D& P)
+				{
+					Canvas->Cx = P.X; Canvas->Cz = P.Y;
+					const FGeometry Ge = Canvas->GetCachedGeometry();
+					const FVector2D At = Ge.LocalToAbsolute(Ge.GetLocalSize() / 2);
+					const FPointerEvent Pe(0, At, At, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState());
+					Canvas->OnMouseButtonDown(Ge, Pe); Canvas->OnMouseButtonUp(Ge, Pe);
+					UE_LOG(LogTemp, Display, TEXT("editortest: remove: clicked: building %d, road %d, shape %d (wanted building %d, road %d)"), SelBuilding, SelRoad, SelShape, Bd, Rd);
+					Canvas->OnKeyDown(Ge, FKeyEvent(EKeys::Delete, FModifierKeysState(), 0, false, 0, 0));
+				};
+				ClickDelete(Centroid(Buildings[Bd].Pts));
+				ClickDelete((Roads[Rd].Pts[0] + Roads[Rd].Pts[1]) / 2);
+				UE_LOG(LogTemp, Display, TEXT("editortest: remove: building gone %d, road gone %d (%s); the game needs: %s"), IsGone(Buildings[Bd]), IsGone(Roads[Rd]), *Roads[Rd].Key, *FString::Join(otg::FullNeedsFor(Saved, Src), TEXT(", ")));
+				if (Go == 0) { Undo(); Undo(); UE_LOG(LogTemp, Display, TEXT("editortest: remove: undone: building gone %d, road gone %d"), IsGone(Buildings[Bd]), IsGone(Roads[Rd])); }
+			}
+			Tab = 7; Changed();   // (nothing picked: the road's own red line shows)
+			TestAt = FPlatformTime::Seconds() + 2;
+		}
 		else if (TestStep == 1) { Shot(TEXT("editor_open")); TestStep = 2; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 2)
 		{

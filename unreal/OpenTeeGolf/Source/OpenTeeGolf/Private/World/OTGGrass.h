@@ -150,6 +150,7 @@ namespace otg
 		// Where the swimming pools' decks are (FOTGCoursePools: 1 per Cm-square cell of the level, N a side):
 		// nothing grows there. Before the first Update
 		void SetPaved(const TArray<uint8>& InPaved, int32 N, double CellCm) { Paved = InPaved; PavedN = N; PavedCellCm = CellCm; }
+		void SetCoast(const TBitArray<>& InCoast) { Coast = InCoast; }
 		// A mask drawn again (the deep rough painted in the designer: the native mask round it): grown
 		// again on it at once - only the cells over Box (the course's metres, X east and Y north: the
 		// stroke's) when it is given, the old grass there kept until the new is placed; every cell without
@@ -160,6 +161,7 @@ namespace otg
 		FOTGBridgeDesign Bridges;
 		bool UnderBridge(double X, double Y) const;
 		TArray<uint8> Paved;
+		TBitArray<> Coast;
 		int32 PavedN = 0;
 		double PavedCellCm = 0;
 		struct FCellKey { int32 Kind, X, Y; bool operator==(const FCellKey& O) const { return Kind == O.Kind && X == O.X && Y == O.Y; } };

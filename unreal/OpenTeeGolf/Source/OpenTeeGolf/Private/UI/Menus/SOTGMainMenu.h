@@ -20,10 +20,13 @@
 #include "CoreMinimal.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Round/OTGPlayers.h"
+#include "Round/OTGRange.h"
 #include "LaunchMonitor/OTGLaunchMonitorTypes.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "Round/OTGHistory.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundWaveProcedural.h"
 
 class SBox;
 class STextBlock;
@@ -48,13 +51,14 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary };
 	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
 	// player and course, with the space they take, deleted one or many at a time; a round's scorecard,
 	// numbers and shots; a player's trends over their rounds
 	TSharedRef<SWidget> HistoryPage();
 	TSharedRef<SWidget> HistoryRound(TSharedPtr<const struct FOTGHistoryRound> R, const FString& Path, int64 Bytes);
 	TSharedRef<SWidget> HistoryTrends(const TArray<otg::history::FSaved>& Shown);
+	TSharedRef<SWidget> HistoryGames(const FString& PlayerName);   // (the range's games: OTGGameHistory.h)
 	void HistoryTest();          // (-historytest: made-up rounds, each view photographed)
 	// (the rounds shown exported: SOTGMainMenuHistoryExport.cpp - shots or scorecards as CSV, or everything as JSON)
 	static const TArray<FString>& HistoryExportKinds();
@@ -63,12 +67,15 @@ private:
 	FString HistoryExportKind = TEXT("shots");
 	FString HistoryExportNote;
 	FString HistoryPath, HistoryPlayerKey, HistoryCourse;   // (the round picked; the filters: "" all)
-	int32 HistoryView = 0;       // (0 a round, 1 trends and stats)
+	int32 HistoryView = 0;       // (0 a round, 1 trends and stats, 2 the range's games)
 	int32 HistoryRoundPlayer = 0, HistoryHole = 0, HistoryShot = -1;
-	int32 HistoryConfirm = 0;    // (asking: 1 delete this round, 2 delete the ticked)
+	int32 HistoryConfirm = 0;    // (asking: 1 delete this round, 2 delete the ticked, 3 clear the range games)
 	bool bHistoryFullSwings = true;   // (Trends' launch monitor averages: full swings only)
 	TSet<FString> HistoryTicked;
 	TSharedPtr<class SScrollBox> HistoryScroll;
+	TSharedPtr<class SScrollBox> CaddieScroll;     // (its choices rebuild the page: it stays where it was scrolled to)
+	TSharedPtr<class SScrollBox> CommentaryScroll; // (the same)
+	TSharedPtr<class SScrollBox> PracticeScroll;   // (a dropdown's choice rebuilds the page: it stays where it was scrolled to)
 	void Rebuild();
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)
 	TSharedRef<SWidget> WhatsNewPage();
@@ -88,7 +95,23 @@ private:
 	int32 ShotPick = 0;
 	bool bConfirmShotDelete = false;
 	TArray<FPracticeMode> PracticeModes;
-	FString PracticeCourse;   // (Practice > On a course: the course picked - empty, the Play page's)
+	// (each mode's card picture: a screenshot of it in the game - make_game_assets.py makes the textures
+	// from unreal/practice_cards/<name>.png, practice_cards.ps1's - drawn with rounded corners)
+	const FSlateBrush* PracticePicture(const FString& Name);
+	TMap<FString, TSharedPtr<FSlateBrush>> PracticePictures;
+	TArray<TStrongObjectPtr<class UTexture2D>> PracticePictureTextures;
+	FString PracticeCourse;  // (Practice > On a course: the course picked - empty, the Play page's)
+	FOTGTargetGame TargetGame;
+	FOTGTargetGame ClosestGame;  // (Practice > Closest to the pin: the same, kept the same way)
+	FOTGTargetGame LongGame;     // (Practice > Long drive: the same)
+	FOTGTargetGame KnockGame;    // (Practice > Knock-down: the same)
+	FOTGTargetGame BalloonGame, HoopGame, BoatGame, TwentyOneGame;
+	int32 PuttCourse = 0;        // (Practice > Putt-putt: which of its courses, AOTGMiniGolf::LayoutNames)   // (Practice > Balloon pop, Hoops, Sink the boats, Exactly 21)
+	FOTGTargetGame BocceGame;    // (Practice > Golf bocce: the same, and where - "range" or a course id - and which par 3)
+	FString BocceWhere = TEXT("range");
+	int32 BocceHole = 0;
+	TMap<FString, TArray<int32>> Par3s;   // (each course's par 3s, read the first time it's picked)
+	const TArray<int32>& Par3sOf(const FString& Id);   // (Practice > Target practice: how it's played - kept between games, GameUserSettings.ini)
 	// the Play page's course list: what's typed in the search, the order, and the rows shown
 	enum class ESort : uint8 { Name, Recent, Added };
 	ESort Sort = ESort::Name;
@@ -105,6 +128,7 @@ private:
 	TSharedPtr<class SVerticalBox> CourseRows;
 	TSharedPtr<STextBlock> CourseCount;
 	TSharedPtr<class SScrollBox> CourseScroll, OptionsScroll;
+	TSharedPtr<SWidget> GimmeBox;   // (the gimme circle's number: -gimmetest types in it)
 	// (course thumbnails load one a frame, as their rows come into view)
 	const FSlateBrush* ThumbOf(const FString& Id);
 	TArray<FString> ThumbsWanted;
@@ -143,6 +167,7 @@ private:
 	// a check of whether this computer can run a local model before anything is downloaded, the
 	// steps to install one, and a test question timed
 	TSharedRef<SWidget> CaddiePage();
+	TSharedRef<SWidget> CommentaryPage();   // (the commentators and the crowd: SOTGMainMenuCaddie.cpp, with the caddie's voices)
 	// The sound devices (otg::audio): the microphone the caddie listens on and the speakers the game
 	// plays through, as drop-downs (Settings > Sound; the microphone's on the Caddie page too)
 	TSharedRef<SWidget> MicPicker();
@@ -156,6 +181,15 @@ private:
 	bool bCaddieAsked = false, bCaddieWaiting = false, bCaddieTesting = false, bCaddieSteps = false;
 	int32 CaddieTestGrade = 0;               // (1 quick, 2 fair, 3 too slow or no model answered)
 	double CaddieNextPoll = 0;               // (a download going: asked again each second)
+	// The caddie's voice picked from the helper's list, and a line said in it to hear (Hear it)
+	// (Key: whose voice - "CaddieVoice", "CommentaryVoice1", "CommentaryVoice2": otg::prefs::Voice)
+	TSharedRef<SWidget> VoicePicker(const TCHAR* Key);
+	void VoiceTry(const TCHAR* Key, const FString& Words);
+	FString VoiceTried;                      // (whose voice Hear it was last asked for: its note goes under that one)
+	TStrongObjectPtr<USoundWaveProcedural> VoiceWave;
+	TStrongObjectPtr<UAudioComponent> VoiceSound;
+	FString VoiceNote;                       // (what Hear it is doing, or why it couldn't)
+	bool bVoiceTrying = false;
 	TSharedRef<SWidget> UpdateBar();
 	// The scenery (pakchunk1 on) missing from the installed game: every course would load bare, with
 	// no trees, turf or water. A bar on the menu says so (Download the scenery), and Start the round

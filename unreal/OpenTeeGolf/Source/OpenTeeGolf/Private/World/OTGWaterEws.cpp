@@ -23,6 +23,7 @@
 // -tidewright: Tidewright's sea and lakes, as before. Simple (cartoon) graphics: Tidewright's too.
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGScenery.h"
 
 #include "Course/OTGCourseData.h"
 #include "Engine/World.h"
@@ -46,7 +47,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGEws, Log, All);
 static TAutoConsoleVariable<int32> CVarEwsLakes(TEXT("OTG.Ews.Lakes"), 500, TEXT("Ponds drawn with Easy Waterscape, the biggest first (they share one wave simulation, the first's; read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondWind(TEXT("OTG.Ews.PondWind"), 2.5f, TEXT("The breeze (m/s) the ponds' ripples are made by (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondHeight(TEXT("OTG.Ews.PondHeight"), 0.12f, TEXT("How far the ponds' ripples move their surface (x the simulation's; read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsRunup(TEXT("OTG.Ews.Runup"), 40.f, TEXT("How far up the beach (cm) the sea's surf runs (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsRunup(TEXT("OTG.Ews.Runup"), 10.f, TEXT("How far up the beach (cm) the sea's surf runs (read as the course is built)"));
 static TAutoConsoleVariable<int32> CVarEwsCoastAt(TEXT("OTG.Ews.CoastAt"), 1, TEXT("Where the sea's coast is read from: 1 the sea's middle in the world, 0 the pack's own (which read nowhere near the course: no surf)"));
 static TAutoConsoleVariable<float> CVarEwsSwellTurn(TEXT("OTG.Ews.SwellTurn"), 0.f, TEXT("(testing) degrees added to the sea's swell direction"));
 static TAutoConsoleVariable<int32> CVarEwsPondPush(TEXT("OTG.Ews.PondPush"), 0, TEXT("(testing) 1: push the ponds' wave settings to the simulation after it's made"));
@@ -54,7 +55,7 @@ static TAutoConsoleVariable<float> CVarEwsPondPatch(TEXT("OTG.Ews.PondPatch"), 4
 static TAutoConsoleVariable<float> CVarEwsPondSpeed(TEXT("OTG.Ews.PondSpeed"), 0.25f, TEXT("How fast the ponds' waves move (the pack's scale: 10 its ocean; read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondRipple(TEXT("OTG.Ews.PondRipple"), 0.3f, TEXT("How fast the ripples slide over the ponds, x the pack's (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondEdge(TEXT("OTG.Ews.PondEdge"), 100.f, TEXT("How far (cm) a pond's water runs on under its bank past its outline (read as the course is built)"));
-static TAutoConsoleVariable<float> CVarEwsCalm(TEXT("OTG.Ews.Calm"), 2500.f, TEXT("How far out from the shore (cm) the sea's waves are calmed (read as the course is built)"));
+static TAutoConsoleVariable<float> CVarEwsCalm(TEXT("OTG.Ews.Calm"), 3200.f, TEXT("How far out from the shore (cm) the sea's waves are calmed (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondChop(TEXT("OTG.Ews.PondChop"), 1.5f, TEXT("How sharp the ponds' waves are: low, rounded and calm (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondNormal(TEXT("OTG.Ews.PondNormal"), 0.3f, TEXT("How strongly the ponds' waves bend their light: low, a smoother mirror (read as the course is built)"));
 static TAutoConsoleVariable<float> CVarEwsPondAbsorb(TEXT("OTG.Ews.PondAbsorb"), 0.03f, TEXT("How murky the ponds are: their absorption is this / OTG.Ews.PondAbsorbColor squared - higher, the bed hidden sooner (the pack's sea: 0.2 / 33,108,300 squared, nearly clear; read as the course is built)"));
@@ -305,6 +306,20 @@ bool FOTGCourseWater::BuildEwsSea(const otg::FGlbMesh& Mesh, const FBox& Box, co
 		for (double H : G.Gs) Top = FMath::Max(Top, H);
 		SetNum(W, TEXT("CoastMakerCaptureHeightZ"), Top - Level + 2000.0);
 		SetNum(W, TEXT("CoastMakerDelay"), 2.0);
+		// Short sets of breakers near the rocks. Keep fine ripples from
+		// overwhelming the swell and the reflected sky at grazing angles.
+		SetNum(W, TEXT("CoastwaveDistanceFromShore"), 4200.);
+		SetNum(W, TEXT("Coastwave Amount"), 4.);
+		SetNum(W, TEXT("CoastwaveFoamTrailLength"), .62);
+		SetNum(W, TEXT("CoastwaveFoamIntensity"), 1.55);
+		SetNum(W, TEXT("CoastFoamDecay"), .975);
+		SetNum(W, TEXT("CoastFoamIntensity"), 1.3);
+		SetNum(W, TEXT("WindwardMaskStrength"), .45);
+		SetNum(W, TEXT("RippleNormalIntensity"), .32);
+		SetNum(W, TEXT("SwellNormalIntensity"), .13);
+		SetText(W, TEXT("ColorFacingSun"), TEXT("(R=0.014,G=0.086,B=0.108,A=1.0)"));
+		SetText(W, TEXT("ColorMain"), TEXT("(R=0.012,G=0.058,B=0.084,A=1.0)"));
+		SetText(W, TEXT("ScatteringColor"), TEXT("(R=0.025,G=0.126,B=0.113,A=1.0)"));
 		// (its surf up the beach: the pack's 3 m ran the sea over the grass)
 		SetNum(W, TEXT("BeachRunupHeight"), CVarEwsRunup.GetValueOnGameThread());
 		// (and its waves calmed over the last stretch to the shore, by the coast it read: the pack's calm
@@ -328,7 +343,7 @@ bool FOTGCourseWater::BuildEwsSea(const otg::FGlbMesh& Mesh, const FBox& Box, co
 		Call(A, TEXT("CoastMaker"));
 		UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape: the coast read"));
 	}), 4.0f, false);
-	AddBeach(G.FromWater, G.Gs, G.Size, G.C - G.Half, FVector2D(G.CellX, G.CellY), Level);
+	AddBeach(G, Level);
 	UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape sea at %.2f m, the swell to %.0f degrees, the coast read over %.0f x %.0f m"), LevelM, SwellDeg, G.Half.X / 50.0, G.Half.Y / 50.0);
 	return true;
 }
@@ -502,4 +517,16 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 	EwsLakeOutlines.Add(MoveTemp(World));
 	UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape pond %d at %s: %.0f x %.0f m, %d triangles%s"), Index + 1, *At.ToString(), Box.GetSize().X / 100.0, Box.GetSize().Y / 100.0, Tri.Num() / 3, Index == 0 ? TEXT(" (its waves the others')") : TEXT(""));
 	return true;
+}
+
+// All ponds share the first simulation. Keep the short fetch and bank height.
+void FOTGScenery::PondWind(float Strength,float Yaw)
+{
+	if (Course.Water.EwsLakes.IsEmpty()) return;
+	AActor* W=Course.Water.EwsLakes[0];
+	if (!IsValid(W)) return;
+	SetNum(W,TEXT("WindSpeed"),CVarEwsPondWind.GetValueOnGameThread()*FMath::Lerp(.65f,1.52f,Strength));
+	SetNum(W,TEXT("WindDirection"),Yaw);
+	Call(W,TEXT("JONSWAPVariables"));
+	Call(W,TEXT("PushOceanParamsToNiagara"));
 }

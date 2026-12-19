@@ -38,13 +38,13 @@ using namespace otg::ui;
 
 SOTGCourseEditor::FSnap SOTGCourseEditor::Snap() const
 {
-	return FSnap{ Src.Holes, Src.Shapes, Src.UserTrees, Src.RemovedTrees, Src.TallGrass, Src.BuildingTypes, Src.Name, Src.Location, Src.Stimp,
+	return FSnap{ Src.Holes, Src.Shapes, Src.UserTrees, Src.RemovedTrees, Src.TallGrass, Src.BuildingTypes, Src.RemovedRoads, Src.Name, Src.Location, Src.Stimp,
 		Src.bPhotoFairway, Src.bPhotoGreen, Src.bPhotoRough, Src.PhotoShift, Src.MowFairway, Src.MowGreen, Src.RoughScale, Src.NativeScale, Src.TreesOff, Src.PlantsOff, Src.PlantsExtra, Src.PlantAmount };
 }
 
 void SOTGCourseEditor::Restore(const FSnap& S)
 {
-	Src.Holes = S.Holes; Src.Shapes = S.Shapes; Src.UserTrees = S.UserTrees; Src.RemovedTrees = S.RemovedTrees; Src.TallGrass = S.TallGrass; Src.BuildingTypes = S.BuildingTypes;
+	Src.Holes = S.Holes; Src.Shapes = S.Shapes; Src.UserTrees = S.UserTrees; Src.RemovedTrees = S.RemovedTrees; Src.TallGrass = S.TallGrass; Src.BuildingTypes = S.BuildingTypes; Src.RemovedRoads = S.RemovedRoads;
 	Src.Name = S.Name; Src.Location = S.Location; Src.Stimp = S.Stimp; Src.bPhotoFairway = S.bPF; Src.bPhotoGreen = S.bPG; Src.bPhotoRough = S.bPR; Src.PhotoShift = S.PhotoShift;
 	Src.MowFairway = S.MowF; Src.MowGreen = S.MowG; Src.RoughScale = S.RS; Src.NativeScale = S.NS; Src.TreesOff = S.TreesOff; Src.PlantsOff = S.PlantsOff; Src.PlantsExtra = S.PlantsExtra; Src.PlantAmount = S.PlantAmount;
 }
@@ -68,12 +68,19 @@ void SOTGCourseEditor::Undo()
 
 void SOTGCourseEditor::Changed()
 {
+	// (each pond's penalty area kept with it - the game reads a penalty area as water, so one left behind
+	// by a pond taken away or moved went on playing, and painting, as water where there was none)
+	Src.SyncPonds([this](int32 Gone) {
+		for (int32* I : { &SelShape, &FindShape })
+			if (*I == Gone) *I = INDEX_NONE;
+			else if (*I > Gone) (*I)--;
+	});
 	PanelKey++;
 }
 
 void SOTGCourseEditor::ClearPick()
 {
-	SelShape = SelTree = SelFound = SelRemoved = SelBuilding = SelForest = SelArea = INDEX_NONE;
+	SelShape = SelTree = SelFound = SelRemoved = SelBuilding = SelRoad = SelForest = SelArea = INDEX_NONE;
 	SelMany.Reset();
 }
 
@@ -156,6 +163,20 @@ void SOTGCourseEditor::DeleteSelected()
 	else if (SelMany.Num()) { RemoveMany(); return; }
 	else if (Found.IsValidIndex(SelFound)) { RemoveFound(false); return; }
 	else if (Src.Shapes.IsValidIndex(SelShape)) { Change(); Src.Shapes.RemoveAt(SelShape); }
+	else if (Buildings.IsValidIndex(SelBuilding))
+	{
+		if (IsGone(Buildings[SelBuilding])) return;
+		Change();
+		Src.BuildingTypes.Add(Buildings[SelBuilding].Key, TEXT("removed"));
+		Status = TEXT("Building taken out (Undo brings it back, or click its red outline). Save puts it in the game.");
+	}
+	else if (Roads.IsValidIndex(SelRoad))
+	{
+		if (IsGone(Roads[SelRoad])) return;
+		Change();
+		Src.RemovedRoads.Add(Roads[SelRoad].Key);
+		Status = TEXT("Road taken out (Undo brings it back, or click its red line). Save puts it in the game.");
+	}
 	else return;
 	ClearPick();
 	Changed();

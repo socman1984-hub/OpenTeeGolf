@@ -60,6 +60,9 @@ Square Golf            Turn it on; the game runs its bridge program (bridges\all
 rela                   rela (docs.rela.golf) connects many launch monitors (SkyTrak, GC2, FlightScope,
                        Nova, Mevo+, R10, Square ...). In rela's Settings > Simulator Connection,
                        send to this PC (127.0.0.1) and port 921.
+                       If rela (or FS Golf, the MLM2PRO Connector, VX Connector, the R50
+                       Connector) connects but no shots come, send us %LOCALAPPDATA%\OpenTeeGolf\Saved\Logs\port921-log.txt
+                       (everything it sent the game, started afresh each time the game starts).
 Rapsodo MLM2PRO        Through the free MLM2PRO Connector. Set it up as its own instructions say
                        (including the authorisation in the Rapsodo app, which expires: redo it
                        when the Connector says so), send to this PC (127.0.0.1) and port 921,
@@ -71,6 +74,14 @@ ProTee VX              Experimental. Through VX Connector (github.com/zonkey-aco
                        Switch to OpenAPI Compatible. Then in ProTee Labs, under Game Options, set
                        Game to GSPro and click Connect (dismiss its warning that OpenAPI is no
                        longer supported). The tray icon turns green when both are connected.
+Garmin R50             Experimental, not yet tried with a real R50. Through the KG2L Universal R50
+                       Connector (github.com/chrisk8635/R50-Universal-Downloads), an unofficial,
+                       unsigned program, not supported by Garmin, that an R50 or GSPro update can
+                       stop working. It needs GSPro installed on this PC (it gets the shots
+                       through GSPro's GSPconnect.exe). Close GSPro, and on the R50 choose
+                       Connect > GSPro, with this PC on the same network as the R50 or on the
+                       R50's Wi-Fi hotspot. Run the connector on this PC, choose its muni mode
+                       (port 921), point it at GSPconnect.exe and press Start connector.
 Other (FRP)            Any launch monitor that speaks the Flight Relay Protocol: enter its address.
 
 The status turns green when the launch monitor is ready. No launch monitor? Press T on the course

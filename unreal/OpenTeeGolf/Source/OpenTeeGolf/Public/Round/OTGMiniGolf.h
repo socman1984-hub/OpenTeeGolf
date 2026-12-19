@@ -12,8 +12,8 @@
 //    (AddMovers: otg::ShotOptions::movers)
 //
 // AOTGRound plays it as any course, every shot a putt (OTGRound.cpp: bMini). Open it with
-// -minigolf (or -course=minigolf) on the command line, OTG.MiniGolf in the console, or the menu's
-// Putt-putt button.
+// -minigolf [-minigolfcourse=lakeside|gauntlet] (or -course=minigolf_lakeside) on the command line,
+// OTG.MiniGolf [lakeside] in the console, or the menu's Putt-putt card.
 
 #pragma once
 
@@ -37,9 +37,17 @@ class OPENTEEGOLF_API AOTGMiniGolf : public AActor
 public:
 	AOTGMiniGolf();
 
-	static const TCHAR* CourseId;   // "minigolf"
+	static const TCHAR* CourseId;   // "minigolf" (the garden: the first of its courses, and what Generated says for all of them)
+	// Its courses, each nine holes in the same fenced lawn: the garden ("minigolf"), lakeside
+	// ("minigolf_lakeside") and the gauntlet ("minigolf_gauntlet"). Layout is the one being made or
+	// played (MakeCourse sets it from the id)
+	static int32 Layout;
+	static const TArray<FString>& LayoutNames();
+	static FString IdOf(int32 L);
+	static int32 LayoutOf(const FString& Id);   // (-1: not a putt-putt)
+	static bool IsId(const FString& Id) { return LayoutOf(Id) >= 0; }
 	// The putt-putt's play data (made once a game: kept by Outer)
-	static UOTGCourseData* MakeCourse(UObject* Outer);
+	static UOTGCourseData* MakeCourse(UObject* Outer, const FString& Id = CourseId);
 	static AOTGMiniGolf* In(UWorld* W);
 
 	// Draw the course (its data from MakeCourse)

@@ -22,8 +22,9 @@ OpenTeeGolf is free software under the GNU General Public License v3 (see `LICEN
 | [Anthropic TypeScript SDK](https://github.com/anthropics/anthropic-sdk-typescript) 1.20 (the caddie's Claude answers, `lib/caddie.js`), with @opentelemetry/api, json-schema-to-ts, @babel/runtime, ts-algebra, standardwebhooks, @stablelib/base64 and fast-sha256 | Apache-2.0 (the SDK, @opentelemetry/api), MIT, Unlicense (fast-sha256) |
 | [Transformers.js](https://github.com/huggingface/transformers.js) 3.8 (the caddie hearing you: Whisper on this computer, `lib/caddie.js`), with [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.21 (MIT), [sharp](https://github.com/lovell/sharp) 0.34 (Apache-2.0) and their dependencies | Apache-2.0, and MIT, ISC, BSD-3-Clause, BlueOak-1.0.0 for the dependencies |
 | [libvips](https://github.com/libvips/libvips), bundled in sharp's Windows build (`@img/sharp-win32-x64`) | LGPL-3.0-or-later |
-| [Kokoro.js](https://github.com/hexgrad/kokoro) 1.2 (the caddie's voice, `lib/caddie.js`), with [phonemizer](https://github.com/xenova/phonemizer) 1.2 | Apache-2.0 |
+| [Kokoro.js](https://github.com/hexgrad/kokoro) 1.2 (the natural voices, `lib/voice.js`), with [phonemizer](https://github.com/xenova/phonemizer) 1.2 | Apache-2.0 |
 | The speech models, downloaded on first use: [Whisper base.en](https://huggingface.co/onnx-community/whisper-base.en) (OpenAI) and [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) (hexgrad) | MIT, Apache-2.0 |
+| The fast voices' model, downloaded the first time one is picked: [Supertonic](https://huggingface.co/onnx-community/Supertonic-TTS-ONNX) (Supertone), run by Transformers.js | OpenRAIL-M, with the use restrictions in its licence |
 | [Node.js](https://nodejs.org) (bundled in the Windows release zip) | MIT and others, see `node/LICENSE` in the zip |
 | Tidewright Water 0.6.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/Tidewright`): the ponds, lakes, rivers and sea in the Unreal game (`OTGWater.cpp`) | No licence stated in the plugin |
 | Hearthline Homes 0.1.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/HearthlineHomes`): the houses round the course in the Unreal game (`OTGHouses.cpp`); its textures generated for the plugin | No licence stated in the plugin (its README: "All Rights Reserved", publisher not named) |
@@ -40,6 +41,20 @@ building from source:
 | --- | --- |
 | Ultra Dynamic Sky (Everett Gunther, paid): the sky, sun, clouds, fog, rain, lightning and the weather's sounds (`OTGSkyUds.cpp`) | The game uses the Meridian Sky plugin (`unreal/OpenTeeGolf/Plugins/MeridianSky_Package`) and its own rain, haze and weather sounds |
 | Easy Waterscape (William Faucher, paid): the sea and the biggest ponds (`OTGWaterEws.cpp`) | The game uses the Tidewright Water plugin (`unreal/OpenTeeGolf/Plugins/Tidewright`) for them, as for the creeks and the other ponds |
+
+## Sounds (in `public/sounds/`)
+
+| File | Source | Licence |
+|---|---|---|
+| `crowd/applause-1.wav`, `crowd/applause-2.wav` | [Golf Crowd Applauds](https://freesound.org/people/craigsmith/sounds/479967/) by craigsmith (Freesound) | CC0 1.0 |
+| `crowd/roar.wav` | [Large Crowd Quiet, Then Big Reaction](https://freesound.org/people/craigsmith/sounds/486199/) by craigsmith (Freesound) | CC0 1.0 |
+| `crowd/shout.wav` | [Golf Fan Cheer Shout](https://freesound.org/people/LoganACountry/sounds/621287/) by LoganACountry (Freesound) | CC0 1.0 |
+| `crowd/aww.wav` | [aww](https://freesound.org/people/phmiller42/sounds/124996/) by phmiller42 (Freesound) | CC0 1.0 |
+| `crowd/groan.wav` | [crowd oh, disappointed](https://freesound.org/people/mrrap4food/sounds/619007/) by mrrap4food (Freesound) | CC0 1.0 |
+| `crowd/ooh-aww.wav` | [Excitement Build Up, Let Down](https://freesound.org/people/ShangusBurger/sounds/764001/) by ShangusBurger (Freesound) | CC0 1.0 |
+| `crowd/gasp.wav` | [small crowd gasp shock surprise](https://freesound.org/people/HowardV/sounds/264376/) by HowardV (Freesound) | CC0 1.0 |
+
+Cut from Freesound's previews, faded, levelled and made mono WAVs; CC0 needs no attribution, but credit is given here anyway.
 
 ## Textures (in `public/textures/`)
 
@@ -106,6 +121,7 @@ are responsible for following these terms.
 | Elevation (Canada) | [Natural Resources Canada HRDEM](https://datacube.services.geo.ca) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | Elevation (Japan) | [GSI Digital Elevation Model 5 m](https://maps.gsi.go.jp/development/ichiran.html), Geospatial Information Authority of Japan | GSI terms of use; source credited in-game |
 | Elevation (Australia) | [Digital Elevation Model of Australia derived from LiDAR 5 m](https://ecat.ga.gov.au/geonetwork/srv/api/records/22be4b55-2466-4320-e053-10a3070a5236), © Commonwealth of Australia (Geoscience Australia) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Elevation (New Zealand) | [New Zealand LiDAR 1 m DEM](https://registry.opendata.aws/nz-elevation/), Toitū Te Whenua Land Information New Zealand (LINZ) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Elevation (everywhere else) | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen Terrarium) | Various open sources, see the registry page for attribution |
 | Aerial photos (US) | USGS/USDA [NAIP](https://naip-usdaonline.hub.arcgis.com/) | Public domain |
 | Aerial photos (elsewhere) | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) | Esri, Maxar, Earthstar Geographics and the GIS User Community. Personal, non-commercial use; attribution shown in-game. |

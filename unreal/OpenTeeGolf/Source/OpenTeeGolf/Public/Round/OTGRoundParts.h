@@ -15,6 +15,7 @@
 //  - FOTGRoundFlag: the flag's cloth in the wind (OTGRoundExtras.cpp)
 //  - FOTGRoundSlopeGrid: the slope grid on the green (OTGRoundSlopeGrid.cpp)
 //  - FOTGRoundRangeMode: the driving range (OTGRoundRange.cpp)
+//  - FOTGRoundCoach: the swing coach on the driving range (OTGRoundCoach.cpp; OTGCoach.h)
 //  - FOTGRoundNet: an online game's other players (OTGRoundNet.cpp; UOTGNetSubsystem)
 //  - FOTGRoundReplay: the last shot watched again, saved, and a saved shot watched from the menu
 //    (OTGRoundReplay.cpp; OTGShotRecord.h)
@@ -34,6 +35,7 @@
 #include "Round/OTGRange.h"
 #include "Round/OTGShotRecord.h"
 #include "Round/OTGCaddie.h"
+#include "Round/OTGCoach.h"
 
 class AOTGRound;
 class FReferenceCollector;
@@ -51,6 +53,8 @@ class UOTGWeatherSound;
 class UAudioComponent;
 class SOTGRangePanel;
 class AOTGRangeProps;
+class AOTGKnockdown;
+class AOTGRangeTargets;
 class FJsonObject;
 class UOTGShotTracerComponent;
 
@@ -84,6 +88,10 @@ struct FOTGRoundCamera
 	void UpdateCamera(float Dt);
 	void ToggleFreeView();
 	void FreeFly(float Dt, const FVector& Move, const FVector2D& Look, bool bFast);
+	// The overhead view (the course designer's Ground tab): the free view straight down over where it
+	// looked, W A S D sliding it level across the course, Q / E lower and higher, the right mouse
+	// button turning it round; off, it tilts back up where it is. Leaving the free view ends it.
+	void SetOverhead(bool bOn);
 	void FreeLookAt(const FVector& Target, double Dist, double Height, double YawDeg);
 	void AddReferencedObjects(FReferenceCollector& Collector);
 	// Where the view really is: the free view's own place while flown (CamPos stays with the ball)
@@ -105,6 +113,7 @@ struct FOTGRoundCamera
 	float CamSpeed = 3.f;
 	FVector OrbitCentre = FVector::ZeroVector, OrbitGoal = FVector(1e30);   // (the address view: AddressView, UpdateCamera)
 	bool bFreeView = false;
+	bool bOverhead = false;
 	FVector FreePos = FVector::ZeroVector;
 	FRotator FreeRot = FRotator::ZeroRotator;
 };
@@ -317,6 +326,122 @@ struct FOTGRoundRangeMode
 	TObjectPtr<UInstancedStaticMeshComponent> RangeDots;   // (where the club's last shots stopped)
 	TObjectPtr<UMaterialInstanceDynamic> RangeDotMat;
 	int32 RangeBalls = 0;
+
+	// target practice, closest to the pin or long drive (FOTGTargetGame, OTGRange.h): the game, how it stands, the target green this shot
+	// (an index into otg::range::Targets) and whether the next ball goes to a new one
+	TOptional<FOTGTargetGame> Game;
+	FOTGTargetScore Score;
+	int32 TargetIdx = -1;
+	bool bTargetDue = false;
+	void StartGame();
+	void NextTarget();
+	void AimAtTarget();      // (the aim turned to the target and out to it)
+	FString ScoreShot();     // (the shot just stopped scored: what to say about it)
+	FString ScoreClosest();  // (closest to the pin's)
+	FString ScoreLong();     // (long drive's)
+	FString ScoreBocce();    // (golf bocce's)
+	// knock-down: the structure, the ball flying past it (P: where it is now), whether and how it hit
+	// this shot, and the blocks counted once they've settled (bNow: without waiting)
+	TObjectPtr<AOTGKnockdown> Knock;
+	bool bKnockPrev = false, bKnockHit = false, bKnockAir = false;
+	FVector KnockPrev = FVector::ZeroVector;
+	FVector2D KnockAt = FVector2D::ZeroVector;   // (the structure's middle, course metres)
+	double KnockHitSpeed = 0, CountBy = 0, KnockPrevT = 0;
+	FTimerHandle CountTimer;
+	void FlyBy(const otg::V3& P);
+	FString ScoreKnock();
+	void CountKnock(bool bNow = false);
+	// balloon pop, hoops, sink the boats: the targets, and this shot's points from them so far; exactly 21's scoring
+	TObjectPtr<AOTGRangeTargets> Targets;
+	int32 ShotPts = 0;
+	FString ScoreTargets();
+	FString ScoreTwentyOne();
+	void RecordGame();   // (the game just over, kept in History: OTGGameHistory.h)
+	int32 KnockClearAt() const { return FMath::Max(1, FMath::CeilToInt32(Score.Blocks * 0.85)); }   // (as good as all down: a few left standing don't hold it up)
+	int32 PickTarget() const;   // (the target for the next shot, as the game picks them)
+};
+
+// The swing coach on the driving range (OTGRoundCoach.cpp; its numbers OTGCoach.h, its part of the
+// range panel SOTGCoach.h): a bar at the top picks what it does -
+//  - Coach: every shot read (face, path, strike), the club's shots looked at together, and the one
+//    fault costing most shown with what's seen, why, and a cue to feel
+//  - Drill: a drill for that fault (or any), ten balls a set each graded in or out of its window,
+//    seven in moving the level up; the numbers every shot, fading as the level goes up, or held back
+//    till the set's done
+//  - Skills test: twelve balls, the club and target changed for each, scored out of 100 and kept
+// - and asks Claude (the caddie's helper, lib/caddie.js as the coach) to explain the priority and give a
+// drill, or to look at the swing: the camera's clip (OTGWebcam, the Mevo+'s) read for its tempo and
+// its four pictures (address, top, impact, finish) sent along. The talk key on the range asks the
+// coach. Progress (each session, drill levels, tests) is kept in Saved/Coach per player.
+struct FOTGRoundCoach
+{
+	AOTGRound* Round = nullptr;
+	enum class EMode : uint8 { Off, Coach, Drill, Test };
+	enum class EFeedback : uint8 { Every, Fading, EndOfSet };
+
+	bool On() const { return Mode != EMode::Off; }
+	void Start();                        // (the range opened: the player's progress read, the bar up)
+	void OnShot();                       // (a range shot just finished: RangeShotDone)
+	void Tick(float Dt);
+	void Stop();                         // (the range left: the session kept)
+	void UpdateBar();
+	TSharedPtr<class SWidget> Panel();   // (its part of the range panel: null when off)
+	bool HideNumbers() const;            // (the last shot's numbers held back for the set)
+	TSharedRef<class FJsonObject> Situation();   // (what Claude is told: the coach's numbers)
+	void Explain();                      // (the bar's Ask the coach)
+	void LookAtSwing();                  // (the bar's Look at my swing)
+	void Heard(const FString& Answer) { Answer_ = Answer; Refresh(); }
+	void SetMode(EMode M);
+	void SetDrill(const FString& Id);
+	void AddReferencedObjects(FReferenceCollector& Collector);
+
+	EMode Mode = EMode::Off;
+	EFeedback Feedback = EFeedback::Fading;
+	TArray<otg::coach::FSwing> Swings;   // (this session's, every club)
+
+private:
+	void Refresh();                      // (the panel drawn again)
+	void Load();
+	FString Key() const;
+	bool Lefty() const;
+	TArray<otg::coach::FSwing> ClubSwings(const FString& Club) const;
+	double BestMph(const FString& Club) const;
+	double StockYd(const FString& Club) const;
+	FString DefaultDrill() const;
+	void DrillShot(const otg::coach::FSwing& S);
+	void TestShot(const otg::coach::FSwing& S);
+	void NextTestBall();
+	void ReadClip();                     // (a new swing on camera: its tempo, worked out off the game thread)
+	void Ask(const FString& Question, const TArray<FString>& Frames = TArray<FString>());
+
+	bool bLoaded = false;
+	otg::coach::FProgress Progress;
+	otg::coach::FOnCourse Course;
+	otg::caddie::FBag Bag;
+	FString DrillId;
+	TArray<int8> Marks;                  // (this set's balls)
+	FString DrillNote, Answer_;
+	TArray<FString> TestClubs;
+	TArray<int32> TestPts;
+	FString TestLine;
+	// the camera
+	int32 ClipSerial = 0;
+	bool bReading = false;
+	struct FLook
+	{
+		otg::coach::FTempo Tempo;
+		TArray<TArray<uint8>> Jpegs;     // (address, top, impact, finish)
+		TArray<TSharedPtr<struct FSlateBrush>> Brushes;
+		TArray<TObjectPtr<class UTexture2D>> Textures;
+		int32 Points = -1;               // (how good the shot was: the best today's kept)
+		FString Club;
+	};
+	TSharedPtr<FLook> Look, Best;
+	TArray<FString> LookFiles;           // (the last look's pictures on disk, for Claude)
+	bool bAskLook = false;               // (Look at my swing pressed before the clip was read)
+	TArray<FString> SendFrames;          // (pictures for the next question: Situation takes them)
+	double ClipCheck = 0;
+	void MakeBrushes(FLook& L);
 };
 
 // An online game (UOTGNetSubsystem, OTGNetSubsystem.h): the players at the other computers, a side
@@ -462,16 +587,24 @@ struct FOTGRoundCaddieTalk
 	AOTGRound* Round = nullptr;
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
-	void Ask(const FString& Question);   // (the answer on the HUD, and spoken)
+	void Ask(const FString& Question) { AskAbout(Question, false); }   // (the answer on the HUD, and spoken)
+	void ShotReady();                    // (each shot ready: its thoughts asked for at once, if wanted unasked)
 	void Key(bool bDown);                // (the talk key: listening while it's held)
 	void Tick(float Dt);
 	void Stop();                         // (the round ending: the microphone closed)
+	void Warm();                         // (the helper readies what will answer: its voice, the local model)
+	void Hush();                         // (the voice turned off: what it's saying stopped, the answer stays up)
+	bool Speaking() const { return SpeakUntil > 0 || bSaying || SayQueue.Num() > 0; }   // (its voice in the room, or about to be)
+	bool Listening() const { return bKey || bBusy; }                                      // (the player talking to it, or just has)
+	TArray<TPair<FString, FString>> Voices;   // (the voices there are to pick from - id, name - once the helper's said)
 
 private:
 	void Check();                        // (what the helper can do: asked once)
+	void AskAbout(const FString& Question, bool bAuto);
+	void Answer(const FString& Text, bool bAuto);   // (shown, and spoken)
 	void Listen(float Dt);
 	void Send(bool bDirect);             // (what was just said, to be written out)
-	void Speak(const FString& Text);
+	void Speak(const FString& Text, bool bWait = false);   // (bWait: after the commentators, if they're talking)
 	void SayNext();                      // (the next sentence of what's being said, to the helper)
 	void Show();
 	void Tell(const FString& What, double Seconds = 6);
@@ -490,6 +623,75 @@ private:
 	bool bCanHear = false, bCanSay = false, bToldNoHear = false;
 	bool bVoiceReady = false;           // (its voice loaded in the helper: the first time, a download)
 	int32 Sent = 0;
+	int32 AutoGen = 0;                   // (which shot's unasked thoughts: an answer for an older one is dropped)
+	FString AutoHeld;                    // (... come back during the hole's flyover: given when it ends)
+	FString SpeakHeld;                   // (unasked thoughts to say once the commentators have finished)
+};
+
+// The commentators (OTGRoundCommentary.cpp): a hole starting, a shot struck, a ball holed - told to the
+// helper (lib/commentary.js), whose lines are made into speech while the ball's in the air and said on
+// time: at once, a second into the flight, or as the ball stops. One voice or two, in a mood, every shot
+// or the highlights (otg::prefs::Commentary...). They and the caddie take turns.
+struct FOTGRoundCommentary
+{
+	AOTGRound* Round = nullptr;
+	void AddReferencedObjects(FReferenceCollector& Collector);
+
+	void HoleStart(double LengthM);      // (the hole introduced)
+	void ShotStruck();                   // (the shot's lines asked for: where it's heading, what came of it)
+	void Holed(int32 Strokes);           // (the score called)
+	void RangeBall(const FString& Kind, const FString& Say, bool bOver, bool bNewBest);   // (a ball in one of the range's games, as it stops)
+	void Tick(float Dt);
+	void Hush();                         // (stopped, and what was to come dropped)
+	bool Speaking() const;               // (a commentator's voice in the room now)
+	bool Busy() const;                   // (... or lines still to say)
+
+private:
+	enum class EWhen : uint8 { Now, Flight, Rest };
+	struct FLine
+	{
+		FString Text, Voice, File;       // (File: its speech, once made)
+		EWhen When = EWhen::Now;
+		double Since = 0;                // (when it was asked for)
+		int32 AskId = 0, Who = 0;        // (which shot's or hole's; the lead 0 or the analyst 1)
+		int32 Excite = 0;                // (0 level, 1 up, 2 a big moment: a touch higher and louder)
+		float Speed = 1.f;               // (how quick the voice says it)
+		float Gap = 0.3f;                // (seconds after the line before ends: a quick reply, or a beat)
+		bool bExchange = false;          // (a turn of a written exchange: a model's line never takes its place)
+		bool bFailed = false;
+	};
+	// (the crowd's reaction: a clip played under the commentators on its moment - lib/commentary.js crowdFor)
+	struct FCrowd
+	{
+		FString File;
+		EWhen When = EWhen::Now;
+		double Delay = 0, Since = 0;     // (seconds after its moment; when it was asked for)
+		float Volume = 0.5f;
+	};
+	bool Wanted() const;
+	void Ask(const TCHAR* What, const TSharedRef<class FJsonObject>& Facts);
+	void MakeNext();
+	void Play(const FLine& L);
+	void PlayCrowd(const FCrowd& C);
+	void FlyShot(const TSharedRef<class FJsonObject>& Facts, double FakeAir = -1);   // (a shot's lines asked for; FakeAir: -commentarytest's, "in the air" that long)
+	void RunTest(double Now);            // (-commentarytest: a hole's worth of made-up calls, to hear without hitting a ball)
+	int32 TestStep = -1;                 // (-1 not started, -2 over)
+	double TestT0 = 0, FakeStopAt = 0;
+	bool bTesting = false;
+
+	TArray<FLine> Lines;                 // (still to say, in order)
+	TObjectPtr<class USoundWaveProcedural> Wave;
+	TObjectPtr<class UAudioComponent> Sound;
+	TArray<FCrowd> Crowd;                // (reactions still to come)
+	TObjectPtr<class USoundWaveProcedural> CrowdWave;
+	TObjectPtr<class UAudioComponent> CrowdSound;
+	double CrowdUntil = 0;
+	int32 Event = 0;                     // (which shot or hole: lines come back for an older one are dropped)
+	int32 Asking = 0;                    // (scripts asked for and not yet back)
+	int32 AskSeq = 0, LastPlayedAsk = 0; // (each thing asked about numbered; whose line was last said)
+	bool bMaking = false;                // (a line with the helper's voice now)
+	bool bFlying = false, bStopped = false;
+	double ShotAt = 0, StoppedAt = 0, PlayUntil = 0;
 };
 
 // The last shot watched again (V, or the replay bar's buttons): the ball flown along its path once

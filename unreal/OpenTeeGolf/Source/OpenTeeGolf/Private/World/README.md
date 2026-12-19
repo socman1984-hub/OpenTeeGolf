@@ -13,11 +13,204 @@ Each part is a class of its own (`Public/World/OTGCourseParts.h`):
 | `FOTGCourseWater` | `OTGCourseWater.cpp`, `OTGWater.cpp`, `OTGRiverRocks.cpp` | Ponds, creeks and the sea, as Tidewright water or the game's own; the water's height over a point. |
 | `FOTGCourseTrees` | `OTGCourseTrees.cpp` | Trees and rocks as the tree design has them, and picking them in the tree designer. |
 | `FOTGCourseFarLand` | `OTGCourseFarLand.cpp` | The land beyond the course: the real land round it, or hills made up. |
-| `FOTGCourseProps` | `OTGCourseProps.cpp`, `OTGHouses.cpp`, `OTGCars.cpp` | Cart paths, bridges, buildings (Hearthline houses) and parked cars. |
+| `FOTGCourseProps` | `OTGCourseProps.cpp`, `OTGHouses.cpp`, `OTGArchitecture.h`, `OTGPaving.h`, `OTGCars.cpp` | Cart paths, bridges, mapped buildings, Hearthline houses, roads and parking. |
 | `FOTGCourseTurf` | `OTGCourseGrass.cpp` | The grass and the turf's colours, as the grass designer has them, and the `OTG.Grass.*` commands. |
 
 Each part reaches the course through its `Course` pointer. The parts are plain structs; the course
 reports their objects to the garbage collector (`AddReferencedObjects`).
+
+## Distant hills and woods
+
+Courses with `farland.json` use their existing elevations and up to three satellite photos.
+`M_FarLand` projects the photos in world metres. The mesh's first UV channel carries valley
+shelter and a shoreline mask. `LandCover` measures green dominance, brightness and local
+contrast in the original sRGB pixels. Each layer gets a linear RGB map up to 1024²
+with weights for woodland, open vegetation and bare ground. Water, possible snow and
+deep shadow reduce confidence. These are estimates, especially in overexposed imagery.
+`M_FarLand` crossfades the maps with their photos, using slope to separate exposed rock
+from flatter bare areas. Farcrest's tiled detail map adds grain and normal variation at
+three scales. Tilted seams and sheltered soil patches break up the exposed faces.
+
+The shader reads a coarse mip of each photo for local exposure, using the same
+crossfade as the sharp samples. A soft brightness curve lifts baked shadows and
+compresses bright, yellowish patches on dry ground. Water and rock receive less
+correction. Snow and land cover are determined from the original pixels.
+
+### Where the course meets the surrounding terrain
+
+`FTerrainMargin` measures distance on both sides of the exposed edges of
+the drawn ground tiles, including gaps inside the course. It ignores seams
+between adjacent drawn tiles. On detailed courses the ground and far land
+materials share a 1024² world-space map with padding around the course.
+Banff uses 2048² for the same map when building plots are available.
+The original photo supplies 2 m samples of vegetation, canopy, neutral
+paving and pale aggregate. Mapped roads take precedence. Yard colours
+are applied on the exposed survey mesh and fade out towards the join.
+RGB holds satellite-derived ground colour at four times linear intensity.
+Alpha blends that colour and shared surface detail across a varying width
+of 52–112 m. The lie map protects playable ground and mapped water.
+Where the photo shows forest, tree clusters can cross the join.
+Their roots follow the drawn mesh.
+Only the scenery mesh eases toward the course elevations at the join.
+This adjustment fades out when the surveys disagree by more than 1 m
+after accounting for the export offset, reaching zero at 4 m.
+The course heightfield and collisions are unchanged.
+
+Rebuild `M_CourseGround_Runtime` and `M_FarLand` together using
+`OTG_RUNTIME=1` and `OTG_ONLY=forest`. If either material lacks the
+`MarginUV` parameter, the original terrain placement is used.
+
+### Valley floor and settlement detail
+
+On detailed courses `FSiteMap` reads the innermost original photo, at up to
+2048². Its `LandUse` texture holds blue-green water, narrow bright corridors,
+clusters of contrasting roof-sized patches and contact shade in RGBA order.
+The map is skipped above 14 m per texel. Streams and lakes combine photo
+colour with grade, elevation, shore colour and a view-dependent sky tint.
+The wider photos still contribute water colour. These visual effects leave
+the course's actual water bodies and ball physics unchanged.
+
+Roads need continuity in both directions with darker neighbours across
+the line. Pale blocks can also pick up town coverage when strong evidence
+surrounds them on opposite sides within roughly 120 m. The search only
+uses the original detections. A patch of town needs repeated light/dark transitions, other
+possible roofs nearby, gentle slopes and room clear of the banks, roads,
+drawn course tiles and mapped building footprints. `BuildSettlement` adds
+up to 1,800 estimated roof and wall blocks between 800 m and 5.4 km from
+the centre. They share one scenery mesh, without collision. Bright fields,
+pale rock, shadows and low-resolution imagery can mislead these estimates.
+No external map data is required.
+
+The rock material separates tilted bedding from vertical fractures and
+debris in sheltered folds. The mountain light calculation adds warmer
+sunlit ribs and valley haze toward a low sun. The directional light applies
+shaft occlusion on mountain courses. Ultra Dynamic Sky also enables its
+volumetric cloud rays when the main cloud layer is raised.
+
+`BakeHorizons` samples the elevation grid along eight compass bearings on course
+load, storing maximum uphill slopes in two linear RGBA textures. `M_FarLand`
+and `M_FarWoods` share them. The sky light direction selects the two nearest
+bearings for soft ridge shadows. Opposing slopes estimate how much sky reaches
+a hollow. This approximates distant terrain shadows and misses small occluders.
+It leaves the playable terrain's own shadows alone. Overcast skies and rain
+reduce directional shading through `MPC_Weather.Overcast`.
+
+The extra haze increases with distance, is strongest low in valleys and warms
+at low sun angles. `OTG.Uds.ClearFog` scales Ultra Dynamic Sky's base fog in
+fair weather (default 0.72, 1 for the original density). It returns to the
+sky's normal fog density in rain or full cloud. This setting affects the whole
+scene, independently of the distant terrain material.
+
+For distant summits, the alpha channel of each cover map records how white and
+neutral the satellite pixels are. `SummitSnow` checks the original height samples
+at least 500 m above the course. It restores the course altitude, height offset
+and curvature correction, excluding the raised horizon and added rock relief.
+The first 100 m elevation band with at least 16 samples and a mean snow score of
+15% sets the transition. With no qualifying band there is no added snow.
+UV1.x carries the gradual elevation transition. The material checks the local
+photo again, favours sheltered ledges and leaves steep rock and vegetation exposed.
+This estimates snow from the imagery, independent of live weather.
+
+Beyond the course square the base relief varies by up to 9 m, with up to 19 m of
+additional relief on steep, bare slopes. The variation fades out near sea level.
+On detailed courses, `FPeakDetail` adds up to 25 m of smaller ribs and channels
+on exposed mountain terrain. Slope, opposing slopes at a crest and the original
+rock, snow and forest estimates control the strength. The effect fades from 9 to
+16.5 km. Long edges split once with shared midpoints and a fan per affected cell.
+The original grid still locates trees, then `FitRoot` follows the refined triangles.
+The survey still drives the broad horizon shadows and snow line. Set
+`OTG.FarLand.Peaks 0` before loading to see the previous mesh.
+
+The highest drawn terrain within 12 km (limited to the inner 80% of the
+export radius) sets a suggested cloud base 225 m higher, capped at 5 km in
+level space. This only applies when the terrain rises over 400 m above the
+course reference. Both Ultra Dynamic Sky and Meridian keep their existing
+base if higher. Ultra Dynamic Sky uses lighter cloud edges and softer native
+cloud shadows driven by the existing wind and sun. Meridian reduces the
+surface shadow strength. Set `OTG.FarLand.Clouds 0` before load to compare,
+or launch with `-fixedclouds` to start Ultra Dynamic Sky with the same formation.
+The wind still moves clouds during captures.
+
+Beyond the drawn ground tiles, `BuildWoodland` takes the finest available
+satellite layer at each site, out to 9.6 km from the course centre. The central
+sample must show woodland. A 3×3 neighbourhood then identifies continuous
+stands, including forest on flat valley floors. Where the evidence is mixed,
+slope and `StandCover` still shape clearings. The steep-slope and alpine limits
+apply to stands. Each root is checked against the vegetation and land-use
+maps, building plots and the actual terrain triangles.
+
+Sampling density falls with distance. A fixed seed and reservoir sampling
+limit placement to 96,000 stands with up to five trees each. The three
+shared meshes in `OTGForestCrowns.h` have four screen-size levels. Nearby
+trees have individual boughs and trunks. Distant ones use a simplified
+envelope. A 1024² `Canopy` mask shades the inner
+12 km square. The terrain material gradually takes over the shade of distant
+forest using the same satellite cover maps.
+
+Marginal stands get shorter trees, grass and exposed soil.
+On the near hills field grass occupies the lightly shaded edges of the
+forest floor. Dark green patches can carry trees into flat off-course
+areas under the same clearance rules. A view-angle blend into the textured
+canopy helps elevated flight cameras.
+The same terrain triangle lookup anchors distant trees and buildings.
+
+On closer hills, `PlanHills` samples the course photo before turf recolouring. It
+excludes every 12 m cell containing a playable surface, path or water, plus two cells
+around each. `BuildHillWoods` fits individual trees to drawn ground tiles, skipping
+existing dense woods. It uses up to 18,000 instances of the course's tree models
+with the same materials and culling distances. These scenery trees stay out of the
+tree editor and ball simulation.
+
+`FOTGForestMix` reads the course's modelled trees at load time and samples
+up to three sizes each of pine, spruce and broadleaf forms. These are visual
+groups based on the course species, not a botanical survey. Position-based
+variation groups similar crowns and ages together. The scenery instances use
+the leaf tint channels where supported. The same stand pattern drives the
+distant tree profiles. UV1.x identifies spruce, pine, broadleaf or bark
+(0, 1, 2 or -1), UV1.y controls edge breakup, and UV0.y is relative height.
+The background material carries the colour variation past the final trees
+using its existing texture samples.
+
+Above 500 m of rise, `SummitSnow` also checks the forest cover in each
+100 m elevation band. Two well-sampled bands above the last wooded band
+indicate a possible treeline. Where snow was detected, its starting band
+minus 90 m provides an upper bound or fallback. Trees thin and shorten
+over a roughly 360 m transition with local variation. With neither signal,
+there is no altitude cutoff. Set `OTG.FarLand.TreeVariation 0` before load
+to compare the previous model selection and colours. To rebuild just the
+three materials (`M_FarLand`, `M_FarWoods` and `M_FarBuildings`), use
+`OTG_RUNTIME=1` and `OTG_ONLY=woodland`.
+
+`BuildHillRock` uses the same exclusion area and the drawn heights. Steep, open
+slopes expose tilted ledges with broken edges that sink into the grass. Pockets of
+loose earth can extend up to five metres downslope from the stone samples.
+`M_HillRock` uses UV0 for cavity light and the soil blend. It combines the rock
+photo with ridged normals and partly faceted lighting. Older asset builds fall
+back to `M_Boulder` without the earth patches. The mesh has no collision. The driving range
+skips the extra trees and ledges. Simple quality skips the additional relief,
+woodland and surface effects.
+
+The forest floor uses the trees that were actually placed. `BuildHillWoods`
+records overlapping crowns in a separate mask with the same spacing as
+`MakeWoods`. `UpdateForestFloor` combines it with off-course stands when
+loading or editing the trees. The lie map protects playable rough because
+the visual rough texture also covers undeveloped land. The material masks
+keep the forest floor away from paths, water, bunkers and maintained grass.
+The ground reuses its thatch, gravel and soil textures. Close up it adds
+scattered leaves and needles, fading them as they become smaller than a
+pixel. The far land carries only broad soil and moss patches under crowns.
+
+Low shrub and stone clusters are scenery around the buffered hillside roots.
+They have no collision and never enter the ball or designer lists. Stones
+cull at 95 m and shrubs at 230 m. Use `OTG.FarLand.Undergrowth 0` before
+loading to compare without the floor or clusters. `OTG_RUNTIME=1` with
+`OTG_ONLY=forest` rebuilds the runtime ground and far land materials from
+existing textures.
+
+Set `OTG.FarLand.Detail 0` before opening the course to compare the photos alone. Set it to
+`1` and reload for the default look. `unreal/make_assets.ps1` generates all three materials.
+For a focused rebuild, run `build_course.py` in Unreal's Python commandlet with
+`OTG_RUNTIME=1` and `OTG_ONLY=farland`. Use `OTG_ONLY=hillrock` for the ledges alone.
 
 ## Ground texture resolution
 
@@ -33,6 +226,87 @@ To regenerate the source maps, run `python unreal/make_grass_textures.py` and
 Add `--cut green` to the grass command to bake just the putting surface.
 The generators need NumPy and Pillow, plus Numba for grass. Run `unreal/make_assets.ps1`
 to import the maps and rebuild the runtime material.
+
+## Banff riverbanks
+
+On Banff channels that reach 12 m wide, Tidewright uses cooler scattering and
+gentler surface ripples. `BuildRiverbanks` finds the ground crossing on each
+side of the spline. Separate spatial fields cluster stones and sedges,
+leaving some reaches open. Each stone samples its own ground height.
+Reeds favour shallow shelves. Shorter grasses break up steep slopes.
+The default mud bank feathers farther into the turf around stones and
+on steep banks using the existing water mask, below its bed blend
+threshold. Maintained turf and paths are excluded. The instances have no
+collision. Ball physics, lie data and packed surface masks stay intact.
+
+Short channels (8 to 75 m) also get banks. They use more closely spaced
+samples with a 3 m margin at each end for the water fade. On short or
+narrow reaches, smaller clusters follow the local channel width. Driftwood
+and midstream boulders are left out so the channel stays open.
+
+On creeks under 12 m wide, `PlanCreeks` smooths a narrow strip of rendered
+terrain along the bank. A 5×5 filter softens the steps left where the bed
+crosses the height grid diagonally. A minimum slope from the bed keeps
+the thin ridge beside the main river above water. The effect fades out
+toward the channel floor and surrounding turf. The mesh, normals, stones
+and plants all use these heights. The exported terrain and water bodies
+stay unchanged.
+
+For flat creeks under 12 m wide, `FitCreek` samples both banks every metre.
+Where the water would sit above the lower bank, it lowers the local spline
+by up to 25 cm and tapers its ends into the rounded bed.
+
+Exposed stones deflect the current. The water mesh has extra columns across
+wide channels to localize the ripples and foam near those stones. The material
+uses its existing rapids input. Other rivers keep the original eleven columns.
+Use `-oldriverbanks` to compare the previous Banff river appearance.
+
+## Mapped buildings
+
+`BuildHouses` fits Hearthline residences first. `BuildArchitecture` then
+uses the remaining mapped outlines to make wings with level eaves, hipped
+roofs, windows and stepped stone bases. The Banff Springs landmark has
+a separate approximate layout, selected by course and footprint dimensions.
+The elevations and architectural details are artistic estimates. The
+original footprint and collision height in the ball simulator stay intact.
+Only buildings with a replacement mesh are added to the list that removes
+the export's blocks. Use `-oldhouses` for the original export.
+
+`OTGClubhouse.h` fits a tiered pavilion at Banff's mapped clubhouse.
+The entrance walks share the path mask and respect custom paths.
+For the instanced trees, yard detail and window shading, regenerate
+`M_FarWoods`, `M_FarLand` and `M_Prop_building` together with
+`OTG_RUNTIME=1` and `OTG_ONLY=scenery` in `build_course.py`. This mode
+reuses existing textures and leaves the packed ground material alone.
+
+`BuildingGroundAt` samples the rendered ground tiles or the triangle
+underneath each point on the surrounding survey. The temporary height
+grid is released once the buildings are placed. The distant settlement
+samples nine points per building and skips sites with excessive relief.
+Rebuild `M_Prop_building` and `M_FarBuildings` with `OTG_RUNTIME=1` and
+`OTG_ONLY=buildings` in `build_course.py`.
+
+### Roads and parking
+
+`SurveyRoads` reads the loaded aerial photo before mask packing. Neutral
+pixels next to mapped pavement can extend its edge by up to half a metre.
+The survey leaves the play, path and water masks alone. Without a photo,
+the same layout uses the exported road mask and default occupancy odds.
+The temporary CPU scores are released after prop placement.
+
+`OTGPaving.h` traces the road contour near play, buildings and lots. The
+ground keeps its existing asphalt layer. The outer pavement, gravel,
+curbs, repairs and paint use mesh colours with `M_Prop_bridge`. No extra
+texture, ground sampler or material rebuild is needed. Entrances use the
+generated doors, nearby paths and the local grade. A custom
+`paths_edit.json` disables automatic entrance connections.
+
+The car pack reuses mapped spots and fills a fraction of the remaining
+off-play bays in `parking.json`. These extra cars are visual only.
+Older exports can still infer stripes from mapped cars. Use `-nobaylines`
+to omit markings or `-oldpaving` to skip the new paving and extra cars.
+The log reports survey, mesh and vehicle counts under `Aerial roads`,
+`Paving` and `Parking`.
 
 ## House finishes
 

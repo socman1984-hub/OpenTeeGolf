@@ -69,7 +69,7 @@ foreach ($dep in 'geotiff', 'hyparquet', 'fzstd', 'jpeg-js', '@petamoriken\float
 # The caddie's Claude connection (the Anthropic SDK) and its listening and voice (Whisper and Kokoro
 # through @huggingface/transformers and kokoro-js), with all they need (scripts/helper-deps.js), so
 # players never install anything; no source maps, the SDK's TypeScript sources or onnxruntime's
-# builds for other systems. (The two speech models, about 170 MB, download on first use.)
+# builds for other systems. (The speech models - Whisper and each voice engine's, lib/voice.js - download on first use.)
 Push-Location $root
 try { $deps = @(node scripts/helper-deps.js) } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0 -or -not $deps) { throw 'Listing the caddie''s packages failed.' }
@@ -94,9 +94,12 @@ $bridgesOut = Join-Path $stage 'bridges'
 New-Item -ItemType Directory -Force $bridgesOut | Out-Null
 Copy-Item (Join-Path $root 'bridges\*.exe') $bridgesOut
 # (their licence texts go with them)
-foreach ($b in @(@('10over', 'v0.2.0'), @('allsquare', 'v0.2.0'))) {
+foreach ($b in @(@('10over', 'v0.2.0'), @('allsquare', 'v0.3.0'))) {
   Invoke-WebRequest "https://raw.githubusercontent.com/divotmaker/$($b[0])/$($b[1])/LICENSE-MIT" -OutFile (Join-Path $bridgesOut "$($b[0])-LICENSE-MIT.txt") -UseBasicParsing
 }
+# (the Square bridge is our patched build: what changed and how to rebuild it, with its patch)
+Copy-Item (Join-Path $Root 'vendor\allsquare\README.md') (Join-Path $bridgesOut 'allsquare-PATCHED.md')
+Copy-Item (Join-Path $Root 'vendor\allsquare\home-club-codes.patch') (Join-Path $bridgesOut 'allsquare-home-club-codes.patch')
 
 # Node.js runtime, checked against the official checksums
 $cache = Join-Path $dist 'cache'

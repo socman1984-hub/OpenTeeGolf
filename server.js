@@ -21,10 +21,11 @@ import { fileURLToPath } from 'node:url';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { normalizeSpin } from './public/js/physics.js';
 import { TREE_SPECIES, TREE_MIXES } from './public/js/treeplace.js';
-import { BUILDING_TYPES } from './public/js/buildingtypes.js';
+import { BUILDING_TYPES, REMOVED } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
+import { listTerrainFiles, saveTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
 import { ensureBuildings } from './lib/buildings.js';
 import { ensurePools } from './lib/pools.js';
@@ -34,15 +35,17 @@ import { ensureRoads } from './lib/roads.js';
 import { ensurePhoto, photoMeta, photoStale, savePhoto } from './lib/coursephoto.js';
 import { ensureCanopy } from './lib/canopy.js';
 import { ensureFarLand, farHalfFor } from './lib/farland.js';
+import { listProjects, readProject, createProject, saveProject, deleteProject, alignment, photoFile, finishLost, tidyLost } from './lib/lostcourse.js';
 import { MevoClient, DEFAULT_SETUP, fastWaitOf } from './lib/mevo.js';
 import { FrpController } from './lib/frp.js';
 import { BridgeProcess, BRIDGES } from './lib/bridges.js';
 import { UnrealRound } from './lib/unrealplay.js';
 import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progress as helperProgress, cancelExport, watchParent, cleanStale, findBrowser, exportCourse, exportBusy } from './lib/helper.js';
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
+import { commentaryScript, commentaryColour } from './lib/commentary.js';
 import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
 import { findRunning, portOwner, openBrowser } from './lib/startup.js';
-const BUILDING_TYPE_IDS = new Set(BUILDING_TYPES.map((t) => t.id));
+const BUILDING_TYPE_IDS = new Set([...BUILDING_TYPES.map((t) => t.id), REMOVED]);
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 let HTTP_PORT = +(process.env.PORT || 8080);
@@ -252,7 +255,23 @@ export function toShot(msg, source = 'launch-monitor') {
   };
 }
 
+// OpenGolfSim's own messages (rela set to "OpenGolfSim" rather than "GSPro"), as OpenConnect ones;
+// null for anything else. Nothing is answered to these.
+export function fromOgs(msg) {
+  if (msg.type === 'device') return { ShotDataOptions: { IsHeartBeat: true, LaunchMonitorIsReady: msg.status === 'ready' } };
+  if (msg.type !== 'shot' || !msg.shot) return null;
+  const s = msg.shot;
+  return {
+    BallData: {
+      Speed: msg.unit === 'metric' ? s.ballSpeed * 2.2369363 : s.ballSpeed,
+      VLA: s.verticalLaunchAngle, HLA: s.horizontalLaunchAngle, TotalSpin: s.spinSpeed, SpinAxis: s.spinAxis,
+    },
+  };
+}
+
 function handleMessage(sock, msg) {
+  const ogs = fromOgs(msg);
+  if (ogs) { msg = ogs; sock = { write() {} }; }
   const opts = msg.ShotDataOptions || {};
   if (msg.DeviceID && msg.DeviceID !== lmState.device) setLm({ device: msg.DeviceID });
   if ('LaunchMonitorIsReady' in opts || 'LaunchMonitorBallDetected' in opts) {
@@ -671,14 +690,14 @@ async function runUpdate(id, log) {
   let keepShapes = null;
   try {
     const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8'));
-    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, cartpath: old.features?.cartpath, parking: old.features?.parking };
+    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, cartpath: old.features?.cartpath, parking: old.features?.parking };
     keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
   } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
     const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes, area: b.area || null, farKm: b.farKm || null }, log);
-    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.cartpath || keep.parking) {
+    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
-      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {} });
+      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [] });
       // (and the cart paths and car parks drawn or moved in the course editor)
       if (keep.cartpath || keep.parking) nr.features = { ...nr.features, ...(keep.cartpath ? { cartpath: keep.cartpath } : {}), ...(keep.parking ? { parking: keep.parking } : {}) };
       fs.writeFileSync(rfNew, JSON.stringify(nr));
@@ -708,6 +727,10 @@ async function runUpdate(id, log) {
       log('', { step: 'roads' }); await ensureRoads(sat, geo, real.grid, oob, log);
       log('', { step: 'imagery' });
       try { await recheckSatellite(sat, geo, real.grid, log); } catch (err) { log(`Aerial photo check skipped (${err.message})`); }
+      if (b.osmType === 'lost') {
+        try { await ensureCanopy(sat, geo, real.grid, log); } catch { /* tried again as it loads */ }
+        await finishLostCourse(b.osmType, b.osmId, r.dataFile, { geo, sat }, log);
+      }
     }
     return r;
   })).then((r) => ({ courseId: path.basename(path.dirname(r.dataFile)), needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview }));
@@ -757,6 +780,27 @@ function courseGeo(f) {
   return geo ? { geo, grid: real.grid, sat: satDir(f) } : null;
 }
 
+// A lost course built (lib/lostcourse.js): its old photo laid into the aerial photo, today's tree
+// heights and the buildings in play taken out inside it
+async function finishLostCourse(osmType, osmId, dataFile, cg, log) {
+  if (osmType !== 'lost') return;
+  const p = readProject(String(osmId));
+  if (!p) return;
+  log('', { step: 'imagery' });
+  try { await finishLost(p, dataFile, cg.sat, cg.geo, readCourseData, log); } catch (err) { log(`The old photo's finishing touches skipped (${err.message})`); }
+  saveProject(p.id, { courseId: path.basename(path.dirname(dataFile)) });
+}
+
+// A lost course's tree heights and buildings in play taken out, whenever they've been downloaded.
+// True for a lost course.
+async function lostTidy(f, sat, geo) {
+  const cd = readCourseData(f), b = cd?.GolfSimBuilder;
+  if (b?.osmType !== 'lost') return false;
+  const p = readProject(String(b.osmId));
+  if (p) try { await tidyLost(p, cd, sat, geo, realFile(f), (msg) => console.log(`[lost] ${msg}`)); } catch (err) { console.log(`[lost] ${err.message}`); }
+  return true;
+}
+
 // Build a course (the endpoint, and the game's queue): { courseId, needsReview }
 async function runBuild(b, log) {
   const r = await withForeground(() => buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: b.name || null, location: b.location || '', area: b.area || null, farKm: b.farKm || null }, log));
@@ -788,6 +832,7 @@ async function runBuild(b, log) {
         // (any that failed are tried again as the course loads)
         for (const x of await rest) if (x.status === 'rejected') console.log(`[build] ${id}: ${x.reason?.message || x.reason} (tried again as it loads)`);
       }
+      await finishLostCourse(b.osmType, b.osmId, r.dataFile, cg, log);
     }
   } catch (err) { log(`Aerial photos skipped for now (${err.message})`); }
   return { courseId: id, needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview };
@@ -848,10 +893,20 @@ const httpServer = http.createServer(async (req, res) => {
       try {
         if (p === '/api/helper/caddie/ask') return json(res, await caddieAsk(b));
         if (p === '/api/helper/caddie/hear') return json(res, await caddieHear(String(b.file || '')));
-        if (p === '/api/helper/caddie/say') return json(res, await caddieSay(b.text));
-        if (p === '/api/helper/caddie/warm') return json(res, caddieWarm());
+        if (p === '/api/helper/caddie/say') return json(res, await caddieSay({ text: b.text, voice: b.voice, speed: b.speed }));
+        if (p === '/api/helper/caddie/warm') return json(res, caddieWarm({ brain: b.brain, voice: b.voice === false ? false : typeof b.voice === 'string' ? b.voice : true }));
         if (p === '/api/helper/caddie/pull') return json(res, caddiePull(b.model));
       } catch (err) { return json(res, { error: err.message }, err.code >= 400 && err.code < 600 ? err.code : 500); }
+    }
+    // (the commentators' lines for what's just happened in the round: lib/commentary.js)
+    if (p === '/api/helper/commentary/script' && req.method === 'POST') {
+      const b = await readBody(req);
+      return json(res, commentaryScript({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name }));
+    }
+    // (and a line of the moment, written by the caddie's model: there in a second or several, or not at all)
+    if (p === '/api/helper/commentary/colour' && req.method === 'POST') {
+      const b = await readBody(req);
+      return json(res, await commentaryColour({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, brain: b.brain }));
     }
     let m;
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/data$/))) {
@@ -1047,7 +1102,10 @@ const httpServer = http.createServer(async (req, res) => {
       const real = JSON.parse(fs.readFileSync(rf, 'utf8'));
       const geo = geoFor(readCourseData(f), real);
       if (!geo) return json(res, []);
-      return json(res, await withTask(m[1], 'buildings', () => ensureBuildings(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, reporter(m[1], 'buildings'))));
+      const list = await withTask(m[1], 'buildings', () => ensureBuildings(rf.replace(/\.real\.json$/i, '.sat'), geo, real.grid, reporter(m[1], 'buildings')));
+      // (a lost course: the buildings in play taken out - see tidyLost)
+      if (await lostTidy(f, rf.replace(/\.real\.json$/i, '.sat'), geo)) { try { return json(res, JSON.parse(fs.readFileSync(path.join(rf.replace(/\.real\.json$/i, '.sat'), 'buildings.json'), 'utf8'))); } catch { /* as downloaded */ } }
+      return json(res, list);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/pools$/))) {
       // Swimming pools: the map's and the aerial photo's (after the photo and the buildings)
@@ -1067,7 +1125,9 @@ const httpServer = http.createServer(async (req, res) => {
       const real = JSON.parse(fs.readFileSync(rf, 'utf8'));
       const geo = geoFor(readCourseData(f), real);
       if (!geo) return json(res, { available: false });
-      return json(res, await withTask(m[1], 'canopy', () => ensureCanopy(satDir(f), geo, real.grid, reporter(m[1], 'canopy'))));
+      const canopy = await withTask(m[1], 'canopy', () => ensureCanopy(satDir(f), geo, real.grid, reporter(m[1], 'canopy')));
+      await lostTidy(f, satDir(f), geo);
+      return json(res, canopy);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/farland$/))) {
       // The land out to the horizon: elevation and a photo for 40 km around the course (downloaded
@@ -1336,6 +1396,55 @@ const httpServer = http.createServer(async (req, res) => {
       broadcast('shot', shot);
       return json(res, { ok: true, shot });
     }
+    // ---- lost courses: rebuilt from an old aerial photo (lib/lostcourse.js, public/lost.html)
+    if (p === '/api/lost' && req.method === 'GET') return json(res, { projects: listProjects() });
+    if (p === '/api/lost' && req.method === 'POST') {
+      const b = await readBody(req, 8e7);
+      try { return json(res, createProject(b)); } catch (err) { return json(res, { error: err.message }, 400); }
+    }
+    if ((m = p.match(/^\/api\/lost\/([a-z0-9-]+)$/))) {
+      if (req.method === 'DELETE') { try { deleteProject(m[1]); return json(res, { ok: true }); } catch (err) { return json(res, { error: err.message }, 404); } }
+      let proj = readProject(m[1]);
+      if (!proj) return notFound(res);
+      if (req.method === 'PUT') {
+        try { proj = saveProject(m[1], await readBody(req, 2e6)); } catch (err) { return json(res, { error: err.message }, 400); }
+      }
+      let fit = null;
+      try { const a = alignment(proj); fit = { affine: a.affine, rms: a.rms, errors: a.errors, mPerPx: Math.round(a.mPerPx * 100) / 100 }; } catch (err) { fit = { error: err.message }; }
+      return json(res, { ...proj, fit, built: proj.courseId && courseFile(proj.courseId) ? proj.courseId : null });
+    }
+    if ((m = p.match(/^\/api\/lost\/([a-z0-9-]+)\/photo$/))) {
+      if (!readProject(m[1])) return notFound(res);
+      return serveFile(res, path.dirname(photoFile(m[1])), 'photo.jpg');
+    }
+    if ((m = p.match(/^\/api\/lost\/([a-z0-9-]+)\/build$/)) && req.method === 'POST') {
+      const proj = readProject(m[1]);
+      if (!proj) return notFound(res);
+      try { alignment(proj); } catch (err) { return json(res, { error: err.message }, 400); }
+      if (!proj.holes.length) return json(res, { error: 'Click at least one hole first' }, 400);
+      const args = { osmType: 'lost', osmId: proj.id, name: proj.name, location: proj.location || '' };
+      // (the game's queue: built in the background and put in the game; without the game, here and now)
+      if (HELPER) { const r = addToQueue({ kind: 'build', name: proj.name, args }); return json(res, r, r.error ? 400 : 200); }
+      const jobId = Date.now().toString(36);
+      const log = (msg, extra) => { if (msg) console.log(`[lost] ${msg}`); broadcast('build', { jobId, msg, ...extra }); };
+      runBuild(args, log)
+        .then((r) => broadcast('build', { jobId, done: true, courseId: r.courseId, needsReview: r.needsReview }))
+        .catch((err) => { console.error(err); broadcast('build', { jobId, error: err.message }); });
+      return json(res, { jobId });
+    }
+    // ---- the player's own terrain files (GeoTIFF heights: lib/terrainfiles.js): a build uses them where they cover the course
+    if (p === '/api/terrain' && req.method === 'GET') {
+      const lat = parseFloat(url.searchParams.get('lat')), lon = parseFloat(url.searchParams.get('lon'));
+      return json(res, { dir: terrainDir(), files: await listTerrainFiles({ lat, lon }) });
+    }
+    if ((m = p.match(/^\/api\/terrain\/([^/]+)$/)) && (req.method === 'PUT' || req.method === 'DELETE')) {
+      let name = '';
+      try { name = decodeURIComponent(m[1]); } catch { /* refused below */ }
+      try {
+        if (req.method === 'DELETE') { deleteTerrainFile(name); return json(res, { ok: true }); }
+        return json(res, { name: await saveTerrainFile(name, req) });
+      } catch (err) { return json(res, { error: err.message }, 400); }
+    }
     // ---- course builder
     if (p === '/api/builder/search') {
       const q = (url.searchParams.get('q') || '').trim();
@@ -1423,6 +1532,8 @@ const httpServer = http.createServer(async (req, res) => {
           real.buildingTypes = Object.fromEntries(Object.entries(b.buildingTypes)
             .filter(([k, v]) => /^-?\d+,-?\d+$/.test(k) && BUILDING_TYPE_IDS.has(v)).slice(0, 20000));
         }
+        // (roads taken out in the editor: their keys, public/js/roads.js roadKey)
+        if (Array.isArray(b.removedRoads)) real.removedRoads = b.removedRoads.filter((k) => /^-?\d+,-?\d+;-?\d+,-?\d+;-?\d+,-?\d+$/.test(k)).slice(0, 20000);
         real.edited = new Date().toISOString();
         fs.writeFileSync(rf, JSON.stringify(real));
       }

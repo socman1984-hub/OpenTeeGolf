@@ -214,9 +214,13 @@ namespace
 		return Pts;
 	}
 
+	// The holes of the course being played (AOTGMiniGolf::Layout): each course's nine in a 3 by 3 grid
+	// on the lawn - columns about x -12, -1.5 and 9, rows z 0, 15 and 30 - each made the first time
 	const TArray<FMiniHole>& Holes()
 	{
-		static TArray<FMiniHole> All;
+		static TArray<FMiniHole> Courses[3];
+		const int32 Course = FMath::Clamp(AOTGMiniGolf::Layout, 0, 2);
+		TArray<FMiniHole>& All = Courses[Course];
 		if (All.Num()) return All;
 		const uint32 Colours[] = { 0xd84a3a, 0x2f7fd8, 0xe8b628, 0xe0752d, 0x8e4fc4, 0x22a39a, 0x5aa832, 0xe05a9c, 0x3d5bd9 };
 		auto Add = [&](const TCHAR* Name, int32 Par, P2 At, TArray<P2> Lane, P2 Cup) -> FMiniHole& {
@@ -224,6 +228,115 @@ namespace
 			H.Name = Name; H.Par = Par; H.At = At; H.Lane = MoveTemp(Lane); H.Cup = Cup;
 			return H;
 		};
+		// (the windmill's lane: narrowed to its tunnel)
+		auto MillLane = []() { return TArray<P2>{ P2(-0.6, -0.8), P2(0.6, -0.8), P2(0.6, 3.9), P2(0.17, 5.0), P2(0.17, 6.9), P2(0.6, 7.8), P2(0.6, 12),
+			P2(-0.6, 12), P2(-0.6, 7.8), P2(-0.17, 6.9), P2(-0.17, 5.0), P2(-0.6, 3.9) }; };
+		auto Mill = [](FMiniHole& H) { H.bMill = true; H.MillZ = 5.2; H.MillDepth = 1.6; H.MillHalf = 0.17; };
+		auto Pond = [](FMiniHole& H, double Z0, double Z1, double HalfW, double Bridge) { H.bPond = true; H.PondZ0 = Z0; H.PondZ1 = Z1; H.PondHalfW = HalfW; H.Bridge = Bridge; };
+		auto Bend = [](FMiniHole& H, const P2& C, double Rin, double Rout, double Rise) { H.bBend = true; H.BendC = C; H.BendRin = Rin; H.BendRout = Rout; H.BendRise = Rise; };
+		if (Course == 1)
+		{
+			// Lakeside: water to get over on most holes, narrow bridges, a volcano and a banked bend
+			{
+				FMiniHole& H = Add(TEXT("Over the stream"), 2, P2(-12, 0), RectPts(-0.7, -0.8, 0.7, 9.0), P2(0, 8.0));
+				Pond(H, 3.2, 4.6, 0.7, 0.35);
+			}
+			{
+				FMiniHole& H = Add(TEXT("Island green"), 3, P2(-2, 0), RectPts(-1.4, -0.8, 1.4, 10.2), P2(0.6, 9.0));
+				Pond(H, 3.5, 7.0, 1.4, 0.25);
+				H.Aims = { P2(0, 8.0) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("Humps and posts"), 2, P2(9, 0), RectPts(-0.7, -0.8, 0.7, 10.0), P2(0, 9.0));
+				H.Humps = { 3.0, 5.5 }; H.HumpLen = 1.6; H.HumpH = 0.08;
+				H.Posts = { P2(-0.3, 7.6), P2(0.3, 7.6) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("Dogleg left"), 3, P2(-10.5, 15), { P2(-0.6, -0.8), P2(0.6, -0.8), P2(0.6, 7.9), P2(-4.6, 7.9), P2(-4.6, 5.6), P2(-0.6, 5.6) }, P2(-3.8, 6.75));
+				H.Aims = { P2(0, 6.6) };
+				H.Blocks = { { P2(0.6, 6.2), P2(0.6, 7.9), P2(-1.1, 7.9) } };
+				H.Posts = { P2(-2.3, 7.3) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("The mill race"), 3, P2(-1.5, 15), MillLane(), P2(0, 10.8));
+				Mill(H);
+				H.Posts = { P2(0.3, 9.2) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("The volcano"), 2, P2(9, 15), VolcanoLane(0.8, 8.0, 2.2), P2(0, 8.0));
+				H.bVolcano = true; H.VolC = P2(0, 8.0); H.VolR = 1.8; H.VolH = 0.14;
+			}
+			{
+				FMiniHole& H = Add(TEXT("The long bridge"), 3, P2(-12, 30), RectPts(-0.9, -0.8, 0.9, 11.0), P2(-0.3, 10.0));
+				Pond(H, 2.6, 7.4, 0.9, 0.3);
+				H.Aims = { P2(0, 8.0) };
+				H.Posts = { P2(0.2, 8.8) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("Ramp to the top"), 3, P2(-1.5, 30), RectPts(-0.6, -0.8, 0.6, 11.0), P2(0, 10.0));
+				H.bRamp = true; H.RampZ0 = 3.0; H.RampZ1 = 5.0; H.RampRise = 0.32; H.RampEnd = 11.0;
+				H.Humps = { 7.4 }; H.HumpLen = 1.2; H.HumpH = 0.06;
+			}
+			{
+				const P2 C(1.9, 6.5);
+				FMiniHole& H = Add(TEXT("Lakeside bend"), 3, P2(6.5, 30), BendLane(C, 1.2, 2.4, 0.2), P2(3.7, 1.4));
+				Bend(H, C, 1.2, 2.4, 0.24);
+				H.Aims = { P2(-0.1, 8.0), P2(3.7, 5.4) };
+				H.Posts = { P2(3.8, 3.6) };
+			}
+		}
+		else if (Course == 2)
+		{
+			// The gauntlet: posts to thread, an S, a tunnel, a windmill behind a hump, big humps and a moat
+			{
+				FMiniHole& H = Add(TEXT("Slalom"), 2, P2(-12, 0), RectPts(-0.7, -0.8, 0.7, 10.0), P2(0, 9.0));
+				H.Posts = { P2(-0.3, 2.6), P2(0.3, 4.2), P2(-0.3, 5.8), P2(0.3, 7.4) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("Zag-zig"), 3, P2(-1.5, 0), { P2(-0.6, -0.8), P2(0.6, -0.8), P2(0.6, 3.2), P2(3.6, 3.2), P2(3.6, 10), P2(2.4, 10), P2(2.4, 4.4), P2(-0.6, 4.4) }, P2(3.0, 9.0));
+				H.Aims = { P2(0.66, 3.9), P2(3.0, 3.8) };
+				H.Posts = { P2(3.0, 6.4) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("Tunnel run"), 2, P2(9, 0), RectPts(-0.65, -0.8, 0.65, 10.0), P2(0, 9.0));
+				H.bTunnel = true; H.TunZ0 = 3.0; H.TunZ1 = 6.0;
+				H.Posts = { P2(0.25, 7.6) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("Over and through"), 3, P2(-12, 15), MillLane(), P2(0, 10.8));
+				Mill(H);
+				H.Humps = { 2.0 }; H.HumpLen = 1.2; H.HumpH = 0.06;
+			}
+			{
+				FMiniHole& H = Add(TEXT("Big humps"), 3, P2(-1.5, 15), RectPts(-0.75, -0.8, 0.75, 11.5), P2(-0.25, 10.6));
+				H.Humps = { 2.6, 4.6, 6.6, 8.6 }; H.HumpLen = 1.6; H.HumpH = 0.1;
+			}
+			{
+				FMiniHole& H = Add(TEXT("Corner pocket"), 3, P2(8.5, 15), { P2(-0.6, -0.8), P2(0.6, -0.8), P2(0.6, 5.6), P2(4.6, 5.6), P2(4.6, 7.9), P2(-0.6, 7.9) }, P2(3.9, 6.75));
+				H.Aims = { P2(0, 6.6) };
+				H.Blocks = { { P2(-0.6, 6.2), P2(1.1, 7.9), P2(-0.6, 7.9) } };
+				H.Posts = { P2(2.0, 6.4), P2(3.0, 7.2) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("Ramp and posts"), 3, P2(-12, 30), RectPts(-0.7, -0.8, 0.7, 10.6), P2(0, 9.6));
+				H.bRamp = true; H.RampZ0 = 2.6; H.RampZ1 = 4.6; H.RampRise = 0.3; H.RampEnd = 10.6;
+				H.Posts = { P2(-0.3, 6.8), P2(0.3, 6.8), P2(0, 8.0) };
+			}
+			{
+				FMiniHole& H = Add(TEXT("The moat"), 3, P2(-1.5, 30), VolcanoLane(0.9, 9.4, 2.0), P2(0, 9.4));
+				Pond(H, 3.4, 5.6, 0.9, 0.3);
+				H.bVolcano = true; H.VolC = P2(0, 9.4); H.VolR = 1.6; H.VolH = 0.12;
+			}
+			{
+				const P2 C(1.9, 6.0);
+				FMiniHole& H = Add(TEXT("The last bend"), 3, P2(6.5, 30), BendLane(C, 1.1, 2.5, 0.2), P2(3.9, 1.2));
+				Bend(H, C, 1.1, 2.5, 0.22);
+				H.Aims = { P2(-0.15, 7.6), P2(3.8, 5.0) };
+				H.Posts = { P2(1.9, 7.8) };
+			}
+		}
+		else
+		{
 		{
 			FMiniHole& H = Add(TEXT("Warm-up"), 2, P2(-12, 0), RectPts(-0.6, -0.8, 0.6, 8.6), P2(0, 7.7));
 			H.Posts = { P2(-0.24, 3.4), P2(0.26, 5.4) };
@@ -269,6 +382,7 @@ namespace
 			FMiniHole& H = Add(TEXT("The big bend"), 3, P2(6.5, 30), BendLane(C, 1.3, 2.5, 0.2), P2(3.8, 1.3));
 			H.Aims = { P2(-0.15, 7.6), P2(3.8, 5.0) };
 			H.bBend = true; H.BendC = C; H.BendRin = 1.3; H.BendRout = 2.5; H.BendRise = 0.2;
+		}
 		}
 		for (int32 i = 0; i < All.Num(); i++)
 		{

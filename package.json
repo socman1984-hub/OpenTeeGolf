@@ -1,6 +1,6 @@
 {
   "name": "openteegolf",
-  "version": "0.42.1",
+  "version": "0.44.1",
   "private": true,
   "type": "module",
   "description": "Free, open-source golf simulator for the FlightScope Mevo+ (three.js WebGPU + Jolt Physics) that plays any course mapped in OpenStreetMap",
@@ -15,7 +15,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node test/physics-test.js && node test/collision-test.js && node test/mevo-test.js && node test/frp-test.js && node test/players-test.js && node test/trees-test.js",
+    "test": "node test/physics-test.js && node test/collision-test.js && node test/mevo-test.js && node test/frp-test.js && node test/players-test.js && node test/trees-test.js && node test/voice-test.js && node test/commentary-test.js && node test/terrain-test.js && node test/holes-test.js && node test/removed-test.js",
     "package": "powershell -ExecutionPolicy Bypass -File scripts/package-win.ps1"
   },
   "engines": {

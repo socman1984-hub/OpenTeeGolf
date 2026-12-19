@@ -52,7 +52,7 @@ void SOTGCourseEditor::Rebuild()
 	if (!Side.IsValid()) return;
 	if (!bLoaded) { Side->SetContent(SNullWidget::NullWidget); return; }
 	// the tabs: one section at a time, no scrolling past the others
-	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings") };
+	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings, roads") };
 	TSharedRef<SWrapBox> Tabs = SNew(SWrapBox).UseAllottedSize(true);
 	for (int32 t = 0; t < UE_ARRAY_COUNT(Names); t++)
 		Tabs->AddSlot().Padding(0, 0, 4, 4)[Button(Names[t], [this, t]() { Tab = t; Changed(); }, 13, Tab == t)];
@@ -60,7 +60,7 @@ void SOTGCourseEditor::Rebuild()
 	auto Add = [&](TSharedRef<SWidget> W) { V->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[W]; };
 	// (what's picked on the map, over the tab: only while something is)
 	const bool bPicked = Src.Shapes.IsValidIndex(SelShape) || Src.UserTrees.IsValidIndex(SelTree) || Found.IsValidIndex(SelFound) || SelMany.Num()
-		|| Src.RemovedTrees.IsValidIndex(SelRemoved) || Buildings.IsValidIndex(SelBuilding);
+		|| Src.RemovedTrees.IsValidIndex(SelRemoved) || Buildings.IsValidIndex(SelBuilding) || Roads.IsValidIndex(SelRoad);
 	if (bPicked) Add(SelectionPanel());
 	switch (Tab)
 	{
@@ -74,7 +74,7 @@ void SOTGCourseEditor::Rebuild()
 	default: Add(BuildingPanel()); break;
 	}
 	if (!bPicked)
-		Add(Note(TEXT("Click something on the map to pick it: a shape, a tree, a building. Shift-drag a box round found trees. The mouse wheel zooms; drag (or right-drag) moves the map.")));
+		Add(Note(TEXT("Click something on the map to pick it: a shape, a tree, a building, a road. Delete takes it out. Shift-drag a box round found trees. The mouse wheel zooms; drag (or right-drag) moves the map.")));
 	// (built again after every click: the same tab stays scrolled where it was, not back at its top)
 	const float Was = SideScroll.IsValid() && SideScrollTab == Tab ? SideScroll->GetScrollOffset() : 0.f;
 	TSharedRef<SScrollBox> Scroll = SNew(SScrollBox) + SScrollBox::Slot()[V];
@@ -130,6 +130,16 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SNew(SBox).HeightOverride(8)[SNew(SProgressBar).FillColorAndOpacity(FLinearColor(0.3f, 0.75f, 0.4f, 1.f))
 				.Percent_Lambda([Weak]() { TSharedPtr<SOTGCourseEditor> S = Weak.Pin(); return TOptional<float>(!S.IsValid() ? 0.f : S->bQuicking ? S->QuickFrac : FMath::Max(0.f, S->ExportFrac)); })]];
 	}
+	// (the one Save - quick update, and the full export by itself when the change needs it - in gold with
+	// why under it while there's something for it: changes not saved, or saved ones the game hasn't all of
+	// yet (a full export that failed, or the editor closed first); not while the game's being updated)
+	const bool bBusy = bQuicking || bExporting, bNeedSave = !bBusy && bDirty, bNeedFull = !bBusy && !bDirty && FullNeeds.Num() > 0;
+	auto OnSave = [this]() { if (!bQuicking && !bExporting) AskSave(0); };
+	const FString FullWhy = FullNeeds.Num() == 1 && FullNeeds[0].StartsWith(TEXT("putting the course")) ? FString(TEXT("Not in the game yet: Save builds it"))
+		: TEXT("Still to go in the game: ") + FString::Join(FullNeeds, TEXT(", "));
+	const TSharedRef<SWidget> SaveBtn = bNeedSave ? NextButton(TEXT("Save"), OnSave, 14, TEXT("Changes not saved yet"))
+		: bNeedFull ? NextButton(TEXT("Save"), OnSave, 14, FullWhy)
+		: StaticCastSharedRef<SWidget>(Button(bQuicking ? TEXT("Saving…") : bExporting ? TEXT("Rebuilding…") : TEXT("Save"), OnSave, 14, bDirty));
 	return Box(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 16, 0)
 		[
@@ -144,8 +154,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[SNew(SBox).WidthOverride(110)[Dropdown(bShowPhoto && PhotoBrush.IsValid(), TEXT("Shading"), TEXT("Photo"), [this](bool b) { bShowPhoto = b; Changed(); })]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Hides everything drawn over the map - shapes, holes, trees, tall grass, buildings - to see the photo under them. H on the map does the same.")))
 			[Check(TEXT("Photo only (H)"), bPhotoOnly, [this](bool b) { SetPhotoOnly(b); })]]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Keep your changes and put them in the game in a few seconds - only the parts they changed: shapes, holes, trees, tall grass, the ground, mowing. Anything it can't do is named afterwards: that needs Put in the game (full).")))[Button(bQuicking ? TEXT("Saving…") : TEXT("Save"), [this]() { if (!bQuicking && !bExporting) AskSave(0); }, 14, bDirty)]]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Save, then rebuild the whole course for the game from scratch (5 to 15 minutes, in the background): needed the first time, and for anything the quick update can't do.")))[Button(bExporting ? TEXT("Putting it in the game…") : TEXT("Put in the game (full)"), [this]() { if (!bExporting && !bQuicking) AskSave(2); }, 12)]]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 4, 0)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Keep your changes and put them in the game. Shapes, holes, trees, tall grass, the ground and mowing go in within seconds; water, the boundary, penalty areas and a few others need the whole course rebuilt, which Save starts by itself in the background (5 to 15 minutes). It says which, and how long, before it saves.")))[SaveBtn]]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 0, 0)[Button(TEXT("Close"), [this]() { AskClose(); }, 13)], FMargin(14, 8), Solid);
 }
 
@@ -1144,7 +1153,7 @@ FString SOTGCourseEditor::GuessBuildingType(int32 Index) const
 		return FString();
 	};
 	TArray<FString> G;
-	for (const FBuilding& B : Buildings) G.Add(Tagged(B));
+	for (const FBuilding& B : Buildings) G.Add(IsGone(B) ? FString() : Tagged(B));
 	if (!G.Contains(TEXT("clubhouse")))
 	{
 		// (where the round starts and turns: hole 1's tee, 9's green, 10's tee, 18's green)
@@ -1163,7 +1172,7 @@ FString SOTGCourseEditor::GuessBuildingType(int32 Index) const
 		for (int32 i = 0; Start.Num() && i < Buildings.Num(); i++)
 		{
 			if (!G[i].IsEmpty() && G[i] != TEXT("house") && G[i] != TEXT("commercial")) continue;
-			if (Buildings[i].Area < 150) continue;
+			if (Buildings[i].Area < 150 || IsGone(Buildings[i])) continue;
 			const FVector2D C = Centroid(Buildings[i].Pts);
 			double D = 0;
 			for (const FVector2D& P : Start) D += FVector2D::Distance(P, C);
@@ -1194,6 +1203,12 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 	if (Buildings.IsValidIndex(SelBuilding))
 	{
 		const FBuilding& B = Buildings[SelBuilding];
+		if (IsGone(B))
+		{
+			V->AddSlot().AutoHeight()[Note(TEXT("Taken out: it isn't in the game."))];
+			V->AddSlot().AutoHeight().Padding(0, 4)[Button(TEXT("Put it back"), [this]() { Change(); Src.BuildingTypes.Remove(Buildings[SelBuilding].Key); Status.Reset(); Changed(); }, 12)];
+			return Section(TEXT("Building"), V);
+		}
 		const FString* T = Src.BuildingTypes.Find(B.Key);
 		auto TypeLabel = [](const FString& K) { for (const auto& BT : BuildingTypes()) if (BT.Key == K) return BT.Value; return K; };
 		// (the guess named: what the game draws it as when it's left to it - buildingtypes.js)
@@ -1211,7 +1226,18 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 				Changed();
 			}))];
 		V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%s%s about %d m²%s"), *B.Name, B.Name.IsEmpty() ? TEXT("") : TEXT(" ·"), FMath::RoundToInt(B.Area), B.Kind.IsEmpty() || B.Kind == TEXT("yes") ? TEXT("") : *(TEXT(" · mapped as ") + B.Kind)))];
+		V->AddSlot().AutoHeight().Padding(0, 4)[Button(TEXT("Delete building"), [this]() { DeleteSelected(); }, 12)];
 		return Section(TEXT("Building"), V);
+	}
+	if (Roads.IsValidIndex(SelRoad))
+	{
+		const bool bGone = IsGone(Roads[SelRoad]);
+		V->AddSlot().AutoHeight()[Note(bGone ? FString(TEXT("Taken out: it isn't in the game."))
+			: FString::Printf(TEXT("A public road from the map (%s), about %d m wide. The aerial photo may still show it faintly on the ground."), *Roads[SelRoad].Kind, FMath::RoundToInt(Roads[SelRoad].Width)))];
+		V->AddSlot().AutoHeight().Padding(0, 4)[bGone
+			? Button(TEXT("Put it back"), [this]() { Change(); Src.RemovedRoads.Remove(Roads[SelRoad].Key); Status.Reset(); Changed(); }, 12)
+			: Button(TEXT("Delete road"), [this]() { DeleteSelected(); }, 12)];
+		return Section(TEXT("Road"), V);
 	}
 	if (SelMany.Num())
 	{
@@ -1602,8 +1628,10 @@ TSharedRef<SWidget> SOTGCourseEditor::BuildingPanel()
 {
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	V->AddSlot().AutoHeight()[Row(TEXT("On the map"), Check(TEXT("Shown"), bShowBuildings, [this](bool b) { bShowBuildings = b; Changed(); }))];
-	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d buildings round the course. Click one to say what it is (it changes how the game draws it)."), Buildings.Num()))];
-	return Section(TEXT("Buildings"), V);
+	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d buildings round the course. Click one to say what it is (it changes how the game draws it), or to delete it."), Buildings.Num()))];
+	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Row(TEXT("Roads"), Check(TEXT("Shown"), bShowRoads, [this](bool b) { bShowRoads = b; Changed(); }))];
+	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d public roads. Click one to delete it. Cart paths and car parks are shapes: click one and delete it the same way."), Roads.Num()))];
+	return Section(TEXT("Buildings and roads"), V);
 }
 
 // ------------------------------------------------------------------ what's changed, and the popup
@@ -1721,6 +1749,8 @@ TArray<FString> SOTGCourseEditor::ChangeList() const
 		}
 	}
 	for (const auto& P : A.BuildingTypes) if (!B.BuildingTypes.Contains(P.Key)) Out.Add(FString::Printf(TEXT("Building at %s: back to as found"), *P.Key));
+	for (const FString& K : B.RemovedRoads) if (!A.RemovedRoads.Contains(K)) Out.Add(TEXT("Road taken out"));
+	for (const FString& K : A.RemovedRoads) if (!B.RemovedRoads.Contains(K)) Out.Add(TEXT("Road put back"));
 	// the looks
 	auto Look = [&](const TCHAR* What, bool X, bool Y) { if (X != Y) Out.Add(FString::Printf(TEXT("%s: %s"), What, Y ? TEXT("aerial photo colors") : TEXT("game colors"))); };
 	Look(TEXT("Fairways & tees"), A.bPhotoFairway, B.bPhotoFairway);
@@ -1746,7 +1776,7 @@ void SOTGCourseEditor::HideDialog()
 	if (DialogHost.IsValid()) { DialogHost->SetContent(SNullWidget::NullWidget); DialogHost->SetVisibility(EVisibility::Collapsed); }
 }
 
-void SOTGCourseEditor::ShowDialog(const FString& Title, const FString& Intro, const TArray<FString>& Lines, TArray<TPair<FString, TFunction<void()>>> Buttons)
+void SOTGCourseEditor::ShowDialog(const FString& Title, const FString& Intro, const TArray<FString>& Lines, TArray<TPair<FString, TFunction<void()>>> Buttons, const FString& Note)
 {
 	if (!DialogHost.IsValid()) return;
 	static const FSlateColorBrush Dimmer(FLinearColor(0, 0, 0, 0.6f));
@@ -1763,6 +1793,7 @@ void SOTGCourseEditor::ShowDialog(const FString& Title, const FString& Intro, co
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[Text(Title, 17, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(Intro))];
 	if (Lines.Num()) Body->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[SNew(SBox).MaxDesiredHeight(380)[SNew(SScrollBox) + SScrollBox::Slot()[List]]];
+	if (!Note.IsEmpty()) Body->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Gold).AutoWrapText(true).Text(FText::FromString(Note))];
 	Body->AddSlot().AutoHeight()[Btns];
 	DialogHost->SetContent(SNew(SBorder).BorderImage(&Dimmer).Padding(0).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[SNew(SBox).WidthOverride(560)[Box(Body, FMargin(20, 16), Solid)]]);
@@ -1772,18 +1803,29 @@ void SOTGCourseEditor::ShowDialog(const FString& Title, const FString& Intro, co
 void SOTGCourseEditor::AskSave(int32 Then)
 {
 	const TArray<FString> L = ChangeList();
+	// (what it'll take, said before it starts: seconds, or the whole course rebuilt in the background too)
+	const TArray<FString> Full = PlanFull();
+	const bool bFirst = Full.Num() == 1 && Full[0].StartsWith(TEXT("putting the course"));
+	// (water, the boundary and penalty areas)
+	FString Which = Full.Num() > 1 ? FString::Join(TArray<FString>(Full.GetData(), Full.Num() - 1), TEXT(", ")) + TEXT(" and ") + Full.Last() : Full.Num() ? Full[0] : FString();
+	if (!Which.IsEmpty()) Which = Which.Left(1).ToUpper() + Which.Mid(1);
+	const FString Takes = bFirst ? FString::Printf(TEXT("It isn't in the game yet: Save builds the whole course for it, in the background - %s. Keep editing, or play another course meanwhile."), *FullTime())
+		: Full.Num() ? FString::Printf(TEXT("Most of it is in the game in a few seconds. %s %s the whole course rebuilt: Save starts that by itself, in the background - %s. Keep editing or play meanwhile."),
+			*Which, Full.Num() == 1 ? TEXT("needs") : TEXT("need"), *FullTime())
+		: FString(TEXT("It's in the game in a few seconds."));
 	if (!L.Num())
 	{
-		// (nothing new to keep: the game updated as asked, or nothing to do)
-		// (nothing new to save: the game brought up to date with what was, if it isn't)
-		if (Then == 0) Quick();
-		else Save(Then);
+		// (nothing new to save: the game brought up to date with what was - the full export, if saves
+		// before left it something to do, else the quick update if the game's behind)
+		if (Full.Num()) ShowDialog(TEXT("Finish putting it in the game?"), TEXT("Your changes are saved, but not all of them are in the game yet."), {},
+			{ { TEXT("Rebuild now"), [this, Full]() { QueueFull(Full); } }, { TEXT("Cancel"), nullptr } },
+			bFirst ? Takes : FString::Printf(TEXT("%s %s the whole course rebuilt, in the background - %s. Keep editing or play meanwhile."), *Which, Full.Num() == 1 ? TEXT("needs") : TEXT("need"), *FullTime()));
+		else Quick();
 		return;
 	}
-	const FString Go = Then == 1 ? TEXT("Save and update the game") : Then == 2 ? TEXT("Save and put in the game (full)") : TEXT("Save");
 	ShowDialog(FString::Printf(TEXT("Save %d change%s?"), L.Num(), L.Num() == 1 ? TEXT("") : TEXT("s")),
 		TEXT("Since the course was opened or last saved:"), L,
-		{ { Go, [this, Then]() { Save(Then); } }, { TEXT("Cancel"), nullptr } });
+		{ { TEXT("Save"), [this, Then]() { Save(Then); } }, { TEXT("Cancel"), nullptr } }, Takes);
 }
 
 void SOTGCourseEditor::AskClose()

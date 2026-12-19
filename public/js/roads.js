@@ -134,3 +134,8 @@ export function smoothLine(pts, tolerance = 0.6) {
   }
   return line;
 }
+
+// A road's key: its first, middle and last points to the metre, so one taken out in the course editor
+// stays out when the map's downloaded again (SOTGCourseEditor.cpp makes the same one)
+export const roadKey = (r) => [r.pts[0], r.pts[r.pts.length >> 1], r.pts[r.pts.length - 1]].map(([x, z]) => `${Math.round(x)},${Math.round(z)}`).join(';');
+export const keptRoads = (roads, removed) => (roads?.roads && removed?.length ? { ...roads, roads: roads.roads.filter((r) => !removed.includes(roadKey(r))) } : roads);

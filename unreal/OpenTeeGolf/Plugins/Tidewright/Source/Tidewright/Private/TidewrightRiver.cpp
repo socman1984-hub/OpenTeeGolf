@@ -15,8 +15,6 @@
 
 namespace TidewrightRiver
 {
-	static constexpr int32 WidthSegments = 10;
-
 	struct FSection
 	{
 		FVector Location;
@@ -107,7 +105,7 @@ void ATidewrightRiver::RebuildRiver()
 
 	const double Length = Spline->GetSplineLength();
 	const int32 Rows = FMath::Clamp(FMath::CeilToInt32(Length / (FMath::Max(SegmentLength, 0.25f) * 100.0)), 1, 20000) + 1;
-	const int32 Columns = TidewrightRiver::WidthSegments + 1;
+	const int32 Columns = SurfaceColumns();
 	const FVector Origin = GetActorLocation();
 	SurfaceMesh->SetWorldLocationAndRotation(Origin, FQuat::Identity);
 

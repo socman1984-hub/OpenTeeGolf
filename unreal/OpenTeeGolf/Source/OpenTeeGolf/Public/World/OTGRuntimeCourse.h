@@ -205,6 +205,9 @@ public:
 	// they're wanted; none: the outlines gone)
 	void MarkPonds(const TArray<int32>& Ponds);
 	UOTGCourseData* CourseData() const { return Data; }
+	// Recommended cloud base in world kilometres above the level origin.
+	// Zero keeps the sky's default for courses without surrounding mountains.
+	static float MountainCloudBaseKm(UWorld* World);
 	double DrawnGroundCmAt(double X, double Z) const;   // (the drawn ground's height, cm over the course's base, at course metres)
 	bool SetCupOpening(const FVector& Centre, double RadiusCm);
 	double CupSurfaceZ(const FVector& World) const;
@@ -243,10 +246,13 @@ private:
 	friend struct FOTGCourseProps;
 	friend struct FOTGCourseTurf;
 	friend struct FOTGCoursePools;
+	friend struct FOTGScenery;
+	TSharedPtr<struct FOTGScenery> Scenery;
 	FOTGCourseGround Ground;
 	FOTGCourseWater Water;
 	FOTGCourseTrees Trees;
 	FOTGCourseFarLand FarLand;
+	float MountainCloudKm = 0.f;
 	FOTGCourseProps Props;
 	FOTGCourseTurf Turf;
 	FOTGCoursePools Pools;
@@ -281,6 +287,9 @@ private:
 	FString WallMarkKey;   // (the wall the beads are along now)
 	double WallMarkAt = 0;
 	void SetPictures(UMaterialInstanceDynamic* M) const;
+	// The packed masks' textures (OTGCourseShared.h MaskPacks) made from MaskPixels, into Textures and the
+	// ground's material: all of them, or after a change to one mask the one it's in
+	void PackMasks(const TCHAR* Changed = nullptr);
 	class UHierarchicalInstancedStaticMeshComponent* Instances(class UStaticMesh* Mesh, const TArray<FTransform>& Xfs, int32 CullFrom, int32 CullTo, int32 CustomFloats = 0);
 
 	UPROPERTY() TObjectPtr<UOTGCourseData> Data;

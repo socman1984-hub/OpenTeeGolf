@@ -44,6 +44,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
+#include "World/OTGScenery.h"
 
 // The trees (trees.json): Unreal's own models - each tree one of the three nearest its height
 // (picked by its position, so the woods mix), scaled to the game's height within reason, turned
@@ -586,7 +587,9 @@ void FOTGCourseTrees::SetTreeDesign(const FOTGTreeDesign& Design)
 	if (!Course->Data) return;
 	Course->Data->TreeDesign = Design;
 	BuildTrees();
+	Course->FarLand.UpdateForestFloor();
 	BuildBoulders();
+	if (Course->Scenery) Course->Scenery->Replant();
 }
 
 bool FOTGCourseTrees::SaveTreeDesign(FString* Where) const

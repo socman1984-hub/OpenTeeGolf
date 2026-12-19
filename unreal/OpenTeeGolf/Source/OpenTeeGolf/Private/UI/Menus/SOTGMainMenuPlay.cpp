@@ -486,13 +486,42 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Off"), [this]() { Setup.bHandicaps = false; Remember(); Rebuild(); }, !Setup.bHandicaps)]
 				+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Count them"), [this]() { Setup.bHandicaps = true; Remember(); Rebuild(); }, Setup.bHandicaps)])
 		];
-		// (auto-putt: on the green the hole's done - 1 putt inside the circle, 2 outside)
+		// (gimmes: putt until inside the circle, then the next one's given; auto-putt: on the green the hole's
+		// done - 1 putt inside the circle, 2 outside)
+		const bool bGimmes = Setup.bGimmes && !Setup.bAutoPutt;
 		GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 		[
 			Option(TEXT("Putting"), SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Putt everything"), [this]() { Setup.bAutoPutt = false; Remember(); Rebuild(); }, !Setup.bAutoPutt)]
-				+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Auto-putt"), [this]() { Setup.bAutoPutt = true; Remember(); Rebuild(); }, Setup.bAutoPutt)])
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Putt everything"), [this]() { Setup.bAutoPutt = false; Setup.bGimmes = false; Remember(); Rebuild(); }, !Setup.bAutoPutt && !bGimmes)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Gimmes"), [this]() { Setup.bAutoPutt = false; Setup.bGimmes = true; Remember(); Rebuild(); }, bGimmes)]
+				+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Auto-putt"), [this]() { Setup.bAutoPutt = true; Setup.bGimmes = false; Remember(); Rebuild(); }, Setup.bAutoPutt)])
 		];
+		if (bGimmes)
+		{
+			// (typed, whole numbers only: feet, or centimetres in metric - a metre's too coarse. The page isn't
+			// rebuilt on it, or leaving the box by clicking Start would lose that click: the texts follow it)
+			const bool bCm = otg::units::Metric();
+			const double PerFt = bCm ? 30.48 : 1.0;
+			const int32 Lo = bCm ? 30 : 1, Hi = bCm ? 300 : 10;
+			GameRows->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+			[
+				Option(TEXT("Gimme circle"), SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBox).WidthOverride(72)[SAssignNew(GimmeBox, SSpinBox<int32>).Style(&SpinStyle()).MinValue(Lo).MaxValue(Hi).EnableSlider(false).Font(Font(13))
+							.TypeInterface(MakeShared<FWholeNumbers>())
+							.Value_Lambda([this, PerFt, Lo, Hi]() { return FMath::Clamp(FMath::RoundToInt32(Setup.GimmeFt * PerFt), Lo, Hi); })
+							.OnValueCommitted_Lambda([this, PerFt](int32 V, ETextCommit::Type) { Setup.GimmeFt = V / PerFt; Remember(); })]
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
+					[Text(FString::Printf(TEXT("%s  (%d to %d)"), bCm ? TEXT("cm") : TEXT("ft"), Lo, Hi), 13, Soft)])
+			];
+			GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)
+			[
+				SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Dim).AutoWrapText(true)
+				.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("Putt as usual. Once your ball stops on the green within %s of the hole (the circle on the green), the next putt is given: it counts, and the hole's done."), *GimmeSize(Setup.GimmeFt))); })
+			];
+		}
 		if (Setup.bAutoPutt)
 		{
 			TSharedRef<SHorizontalBox> Sizes = SNew(SHorizontalBox);
@@ -581,7 +610,8 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Line1)).Font(Font(15, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
 			[
-				Problem.IsEmpty() ? StaticCastSharedRef<SWidget>(Para(Line2, 13)) : StaticCastSharedRef<SWidget>(Para(Problem, 13, Warn))
+				Problem.IsEmpty() ? StaticCastSharedRef<SWidget>(SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true)
+					.Text_Lambda([this, Line2]() { return FText::FromString(Setup.bGimmes && !Setup.bAutoPutt ? Line2 + FString::Printf(TEXT("  ·  %s gimmes"), *GimmeSize(Setup.GimmeFt)) : Line2); })) : StaticCastSharedRef<SWidget>(Para(Problem, 13, Warn))
 			]
 		]
 		// (an online game with this course and round: the Online page, to host it)

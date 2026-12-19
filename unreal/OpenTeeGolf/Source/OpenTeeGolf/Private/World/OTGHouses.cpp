@@ -24,6 +24,8 @@
 
 #include "World/OTGRuntimeCourse.h"
 #include "Course/OTGCourseData.h"
+#include "World/OTGArchitecture.h"
+#include "World/OTGClubhouse.h"
 
 #include "HearthlineHouse.h"
 #include "Components/DynamicMeshComponent.h"
@@ -512,6 +514,125 @@ bool FOTGCourseProps::UnderHouse(const FVector2D& GlbXZ) const
 	return false;
 }
 
+void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::FGrounds& Site)
+{
+	const auto& Data=*Course->Data;
+	const bool Banff=Data.CourseId.Contains(TEXT("Banff_Springs")) || Data.CourseName.Contains(TEXT("Banff Springs"));
+	const int32 Homes=HouseFeet.Num();
+	// Hearthline houses are already fitted. Reserve their full oriented
+	// envelope as well as the mapped footprint when placing plants.
+	if (BuildingYards)
+		for (const auto& Foot : HouseFeet)
+		{
+			const FRect R=MinRect(Foot.Pts);
+			BuildingYards->Wings.Add({R.C,R.U,R.HalfU,R.HalfV});
+		}
+	int32 Lodges=0;
+	for (const FOTGSolid& Solid : Data.Solids)
+	{
+		if (Solid.Height<MinHeightM || Solid.Footprint.Num()<3) continue;
+		FFoot F;
+		for (FVector2D P : Solid.Footprint)
+			F.Pts.Emplace(P.X-Data.HeightX0,Data.HeightZ1-P.Y);
+		if (F.Pts[0].Equals(F.Pts.Last(),.001)) F.Pts.Pop();
+		Info(F);
+		// Even the little service buildings need foundations. Their exported
+		// bases may be many metres above the lower-resolution hillside.
+		if (F.Area<3 || F.Area>24000 || Mesh.Indices.Num()>750000) continue;
+		// Preserve houses already built by Hearthline, including concave ones.
+		if (UnderHouse(F.Pts[0]) && UnderHouse(F.Pts[F.Pts.Num()/2])) continue;
+		const FBox2D Bounds(F.Pts);
+		const FVector2D Size=Bounds.GetSize();
+		const int32 Start=Mesh.Indices.Num();
+		otg::architecture::FBuilder B{Mesh,*this};
+		B.Entries=&Site;
+		const FVector2D NW=Bounds.Min;
+		if (Banff && F.Area>11000 && F.Area<14000 && otg::architecture::FGrounds::HotelSize(Size))
+		{
+			if (!GardenSites.IsEmpty())
+			{
+				B.Grounds=&Site;
+				Site.Layout(Bounds);
+			}
+			B.Banff(NW);
+			++Lodges;
+		}
+		else if (Banff && F.Pts.Num()>=18 && FMath::Abs(Size.X-42.)<2. && FMath::Abs(Size.Y-42.)<2.
+			&& F.Area>1000. && F.Area<1800.)
+		{
+			B.Grounds=BuildingYards.Get();
+			otg::architecture::Clubhouse(B,NW+FVector2D(19,18),Site);
+			UE_LOG(LogOTGHouses, Display, TEXT("Banff clubhouse: fitted to %.1f x %.1f m"),Size.X,Size.Y);
+		}
+		else
+		{
+			B.Grounds=BuildingYards.Get();
+			const FRect R=MinRect(F.Pts);
+			if (FMath::Min(R.HalfU,R.HalfV)<.8 || FMath::Max(R.HalfU,R.HalfV)>120.) continue;
+			const uint32 Seed=GetTypeHash(FIntPoint(FMath::RoundToInt(F.Centroid.X),FMath::RoundToInt(F.Centroid.Y)));
+			B.Seed.Initialize(Seed);
+			const float Warm=B.Seed.FRand();
+			B.Stone=FMath::Lerp(FLinearColor(.156f,.144f,.133f),FLinearColor(.24f,.177f,.109f),Warm);
+			B.Roof=FMath::Lerp(FLinearColor(.028f,.044f,.053f),FLinearColor(.078f,.052f,.041f),B.Seed.FRand());
+			const bool Residence=Solid.Kind==TEXT("hotel") || Solid.Kind==TEXT("dormitory");
+			B.bGrand=Residence || (Banff && F.Area>1100);
+			// Small unlabelled structures often have the export's default
+			// two-storey height, even when the footprint fits a single room.
+			const bool Shed=Solid.Kind==TEXT("shed") || (F.Area<32 && !Residence && FMath::IsNearlyEqual(Solid.Height,6.5f));
+			const double Height=FMath::Clamp(double(Solid.Height),2.8,Shed ? 3.15 : 60.);
+			const int32 Floors=FMath::Clamp(FMath::RoundToInt(Height/3.35),1,16);
+			// On the Banff hillside some long multi-wing buildings span more
+			// than one grade. Give each arm a separate floor and ridge level.
+			if (Banff && F.Area>3500 && F.Area<3900 && FMath::Abs(Size.Y-121)<4)
+			{
+				const FVector2D O=NW-FVector2D(575,1955);
+				B.Wing(O+FVector2D(623,1960),O+FVector2D(601,2009),19,4,7.);
+				B.Wing(O+FVector2D(583,2001),O+FVector2D(655,2036),17,3,6.5);
+				B.Wing(O+FVector2D(601,2015),O+FVector2D(610,2073),18,3,6.);
+				B.Turret(O+FVector2D(601,2011),9.,4,8.);
+			}
+			else if (Banff && F.Area>1750 && F.Area<1950 && FMath::Abs(Size.Y-82)<4)
+			{
+				const FVector2D O=NW-FVector2D(542,1818);
+				B.Wing(O+FVector2D(548,1822),O+FVector2D(569,1855),14,3,5.);
+				B.Wing(O+FVector2D(566,1856),O+FVector2D(606,1840),15,3,5.5);
+				B.Wing(O+FVector2D(570,1854),O+FVector2D(573,1898),15,4,5.5);
+			}
+			else
+			{
+				TArray<FBoxM> Wings;
+				const double Fill=F.Area/(4*R.HalfU*R.HalfV);
+				if (Fill<.82) Wings=OutlineBoxes(F.Pts,R.C,R.U,R.V);
+				if (!Wings.Num())
+				{
+					// A small offset wing can be too narrow for OutlineBoxes.
+					// Tuck the main volume inside its bounds at the same area.
+					if (Fill<.48 || (Fill<.65 && F.Area>350)) continue;
+					const double Scale=Fill<.65 ? FMath::Sqrt(Fill) : 1.;
+					Wings.Add({-R.HalfU*Scale,R.HalfU*Scale,-R.HalfV*Scale,R.HalfV*Scale});
+				}
+				int32 K=0;
+				for (const auto& Box : Wings)
+				{
+					const FVector2D C=R.C+R.U*((Box.X0+Box.X1)*.5)+R.V*((Box.Y0+Box.Y1)*.5);
+					const double X=Box.X1-Box.X0,Y=Box.Y1-Box.Y0;
+					const FVector2D Axis=(X>Y ? R.U : R.V)*(.5*FMath::Max(X,Y));
+					const double Width=FMath::Min(X,Y);
+					const double Rise=FMath::Clamp(Width*(B.bGrand ? .34 : .22),1.,B.bGrand ? 7.8 : 4.5);
+					const int32 Levels=FMath::Max(1,Floors+(B.bGrand && Width>10 ? 1 : 0)-(K++>0 ? 1 : 0));
+					B.Wing(C-Axis,C+Axis,Width,Levels,Rise,Height*Levels/Floors);
+				}
+			}
+		}
+		if (Mesh.Indices.Num()==Start) continue;
+		auto& Replaced=HouseFeet.AddDefaulted_GetRef();
+		Replaced.Pts=MoveTemp(F.Pts);
+		Replaced.Box=Bounds.ExpandBy(2.);
+	}
+	UE_LOG(LogOTGHouses,Display,TEXT("Architecture: %d mapped buildings, Banff hotels: %d, %d triangles"),
+		HouseFeet.Num()-Homes,Lodges,Mesh.Indices.Num()/3);
+}
+
 void FOTGCourseProps::BuildHouses()
 {
 	HouseFeet.Reset();
@@ -526,6 +647,25 @@ void FOTGCourseProps::BuildHouses()
 		F.Pts = S.Footprint;
 		if (F.Pts.Num() > 1 && F.Pts[0].Equals(F.Pts.Last(), 1e-4)) F.Pts.Pop();
 		if (F.Pts.Num() < 3) continue;
+		// A generic map outline can be entirely offshore (two in Carmel
+		// Bay). Suppress its exported shell as well as the fitted house.
+		// Preserve tagged structures and anything with a footing on land.
+		if (Course->Water.bSea && S.Kind == TEXT("yes") && S.Height >= MinHeightM)
+		{
+			FHouseFoot Foot;
+			for (const FVector2D& P : F.Pts)
+				Foot.Pts.Emplace(P.X-Course->Data->HeightX0, Course->Data->HeightZ1-P.Y);
+			const auto OnLand = [&](FVector2D P)
+			{
+				return Course->Ground.GroundAt(P.X*100., P.Y*100.) >= (Course->Water.SeaLevelM-.5)*100.;
+			};
+			Foot.Box = FBox2D(Foot.Pts).ExpandBy(2.);
+			if (!OnLand(Foot.Box.GetCenter()) && !Foot.Pts.ContainsByPredicate(OnLand))
+			{
+				HouseFeet.Add(MoveTemp(Foot));
+				continue;
+			}
+		}
 		F.H = S.Height;
 		Info(F);
 		F.Type = TagType(S.Kind);
@@ -653,7 +793,7 @@ void FOTGCourseProps::BuildHouses()
 		for (const FVector2D& P : { R.C, R.C + Ax + Ay, R.C + Ax - Ay, R.C - Ax + Ay, R.C - Ax - Ay, R.C + Ax, R.C - Ax, R.C + Ay, R.C - Ay })
 		{
 			const FVector2D L = LocalCm(P);
-			const double G = Course->Ground.GroundAt(L.X, L.Y);
+			const double G = BuildingGroundAt(L*.01)*100.;
 			Lo = FMath::Min(Lo, G); Hi = FMath::Max(Hi, G);
 		}
 		if (Hi - Lo > MaxRiseCm) { Skipped++; continue; }
@@ -723,8 +863,12 @@ void FOTGCourseProps::BuildHouses()
 			V.Offset = FVector2D((V.Offset.X - Cx) * Sx - (DepthCm - WallsDepth) / 2, (V.Offset.Y - Cy) * Sy);
 			V.Depth = FMath::Max(float(V.Depth * Sx), 250.f);
 			V.Width = FMath::Max(float(V.Width * Sy), 250.f);
+			// (stretched, its roof no more than 4.5 m over its eaves either: a big outline at the style's
+			// pitch stood a gable 10 m and more tall - a pyramid over the Pebble Beach houses)
+			V.Pitch = FMath::Min(V.Pitch, float(FMath::RadiansToDegrees(FMath::Atan(450.0 / (FMath::Min(V.Width, V.Depth) * 0.5)))));
 		}
-		House->FoundationHeight = FMath::Clamp(float(House->FoundationHeight + (Hi - Lo)), 0.f, 300.f);
+		Lo -= 45.; // Carry the foundation below the lowest sampled corner.
+		House->FoundationHeight = FMath::Clamp(float(House->FoundationHeight + (Hi - Lo)), 0.f, 345.f);
 		House->bLot = false;
 		House->bFence = false;
 		House->LotTrees = 0;

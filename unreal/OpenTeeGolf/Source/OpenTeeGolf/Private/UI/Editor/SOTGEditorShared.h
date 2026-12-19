@@ -101,4 +101,24 @@ namespace
 	{
 		return SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400).Text(FText::FromString(S));
 	}
+	// The button to press next (Save with changes not saved, or saved edits the game hasn't all of yet): gold, glowing slowly, and why in a line under it - the green "on" look reads as a picked tab
+	TSharedRef<SWidget> NextButton(const FString& Label, TFunction<void()> OnClick, int32 Size, const FString& Why)
+	{
+		static const FButtonStyle St = FButtonStyle()
+			.SetNormal(FSlateRoundedBoxBrush(FLinearColor(0.86f, 0.62f, 0.14f, 1.f), 7.f, FLinearColor(1.f, 0.92f, 0.6f, 0.9f), 2.f))
+			.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.97f, 0.72f, 0.20f, 1.f), 7.f, FLinearColor(1.f, 0.96f, 0.75f, 1.f), 2.f))
+			.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.74f, 0.52f, 0.10f, 1.f), 7.f, FLinearColor(1.f, 0.92f, 0.6f, 1.f), 2.f))
+			.SetDisabled(FSlateRoundedBoxBrush(FLinearColor(0.5f, 0.4f, 0.2f, 0.5f), 7.f))
+			.SetNormalPadding(FMargin(0)).SetPressedPadding(FMargin(0, 1, 0, 0));
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SNew(SButton).ButtonStyle(&St).ContentPadding(FMargin(14, 6))
+				.ButtonColorAndOpacity_Lambda([]() { const float G = 0.85f + 0.15f * FMath::Sin(float(FPlatformTime::Seconds()) * 3.f); return FLinearColor(G, G, G, 1.f); })
+				.OnClicked_Lambda([OnClick]() { if (OnClick) OnClick(); return FReply::Handled(); })
+				[SNew(STextBlock).Text(FText::FromString(Label)).Font(Font(Size, "Bold")).ColorAndOpacity(FLinearColor(0.08f, 0.06f, 0.02f, 1.f))]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 3, 0, 0)
+			[SNew(SBox).MaxDesiredWidth(240)[SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Gold).AutoWrapText(true).Justification(ETextJustify::Center).Text(FText::FromString(Why))]];
+	}
 }

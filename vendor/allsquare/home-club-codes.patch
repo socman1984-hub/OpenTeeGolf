@@ -1,0 +1,315 @@
+From 2fae4f6e1fcbea268725049c2c4fe1ca0d247db8 Mon Sep 17 00:00:00 2001
+From: socman1984-hub <socman1984-hub@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 08:12:03 -0500
+Subject: [PATCH] Square Home: real-club codes (categories 4-7), chosen by
+ hardware revision
+
+---
+ src/bin/allsquare-frp.rs | 16 +++++++--
+ src/client.rs            | 76 ++++++++++++++++++++++++++++++++++++++--
+ src/club.rs              | 28 +++++++++++++++
+ src/protocol.rs          | 28 ++++++++++++---
+ 4 files changed, 140 insertions(+), 8 deletions(-)
+
+diff --git a/src/bin/allsquare-frp.rs b/src/bin/allsquare-frp.rs
+index 66ea81d..d285dfb 100644
+--- a/src/bin/allsquare-frp.rs
++++ b/src/bin/allsquare-frp.rs
+@@ -116,6 +116,14 @@ fn apply_controller_command<T: Transport>(
+     }
+ }
+ 
++/// The connected device, and which club codes it gets.
++fn log_connected(model: &str, hardware: &str, lm: &str, home: bool) {
++    let codes = if home { "Square Home" } else { "Omni" };
++    eprintln!(
++        "allsquare-frp: model {model}, hardware {hardware}, firmware lm {lm} ({codes} club codes, OpenTee Golf build)"
++    );
++}
++
+ /// Format an optional club metric, `-` when the device did not track it.
+ fn fmt(v: Option<f64>) -> String {
+     v.map_or_else(|| "-".to_string(), |v| format!("{v:.2}"))
+@@ -139,6 +147,7 @@ fn fmt_impact(c: &ClubMetrics) -> String {
+     }
+ }
+ 
++#[allow(clippy::too_many_lines)] // one line over with the connect log
+ fn main() -> ExitCode {
+     let frp_target = std::env::args()
+         .nth(1)
+@@ -183,9 +192,12 @@ fn main() -> ExitCode {
+             Ok(Some(event)) => {
+                 match &event {
+                     Event::Connected {
+-                        firmware, model, ..
++                        firmware,
++                        model,
++                        hardware,
++                        ..
+                     } => {
+-                        eprintln!("allsquare-frp: model {model}, firmware lm {}", firmware.lm);
++                        log_connected(model, hardware, &firmware.lm, client.is_home());
+                         frp.set_firmware(&firmware.lm);
+                         frp.set_model(model);
+                         if let Err(e) = frp.send_device_info() {
+diff --git a/src/client.rs b/src/client.rs
+index b165589..2676188 100644
+--- a/src/client.rs
++++ b/src/client.rs
+@@ -155,6 +155,17 @@ enum Phase {
+     Active,
+ }
+ 
++/// Whether a hardware revision is the original Square / Square Home: the Omni
++/// reports 3.1, the Home 1.5. A revision that doesn't read as a number counts
++/// as the Omni, the device this crate was built against.
++fn is_home_hardware(hardware: &str) -> bool {
++    hardware
++        .split('.')
++        .next()
++        .and_then(|major| major.trim().parse::<u32>().ok())
++        .is_some_and(|major| major < 3)
++}
++
+ /// Poll-based client over a [`Transport`].
+ pub struct Client<T: Transport> {
+     transport: T,
+@@ -177,6 +188,9 @@ pub struct Client<T: Transport> {
+     /// against attributing a stale club packet to a shot we never saw.
+     awaiting_club: bool,
+     handed: Handed,
++    /// An original Square / Square Home (hardware 1.x) rather than an Omni
++    /// (3.x), read with the identity: it takes its own club codes.
++    home: bool,
+     /// Club last successfully armed or selected, used to look up the per-club
+     /// vertical impact offset.
+     #[cfg_attr(feature = "raw-face-impact", allow(dead_code))]
+@@ -203,6 +217,7 @@ impl<T: Transport> Client<T> {
+             pending_shot: None,
+             awaiting_club: false,
+             handed: Handed::Right,
++            home: false,
+             active_club: None,
+             impact_calibration: ImpactCalibration::default(),
+         }
+@@ -220,6 +235,13 @@ impl<T: Transport> Client<T> {
+         self.handed = handed;
+     }
+ 
++    /// Whether the device read as an original Square / Square Home, which
++    /// takes its own club codes ([`Club::home_code`]).
++    #[must_use]
++    pub fn is_home(&self) -> bool {
++        self.home
++    }
++
+     /// Borrow the transport.
+     pub fn transport_mut(&mut self) -> &mut T {
+         &mut self.transport
+@@ -243,6 +265,7 @@ impl<T: Transport> Client<T> {
+         self.send(Command::SelectClub {
+             club,
+             handed: self.handed,
++            home: self.home,
+         })?;
+         self.active_club = Some(club);
+         self.send(Command::DetectBall { on: true, spin })
+@@ -267,6 +290,7 @@ impl<T: Transport> Client<T> {
+         self.send(Command::SelectClub {
+             club,
+             handed: self.handed,
++            home: self.home,
+         })?;
+         self.active_club = Some(club);
+         Ok(())
+@@ -398,9 +422,13 @@ impl<T: Transport> Client<T> {
+         // The link watchdog starts now.
+         self.last_data = Instant::now();
+         self.unanswered = 1;
++        let hardware = String::from_utf8_lossy(&hw)
++            .trim_matches(|c: char| c == '\0' || c.is_whitespace())
++            .to_owned();
++        self.home = is_home_hardware(&hardware);
+         Ok(Event::Connected {
+             firmware: Firmware::parse(&String::from_utf8_lossy(&fw)),
+-            hardware: String::from_utf8_lossy(&hw).into_owned(),
++            hardware,
+             device_id: String::from_utf8_lossy(&id).into_owned(),
+             model,
+         })
+@@ -489,6 +517,8 @@ mod tests {
+         /// Acks not yet readable. They land after one empty read, modelling
+         /// link latency.
+         in_flight: Vec<Vec<u8>>,
++        /// Hardware revision to report; empty means the Omni's "3.1".
++        hardware: &'static str,
+     }
+ 
+     impl Mock {
+@@ -531,7 +561,8 @@ mod tests {
+                 protocol::uuid::FW_VERSION => {
+                     r#"{"launcher": "1.0.1", "mmi": "1.4.0", "lm": "1.5.8"}"#
+                 }
+-                protocol::uuid::HW_VERSION => "3.1",
++                protocol::uuid::HW_VERSION if self.hardware.is_empty() => "3.1",
++                protocol::uuid::HW_VERSION => self.hardware,
+                 protocol::uuid::GAP_NAME => "SGO300A",
+                 _ => "9c001051b20147b1950",
+             };
+@@ -737,6 +768,47 @@ mod tests {
+         assert!(club_at < detect_at, "club must be selected before arming");
+     }
+ 
++    /// The club select bytes (number, category) the client wrote.
++    fn club_selected(c: &mut Client<Mock>) -> (u8, u8) {
++        let w = c
++            .transport_mut()
++            .written
++            .iter()
++            .rfind(|w| w[1] == 0x82)
++            .expect("club select")
++            .clone();
++        (w[3], w[4])
++    }
++
++    #[test]
++    fn a_square_home_arms_for_real_clubs_and_an_omni_is_unchanged() {
++        let mut omni = Client::new(Mock::with(&[]));
++        let _ = omni.poll();
++        omni.arm(Club::Driver, SpinMode::Advanced).expect("arms");
++        assert_eq!(club_selected(&mut omni), (0x01, 0x00));
++
++        let mut home = Client::new(Mock {
++            hardware: "1.5\0",
++            ..Mock::default()
++        });
++        let _ = home.poll();
++        home.arm(Club::Driver, SpinMode::Advanced).expect("arms");
++        assert_eq!(club_selected(&mut home), (0x02, 0x04));
++        home.select_club(Club::Iron7).expect("selects");
++        assert_eq!(club_selected(&mut home), (0x07, 0x06));
++        home.select_club(Club::Putter).expect("selects");
++        assert_eq!(club_selected(&mut home), (0x01, 0x07));
++    }
++
++    #[test]
++    fn hardware_revisions() {
++        assert!(is_home_hardware("1.5"));
++        assert!(is_home_hardware(" 2.0 "));
++        assert!(!is_home_hardware("3.1"));
++        assert!(!is_home_hardware(""));
++        assert!(!is_home_hardware("abc"));
++    }
++
+     /// Poll for `span`, returning the first error.
+     fn poll_for<T: Transport>(c: &mut Client<T>, span: Duration) -> Option<Error> {
+         let end = Instant::now() + span;
+diff --git a/src/club.rs b/src/club.rs
+index 14e6060..9a56544 100644
+--- a/src/club.rs
++++ b/src/club.rs
+@@ -126,6 +126,23 @@ impl Club {
+         }
+     }
+ 
++    /// The `(club_number, category)` pair for the original Square / Square
++    /// Home (hardware 1.x). Downstream patch: on the Home, categories 0-3
++    /// mean "swing stick" (the monitor waits for the stick in front of it,
++    /// not a ball to the side). Real clubs are the same categories plus 4
++    /// (4 driver, 5 wood/hybrid, 6 iron/wedge, 7 putter) and the driver is
++    /// number 2, as sent by patrickhult/squaregolf-connector.
++    #[must_use]
++    pub const fn home_code(self) -> (u8, u8) {
++        let (number, category) = self.code();
++        let number = if matches!(self, Club::Driver) {
++            0x02
++        } else {
++            number
++        };
++        (number, category as u8 + 4)
++    }
++
+     /// Whether this club's code has been observed on the wire, as opposed to
+     /// inferred from the numbering scheme.
+     #[must_use]
+@@ -245,6 +262,17 @@ mod tests {
+         assert_eq!(Club::from_code(0xFF, 0xFF), None);
+     }
+ 
++    #[test]
++    fn home_codes_are_real_clubs_not_the_swing_stick() {
++        // As patrickhult/squaregolf-connector sends them.
++        assert_eq!(Club::Driver.home_code(), (0x02, 0x04));
++        assert_eq!(Club::Wood3.home_code(), (0x03, 0x05));
++        assert_eq!(Club::Iron7.home_code(), (0x07, 0x06));
++        assert_eq!(Club::PitchingWedge.home_code(), (0x0A, 0x06));
++        assert_eq!(Club::SandWedge.home_code(), (0x0C, 0x06));
++        assert_eq!(Club::Putter.home_code(), (0x01, 0x07));
++    }
++
+     #[test]
+     fn inferred_entries_are_flagged() {
+         assert!(Club::Iron7.is_confirmed());
+diff --git a/src/protocol.rs b/src/protocol.rs
+index 73dfc3b..99abcb5 100644
+--- a/src/protocol.rs
++++ b/src/protocol.rs
+@@ -145,6 +145,9 @@ pub enum Command {
+         club: Club,
+         /// Player handedness.
+         handed: Handed,
++        /// The original Square / Square Home, which has its own club codes
++        /// ([`Club::home_code`]); `false` for the Omni.
++        home: bool,
+     },
+     /// Keepalive, every 5s.
+     Heartbeat,
+@@ -210,10 +213,15 @@ impl Command {
+                     SpinMode::Advanced => 0x11,
+                 };
+             }
+-            Command::SelectClub { club, handed } => {
+-                let (number, category) = club.code();
++            Command::SelectClub { club, handed, home } => {
++                let (number, category) = if home {
++                    club.home_code()
++                } else {
++                    let (n, c) = club.code();
++                    (n, c as u8)
++                };
+                 b[3] = number;
+-                b[4] = category as u8;
++                b[4] = category;
+                 b[5] = handed.code();
+             }
+             Command::SetUnits { speed, distance } => {
+@@ -669,12 +677,24 @@ mod tests {
+         assert_eq!(
+             Command::SelectClub {
+                 club: Club::PitchingWedge,
+-                handed: Handed::Right
++                handed: Handed::Right,
++                home: false
+             }
+             .encode(0x06)
+             .to_vec(),
+             hex("0082060a0200000000")
+         );
++        // The Square Home: a real driver, left handed (squaregolf-connector)
++        assert_eq!(
++            Command::SelectClub {
++                club: Club::Driver,
++                handed: Handed::Left,
++                home: true
++            }
++            .encode(0x05)
++            .to_vec(),
++            hex("008205020401000000")
++        );
+         // 00 87 10  request club metrics
+         assert_eq!(
+             Command::RequestClubMetrics.encode(0x10).to_vec(),
+-- 
+2.55.0.windows.3
+

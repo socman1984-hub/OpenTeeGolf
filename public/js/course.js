@@ -95,6 +95,18 @@ export function roundOutline(pts, sigma = 1.6) {
   return S.filter((_, i) => i % 2 === 0).map(([x, z]) => [cx + (x - cx) * f, cz + (z - cz) * f]);
 }
 
+// How a mapped outline is rounded, by what it is. Tees, greens and fairways are mowed in curves, but
+// mapped outlines are often traced in short 2-6 m pieces, which Chaikin cutting (a quarter of each
+// edge at most) leaves with a corner wherever a short piece meets a long one. So they're evened out
+// along their whole length like a bunker (roundOutline: the same area kept), over a few metres:
+// fairways the most, greens the least. Sand: roundOutline's own; anything else: smoothPoly.
+const TURF_SIGMA_M = { tee: 2.2, green: 1.8, fairway: 3.0 };
+export function turfOutline(pts, surface) {
+  if (surface === 'sand' || surface === 'bunker') return roundOutline(pts);
+  const sigma = TURF_SIGMA_M[surface];
+  return sigma ? roundOutline(smoothPoly(pts), sigma) : smoothPoly(pts);
+}
+
 function decodeF32(b64) {
   const bytes = typeof Buffer !== 'undefined'
     ? Uint8Array.from(Buffer.from(b64, 'base64'))
@@ -284,7 +296,7 @@ export function buildCourse(courseData, real = null) {
         // Mapped outlines are often a few straight segments; real turf edges are curved
         // (river pieces are already smooth; smoothing them again would pull their ends apart)
         // (exact: drawn precisely already, e.g. the putt-putt lanes, whose walls stand on the outline)
-        const poly = f.flow || f.exact ? f.pts : surface === 'sand' ? roundOutline(f.pts) : smoothPoly(f.pts);
+        const poly = f.flow || f.exact ? f.pts : turfOutline(f.pts, surface);
         const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
         feats.push({ surface, poly, raw: f.pts, inner: !!f.hole, flow: !!f.flow, sea: !!f.sea, ribbon: f.ribbon || null, bbox: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
       }
@@ -476,6 +488,26 @@ export function buildCourse(courseData, real = null) {
         const pb = bucketAt(p.x, p.z);
         return pb && pb.feats.some((i) => feats[i].surface === 'green' && !feats[i].inner && pointInPoly(feats[i].poly, p.x, p.z));
       }) || !b;
+    }
+    // Tee spots the map has no tee box under (Pebble Beach's 1st, 2nd and 17th): a tee box of their
+    // own there, 14 x 10 m and square to the hole, as one more mapped shape - the play data's lie, the
+    // export's tee grass and the 3D view all read the shapes
+    const teeAt = (t) => {
+      const tb = bucketAt(t.x, t.z);
+      return !tb || tb.feats.some((i) => feats[i].surface === 'tee' && !feats[i].inner && pointInPoly(feats[i].poly, t.x, t.z));
+    };
+    for (const h of holes) {
+      h.synthTees = Object.values(h.tees).filter((t) => !teeAt(t));
+      for (const t of h.synthTees) {
+        const next = h.path[1] || h.greenCenter;
+        const fl = Math.hypot(next.x - t.x, next.z - t.z) || 1, f = [(next.x - t.x) / fl, (next.z - t.z) / fl], r = [f[1], -f[0]];
+        const box = [[-7, -5], [7, -5], [7, 5], [-7, 5]].map(([u, w]) => [t.x + f[0] * u + r[0] * w, t.z + f[1] * u + r[1] * w]);
+        const poly = turfOutline(box, 'tee');
+        const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
+        feats.push({ surface: 'tee', poly, raw: box, inner: false, flow: false, sea: false, ribbon: null, generated: true, bbox: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)] });
+        const f2 = feats[feats.length - 1];
+        addBox(f2.bbox[0] - 2, f2.bbox[1] - 2, f2.bbox[2] + 2, f2.bbox[3] + 2, 'feats', feats.length - 1);
+      }
     }
   }
 

@@ -22,6 +22,9 @@ export const BUILDING_TYPES = [
 ];
 const IDS = new Set(BUILDING_TYPES.map((t) => t.id));
 export const isBuildingType = (t) => IDS.has(t);
+// (taken out in the course editor: not a type - the building isn't in the game at all)
+export const REMOVED = 'removed';
+export const keptBuildings = (buildings, types = {}) => (buildings || []).filter((b) => types[buildingKey(b)] !== REMOVED);
 
 const FROM_TAG = {
   house: 'house', detached: 'house', residential: 'house', semidetached_house: 'house', terrace: 'house', bungalow: 'house',

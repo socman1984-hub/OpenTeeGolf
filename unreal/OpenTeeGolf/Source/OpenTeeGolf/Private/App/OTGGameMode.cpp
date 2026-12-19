@@ -253,6 +253,7 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("save_shot"), [](AOTGRound* R) { R->SaveLastShot(); });
 	Action(TEXT("replays"), [](AOTGRound* R) { R->ToggleReplays(); });
 	Action(TEXT("unplayable"), [](AOTGRound* R) { R->DropUnplayable(); });
+	Action(TEXT("flyover"), [](AOTGRound* R) { R->FlyoverKey(); });
 	Action(TEXT("menu"), [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); });
 	Action(TEXT("shot_panel"), [](AOTGRound* R) { R->ToggleShotPanel(); });
 	Action(TEXT("free_view"), [](AOTGRound* R) { R->ToggleFreeView(); });
