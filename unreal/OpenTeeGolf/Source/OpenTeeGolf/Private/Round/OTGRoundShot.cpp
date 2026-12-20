@@ -133,7 +133,7 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 		O.tempC = Weather.TempC;
 		O.humidity = Weather.Humidity;
 		O.pressureHpa = Weather.PressureHpa;
-		O.wet = Weather.Wetness();
+		O.wet = Weather.PlayWet();
 		O.rainMm = Weather.RainMm;
 	}
 	O.stimp = Stimp();
@@ -656,7 +656,7 @@ bool AOTGRound::PuttAutoAim(double& OutHeading) const
 	O.tempC = Weather.TempC;
 	O.humidity = Weather.Humidity;
 	O.pressureHpa = Weather.PressureHpa;
-	O.wet = Weather.Wetness();
+	O.wet = Weather.PlayWet();
 	O.rainMm = Weather.RainMm;
 	O.stimp = Stimp();
 	O.random = []() { return 0.5; };

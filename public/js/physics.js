@@ -102,7 +102,7 @@ export function simulateShot(course, origin, shot, opts) {
     dragScale: launch.dragScale, liftScale: launch.liftScale, launchDeg: launch.launchDeg,
   };
   // Wet ground (rain): softer landings, more grip, slower greens
-  const wet = Math.min(1, Math.max(0, opts.wet ?? 0));
+  const wet = Math.min(1, Math.max(-1, opts.wet ?? 0));   // (below 0: firm ground)
   const greenRolling = OF.greenRollingFriction(Math.max(6, (opts.stimp ?? 10) - 1.8 * wet));
   const settings = {};
   const surfaceParams = (surf) => {

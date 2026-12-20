@@ -1014,6 +1014,7 @@ void AOTGRound::Tick(float Dt)
 	CaddieTalk.Tick(Dt);
 	Commentary.Tick(Dt);
 	Coach.Tick(Dt);
+	TickSwing(Dt);
 	SlopeGrid.UpdateSlopeGrid(Dt);
 	// (the units changed - Settings, mid-round: the hole box and wind box drawn again in them at once)
 	if (HudView.UnitsShown >= 0 && HudView.UnitsShown != (otg::units::Metric() ? 1 : 0)) HudView.UpdateHudInfo();

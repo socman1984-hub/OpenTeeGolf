@@ -20,6 +20,8 @@
 #include "IPAddress.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "JsonObjectConverter.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -176,8 +178,51 @@ bool UOTGNetSubsystem::Host(const FOTGRoundSetup& InSetup, bool bInTogether, con
 	StatusLine = TEXT("Getting the course ready to share");
 	UE_LOG(LogOTGNet, Display, TEXT("Hosting %s (%s) on port %d, %s"), *HostCourseName, *HostCourseDir, HostPort, bTogether ? TEXT("everyone playing at once") : TEXT("taking turns"));
 	FindPublicAddress();
+	OpenRouterPort();
 	Changed();
 	return true;
+}
+
+// The router asked to send the port on to this computer (OTGPortOpen.h): it can take a few seconds,
+// so off the game thread. A game closed before the answer: the port closed again.
+void UOTGNetSubsystem::OpenRouterPort()
+{
+	RouterState = EOTGRouterPort::Asking;
+	Opened = otg::net::FPortResult();
+	if (FParse::Param(FCommandLine::Get(), TEXT("norouter"))) { RouterState = EOTGRouterPort::Failed; Opened.Why = TEXT("Not asked (-norouter)"); return; }
+	const int32 Gen = Generation, Port = HostPort;
+	TWeakObjectPtr<UOTGNetSubsystem> Self(this);
+	Async(EAsyncExecution::Thread, [Self, Gen, Port]() {
+		const otg::net::FPortResult R = otg::net::OpenPort(Port, TEXT("OpenTeeGolf"));
+		AsyncTask(ENamedThreads::GameThread, [Self, Gen, Port, R]() {
+			UOTGNetSubsystem* N = Self.Get();
+			if (!N || N->Generation != Gen || !N->IsHost())
+			{
+				if (R.bMapped) Async(EAsyncExecution::Thread, [R, Port]() { otg::net::ClosePort(R, Port); });
+				return;
+			}
+			N->Opened = R;
+			N->RouterState = R.bOk ? EOTGRouterPort::Open : EOTGRouterPort::Failed;
+			N->Changed();
+		});
+	});
+}
+
+void UOTGNetSubsystem::CloseRouterPort()
+{
+	if (Opened.bMapped)
+	{
+		const otg::net::FPortResult R = Opened;
+		const int32 Port = HostPort;
+		Async(EAsyncExecution::Thread, [R, Port]() { otg::net::ClosePort(R, Port); });
+	}
+	Opened = otg::net::FPortResult();
+	RouterState = EOTGRouterPort::None;
+}
+
+FString UOTGNetSubsystem::GameCode() const
+{
+	return IsHost() && PublicState == EOTGPublicAddress::Found ? otg::net::MakeCode(PublicAddr, HostPort, DefaultPort) : FString();
 }
 
 // The address the others use over the internet: the router's, which this computer can't see itself
@@ -221,12 +266,14 @@ void UOTGNetSubsystem::Join(const FString& Address, const FOTGPlayerProfile& InM
 	Leave();
 	ErrorLine.Reset();
 	FString HostPart = Address.TrimStartAndEnd();
+	// (a game code: the host's address and port written another way)
+	if (FString FromCode; otg::net::ReadCode(HostPart, DefaultPort, FromCode)) HostPart = FromCode;
 	int32 InPort = DefaultPort;
 	FString L, R;
 	if (HostPart.Split(TEXT(":"), &L, &R, ESearchCase::IgnoreCase, ESearchDir::FromEnd) && R.IsNumeric()) { HostPart = L; InPort = FCString::Atoi(*R); }
 	if (HostPart.IsEmpty())
 	{
-		ErrorLine = TEXT("Type the host's address (the numbers their Online page shows)");
+		ErrorLine = TEXT("Type the host's game code, or their address (both are on their Online page)");
 		Changed();
 		return;
 	}
@@ -254,7 +301,7 @@ void UOTGNetSubsystem::Join(const FString& Address, const FOTGPlayerProfile& InM
 			if (!S) Why = TEXT("Couldn't make a connection");
 			else if (!S->Connect(*A))
 			{
-				Why = FString::Printf(TEXT("Nobody answered at %s:%d. Is their game hosting? Over the internet, the host's router needs port %d forwarded to their computer."), *HostPart, InPort, InPort);
+				Why = FString::Printf(TEXT("Nobody answered at %s:%d. Is their game hosting, and is the code or address right? If their Online page says the router couldn't let players in, port %d needs forwarding to their computer on their router."), *HostPart, InPort, InPort);
 				SS->DestroySocket(S);
 				S = nullptr;
 			}
@@ -332,6 +379,7 @@ void UOTGNetSubsystem::Leave(const FString& Why)
 	StatusLine.Reset();
 	PublicState = EOTGPublicAddress::None;
 	PublicAddr.Reset();
+	CloseRouterPort();
 	if (!Why.IsEmpty()) ErrorLine = Why;
 	if (bWasOn || !Why.IsEmpty()) Changed();
 }

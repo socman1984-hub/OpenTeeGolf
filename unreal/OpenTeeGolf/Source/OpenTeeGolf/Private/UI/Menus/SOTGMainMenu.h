@@ -102,6 +102,8 @@ private:
 	TMap<FString, TSharedPtr<FSlateBrush>> PracticePictures;
 	TArray<TStrongObjectPtr<class UTexture2D>> PracticePictureTextures;
 	FString PracticeCourse;  // (Practice > On a course: the course picked - empty, the Play page's)
+	FString PlanPlayer;      // (Practice > Your practice plan: whose - a history player's key; empty, the one who's played most lately)
+	TSharedRef<SWidget> PracticePlan();
 	FOTGTargetGame TargetGame;
 	FOTGTargetGame ClosestGame;  // (Practice > Closest to the pin: the same, kept the same way)
 	FOTGTargetGame LongGame;     // (Practice > Long drive: the same)

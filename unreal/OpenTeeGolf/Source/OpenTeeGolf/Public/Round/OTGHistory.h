@@ -181,6 +181,25 @@ namespace otg::history
 	// A handicap-like index from the newest 20 differentials (the best 8 of 20 averaged, fewer for
 	// fewer rounds as the World Handicap System has it; against par, not a course rating). False: not enough
 	OPENTEEGOLF_API bool Index(const TArray<double>& NewestFirst, double& Out);
+	// ... of one player (their Key) from the rounds kept; false: fewer than three rounds that count
+	OPENTEEGOLF_API bool PlayerIndex(const TArray<FSaved>& NewestFirst, const FString& PlayerKey, double& Out);
+	// ---- a practice plan: where a player's newest rounds (ten at most) lose the most strokes, and
+	// what to do about each on the Practice page. Strokes are a round's worth (18 holes); Mode is the
+	// Practice page's card that works on it and Arg what to set there (target practice: the target's yards)
+	struct FPlanItem { FString Area, Why, Do, Mode, Arg; double PerRound = 0; };
+	struct FPlan
+	{
+		int32 Rounds = 0, Holes = 0;
+		FString Name;
+		double Tee = 0, Approach = 0, Short = 0, Putt = 0;
+		TArray<FPlanItem> Items;     // (the most costly first; empty with too little to go on)
+		FString Note;                // (said above them, or in their place)
+	};
+	OPENTEEGOLF_API FPlan Plan(const TArray<FSaved>& NewestFirst, const FString& PlayerKey);
+	// A round's highlights: its best shots (Max at most, in the order played) - the ones that gained the
+	// most strokes, with more for a hole-out from off the green, a long putt dropping, the longest
+	// drive and an approach left close. PlayerName: only theirs (empty: everyone's). Indexes into Shots
+	OPENTEEGOLF_API TArray<int32> Highlights(const FOTGHistoryRound& R, int32 Max = 5, const FString& PlayerName = FString());
 	// Strokes gained of each of a player's shots on a round (indexes into Shots, and the value): the
 	// shots of a team's ball have none
 	OPENTEEGOLF_API void ShotsGained(const FOTGHistoryRound& R, int32 Player, TMap<int32, double>& Out);

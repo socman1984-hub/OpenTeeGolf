@@ -1,6 +1,7 @@
 // See OTGWeather.h (public/js/weather.js).
 
 #include "Round/OTGWeather.h"
+#include "App/OTGPrefs.h"
 
 #include "Dom/JsonObject.h"
 #include "HttpModule.h"
@@ -60,6 +61,40 @@ FOTGWeather FOTGWeather::Custom(double WindMph)
 	return W;
 }
 
+double FOTGWeather::PlayWet() const
+{
+	const FString Pick = otg::prefs::Ground();
+	const double Rain = Wetness();
+	if (Pick == TEXT("soft")) return FMath::Max(Rain, 0.6);
+	if (Pick == TEXT("normal")) return Rain;
+	if (Pick == TEXT("firm")) return Rain > 0 ? Rain : -0.5;
+	return Rain > 0 ? FMath::Max(Rain, Ground) : FMath::Clamp(Ground, -0.5, 1.0);
+}
+
+FString FOTGWeather::GroundText() const
+{
+	const double W = PlayWet();
+	if (Wetness() > 0 && W <= Wetness()) return TEXT("wet ground");
+	return W >= 0.15 ? TEXT("soft ground") : W <= -0.15 ? TEXT("firm ground") : TEXT("");
+}
+
+double FOTGWeather::GroundFrom(const TArray<double>& RainMm, const TArray<double>& DryingMm)
+{
+	// Soft: the rain of today and yesterday and half the day before's, past the first 2 mm, soaked at
+	// 17. Firm: hardly any rain all week (under 3 mm) while the sun and wind dried it - as firm as it
+	// gets after a week of summer days (50 mm of evaporation)
+	const int32 N = RainMm.Num();
+	if (N < 3) return 0;
+	const double Recent = RainMm[N - 1] + RainMm[N - 2] + 0.5 * RainMm[N - 3];
+	const double Soft = FMath::Clamp((Recent - 2) / 15, 0.0, 1.0);
+	if (Soft > 0) return Soft;
+	double Week = 0, Dried = 0;
+	for (double X : RainMm) Week += X;
+	for (double X : DryingMm) Dried += X;
+	if (Week >= 3 || N < 6) return 0;
+	return -0.5 * FMath::Clamp(Dried / 50, 0.0, 1.0) * (1 - Week / 3);
+}
+
 void FOTGWeather::Gust(double& OutMph, double& OutWobbleDeg) const
 {
 	const double R = FMath::FRand();
@@ -69,7 +104,7 @@ void FOTGWeather::Gust(double& OutMph, double& OutWobbleDeg) const
 
 void FOTGWeather::FetchLive(double Lat, double Lon, TFunction<void(bool, const FOTGWeather&, const FString&)> OnDone)
 {
-	const FString Url = FString::Printf(TEXT("https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,relative_humidity_2m,precipitation,cloud_cover,surface_pressure,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=mph"), Lat, Lon);
+	const FString Url = FString::Printf(TEXT("https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,relative_humidity_2m,precipitation,cloud_cover,surface_pressure,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=mph&daily=precipitation_sum,et0_fao_evapotranspiration&past_days=7&forecast_days=1&timezone=auto"), Lat, Lon);
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = FHttpModule::Get().CreateRequest();
 	Req->SetURL(Url);
 	Req->SetVerb(TEXT("GET"));
@@ -97,6 +132,18 @@ void FOTGWeather::FetchLive(double Lat, double Lon, TFunction<void(bool, const F
 		W.Cloud = Num(TEXT("cloud_cover"), 30) / 100;
 		W.Fog = Code == 45 || Code == 48 ? 1 : Code >= 95 ? 0.3 : 0;
 		W.bLive = true;
+		// (the ground, from the week before: the days oldest first, today last)
+		const TSharedPtr<FJsonObject>* Daily = nullptr;
+		if (J->TryGetObjectField(TEXT("daily"), Daily) && Daily && Daily->IsValid())
+		{
+			auto Days = [&](const TCHAR* K) {
+				TArray<double> Out;
+				const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+				if ((*Daily)->TryGetArrayField(K, A) && A) for (const TSharedPtr<FJsonValue>& V : *A) { double X = 0; Out.Add(V.IsValid() && V->TryGetNumber(X) ? X : 0.0); }
+				return Out;
+			};
+			W.Ground = GroundFrom(Days(TEXT("precipitation_sum")), Days(TEXT("et0_fao_evapotranspiration")));
+		}
 		OnDone(true, W, FString());
 	});
 	Req->ProcessRequest();

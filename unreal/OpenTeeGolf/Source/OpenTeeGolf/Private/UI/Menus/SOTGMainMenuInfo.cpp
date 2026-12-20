@@ -254,6 +254,11 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 						return FString::Printf(TEXT("Stimp %s%s"), *V, F <= 8.f ? TEXT(" (slow)") : F >= 11.f ? TEXT(" (fast)") : F == 10.f ? TEXT(" (most courses' own)") : TEXT(""));
 					},
 					[this](const FString& V) { otg::prefs::SetGreenSpeed(V == TEXT("course") ? 0.f : FCString::Atof(*V)); Rebuild(); }, 14)));
+			// the ground: as the weather left it, or always soft, normal or firm (otg::prefs::Ground)
+			C.Add(TEXT("Course conditions"), TEXT("How the ground plays. \"As the weather left it\": with live weather, rain in the last couple of days leaves it soft (the ball stops sooner) and a dry week leaves it firm (more bounce and run, quicker greens); with any other weather only rain softens it. Or play it soft, normal or firm every time."),
+				SetDrop(Dropdown({ TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm") }, otg::prefs::Ground(),
+					[](const FString& V) { return V == TEXT("soft") ? FString(TEXT("Soft")) : V == TEXT("normal") ? FString(TEXT("Normal")) : V == TEXT("firm") ? FString(TEXT("Firm")) : FString(TEXT("As the weather left it")); },
+					[this](const FString& V) { otg::prefs::SetGround(V); Rebuild(); }, 14)));
 			// club boost: more ball speed on every shot but a putt (otg::prefs::ClubBoost) - for playing on your own
 			const TArray<FString> Boosts = { TEXT("0"), TEXT("3"), TEXT("5"), TEXT("8"), TEXT("10"), TEXT("15"), TEXT("20"), TEXT("25") };
 			const FString BCur = FString::FromInt(FMath::RoundToInt(otg::prefs::ClubBoost()));

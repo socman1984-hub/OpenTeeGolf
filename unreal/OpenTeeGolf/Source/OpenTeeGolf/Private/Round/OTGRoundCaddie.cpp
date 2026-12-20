@@ -50,7 +50,7 @@ const FOTGCaddieAdvice& FOTGRoundCaddie::Advise()
 	R->HoleWind(Mps, FromDeg);
 	const FOTGWeather& W = R->Weather;
 	const FString Now = FString::Printf(TEXT("%s|%d|%d|%d|%d|%.2f|%.2f|%.2f|%.1f|%.0f|%.1f|%.2f|%.1f|%.3f|%d|%d"), *Key, R->HoleIndex, R->Turns.SideIdx, R->Strokes, int32(R->Lie),
-		R->Ball.x, R->Ball.y, R->Ball.z, Mps, FromDeg, W.TempC, W.Wetness(), W.RainMm, R->BoostFactor(), R->History.bOn ? R->History.Rec.Shots.Num() : -1, otg::units::Metric() ? 1 : 0);
+		R->Ball.x, R->Ball.y, R->Ball.z, Mps, FromDeg, W.TempC, W.PlayWet(), W.RainMm, R->BoostFactor(), R->History.bOn ? R->History.Rec.Shots.Num() : -1, otg::units::Metric() ? 1 : 0);
 	if (Now != Stamp)
 	{
 		Stamp = Now;
@@ -88,7 +88,7 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	O.tempC = R->Weather.TempC;
 	O.humidity = R->Weather.Humidity;
 	O.pressureHpa = R->Weather.PressureHpa;
-	O.wet = R->Weather.Wetness();
+	O.wet = R->Weather.PlayWet();
 	O.rainMm = R->Weather.RainMm;
 	O.stimp = R->Stimp();
 	const double Boost = R->BoostFactor();

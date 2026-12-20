@@ -112,6 +112,126 @@ void AOTGRound::TestShot()
 	OnShot(OTGToShot(B, TEXT("test"), TEXT("test shot")));
 }
 
+// ------------------------------------------------------------------ the swing meter (see OTGRound.h)
+
+namespace
+{
+	constexpr double SwingRise = 1.0 / 1.3;    // (the bar's speed going up: full in 1.3 s)
+	constexpr double SwingFall = 1.0 / 1.15;   // (... and the marker's coming back)
+	constexpr double SwingOver = 1.1, SwingPast = -0.15;
+	constexpr double SwingPuttFull = 0.6;      // (a putt: the pace it needs is 60% of the bar)
+}
+
+void AOTGRound::SwingKey()
+{
+	if (Swing.Stage == 0)
+	{
+		// (as a test shot: only on the player's own turn, with nothing else on the screen)
+		if (Replay.bWatch) return;
+		if (FString Why; Replay.BlocksShots(&Why)) { HudView.Toast(Why, 2.f); return; }
+		Replay.Stop();
+		if (bRange && Phase == EPhase::Resting && !bPaused) RangeMode.NewBall();
+		if (Phase != EPhase::Ready || bPaused || !Online.MayHit())
+		{
+			HudView.Toast(TEXT("Swing: wait for your turn"), 1.5f);
+			return;
+		}
+		Swing = FSwingMeter();
+		Swing.Stage = 1;
+		if (Club == TEXT("PT")) Swing.Target = SwingPuttFull;
+		else
+		{
+			const FClub& C = Clubs[ClubIndex(Club)];
+			const double Need = C.CarryYd > 0 ? (bRange ? AimDist : DistToPin()) * M_TO_YD / C.CarryYd : 1.0;
+			Swing.Target = Need < 0.98 ? FMath::Max(0.05, Need) : 1.0;
+		}
+		return;
+	}
+	if (Swing.Stage == 1)
+	{
+		if (Swing.Marker < 0.05) return;   // (a double press: not a swing yet)
+		Swing.Power = Swing.Marker;
+		Swing.Stage = 2;
+		return;
+	}
+	// the strike: how far from the line the marker was (a tenth of the bar off: a full miss)
+	const double P = Swing.Power;
+	double Miss = FMath::Abs(Swing.Marker) <= 0.02 ? 0.0 : FMath::Clamp(Swing.Marker / 0.1, -1.5, 1.5);
+	if (P > 1) Miss *= 1 + (P - 1) * 10;   // (an overswing: twice as wild at the top)
+	Swing.Stage = 0;
+	if (Hud) Hud->SetSwingMeter(false, 0, -1, -1, 2, FString());
+	if (Phase != EPhase::Ready || bPaused || !Online.MayHit()) return;
+	FOTGBallData B;
+	if (Club == TEXT("PT"))
+	{
+		B.Speed = PuttMps(0.4) * 2.23694 * P / SwingPuttFull;
+		B.VLA = 1.5;
+		B.HLA = Miss * 2.0 + FMath::FRandRange(-0.15, 0.15);
+		B.TotalSpin = 0;
+		B.SpinAxis = 0;
+	}
+	else
+	{
+		const FClub& C = Clubs[ClubIndex(Club)];
+		const double Scale = P > 1 ? 1 + (P - 1) * 0.4 : FMath::Sqrt(FMath::Max(0.05, P));
+		B.Speed = C.Mph * Scale * FMath::FRandRange(0.99, 1.01);
+		B.VLA = C.Vla * FMath::FRandRange(0.97, 1.03);
+		B.HLA = Miss * 5.0 + FMath::FRandRange(-0.6, 0.6);
+		B.TotalSpin = C.Spin * FMath::Lerp(0.75, 1.0, FMath::Min(P, 1.0)) * FMath::FRandRange(0.95, 1.05);
+		B.SpinAxis = Miss * 12.0 + FMath::FRandRange(-1.5, 1.5);
+	}
+	UE_LOG(LogOTGRound, Display, TEXT("Swing meter: power %.2f, off the line %.2f - %.1f mph, launch %.1f, start %.1f, axis %.1f"), P, Miss, B.Speed.Get(0), B.VLA.Get(0), B.HLA.Get(0), B.SpinAxis.Get(0));
+	OnShot(OTGToShot(B, TEXT("test"), TEXT("swing meter")));
+}
+
+void AOTGRound::TickSwing(float Dt)
+{
+	// (testing, -swingtest: a swing played by itself once the round's ready - the power set at 90%, the
+	// strike on the line - with Saved/Screenshots/swing_power, swing_strike and swing_flight, then the game closed)
+	static const bool bSwingTest = FParse::Param(FCommandLine::Get(), TEXT("swingtest"));
+	if (bSwingTest && Data && !bHeld)
+	{
+		static int32 Step = 0;
+		static double At = -1;
+		auto Shot = [this](const TCHAR* Name) { if (GEngine) GEngine->Exec(GetWorld(), *FString::Printf(TEXT("OTG.Shot swing_%s"), Name)); };
+		if (Step == 0 && Phase == EPhase::Ready && RoundTime > 8 && !Flyover.bOn) { SwingKey(); if (Swing.Stage == 1) Step = 1; }
+		else if (Step == 1 && Swing.Stage == 1 && Swing.Marker >= 0.5 && At < 0) { Shot(TEXT("power")); At = RoundTime; }
+		else if (Step == 1 && Swing.Stage == 1 && Swing.Marker >= 0.9) { SwingKey(); Step = 2; At = -1; }
+		else if (Step == 2 && Swing.Stage == 2 && Swing.Marker <= 0.45 && At < 0) { Shot(TEXT("strike")); At = RoundTime; }
+		else if (Step == 2 && Swing.Stage == 2 && Swing.Marker <= 0.01) { SwingKey(); Step = 3; At = RoundTime; }
+		else if (Step == 2 && Swing.Stage == 0) { Step = 3; At = RoundTime; }   // (the picture's hitch carried the marker past the line: struck late)
+		else if (Step == 3 && RoundTime > At + 3) { Shot(TEXT("flight")); Step = 4; At = RoundTime; }
+		else if (Step == 4 && RoundTime > At + 2) { Step = 5; FPlatformMisc::RequestExit(false, TEXT("swingtest")); }
+	}
+	if (Swing.Stage == 0) return;
+	Dt = FMath::Min(Dt, 0.05f);   // (a hitch doesn't carry the marker past where it could be pressed)
+	// (the turn gone, the menu up, a replay begun: the swing dropped)
+	if (Phase != EPhase::Ready || bPaused || Replay.bOn)
+	{
+		Swing.Stage = 0;
+		if (Hud) Hud->SetSwingMeter(false, 0, -1, -1, 2, FString());
+		return;
+	}
+	if (Swing.Stage == 1)
+	{
+		Swing.Marker += (Swing.bRising ? SwingRise : -SwingRise) * Dt;
+		if (Swing.Marker >= SwingOver) { Swing.Marker = SwingOver; Swing.bRising = false; }
+		if (Swing.Marker <= 0 && !Swing.bRising)
+		{
+			Swing.Stage = 0;   // (never set: no shot)
+			if (Hud) Hud->SetSwingMeter(false, 0, -1, -1, 2, FString());
+			return;
+		}
+	}
+	else
+	{
+		Swing.Marker -= SwingFall * Dt;
+		if (Swing.Marker <= SwingPast) { Swing.Marker = SwingPast; SwingKey(); return; }   // (never struck: as late as it gets)
+	}
+	if (Hud) Hud->SetSwingMeter(true, float(Swing.Marker), float(Swing.Power), float(Swing.Target), Swing.Stage,
+		Swing.Stage == 1 ? TEXT("Press again at the power you want (the gold tick is what this shot needs)") : TEXT("Press again as the marker reaches the green line"));
+}
+
 void AOTGRound::Continue()
 {
 	// (a replay playing: on to where it stops - someone else's shown to everyone: theirs to say)
@@ -167,7 +287,7 @@ void AOTGRound::SurfaceTest()
 		otg::Surface::DeepRough, otg::Surface::Native, otg::Surface::Sand, otg::Surface::Path, otg::Surface::Water };
 	otg::ShotOptions O;
 	O.altitudeM = Data->AltitudeM;
-	O.tempC = Weather.TempC; O.humidity = Weather.Humidity; O.pressureHpa = Weather.PressureHpa; O.wet = Weather.Wetness(); O.rainMm = Weather.RainMm;
+	O.tempC = Weather.TempC; O.humidity = Weather.Humidity; O.pressureHpa = Weather.PressureHpa; O.wet = Weather.PlayWet(); O.rainMm = Weather.RainMm;
 	O.stimp = Stimp();
 	O.trees = &Trees;
 	O.collider = &Collider;

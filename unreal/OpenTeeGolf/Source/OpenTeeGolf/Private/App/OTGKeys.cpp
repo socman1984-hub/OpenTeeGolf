@@ -18,6 +18,7 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("aim_right"), TEXT("Aim right (hold)"), { EKeys::Right, EKeys::D }, true },
 		{ TEXT("aim_fast"), TEXT("Aim faster (hold with aiming)"), { EKeys::LeftShift, EKeys::RightShift }, true },
 		{ TEXT("test_shot"), TEXT("Quick test shot"), { EKeys::SpaceBar } },
+		{ TEXT("swing"), TEXT("Swing meter (no launch monitor)"), { EKeys::X } },
 		{ TEXT("continue"), TEXT("Skip / continue"), { EKeys::Enter } },
 		{ TEXT("scorecard"), TEXT("Scorecard"), { EKeys::Tab } },
 		{ TEXT("mulligan"), TEXT("Mulligan"), { EKeys::BackSpace } },
@@ -146,7 +147,7 @@ namespace
 
 FString otg::keys::HudLine()
 {
-	return Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("continue"), TEXT("skip / continue") },
+	return Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("swing"), TEXT("swing meter") }, { TEXT("test_shot"), TEXT("quick test shot") }, { TEXT("continue"), TEXT("skip / continue") },
 		{ TEXT("scorecard"), TEXT("scorecard") }, { TEXT("mulligan"), TEXT("mulligan") }, { TEXT("replay"), TEXT("replay") }, { TEXT("save_shot"), TEXT("save shot") }, { TEXT("replays"), TEXT("replays") }, { TEXT("unplayable"), TEXT("drop") }, { TEXT("flyover"), TEXT("flyover") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("camera"), TEXT("camera") }, { TEXT("slope_grid"), TEXT("slope grid") },
 		{ TEXT("weather"), TEXT("weather") }, { TEXT("designer"), TEXT("designer") }, { TEXT("shot_data"), TEXT("shot data") }, { TEXT("perf"), TEXT("frame rate") }, { TEXT("menu"), TEXT("menu") } },
 		TEXT("Click the ground or the map to aim     ") + AimAndClubs(TEXT("fine aim")));
@@ -156,7 +157,7 @@ FString otg::keys::RangeLine()
 {
 	TArray<FString> NewBall;
 	for (const TCHAR* Id : { TEXT("continue"), TEXT("mulligan") }) if (Get(Id).Num()) NewBall.Add(Names(Id));
-	FString S = Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("test_shot"), TEXT("quick test shot") } }, TEXT("Click the ground to aim     ") + AimAndClubs(TEXT("aim")));
+	FString S = Line({ { TEXT("shot_panel"), TEXT("test shot panel") }, { TEXT("swing"), TEXT("swing meter") }, { TEXT("test_shot"), TEXT("quick test shot") } }, TEXT("Click the ground to aim     ") + AimAndClubs(TEXT("aim")));
 	if (NewBall.Num()) S += TEXT("     ") + FString::Join(NewBall, TEXT(" / ")) + TEXT(": new ball");
 	return S + TEXT("     ") + Line({ { TEXT("scorecard"), TEXT("hide the numbers") }, { TEXT("shot_data"), TEXT("shot data") }, { TEXT("free_view"), TEXT("free view") }, { TEXT("camera"), TEXT("camera") },
 		{ TEXT("weather"), TEXT("weather and time of day") }, { TEXT("perf"), TEXT("frame rate") }, { TEXT("menu"), TEXT("menu") } }, FString());

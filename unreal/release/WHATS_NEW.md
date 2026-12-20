@@ -4,6 +4,14 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.45.0 - 19 December 2026
+- Online without setting up your router: when you host, the game asks your router to let the other players in by itself (UPnP), and the Online page shows a game code, seven letters and digits, to give them in place of the address. They type it where the address went. If the router can't do it (UPnP turned off, or an internet provider that shares one address between homes), the page says so and forwarding the port by hand works as before.
+- A swing without a launch monitor: press X for the swing meter. The first press starts the bar rising, the second sets the power (a gold tick marks what the shot needs; past full is an overswing), and the third, as the marker comes back, is the strike: on the line it flies straight, early it's pushed and sliced, late it's pulled and hooked. It works for putts too. The key can be changed on the Keys page.
+- Your practice plan, at the top of the Practice page: from your last ten rounds it shows where you lose the most strokes (off the tee, approach shots, around the green, putting), the numbers behind it, the distance your approaches cost you most from, and a button that starts the practice for each.
+- Handicap from your rounds: the Players page shows the handicap your rounds in History work out to, with a button to play off it.
+- Course conditions: the ground can play firm or soft. With live weather, rain in the last couple of days leaves it soft (the ball stops sooner) and a dry week leaves it firm (more bounce and run, quicker greens). Settings > Course conditions, and the round's menu, can set it soft, normal or firm every time. The wind box says when the ground is firm or soft, the caddie knows, and online everyone plays the host's ground.
+- Highlights: the round's menu and the replays list (H) have a Highlights button that plays the round's five best shots one after another, chosen by strokes gained, hole-outs, long putts, the longest drive and approaches left close. Past rounds on the course have it too.
+
 ## 0.44.1 - 18 December 2026
 - Fixed: an update could stop over and over with "The update didn't download" and need Try again pressed many times. A dropped connection on one of the big files now picks up again by itself from where it stopped, and the message only comes up if the connection keeps failing.
 

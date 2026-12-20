@@ -13,6 +13,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "UI/OTGUi.h"
 #include "UI/OTGUnits.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -195,6 +196,29 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 					[SNew(STextBlock).Text(FText::FromString(Shown)).Font(Font(bHave ? 18 : 14, bHave ? "Bold" : "Regular")).ColorAndOpacity(bHave ? Accent : Soft).AutoWrapText(true)]
 				];
 			};
+			// the game code: the address over the internet as seven characters, with a button to copy it
+			if (const FString Code = N->GameCode(); !Code.IsEmpty())
+			{
+				Head->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[Caps(TEXT("Game code"), 10, Gold)];
+				Head->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 18, 0)[SNew(STextBlock).Text(FText::FromString(Code)).Font(Font(34, "Bold")).ColorAndOpacity(Accent)]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Copy"), [Code]() { FPlatformApplicationMisc::ClipboardCopy(*Code); }, 14)]
+				];
+			}
+			FString RouterLine;
+			switch (N->RouterPortState())
+			{
+			case EOTGRouterPort::Asking: RouterLine = TEXT("Asking your router to let the other players in..."); break;
+			case EOTGRouterPort::Open: RouterLine = TEXT("Your router is letting players in: nothing to set up. Give the others the game code and they type it on their Online page."); break;
+			case EOTGRouterPort::Failed:
+				RouterLine = FString::Printf(TEXT("Your router couldn't be set up by the game. %s. Players on your network can still join; over the internet, TCP port %d needs forwarding to this computer%s on your router first, and then the game code works."),
+					*N->RouterPortWhy(), HostPortNum, Addr.Num() ? *FString::Printf(TEXT(" (%s)"), *Addr[0]) : TEXT(""));
+				break;
+			default: break;
+			}
+			if (!RouterLine.IsEmpty()) Head->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Para(RouterLine, 13, N->RouterPortState() == EOTGRouterPort::Failed ? Gold : Dim)];
 			Head->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[Caps(TEXT("Your address"), 10, Gold)];
 			AddressRow(TEXT("On your network"), Local.Num() ? FString::Join(Local, TEXT("   or   ")) : FString(TEXT("No network found")), Local.Num() > 0);
 			switch (N->PublicAddressState())
@@ -205,8 +229,7 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 			}
 			Head->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 			[
-				Hint(FString::Printf(TEXT("Players on your network type the first address on their Online page. Over the internet they type the second, and your router needs TCP port %d forwarded to this computer%s first."),
-					HostPortNum, Addr.Num() ? *FString::Printf(TEXT(" (%s)"), *Addr[0]) : TEXT("")))
+				Hint(TEXT("Players on your network type the first address on their Online page. Over the internet they type the game code, or the second address."))
 			];
 		}
 		Col->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[Card(Head, FMargin(24, 18))];
@@ -386,18 +409,18 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 		Rebuild();
 	};
 	TSharedRef<SVerticalBox> JoinRows = SNew(SVerticalBox);
-	JoinRows->AddSlot().AutoHeight()[Caps(TEXT("The host's address"), 10)];
+	JoinRows->AddSlot().AutoHeight()[Caps(TEXT("The host's game code or address"), 10)];
 	JoinRows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 	[
 		SNew(SEditableTextBox).Style(&SearchStyle()).Font(Font(16)).ForegroundColor(Ink)
-		.HintText(FText::FromString(TEXT("192.168.1.20")))
+		.HintText(FText::FromString(TEXT("ABC-DEFG  or  192.168.1.20")))
 		.Text(FText::FromString(JoinAddress))
 		.OnTextChanged_Lambda([this](const FText& T) { JoinAddress = T.ToString(); })
 		.OnTextCommitted_Lambda([this, DoJoin](const FText& T, ETextCommit::Type How) { JoinAddress = T.ToString(); if (How == ETextCommit::OnEnter) DoJoin(); })
 	];
 	JoinRows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 	[
-		Hint(FString::Printf(TEXT("The address on the host's Online page. Their port too if it isn't %d: 192.168.1.20:7790. You both need the same version of OpenTeeGolf."), UOTGNetSubsystem::DefaultPort))
+		Hint(FString::Printf(TEXT("The game code on the host's Online page, or their address (with their port if it isn't %d: 192.168.1.20:7790). In the same house, use the address. You both need the same version of OpenTeeGolf."), UOTGNetSubsystem::DefaultPort))
 	];
 	JoinRows->AddSlot().AutoHeight().Padding(0, 16, 0, 0).HAlign(HAlign_Left)
 	[
