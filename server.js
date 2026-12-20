@@ -34,6 +34,7 @@ import { ensureParking } from './lib/parking.js';
 import { ensureRoads } from './lib/roads.js';
 import { ensurePhoto, photoMeta, photoStale, savePhoto } from './lib/coursephoto.js';
 import { refsState, refFile, addPhoto, updatePhoto, removePhoto, markSuggestions, findPhotos, lookAtPhotos, wishlistText, clearWishlist, holeList, builtThings } from './lib/photoref.js';
+import { createCourseMcp, serveMcp } from './lib/coursemcp.js';
 import { ensureCanopy } from './lib/canopy.js';
 import { ensureFarLand, farHalfFor } from './lib/farland.js';
 import { listProjects, readProject, createProject, saveProject, deleteProject, alignment, photoFile, finishLost, tidyLost } from './lib/lostcourse.js';
@@ -839,10 +840,17 @@ async function runBuild(b, log) {
   return { courseId: id, needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview };
 }
 
+// The courses as tools for the player's own AI assistant (lib/coursemcp.js): POST /mcp
+const courseMcp = createCourseMcp({
+  coursesDir: BUILT_DIR, version: VERSION, log: (m) => console.log(`[mcp] ${m}`),
+  exportToGame: (id) => startExport(id, HTTP_PORT), exportState: jobState,
+});
+
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = decodeURIComponent(url.pathname);
   try {
+    if (p === '/mcp') return await serveMcp(courseMcp, req, res, readBody);
     if (p === '/api/courses') return json(res, { dir: BUILT_DIR, courses: findCourses() });
     // ---- helper mode (the Unreal game builds and exports courses through these: lib/helper.js)
     if (p === '/api/helper/ping') return json(res, { ok: true, helper: HELPER, version: VERSION, browser: !!findBrowser(), dir: BUILT_DIR, game: GAME_COURSES });
