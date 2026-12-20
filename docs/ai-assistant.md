@@ -11,8 +11,9 @@ through a tool that checks it the way the course editor's Save does.
 
 ## Connect it
 
-**From the game (the Unreal version)**: open How to in the main menu and pick the last lesson, Let
-your AI assistant do it. Its buttons copy the command for Claude Code, the settings for Claude
+**From the game (the Unreal version)**: open a course in the course editor and go to its AI
+assistant tab: Connect your assistant has the buttons, in three steps. The same is in How to in the
+main menu, the last lesson, Let your AI assistant do it. Its buttons copy the command for Claude Code, the settings for Claude
 Desktop and a request to paste to the assistant, written with your computer's own folders. That is
 all you need; the rest of this section is for the web version and for doing it by hand.
 

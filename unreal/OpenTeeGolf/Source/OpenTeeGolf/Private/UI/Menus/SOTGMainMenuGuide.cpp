@@ -160,15 +160,8 @@ namespace
 	// What the last lesson's Copy buttons put on the clipboard (empty: no assistant tools in this copy)
 	FString AssistantText(UOTGHelperSubsystem* H, EHowToDo What, const FString& CourseName)
 	{
-		if (What == EHowToDo::CopyAsk)
-			return FString::Printf(TEXT("Make %s in OpenTeeGolf look more like the real course. Find photos of it, go through it a hole at a time, and fix the trees, tall grass, buildings and water where the photos show a difference. Record anything the game can't build, and tell me what you changed."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
-		FString Node, Script, Courses;
-		if (!H || !H->AssistantProgram(Node, Script, Courses)) return FString();
-		// (forward slashes: Node and both apps take them on Windows, and JSON needs no escaping)
-		for (FString* P : { &Node, &Script, &Courses }) { FPaths::NormalizeFilename(*P); FPaths::CollapseRelativeDirectories(*P); }
-		if (What == EHowToDo::CopyCommand)
-			return FString::Printf(TEXT("claude mcp add --transport stdio --scope user --env \"OTG_COURSES_DIR=%s\" openteegolf -- \"%s\" \"%s\""), *Courses, *Node, *Script);
-		return FString::Printf(TEXT("{\n  \"mcpServers\": {\n    \"openteegolf\": {\n      \"command\": \"%s\",\n      \"args\": [\"%s\"],\n      \"env\": { \"OTG_COURSES_DIR\": \"%s\" }\n    }\n  }\n}\n"), *Node, *Script, *Courses);
+		if (What == EHowToDo::CopyAsk) return H ? H->AssistantSetupText(2, CourseName) : FString();
+		return H ? H->AssistantSetupText(What == EHowToDo::CopyCommand ? 0 : 1) : FString();
 	}
 }
 

@@ -727,7 +727,11 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			Tab = 7; Changed();   // (nothing picked: the road's own red line shows)
 			TestAt = FPlatformTime::Seconds() + 2;
 		}
-		else if (TestStep == 1) { Shot(TEXT("editor_open")); TestStep = 2; TestAt = FPlatformTime::Seconds() + 2; }
+		else if (TestStep == 1) {
+			// (-editortestcopy: what the AI assistant tab's Copy buttons put on the clipboard, in the log)
+			if (FParse::Param(FCommandLine::Get(), TEXT("editortestcopy")))
+				for (int32 W = 0; W < 3; W++) UE_LOG(LogTemp, Display, TEXT("editortest: copy %d: %s"), W, Helper() ? *Helper()->AssistantSetupText(W, Src.Name) : TEXT("(no helper)"));
+			Shot(TEXT("editor_open")); TestStep = 2; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 2)
 		{
 			if (FParse::Param(FCommandLine::Get(), TEXT("editortestall")) && Src.Holes.IsValidIndex(HoleI))

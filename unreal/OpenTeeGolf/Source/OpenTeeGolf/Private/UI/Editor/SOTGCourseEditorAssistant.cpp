@@ -27,6 +27,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -362,7 +363,7 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 
 	// ---- what it is, and the two switches
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-	V->AddSlot().AutoHeight()[Note(TEXT("An AI assistant of your own (Claude Code, Claude Desktop, Codex) can work on this course from its own app, on your own subscription: trees, tall grass, buildings, water, the course's look. The main menu's How to page shows how to connect one (Let your AI assistant do it)."))];
+	V->AddSlot().AutoHeight()[Note(TEXT("An AI assistant of your own (Claude Code, Claude Desktop, Codex) can work on this course from its own app, on your own subscription: trees, tall grass, buildings, water, the course's look. Connect it with the steps below."))];
 	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Check(TEXT("Ask me before each change"), bAssistApprove, [this](bool b) {
 		bAssistApprove = b;
 		const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -384,6 +385,46 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		}, 12, true)];
 	}
 	Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Your AI assistant"), V)];
+
+	// ---- how to connect it and ask it, with what to paste (the main menu's How to has the same,
+	// a step at a time): first while it hasn't changed this course, last once it has
+	TSharedRef<SVerticalBox> K = SNew(SVerticalBox);
+	{
+		const FLinearColor Done(0.40f, 0.86f, 0.48f, 1.f);
+		const FString Name = bLoaded ? Src.Name : Id;
+		auto Copy = [this](int32 What, const FString& For) {
+			UOTGHelperSubsystem* H = Helper();
+			const FString T = H ? H->AssistantSetupText(What, For) : FString();
+			if (T.IsEmpty()) AssistCopied = TEXT("!This copy of the game has no assistant tools: update the game.");
+			else
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*T);
+				AssistCopied = What == 0 ? TEXT("Copied the command. Open PowerShell (Start menu, type PowerShell), right-click in it to paste, and press Enter. You only do this once.")
+					: What == 1 ? TEXT("Copied the settings. In Claude Desktop: Settings, Developer, Edit Config. Paste them into that file (if it already has mcpServers, put the openteegolf part inside it), save it, then quit and reopen Claude Desktop.")
+					: TEXT("Copied the request. Paste it into your assistant and send it. For Claude Code: in PowerShell type claude and press Enter, then paste.");
+			}
+			Changed();
+		};
+		auto Step = [&](int32 N, const FString& Title) {
+			K->AddSlot().AutoHeight().Padding(0, N == 1 ? 0 : 10, 0, 4)[Wrap(FString::Printf(TEXT("%d. %s"), N, *Title), 13, FSlateColor(Ink), true, 400.f)];
+		};
+		Step(1, TEXT("Connect it (once)"));
+		K->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Note(TEXT("Claude Code: copy the command and run it in PowerShell. Claude Desktop: copy the settings into its config file."))];
+		K->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 4)[Button(TEXT("Copy the command (Claude Code)"), [Copy]() { Copy(0, FString()); }, 12, true)];
+		K->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the settings (Claude Desktop)"), [Copy]() { Copy(1, FString()); }, 12)];
+		Step(2, TEXT("Ask it to work on this course"));
+		K->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy a request for this course"), [Copy, Name]() { Copy(2, Name); }, 12, true)];
+		K->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Note(TEXT("Or ask in your own words: one hole, only the trees, a photo you found."))];
+		if (!AssistCopied.IsEmpty())
+		{
+			const bool bBad = AssistCopied.StartsWith(TEXT("!"));
+			K->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Wrap(bBad ? AssistCopied.Mid(1) : AssistCopied, 12, FSlateColor(bBad ? Warn : Done), true, 400.f)];
+		}
+		Step(3, TEXT("See what it did"));
+		K->AddSlot().AutoHeight()[Note(TEXT("Its changes are listed under What it changed and ringed on the map. If this editor is open while it works, press Load it again when asked. Save puts the changes in the game."))];
+	}
+	const bool bConnectFirst = !AssistSets.Num() && !AssistPending.Num();
+	if (bConnectFirst) Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Connect your assistant"), K)];
 
 	// ---- waiting for the player
 	if (AssistPending.Num())
@@ -437,5 +478,6 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		if (!NList) C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[Note(TEXT("Made before the game kept each change: nothing to list."))];
 	}
 	Out->AddSlot().AutoHeight()[Section(TEXT("What it changed"), C)];
+	if (!bConnectFirst) Out->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Section(TEXT("Connect your assistant"), K)];
 	return Out;
 }

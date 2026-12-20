@@ -187,6 +187,7 @@ public:
 	TArray<FAssistItem> AssistPending;
 	bool bAssistApprove = false, bAssistMarks = true;
 	FString AssistPicked;                  // (the change shown: a waiting one's id, or <set id>:<index>)
+	FString AssistCopied;                  // (what the last Copy button on the tab put on the clipboard: said under the buttons)
 	static constexpr int32 AssistTab = 8;
 	// (the assistant changed the saved course after it was read here: Save would write over that)
 	bool AssistStale() const { return bAssistKnown && AssistStamp != AssistLoaded; }

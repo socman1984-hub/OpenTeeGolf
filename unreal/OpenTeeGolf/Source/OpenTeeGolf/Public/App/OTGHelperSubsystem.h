@@ -129,6 +129,10 @@ public:
 	// docs/ai-assistant.md): Node, the script, and the courses' sources for OTG_COURSES_DIR. False:
 	// no helper here, or one from before it had the script
 	bool AssistantProgram(FString& Node, FString& Script, FString& Courses) const;
+	// What the player copies to connect it, written with this computer's paths: 0 the command for Claude
+	// Code, 1 the settings for Claude Desktop, 2 a request to make CourseName like the real course.
+	// Empty (0 and 1): no assistant tools in this copy of the game
+	FString AssistantSetupText(int32 What, const FString& CourseName = FString()) const;
 
 	FString StatusLine() const;
 
