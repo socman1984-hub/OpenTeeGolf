@@ -468,6 +468,38 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		const FVector2D A(FMath::Min(DragFrom.X, DragLast.X), FMath::Min(DragFrom.Y, DragLast.Y)), B(FMath::Max(DragFrom.X, DragLast.X), FMath::Max(DragFrom.Y, DragLast.Y));
 		FSlateDrawElement::MakeBox(Out, L + 3, G.ToPaintGeometry(B - A, FSlateLayoutTransform(A)), White, ESlateDrawEffect::None, FLinearColor(1, 0.85f, 0.2f, 0.15f));
 	}
+	// what the player's own AI assistant changed, while its tab is open: each change ringed where it is -
+	// pink what it added or changed, red (dashed) where it took something out, yellow (dashed) those
+	// still waiting for the player's yes; the one shown from the list thicker
+	if (Ed->CurrentTab() == SOTGCourseEditor::AssistTab && Ed->bAssistMarks && !Ed->bPhotoOnly)
+	{
+		auto Mark = [&](const SOTGCourseEditor::FAssistItem& Item, const FLinearColor& MarkC, bool bDash, bool bPicked)
+		{
+			if (!Item.bAt) return;
+			TArray<FVector2D> Ring = Item.Pts;
+			if (Ring.Num() < 3)
+			{
+				Ring.Reset();
+				const double RingR = FMath::Max(Item.R + 3.0 / Scale, 7.0 / Scale);
+				for (int32 q = 0; q < 32; q++) Ring.Add(Item.P + FVector2D(FMath::Cos(q * PI / 16), FMath::Sin(q * PI / 16)) * RingR);
+			}
+			if (bDash) Dashed(Out, L + 3, G, Ring, MarkC, bPicked ? 3.5f : 2.f);
+			else PolyLine(Out, L + 3, G, Ring, MarkC, bPicked ? 3.5f : 2.f, true);
+			Dot(Out, L + 3, G, ToScreen(Item.P), 3.5f, MarkC, true);
+		};
+		const FLinearColor Made(1.f, 0.37f, 0.82f, 1.f), Gone(1.f, 0.35f, 0.28f, 1.f), Waits(1.f, 0.82f, 0.29f, 1.f);
+		for (const SOTGCourseEditor::FAssistSet& Set : Ed->AssistSets)
+		{
+			if (!Set.Undone.IsEmpty()) continue;
+			for (int32 k = 0; k < Set.Changes.Num(); k++)
+			{
+				const SOTGCourseEditor::FAssistItem& It = Set.Changes[k];
+				const bool bOut = It.Type == TEXT("remove_trees") || It.Type == TEXT("clear_tall_grass");
+				Mark(It, bOut ? Gone : Made, bOut, Ed->AssistPicked == FString::Printf(TEXT("%s:%d"), *Set.Id, k));
+			}
+		}
+		for (const SOTGCourseEditor::FAssistItem& Wait : Ed->AssistPending) Mark(Wait, Waits, true, Ed->AssistPicked == Wait.Id);
+	}
 	// the scale
 	const double M = FMath::Pow(10.0, FMath::FloorToDouble(FMath::LogX(10.0, 120.0 / Scale)));
 	const double Bar = (120.0 / Scale >= 5 * M ? 5 * M : 120.0 / Scale >= 2 * M ? 2 * M : M);

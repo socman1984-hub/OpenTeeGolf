@@ -1,0 +1,441 @@
+// The course editor's AI assistant tab (see SOTGCourseEditor.h; the web editor's
+// public/js/assistant-panel.js, the helper's lib/coursemcp.js and /api/courses/<id>/assistant).
+// The player's own assistant changes the course's saved source through the helper; here the player
+// sees what it did - each change listed and marked on the map, apart from what was there - takes a
+// change set back, and, with "Ask me before each change", applies or skips each change first.
+//
+// The assistant changes the saved course, not the one open here: after its changes are applied or
+// taken back the editor loads the source again (ReloadSource), and neither is done over changes not
+// saved. Save won't write over changes the assistant made after the editor opened the course.
+
+#include "UI/Editor/SOTGCourseEditor.h"
+
+#include "UI/OTGUi.h"
+#include "Course/OTGTextures.h"
+#include "Course/OTGCourseData.h"
+#include "Course/OTGCourseSubsystem.h"
+#include "App/OTGHelperSubsystem.h"
+#include "World/OTGTreeDesign.h"
+#include "Course/OTGQuickUpdate.h"
+#include "Async/Async.h"
+#include "Dom/JsonObject.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/Texture2D.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSlider.h"
+#include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWrapBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+using namespace otg::ui;
+
+#include "UI/Editor/SOTGEditorShared.h"
+
+namespace
+{
+	// (what a full export is needed for, when the assistant changed the course while the editor was shut)
+	const TCHAR* AssistNeed = TEXT("your AI assistant's changes");
+
+	FString AssistJsonText(const TSharedRef<FJsonObject>& O)
+	{
+		FString S;
+		const TSharedRef<TJsonWriter<>> W = TJsonWriterFactory<>::Create(&S);
+		FJsonSerializer::Serialize(O, W);
+		return S;
+	}
+
+	// (a change set's time, here: 2026-12-20 15:20)
+	FString AssistWhen(const FString& Iso)
+	{
+		FDateTime T;
+		if (!FDateTime::ParseIso8601(*Iso, T)) return FString();
+		T += FDateTime::Now() - FDateTime::UtcNow();
+		return T.ToString(TEXT("%Y-%m-%d %H:%M"));
+	}
+
+	SOTGCourseEditor::FAssistItem AssistReadItem(const TSharedPtr<FJsonObject>& O)
+	{
+		SOTGCourseEditor::FAssistItem I;
+		if (!O.IsValid()) return I;
+		O->TryGetStringField(TEXT("id"), I.Id);
+		O->TryGetStringField(TEXT("type"), I.Type);
+		O->TryGetStringField(TEXT("text"), I.Text);
+		O->TryGetStringField(TEXT("why"), I.Why);
+		double X = 0, Z = 0;
+		if (O->TryGetNumberField(TEXT("x"), X) && O->TryGetNumberField(TEXT("z"), Z)) { I.bAt = true; I.P = FVector2D(X, Z); }
+		O->TryGetNumberField(TEXT("r"), I.R);
+		const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
+		if (O->TryGetArrayField(TEXT("pts"), Pts))
+			for (const TSharedPtr<FJsonValue>& Q : *Pts)
+			{
+				const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+				if (Q.IsValid() && Q->TryGetArray(A) && A->Num() >= 2) I.Pts.Add(FVector2D((*A)[0]->AsNumber(), (*A)[1]->AsNumber()));
+			}
+		return I;
+	}
+
+	bool AssistTakesOut(const FString& Type) { return Type == TEXT("remove_trees") || Type == TEXT("clear_tall_grass"); }
+	FString AssistCapital(const FString& S) { return S.Left(1).ToUpper() + S.Mid(1); }
+}
+
+FString SOTGCourseEditor::AssistSeenFile() const
+{
+	const FString F = FullNeedsFile();
+	return F.IsEmpty() ? F : FPaths::Combine(FPaths::GetPath(F), TEXT("assistant_in_game.txt"));
+}
+
+// The game has the course as the editor has it: the assistant's change sets it holds, noted in the
+// game's folder (compared when the editor next opens the course)
+void SOTGCourseEditor::AssistInGame()
+{
+	bAssistToGame = false;
+	const FString F = AssistSeenFile();
+	if (!bAssistKnown || F.IsEmpty() || !FPaths::DirectoryExists(FPaths::GetPath(F))) return;
+	FFileHelper::SaveStringToFile(AssistLoaded, *F);
+}
+
+void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
+{
+	if (!O.IsValid()) return;
+	bAssistApprove = false;
+	O->TryGetBoolField(TEXT("approve"), bAssistApprove);
+	AssistSets.Reset();
+	AssistPending.Reset();
+	FString Stamp, Sig = bAssistApprove ? TEXT("ask ") : TEXT("");
+	const TArray<TSharedPtr<FJsonValue>>* L = nullptr;
+	if (O->TryGetArrayField(TEXT("sets"), L))
+		for (const TSharedPtr<FJsonValue>& V : *L)
+		{
+			const TSharedPtr<FJsonObject> So = V.IsValid() && V->Type == EJson::Object ? V->AsObject() : nullptr;
+			if (!So.IsValid()) continue;
+			FAssistSet S;
+			So->TryGetStringField(TEXT("id"), S.Id);
+			So->TryGetStringField(TEXT("by"), S.By);
+			So->TryGetStringField(TEXT("note"), S.Note);
+			So->TryGetStringField(TEXT("at"), S.At);
+			So->TryGetStringField(TEXT("undone"), S.Undone);
+			So->TryGetNumberField(TEXT("made"), S.Made);
+			const TArray<TSharedPtr<FJsonValue>>* C = nullptr;
+			if (So->TryGetArrayField(TEXT("changes"), C))
+				for (const TSharedPtr<FJsonValue>& Q : *C)
+					if (Q.IsValid() && Q->Type == EJson::Object) S.Changes.Add(AssistReadItem(Q->AsObject()));
+			if (So->TryGetArrayField(TEXT("look"), C))
+				for (const TSharedPtr<FJsonValue>& Q : *C)
+					if (Q.IsValid() && Q->Type == EJson::String) S.Look.Add(Q->AsString());
+			Stamp += S.Id + (S.Undone.IsEmpty() ? TEXT("+ ") : TEXT("- "));
+			AssistSets.Add(MoveTemp(S));
+		}
+	if (O->TryGetArrayField(TEXT("pending"), L))
+		for (const TSharedPtr<FJsonValue>& V : *L)
+			if (V.IsValid() && V->Type == EJson::Object)
+			{
+				AssistPending.Add(AssistReadItem(V->AsObject()));
+				Sig += AssistPending.Last().Id + TEXT(" ");
+			}
+	AssistStamp = Stamp;
+	Sig += TEXT("| ") + Stamp;
+	if (!bAssistKnown)
+	{
+		// (the first answer since the course was opened: what the source read then holds - and whether
+		// the game has it. The assistant works on the saved source, so what it did while the editor was
+		// shut is in none of the game's files until the course is rebuilt for the game)
+		bAssistKnown = true;
+		AssistLoaded = Stamp;
+		const FString F = AssistSeenFile();
+		FString Seen;
+		if (!F.IsEmpty()) FFileHelper::LoadFileToString(Seen, *F);
+		if (!F.IsEmpty() && Seen.TrimStartAndEnd() != Stamp.TrimStartAndEnd() && FPaths::FileExists(FPaths::Combine(FPaths::GetPath(F), TEXT("play.json"))) && !FullNeeds.Contains(AssistNeed))
+		{
+			TArray<FString> Needs = FullNeeds;
+			Needs.Add(AssistNeed);
+			SetFullNeeds(Needs);
+			if (Status.IsEmpty()) Status = TEXT("Your AI assistant changed this course since it was last put in the game: Save puts its changes in. The AI assistant tab shows them.");
+		}
+	}
+	if (Sig != AssistSig) { AssistSig = Sig; Changed(); }
+}
+
+void SOTGCourseEditor::AssistRefresh(TFunction<void()> Then)
+{
+	UOTGHelperSubsystem* H = Helper();
+	if (!H) { if (Then) Then(); return; }
+	bAssistBusy = true;
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	H->Get(FString::Printf(TEXT("/api/courses/%s/assistant"), *Id), [Weak, Then](int32 Code, TSharedPtr<FJsonValue> J, const FString&) {
+		TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		Self->bAssistBusy = false;
+		// (a helper from before it had this answers 404: nothing known, nothing in the way)
+		if (Code == 200 && J.IsValid() && J->Type == EJson::Object) Self->AssistRead(J->AsObject());
+		if (Then) Then();
+	});
+}
+
+void SOTGCourseEditor::AssistPost(const FString& What, const TSharedRef<FJsonObject>& Body, TFunction<void(TSharedPtr<FJsonObject>)> Then)
+{
+	UOTGHelperSubsystem* H = Helper();
+	if (!H) return;
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	H->Request(TEXT("POST"), FString::Printf(TEXT("/api/courses/%s/assistant/%s"), *Id, *What), AssistJsonText(Body), [Weak, Then](int32 Code, TSharedPtr<FJsonValue> J, const FString&) {
+		TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		const TSharedPtr<FJsonObject> O = J.IsValid() && J->Type == EJson::Object ? J->AsObject() : nullptr;
+		if (Code != 200)
+		{
+			FString Why;
+			if (O.IsValid()) O->TryGetStringField(TEXT("error"), Why);
+			Self->Status = Why.IsEmpty() ? FString::Printf(TEXT("The course helper said %d"), Code) : Why;
+			Self->Changed();
+			Self->AssistRefresh();
+			return;
+		}
+		if (Then) Then(O);
+	});
+}
+
+// The saved source read again, after the assistant's changes were applied or taken back (or made
+// while the editor was open): what's in the game (Applied) stays as it was, so the next Save puts
+// the difference in the game
+void SOTGCourseEditor::ReloadSource(const FString& Say)
+{
+	UOTGHelperSubsystem* H = Helper();
+	if (!H || !bLoaded) return;
+	Status = TEXT("Loading the course again...");
+	Changed();
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	H->LoadSource(Id, [Weak, Say](TSharedPtr<FJsonObject> Course, TSharedPtr<FJsonObject> Real, const FString& Error) {
+		TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		FOTGCourseSource New;
+		FString Why = Error;
+		if (Why.IsEmpty()) New.Load(Self->Id, Course, Real, &Why);
+		if (!Why.IsEmpty()) { Self->Status = TEXT("Couldn't load the course again: ") + Why; Self->Changed(); return; }
+		// (the map's cart paths and car parks, given to a course with none of its own when it was
+		// opened - LoadExtras - kept with it)
+		for (const TCHAR* Kind : { TEXT("cartpath"), TEXT("parking") })
+		{
+			const bool bPath = FCString::Strcmp(Kind, TEXT("cartpath")) == 0;
+			bool& bKnown = bPath ? New.bPathsKnown : New.bParkingKnown;
+			if (bKnown || !(bPath ? Self->Src.bPathsKnown : Self->Src.bParkingKnown)) continue;
+			for (const FOTGSourceShape& S : Self->Src.Shapes) if (S.Kind == Kind) New.Shapes.Add(S);
+			bKnown = true;
+		}
+		Self->Src = New;
+		Self->Saved = New;
+		Self->bDirty = false;
+		Self->UndoStack.Reset();
+		Self->ClearPick();
+		Self->FindShape = INDEX_NONE;
+		Self->HoleI = FMath::Clamp(Self->HoleI, 0, FMath::Max(0, Self->Src.Holes.Num() - 1));
+		Self->bAssistToGame = true;
+		Self->Status = Say;
+		Self->Changed();
+		Self->AssistRefresh([Weak]() {
+			if (TSharedPtr<SOTGCourseEditor> S2 = Weak.Pin()) { S2->AssistLoaded = S2->AssistStamp; S2->Changed(); }
+		});
+	});
+}
+
+void SOTGCourseEditor::AssistDecide(const TArray<FString>& Ids, bool bApply)
+{
+	if (!Ids.Num()) return;
+	if (bApply && bDirty) { Status = TEXT("Save your own changes first (or Undo them): applying these changes the saved course."); Changed(); return; }
+	TArray<TSharedPtr<FJsonValue>> Answers;
+	for (const FString& I : Ids)
+	{
+		const TSharedRef<FJsonObject> A = MakeShared<FJsonObject>();
+		A->SetStringField(TEXT("id"), I);
+		A->SetStringField(TEXT("do"), bApply ? TEXT("apply") : TEXT("skip"));
+		Answers.Add(MakeShared<FJsonValueObject>(A));
+	}
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetArrayField(TEXT("answers"), Answers);
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	AssistPost(TEXT("decide"), Body, [Weak, bApply](TSharedPtr<FJsonObject> O) {
+		TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+		if (!Self.IsValid()) return;
+		int32 Applied = 0;
+		const TArray<TSharedPtr<FJsonValue>>* Left = nullptr;
+		if (O.IsValid()) { O->TryGetNumberField(TEXT("applied"), Applied); O->TryGetArrayField(TEXT("left"), Left); }
+		const int32 NLeft = Left ? Left->Num() : 0;
+		if (bApply && Applied > 0)
+		{
+			Self->ReloadSource(FString::Printf(TEXT("%d change%s applied%s. Save puts %s in the game."), Applied, Applied == 1 ? TEXT("") : TEXT("s"),
+				NLeft ? *FString::Printf(TEXT(" (%d no longer fit the course)"), NLeft) : TEXT(""), Applied == 1 ? TEXT("it") : TEXT("them")));
+			return;
+		}
+		Self->Status = bApply ? TEXT("Nothing applied: they no longer fit the course.") : TEXT("Skipped.");
+		Self->Changed();
+		Self->AssistRefresh();
+	});
+}
+
+void SOTGCourseEditor::AssistUndo(const FString& SetId)
+{
+	const int32 At = AssistSets.IndexOfByPredicate([&](const FAssistSet& S) { return S.Id == SetId; });
+	if (!AssistSets.IsValidIndex(At) || !AssistSets[At].Undone.IsEmpty()) return;
+	if (bDirty) { Status = TEXT("Save your own changes first (or Undo them): taking these back changes the saved course."); Changed(); return; }
+	// (newest first: taking one back takes back those made after it too)
+	int32 Later = 0;
+	for (int32 i = 0; i < At; i++) Later += AssistSets[i].Undone.IsEmpty() ? 1 : 0;
+	const FAssistSet& S = AssistSets[At];
+	TArray<FString> Lines;
+	for (const FString& T : S.Look) Lines.Add(TEXT("The course's look: ") + T);
+	for (const FAssistItem& I : S.Changes) { if (Lines.Num() >= 14) { Lines.Add(FString::Printf(TEXT("... and %d more"), S.Made - Lines.Num())); break; } Lines.Add(AssistCapital(I.Text)); }
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	const FString TheId = SetId;
+	ShowDialog(TEXT("Take these changes back?"), S.Note.IsEmpty() ? FString(TEXT("The course goes back to how it was before your assistant made them:")) : S.Note, Lines,
+		{ { TEXT("Take back"), [Weak, TheId]() {
+			TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
+			if (!Self.IsValid()) return;
+			const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+			Body->SetStringField(TEXT("id"), TheId);
+			Self->AssistPost(TEXT("undo"), Body, [Weak](TSharedPtr<FJsonObject>) {
+				if (TSharedPtr<SOTGCourseEditor> S2 = Weak.Pin()) S2->ReloadSource(TEXT("Taken back. Save puts the course in the game as it is now."));
+			});
+		} }, { TEXT("Cancel"), nullptr } },
+		Later ? FString::Printf(TEXT("This also takes back the %d change set%s your assistant made after it."), Later, Later == 1 ? TEXT("") : TEXT("s")) : FString());
+}
+
+void SOTGCourseEditor::AssistShow(const FAssistItem& I, const FString& Key)
+{
+	AssistPicked = Key;
+	if (I.bAt && Canvas.IsValid())
+	{
+		if (I.Pts.Num() >= 3) Canvas->Fit(I.Pts, 40);
+		else Canvas->Fit({ I.P }, FMath::Max(40.0, I.R * 2.5));
+	}
+	Changed();
+}
+
+// (each few seconds while the editor's open: what the assistant has done since - the tab's lists,
+// and whether the course open here is out of date)
+void SOTGCourseEditor::AssistPulse()
+{
+	if (!bLoaded || bAssistBusy || FPlatformTime::Seconds() < AssistNext) return;
+	AssistNext = FPlatformTime::Seconds() + (Tab == AssistTab ? 4.0 : 15.0);
+	AssistRefresh();
+}
+
+TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
+{
+	const FLinearColor Made(1.f, 0.37f, 0.82f, 1.f), Gone(1.f, 0.35f, 0.28f, 1.f), Waits(1.f, 0.82f, 0.29f, 1.f);
+	auto Wrap = [](const FString& S, int32 Size, const FSlateColor& C, bool bBold, float At) -> TSharedRef<SWidget> {
+		return SNew(STextBlock).Font(bBold ? Font(Size, "Bold") : Font(Size)).ColorAndOpacity(C).WrapTextAt(At).Text(FText::FromString(S));
+	};
+	// One change: a dot in its colour, what it is and why, and its buttons
+	auto ItemRow = [this, &Wrap](const FAssistItem& I, const FString& Key, const FLinearColor& Dot, bool bWaiting) -> TSharedRef<SWidget> {
+		TSharedRef<SVerticalBox> Words = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Wrap(AssistCapital(I.Text), 12, AssistPicked == Key ? FSlateColor(Gold) : FSlateColor(Ink), false, bWaiting ? 210.f : 310.f)];
+		if (!I.Why.IsEmpty()) Words->AddSlot().AutoHeight()[Wrap(I.Why, 11, FSlateColor(Soft), false, bWaiting ? 210.f : 310.f)];
+		TSharedRef<SHorizontalBox> R = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 4, 6, 0)
+			[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(FSlateColor(Dot))]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Words];
+		const FAssistItem Copy = I;
+		if (I.bAt) R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Show"), [this, Copy, Key]() { AssistShow(Copy, Key); }, 11, AssistPicked == Key)];
+		if (bWaiting)
+		{
+			const FString TheId = I.Id;
+			R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Apply"), [this, TheId]() { AssistDecide({ TheId }, true); }, 11)];
+			R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Skip"), [this, TheId]() { AssistDecide({ TheId }, false); }, 11)];
+		}
+		return R;
+	};
+
+	TSharedRef<SVerticalBox> Out = SNew(SVerticalBox);
+
+	// ---- what it is, and the two switches
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	V->AddSlot().AutoHeight()[Note(TEXT("An AI assistant of your own (Claude Code, Claude Desktop, Codex) can work on this course from its own app, on your own subscription: trees, tall grass, buildings, water, the course's look. The main menu's How to page shows how to connect one (Let your AI assistant do it)."))];
+	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Check(TEXT("Ask me before each change"), bAssistApprove, [this](bool b) {
+		bAssistApprove = b;
+		const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+		Body->SetBoolField(TEXT("on"), b);
+		TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+		AssistPost(TEXT("approve"), Body, [Weak](TSharedPtr<FJsonObject>) { if (TSharedPtr<SOTGCourseEditor> S = Weak.Pin()) S->AssistRefresh(); });
+		Changed();
+	})];
+	V->AddSlot().AutoHeight()[Note(TEXT("Ticked: its changes wait here for you to apply or skip, and nothing changes until you do. Not ticked: it changes the course itself, and you can take any of it back below."))];
+	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Check(TEXT("Mark its changes on the map"), bAssistMarks, [this](bool b) { bAssistMarks = b; Changed(); })];
+	V->AddSlot().AutoHeight()[Note(TEXT("While this tab is open. Pink: what it added or changed. Red: where it took something out. Yellow: waiting for you."))];
+	if (AssistStale())
+	{
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Wrap(TEXT("Your assistant has changed this course since you opened it here. Load it again to see the changes and to save."), 12, FSlateColor(Warn), true, 400.f)];
+		V->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Load it again"), [this]() {
+			if (!bDirty) { ReloadSource(TEXT("Loaded again, with your assistant's changes. Save puts them in the game.")); return; }
+			ShowDialog(TEXT("Load the course again?"), TEXT("Your changes here that aren't saved are lost. (Saving them instead would write over what your assistant did.)"), ChangeList(),
+				{ { TEXT("Load it again"), [this]() { ReloadSource(TEXT("Loaded again, with your assistant's changes. Save puts them in the game.")); } }, { TEXT("Cancel"), nullptr } });
+		}, 12, true)];
+	}
+	Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Your AI assistant"), V)];
+
+	// ---- waiting for the player
+	if (AssistPending.Num())
+	{
+		TSharedRef<SVerticalBox> P = SNew(SVerticalBox);
+		TArray<FString> All;
+		for (const FAssistItem& I : AssistPending) All.Add(I.Id);
+		P->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(FString::Printf(TEXT("Apply all %d"), All.Num()), [this, All]() { AssistDecide(All, true); }, 12, true)]
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Skip them all"), [this, All]() { AssistDecide(All, false); }, 12)]
+		];
+		const int32 Shown = FMath::Min(AssistPending.Num(), 60);
+		for (int32 n = 0; n < Shown; n++) P->AddSlot().AutoHeight().Padding(0, 3)[ItemRow(AssistPending[n], AssistPending[n].Id, Waits, true)];
+		if (AssistPending.Num() > Shown) P->AddSlot().AutoHeight().Padding(0, 2)[Note(FString::Printf(TEXT("... and %d more: apply or skip those above and they come up."), AssistPending.Num() - Shown))];
+		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(FString::Printf(TEXT("Waiting for you (%d)"), AssistPending.Num()), P)];
+	}
+
+	// ---- what it changed, a change set at a time, newest first
+	TSharedRef<SVerticalBox> C = SNew(SVerticalBox);
+	if (!AssistSets.Num()) C->AddSlot().AutoHeight()[Note(bAssistKnown ? TEXT("Your assistant hasn't changed this course yet.") : TEXT("Asking the course helper..."))];
+	for (const FAssistSet& S : AssistSets)
+	{
+		const bool bOpen = AssistOpen.Contains(S.Id), bUndone = !S.Undone.IsEmpty();
+		const FString SetId = S.Id;
+		const int32 NList = S.Changes.Num() + S.Look.Num();
+		TSharedRef<SHorizontalBox> Head = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Wrap(S.Note.IsEmpty() ? FString(TEXT("No note")) : S.Note, 12, bUndone ? FSlateColor(Soft) : FSlateColor(Ink), true, 250.f)]
+				+ SVerticalBox::Slot().AutoHeight()[Wrap(FString::Printf(TEXT("%d change%s, %s, %s%s"), S.Made, S.Made == 1 ? TEXT("") : TEXT("s"), *S.By, *AssistWhen(S.At), bUndone ? TEXT(" - taken back") : TEXT("")), 11, FSlateColor(Soft), false, 250.f)]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(bOpen ? TEXT("Hide") : TEXT("List"), [this, SetId]() {
+				if (AssistOpen.Contains(SetId)) AssistOpen.Remove(SetId); else AssistOpen.Add(SetId);
+				Changed(); }, 11, bOpen)];
+		if (!bUndone) Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Take back"), [this, SetId]() { AssistUndo(SetId); }, 11)];
+		C->AddSlot().AutoHeight().Padding(0, 4)[Head];
+		if (!bOpen) continue;
+		for (const FString& T : S.Look)
+		{
+			FAssistItem I;
+			I.Text = TEXT("The course's look: ") + T;
+			C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[ItemRow(I, FString(), Made, false)];
+		}
+		const int32 Shown = FMath::Min(S.Changes.Num(), 60);
+		for (int32 k = 0; k < Shown; k++)
+			C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[ItemRow(S.Changes[k], FString::Printf(TEXT("%s:%d"), *S.Id, k), AssistTakesOut(S.Changes[k].Type) ? Gone : Made, false)];
+		if (S.Changes.Num() > Shown) C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[Note(FString::Printf(TEXT("... and %d more, all marked on the map."), S.Changes.Num() - Shown))];
+		if (!NList) C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[Note(TEXT("Made before the game kept each change: nothing to list."))];
+	}
+	Out->AddSlot().AutoHeight()[Section(TEXT("What it changed"), C)];
+	return Out;
+}

@@ -368,10 +368,25 @@ void SOTGCourseEditor::LoadExtras()
 
 // ------------------------------------------------------------------ saving
 
-void SOTGCourseEditor::Save(int32 Then)
+void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked)
 {
 	UOTGHelperSubsystem* H = Helper();
 	if (!H || !bLoaded) return;
+	// (the player's AI assistant changes the saved course: asked afresh what it has done, and not
+	// saved over what it did after the course was read here)
+	if (!bAssistChecked)
+	{
+		TWeakPtr<SOTGCourseEditor> WeakEd = SharedThis(this);
+		AssistRefresh([WeakEd, Then]() {
+			TSharedPtr<SOTGCourseEditor> Self = WeakEd.Pin();
+			if (!Self.IsValid()) return;
+			if (!Self->AssistStale()) { Self->Save(Then, true); return; }
+			Self->Status = TEXT("Not saved: your AI assistant changed this course after you opened it here. Load it again on the AI assistant tab first.");
+			Self->Tab = AssistTab;
+			Self->Changed();
+		});
+		return;
+	}
 	if (!Src.Holes.Num()) { Status = TEXT("A course needs at least one hole"); Changed(); return; }
 	Status = TEXT("Saving…");
 	Changed();
@@ -454,6 +469,7 @@ void SOTGCourseEditor::Quick(bool bThenClose)
 				Self->SetFullNeeds(Needs);
 				Self->bExported = true;
 				// (and the rest: the full export, in the background, by itself)
+				if (!Needs.Num()) Self->AssistInGame();
 				if (Needs.Num()) Self->QueueFull(Needs);
 				else Self->Status = FString::Printf(TEXT("In the game (%.1f s)."), R.Seconds);
 				if (Needs.Num()) Self->Status = FString::Printf(TEXT("Most of it in the game (%.1f s). Rebuilding the course for %s in the background: %s."),
@@ -487,7 +503,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 						bExporting = false; bExported = J.State == TEXT("done");
 						if (bExported)
 						{
-							ReloadPhoto(); SetFullNeeds({});
+							ReloadPhoto(); SetFullNeeds({}); AssistInGame();
 							// (how long it took, for the next save's estimate)
 							const int32 Took = J.Seconds > 0 ? J.Seconds : J.EndedAt > J.StartedAt && J.StartedAt > 0 ? FMath::RoundToInt(J.EndedAt - J.StartedAt) : 0;
 							if (Took > 30 && !FullSecondsFile().IsEmpty()) FFileHelper::SaveStringToFile(FString::FromInt(Took), *FullSecondsFile());
@@ -498,6 +514,7 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 				}
 			}
 		}
+	AssistPulse();
 	if (PanelKey != PanelBuilt) Rebuild();
 	// (the test)
 	FString T;

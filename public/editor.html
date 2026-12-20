@@ -137,6 +137,20 @@
         <div class="muted small">Each building is drawn in the game as its type. Click one on the map to change it. The game guesses from the map (and finds the clubhouse near where holes 1, 9, 10 and 18 start and finish); anything it can't tell is a house.</div>
       </details>
 
+      <details id="assist">
+        <summary>Your AI assistant</summary>
+        <div class="muted small">If you have an AI assistant that takes MCP servers (Claude Code, Claude Desktop, Codex), it can make this course look more like the real one: trees, tall grass, buildings, water and the course's look. It runs in its own app, on your own subscription. For Claude Code, run this once in a terminal, then ask it in your own words:</div>
+        <div class="a-command"><code id="a-command"></code><button id="a-copy">Copy</button></div>
+        <label class="check"><input id="a-approve" type="checkbox"> Ask me before each change</label>
+        <div class="muted small">Ticked: its changes wait here for you to apply or skip, and nothing changes until you do. Not ticked: it changes the course itself, and you can take any of it back below.</div>
+        <label class="check"><input id="a-mark" type="checkbox" checked> Mark its changes on the map</label>
+        <div class="muted small">Pink: what it added or changed. Red: where it took something out. Yellow: waiting for you.</div>
+        <div id="a-stale" class="a-stale hidden">Your assistant has changed this course since you opened it here. <button id="a-reload">Load it again</button></div>
+        <div id="a-say" class="muted small"></div>
+        <div id="a-pending"></div>
+        <div id="a-sets"></div>
+      </details>
+
       <details id="refs" class="hidden">
         <summary>Photos of the real course</summary>
         <div class="muted small">Give Claude photos of the real course and it suggests what would make this one look more like it: trees and their heights and kinds, tall grass, what a building is. Nothing changes until you apply a suggestion.</div>

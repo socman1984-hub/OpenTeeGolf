@@ -8,6 +8,7 @@ import { MOW_PATTERNS, MOW_WIDTH, courseMowing, mowShade, GRASS_RANGE, grassCm, 
 import { BUILDING_TYPES, classifyBuildings, footprintInfo, buildingTest, keptBuildings } from './buildingtypes.js';
 import { PLANTS, PLANT_GROUPS, plantsHere, coursePlants } from './plants-data.js';
 import { initPhotoRefs } from './photo-refs.js';
+import { initAssistantPanel } from './assistant-panel.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -67,7 +68,7 @@ let hover = null;
 const undoStack = [];
 let dirty = false;
 let editable = true;
-let photoRefs = null;   // (the "Photos of the real course" panel: photo-refs.js)
+let photoRefs = null, assistant = null;   // (the "Photos of the real course" panel: photo-refs.js)
 
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
@@ -534,6 +535,8 @@ function makeHillshade(g) {
 
 async function save() {
   if (!editable) return setStatus('This course can’t be saved.');
+  // (the player's own AI assistant changes the saved course: saving this copy over it would undo that)
+  if (await assistant?.changedSince()) return setStatus('Your AI assistant changed this course after you opened it. Load it again (the AI assistant panel) before saving.');
   const r2 = (v) => Math.round(v * 100) / 100;
   const P = (p) => ({ x: r2(p.x), y: Math.round(heightAt(p.x, p.z) * 1000) / 1000, z: r2(p.z) });
   const sorted = [...holes].sort((a, b) => a.number - b.number);
@@ -699,6 +702,7 @@ function draw() {
   }
   // Photos of the real course and what Claude suggests from them (while that panel is open)
   photoRefs?.drawOverlay(ctx, view.scale);
+  assistant?.drawOverlay(ctx, view.scale);
   // Scale bar
   const m = [10, 25, 50, 100, 200, 500].find((v) => v * view.scale > 70) || 1000;
   ctx.fillStyle = '#fff'; ctx.fillRect(16, H() - 22, m * view.scale, 3);
@@ -1363,6 +1367,13 @@ photoRefs = initPhotoRefs({
   place: (id) => setMode({ type: 'refpos', id }),
 });
 
+// The player's own AI assistant's changes (public/js/assistant-panel.js, lib/coursemcp.js)
+assistant = initAssistantPanel({
+  courseId, toScreen, draw, setStatus, fit, isDirty: () => dirty,
+  // (it changed the saved course: loaded again, with what happened said once it's back)
+  reload: (said) => { if (said) sessionStorage.setItem('otg-editor-said', said); setDirty(false); location.reload(); },
+});
+
 function deleteShape() {
   if (sel.shape < 0) return;
   change();
@@ -1801,6 +1812,9 @@ $('fit-hole').onclick = fitHole;
 $('fit-all').onclick = fitAll;
 
 load().then(() => {
+  // (loaded again after the AI assistant's changes were applied or taken back: said, its panel open)
+  const said = sessionStorage.getItem('otg-editor-said');
+  if (said) { sessionStorage.removeItem('otg-editor-said'); for (const d of document.querySelectorAll('.side details')) d.open = d.id === 'assist'; setStatus(`${said}. The course was loaded again.`); }
   // (the first shrub that grows here, in the plants' preview)
   plantPicked = [...plantsHere(region)].find((id) => PLANTS[id].group === 'shrub' && id !== 'hedge') || 'boxwood'; renderPlants();
   previewPlant(plantPicked).catch((err) => console.warn('Plant preview failed', err));

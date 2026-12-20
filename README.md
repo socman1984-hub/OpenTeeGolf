@@ -98,6 +98,9 @@ no shots come, send `port921-log.txt` instead: everything the connector sent the
   round history with stats and replays, and a virtual caddie.
 * A course editor and an in-round course designer to change holes, shapes, grass, trees and the
   ground itself.
+* Your own AI assistant (Claude Code, Claude Desktop, Codex) can look at a course beside photos of
+  the real one and fix its trees, grass, buildings and water: see
+  [docs/ai-assistant.md](docs/ai-assistant.md).
 
 The [website](https://socman1984-hub.github.io/OpenTeeGolf/) has screenshots and what's new in each
 version, and the [release notes](https://github.com/socman1984-hub/OpenTeeGolf/releases) have the

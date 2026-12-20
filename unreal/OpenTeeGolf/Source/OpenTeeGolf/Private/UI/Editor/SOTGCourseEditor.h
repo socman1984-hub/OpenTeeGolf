@@ -177,6 +177,20 @@ public:
 	FVector2D PhotoOffset() const { return Src.PhotoShift - PhotoApplied; }
 	void ReloadPhoto();
 
+	// ---- what the player's own AI assistant did to the course (SOTGCourseEditorAssistant.cpp; the
+	// helper's lib/coursemcp.js): its change sets, each change with where it is - listed on the AI
+	// assistant tab and marked on the map while that tab is open - and the changes waiting for the
+	// player's yes ("Ask me before each change")
+	struct FAssistItem { FString Id, Type, Text, Why; bool bAt = false; FVector2D P = FVector2D::ZeroVector; double R = 4; TArray<FVector2D> Pts; };
+	struct FAssistSet { FString Id, By, Note, At, Undone; int32 Made = 0; TArray<FAssistItem> Changes; TArray<FString> Look; };
+	TArray<FAssistSet> AssistSets;         // (newest first)
+	TArray<FAssistItem> AssistPending;
+	bool bAssistApprove = false, bAssistMarks = true;
+	FString AssistPicked;                  // (the change shown: a waiting one's id, or <set id>:<index>)
+	static constexpr int32 AssistTab = 8;
+	// (the assistant changed the saved course after it was read here: Save would write over that)
+	bool AssistStale() const { return bAssistKnown && AssistStamp != AssistLoaded; }
+
 private:
 	UOTGHelperSubsystem* Helper() const;
 	void Loaded();
@@ -185,7 +199,25 @@ private:
 	void Rebuild();
 	// 0 (or 1) save and put it in the game - the quick update, then the full export by itself when the
 	// change needs it (PlanFull); 2 save and the full export; 3 as 0, then close
-	void Save(int32 Then);
+	void Save(int32 Then, bool bAssistChecked = false);
+	TSharedRef<SWidget> AssistantPanel();
+	void AssistRead(const TSharedPtr<class FJsonObject>& O);
+	void AssistRefresh(TFunction<void()> Then = nullptr);
+	void AssistPost(const FString& What, const TSharedRef<class FJsonObject>& Body, TFunction<void(TSharedPtr<class FJsonObject>)> Then);
+	void AssistDecide(const TArray<FString>& Ids, bool bApply);
+	void AssistUndo(const FString& SetId);
+	void AssistShow(const FAssistItem& I, const FString& Key);
+	void AssistPulse();
+	void ReloadSource(const FString& Say);
+	// (the assistant's change sets the game has, noted in its folder: what it did with the editor shut
+	// is in the saved source but not in the game till the course is rebuilt for it)
+	void AssistInGame();
+	FString AssistSeenFile() const;
+	FString AssistStamp, AssistLoaded, AssistSig;   // (the sets the helper has now; those the source read here holds)
+	bool bAssistKnown = false, bAssistBusy = false;
+	bool bAssistToGame = false;            // (its changes read into the editor, not in the game yet: Save puts them in)
+	double AssistNext = 0;
+	TSet<FString> AssistOpen;              // (the change sets opened to their lists)
 	// What's changed since the course was opened or last saved (Saved), a line each: shown before a
 	// save to confirm it, and on closing with changes not saved
 	FOTGCourseSource Saved;

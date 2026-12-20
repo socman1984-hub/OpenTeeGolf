@@ -435,12 +435,24 @@ Everything the golf needs runs inside the game, in C++.
   Profiles and the last setup are kept in `Saved/OpenTeeGolf/players.json` and `setup.json`.
   Console: `OTG.Menu.Start`, `OTG.Menu.Page play|practice|build|players|lm|settings`, `OTG.Round.Pause`.
   Testing the Play page: `-menusearch=<words>` types them in the search, `-menusort=name|recent|added`.
-- How to (the menu's tab, `SOTGMainMenuGuide.cpp`): four lessons on making a course and changing it
+- How to (the menu's tab, `SOTGMainMenuGuide.cpp`): lessons on making a course and changing it
   (the Course builder, the course editor's holes and shapes, its trees, grass and looks, and the
   designer in a round with R), each a list of steps. The step picked shows what to do, a sketch of
   the screen it's on with the part to look at lit, and where it helps a button that opens the real
   screen: the Course builder, a course in the editor (closing it comes back to the lesson), or a
   round on a course, which then shows a tip about R as it starts (`UOTGCourseSubsystem::RoundTip`).
+  The course editor's AI assistant tab (`SOTGCourseEditorAssistant.cpp`, the helper's
+  `/api/courses/<id>/assistant`) lists what the assistant did - its change sets, each change and why -
+  rings each on the map while the tab is open (pink added or changed, red taken out, yellow waiting),
+  takes a change set back, and with "Ask me before each change" has its changes wait there for Apply
+  or Skip. Applying or taking back reads the saved source again (`ReloadSource`); Save won't write
+  over what the assistant did after the course was opened; and what it did with the editor shut is
+  put in the game by the full export (`assistant_in_game.txt` in the course's game folder notes the
+  change sets the game has). `-editortest=<id> -editortesttab=8` photographs the tab.
+  A fifth lesson connects the player's own AI assistant (Claude Code, Claude Desktop, Codex) to the
+  courses' sources through the helper's `mcp-stdio.js` (`lib/coursemcp.js`, `docs/ai-assistant.md`): its
+  buttons copy the command, the settings and a request, written with this computer's paths
+  (`UOTGHelperSubsystem::AssistantProgram`).
   The Course builder's "How to build one" opens the first lesson. The website's `docs/course-guide.html`
   is the same guide with screenshots. `OTG.Menu.Page howto`, `-howto=<lesson>[.<step>]` opens it
   there; `-howtotest` photographs every step (`Saved/Screenshots/howto_<lesson>_<step>.png`) and
