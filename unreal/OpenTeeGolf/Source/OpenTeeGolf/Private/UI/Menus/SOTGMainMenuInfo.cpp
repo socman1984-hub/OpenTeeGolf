@@ -159,6 +159,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					FString X, Y;
 					if (R.Split(TEXT(" x "), &X, &Y)) { GS->SetScreenResolution(FIntPoint(FCString::Atoi(*X), FCString::Atoi(*Y))); Apply(); }
 				}, 14)));
+			C.Add(TEXT("Picture brightness"), TEXT("Brighter suits a projector, or a room that isn't dark. It shows on the course, not on these pages."),
+				SetDrop(Dropdown(otg::prefs::BrightnessKeys(), otg::prefs::BrightnessKey(), [](const FString& V) { return otg::prefs::BrightnessLabel(V); },
+					[this](const FString& V) { otg::prefs::SetBrightness(V); Rebuild(); }, 14)));
 			C.Add(TEXT("Vertical sync"), TEXT("Stops tearing in the picture; caps the frame rate at your screen's."),
 				SetTick([GS]() { return GS->IsVSyncEnabled(); }, [GS, Apply](bool b) { GS->SetVSyncEnabled(b); Apply(); }));
 			Cards.Add(C.Make(TEXT("Screen")));

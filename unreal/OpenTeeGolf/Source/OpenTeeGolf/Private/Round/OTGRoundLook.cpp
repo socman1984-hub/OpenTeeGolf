@@ -89,6 +89,7 @@ uint32 FOTGRoundScene::LookStampNow() const
 	// (and the ground mist's: OTGMist.cpp)
 	static const IConsoleVariable* const MistCv[] = { IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Amount")), IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Quality")) };
 	for (const IConsoleVariable* V : MistCv) if (V) Stamp = HashCombine(Stamp, GetTypeHash(V->GetFloat()));
+	Stamp = HashCombine(Stamp, GetTypeHash(otg::prefs::Brightness()));
 	return HashCombine(HashCombine(HashCombine(Stamp, GetTypeHash(CVarWxOwnClouds.GetValueOnGameThread())), GetTypeHash(Round->HoleIndex)), GetTypeHash(Round->SunHour));
 }
 
@@ -117,7 +118,7 @@ void FOTGRoundScene::ApplyLook()
 	}
 	FPostProcessSettings& P = LookVolume->Settings;
 	P.bOverride_AutoExposureBias = true;
-	P.AutoExposureBias = CVarLookExposure.GetValueOnGameThread();
+	P.AutoExposureBias = CVarLookExposure.GetValueOnGameThread() + otg::prefs::Brightness();
 	const float Sat = CVarLookSaturation.GetValueOnGameThread(), Con = CVarLookContrast.GetValueOnGameThread();
 	P.bOverride_ColorSaturation = true;
 	P.ColorSaturation = FVector4(Sat, Sat, Sat, 1);
@@ -390,7 +391,7 @@ void FOTGRoundScene::ApplyWeatherToScene()
 	if (LookVolume)
 	{
 		const float Gloom = float(FMath::Clamp((Round->Weather.RainMm - 0.05) / 7.0, 0.0, 1.0));
-		LookVolume->Settings.AutoExposureBias = CVarLookExposure.GetValueOnGameThread() - (Round->Weather.RainMm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
+		LookVolume->Settings.AutoExposureBias = CVarLookExposure.GetValueOnGameThread() + otg::prefs::Brightness() - (Round->Weather.RainMm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
 	}
 }
 

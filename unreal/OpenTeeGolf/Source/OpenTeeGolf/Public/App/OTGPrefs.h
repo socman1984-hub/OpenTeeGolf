@@ -69,6 +69,43 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The picture's brightness: stops added to the camera's exposure (0 as the game has it) - for a
+	// projector, or a bright room, that shows the course too dark. Its choices are the dropdown's, on the
+	// main menu's Settings > Display and the round menu's Settings
+	inline const TArray<TPair<FString, FString>>& BrightnessChoices()
+	{
+		static const TArray<TPair<FString, FString>> L = {
+			{ TEXT("-0.5"), TEXT("Darker") }, { TEXT("0"), TEXT("Normal") }, { TEXT("0.5"), TEXT("Brighter") },
+			{ TEXT("1"), TEXT("Much brighter") }, { TEXT("1.5"), TEXT("Brightest") },
+		};
+		return L;
+	}
+	inline FString BrightnessKey()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Brightness"), S, GGameUserSettingsIni);
+		for (const TPair<FString, FString>& V : BrightnessChoices()) if (V.Key == S) return S;
+		return TEXT("0");
+	}
+	inline float Brightness() { return FCString::Atof(*BrightnessKey()); }
+	inline TArray<FString> BrightnessKeys()
+	{
+		TArray<FString> K;
+		for (const TPair<FString, FString>& V : BrightnessChoices()) K.Add(V.Key);
+		return K;
+	}
+	inline FString BrightnessLabel(const FString& Key)
+	{
+		for (const TPair<FString, FString>& V : BrightnessChoices()) if (V.Key == Key) return V.Value;
+		return Key;
+	}
+	inline void SetBrightness(const FString& Key)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("Brightness"), *Key, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// The greens' speed (stimp): 0 as each course has it (the course editor's Green speed), or one for
 	// every course - offline only: online, everyone putts at the course's own (AOTGRound::Stimp)
 	inline float GreenSpeed()

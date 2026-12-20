@@ -244,6 +244,7 @@ private:
 	TSharedPtr<class SScrollBox> SideScroll;   // (the side panel's: where it was scrolled kept when it's built again)
 	int32 SideScrollTab = -1;
 	TSharedRef<SWidget> HolePanel();
+	void SortHoles(int32 Number);
 	TSharedRef<SWidget> ShapePanel();
 	// Shapes to review: those the builder traced from the aerial photo or generated where the map has
 	// none (FOTGSourceShape::Src), to show, keep or delete (SOTGCourseEditorPanels.cpp)

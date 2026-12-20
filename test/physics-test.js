@@ -1,7 +1,7 @@
 // Checks the ball physics (OpenFairway, public/js/openfairway.js) on a flat course: that the port
 // matches the OpenFairwayPhysics plugin's own results, and how it compares with launch monitors.
 // Run: npm test
-import { simulateShot, puttSpeed } from '../public/js/physics.js';
+import { simulateShot, puttSpeed, normalizeSpin } from '../public/js/physics.js';
 
 const flat = (surface = 'fairway') => ({
   heightAt: () => 0,
@@ -109,5 +109,29 @@ const tilted = (() => {
 const br = simulateShot(tilted, { x: 0, y: 0, z: 0 },
   { speedMph: 6, vla: 1, hla: 0, backSpin: 0, sideSpin: 0 }, { heading: 0, stimp: 10 });
 check(br.rest.x < -0.3, `putt across a 2% slope breaks ${(br.rest.x * 100).toFixed(0)} cm (downhill)`);
+
+// Spin that doesn't add up: rela's back and side (a player's two shots) against its total and axis
+const spinIs = (b, back, side, msg) => {
+  const s = normalizeSpin(b);
+  check(Math.abs(s.backSpin - back) < 1.5 && Math.abs(s.sideSpin - side) < 1.5, `${msg}: ${s.backSpin.toFixed(0)} back, ${s.sideSpin.toFixed(0)} side`);
+};
+const rela = [
+  { Speed: 120, HLA: -1.1, VLA: 16.6, TotalSpin: 4776, BackSpin: 3718, SideSpin: 1058, SpinAxis: 6.3 },
+  { Speed: 115.5, HLA: 0.1, VLA: 15.6, TotalSpin: 4487, BackSpin: 3326, SideSpin: 1161, SpinAxis: 7.1 },
+];
+spinIs(rela[0], 4747, 524, 'rela shot 1 flies by total and axis');
+spinIs(rela[1], 4453, 555, 'rela shot 2 flies by total and axis');
+spinIs({ ...rela[0], SideSpin: -1058, SpinAxis: -6.3 }, 4747, -524, 'the same to the left');
+for (const b of rela) {
+  const fly = (s) => hit({ speedMph: b.Speed, vla: b.VLA, hla: b.HLA, ...s });
+  const was = fly({ backSpin: b.BackSpin, sideSpin: b.SideSpin }), now = fly(normalizeSpin(b));
+  const off = (r) => Math.abs(r.rest.x) * Y;
+  check(off(now) < off(was) * 0.6, `rela shot offline ${off(was).toFixed(0)} yd before, ${off(now).toFixed(0)} now (carry ${(was.carry * Y).toFixed(0)}, ${(now.carry * Y).toFixed(0)})`);
+}
+spinIs({ TotalSpin: 3231, BackSpin: 3200, SideSpin: -450, SpinAxis: -8 }, 3200, -450, 'spin that adds up is left as sent');
+spinIs({ TotalSpin: 3231, BackSpin: 3200, SideSpin: 450, SpinAxis: 0 }, 3200, 450, 'an axis left at 0 keeps the side spin');
+spinIs({ TotalSpin: 3231, BackSpin: 3200, SideSpin: 450, SpinAxis: -8 }, 3200, 450, 'an axis of the other sign keeps the side spin');
+spinIs({ BackSpin: 3200, SideSpin: 450 }, 3200, 450, 'back and side alone');
+spinIs({ TotalSpin: 3000, SpinAxis: 10 }, 2954, 521, 'total and axis alone');
 
 process.exit(failed ? 1 : 0);

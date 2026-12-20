@@ -162,6 +162,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 				[](const FString& V) { return V == TEXT("course") ? FString(TEXT("As the course has it")) : TEXT("Stimp ") + V; },
 				[Again](const FString& V) { otg::prefs::SetGreenSpeed(V == TEXT("course") ? 0.f : FCString::Atof(*V)); Again(); }, 14), !Online.bOn);
 		}
+		// (the look's applied again as soon as it's changed: FOTGRoundScene::LookStampNow)
+		Row(TEXT("Picture brightness"), Dropdown(otg::prefs::BrightnessKeys(), otg::prefs::BrightnessKey(), [](const FString& V) { return otg::prefs::BrightnessLabel(V); },
+			[Again](const FString& V) { otg::prefs::SetBrightness(V); Again(); }, 14));
 		Section(TEXT("Help while you play"));
 		Row(TEXT("Ball in long grass"), Dropdown({ TEXT("outline"), TEXT("tag"), TEXT("none") }, otg::prefs::BallMarker(),
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },

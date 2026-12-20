@@ -667,7 +667,10 @@ $('btn-start').onclick = async () => {
       await breathe();
       try {
         const photo = await riverPhoto(imagery, real.features.water);
-        const water = photo && fitRiverBanks(real.features.water, photo);
+        // (the ground helps where it's a survey's, not the coarse global tiles; courses' banks stop at their turf)
+        const ground = real.grid && !/^Terrarium/i.test(real.source?.elevation || 'Terrarium') ? real.grid : null;
+        const turf = ['green', 'tee', 'bunker'].flatMap((k) => real.features[k] || []);
+        const water = photo && fitRiverBanks(real.features.water, photo, { ground, turf });
         if (water) {
           real.features.water = water;
           fetch(`/api/courses/${id}/riverbanks`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ water }) }).catch(() => {});
