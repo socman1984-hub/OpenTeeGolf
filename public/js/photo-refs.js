@@ -183,6 +183,8 @@ export function initPhotoRefs(ed) {
     await refresh();
     if (n) say(`${n} photo${n === 1 ? '' : 's'} added`);
   };
+  // (hidden unless the helper has it turned on: OTG_PHOTO_REFS=1, see server.js)
+  api().then((s) => { if (!s.disabled) $('refs').classList.remove('hidden'); }).catch(() => {});
   $('refs').addEventListener('toggle', () => { if ($('refs').open) refresh(); ed.draw(); });
 
   return {

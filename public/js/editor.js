@@ -5,7 +5,7 @@ import { turfOutline } from './course.js';
 import { fitBunkers, needsBunkerFit } from './bunkerfit.js';
 import { treesFromCanopy, treesFromPhoto, removeTrees, addMappedTrees, addTreeAreas, TREE_SIZES, TREE_SPECIES, TREE_MIXES, AREA_HEIGHTS, holeDistance, nearHoles, assignSpecies, swapSpecies, treeRegion } from './treeplace.js';
 import { MOW_PATTERNS, MOW_WIDTH, courseMowing, mowShade, GRASS_RANGE, grassCm, nearestGrass, courseGrass, SURFACE_PARTS, courseSurface } from './mowing.js';
-import { BUILDING_TYPES, classifyBuildings, footprintInfo } from './buildingtypes.js';
+import { BUILDING_TYPES, classifyBuildings, footprintInfo, buildingTest, keptBuildings } from './buildingtypes.js';
 import { PLANTS, PLANT_GROUPS, plantsHere, coursePlants } from './plants-data.js';
 import { initPhotoRefs } from './photo-refs.js';
 
@@ -444,10 +444,12 @@ const areaData = (s) => ({
 // Found trees plus the player's, recomputed only when the player's trees or areas change
 function plannedTrees() {
   const areas = shapes.filter((s) => s.kind === 'trees').map(areaData);
-  const key = JSON.stringify([userTrees, areas, baseTrees.length, removedTrees]);
+  const key = JSON.stringify([userTrees, areas, baseTrees.length, removedTrees, buildings.length, buildingTypes]);
   if (key !== shownKey) {
     const mine = [];
-    addTreeAreas(mine, userTrees, areas, { heightAt: treeEnv.heightAt, allowed: treeEnv.allowed });
+    // (an area's trees keep off the buildings, as in the game)
+    const inBuilding = buildingTest(keptBuildings(buildings, buildingTypes));
+    addTreeAreas(mine, userTrees, areas, { heightAt: treeEnv.heightAt, allowed: (x, z) => (!treeEnv.allowed || treeEnv.allowed(x, z)) && !inBuilding(x, z) });
     // (trees in the player's areas can be taken out one by one, like found ones)
     // (a copy: with nothing removed, removeTrees hands back the list it was given)
     const kept = [...removeTrees(mine, removedTrees)];

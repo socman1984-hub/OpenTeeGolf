@@ -1,5 +1,8 @@
 # Photos of the real course: hand-off
 
+**Turned off (19 December 2026):** it costs too many tokens for what it gives. The code is kept. Start the
+helper with `OTG_PHOTO_REFS=1` (the `golfsim-photos` entry in `.claude/launch.json`) to have it back.
+
 Work started on a PC with no Claude credentials. Everything that needs no live Claude call is built
 and tested. What is left needs a PC where `ant auth login` (or `ANTHROPIC_API_KEY`) works.
 Delete this file when the work is finished.

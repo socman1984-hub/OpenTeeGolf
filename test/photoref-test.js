@@ -10,7 +10,7 @@ import path from 'node:path';
 import jpeg from 'jpeg-js';
 
 const { imageInfo, exifGps, forSending, fromLL, holeList, holeFromText, aerialArea, toPx, fromPx, readRefs, refsState, refFile, addPhoto, updatePhoto, removePhoto,
-  markSuggestions, factsFor, readAnswer, lookAtPhotos, refsJob, wishlistText, clearWishlist, pageImages, tourLinks } = await import('../lib/photoref.js');
+  markSuggestions, factsFor, readAnswer, builtThings, lookAtPhotos, refsJob, wishlistText, clearWishlist, pageImages, tourLinks } = await import('../lib/photoref.js');
 
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} is not within ${tol} of ${b}`);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'otg-refs-'));
@@ -81,14 +81,14 @@ for (const [text, n] of [['Hole 7 from the tee', 7], ['the 12th green', 12], ['N
 
 // ---- the aerial for a picture, and pixels on it
 const byPos = aerialArea({ pos: { x: 100, z: -50 } }, holes, grid);
-assert.deepEqual([byPos.minX, byPos.maxX, byPos.minZ, byPos.maxZ, byPos.w, byPos.h], [-120, 320, -270, 170, 560, 560]);
-assert.deepEqual(toPx(byPos, 100, -50), [280, 280], 'where it was taken is the middle');
+assert.deepEqual([byPos.minX, byPos.maxX, byPos.minZ, byPos.maxZ, byPos.w, byPos.h], [-120, 320, -270, 170, 1064, 1064]);
+assert.deepEqual(toPx(byPos, 100, -50), [532, 532], 'where it was taken is the middle');
 assert.deepEqual(toPx(byPos, -120, 170), [0, 0], 'north-west is the top left');
-{ const p = fromPx(byPos, 420, 140); near(p.x, 210, 1e-9, 'x from a pixel'); near(p.z, 60, 1e-9, 'z from a pixel (north up)'); }
+{ const p = fromPx(byPos, 798, 266); near(p.x, 210, 1e-9, 'x from a pixel'); near(p.z, 60, 1e-9, 'z from a pixel (north up)'); }
 const byHole = aerialArea({ pos: null, hole: 1 }, holes, grid);
-assert.ok(byHole.minZ <= -300 - 80 && byHole.maxZ >= 40 + 80 && byHole.w === 560, 'a hole: tee and green both in view');
+assert.ok(byHole.minZ <= -300 - 80 && byHole.maxZ >= 40 + 80 && byHole.w === 1064, 'a hole: tee and green both in view');
 const whole = aerialArea({ pos: null, hole: null }, holes, grid);
-assert.deepEqual([whole.minX, whole.maxX, whole.minZ, whole.maxZ, whole.w, whole.h], [-600, 600, -750, 750, 448, 560]);
+assert.deepEqual([whole.minX, whole.maxX, whole.minZ, whole.maxZ, whole.w, whole.h], [-600, 600, -750, 750, 851, 1064]);
 
 // ---- pictures kept
 assert.equal(addPhoto(dir, Buffer.from('words'), {}, ctx).error, 'Pick a JPEG or PNG picture');
@@ -112,15 +112,15 @@ assert.equal(updatePhoto(dir, 'nope', {}, ctx).error, 'No such photo');
 // ---- the facts sent with a picture
 const facts = factsFor(a, aerialArea(a, holes, grid), holes, { name: 'Test Links', location: 'Ohio' });
 assert.match(facts, /Course: Test Links \(Ohio\)/);
-assert.match(facts, /560 x 560 pixels, north up, 0\.79 metres per pixel/);
-assert.match(facts, /taken at pixel \(280, 280\)[^\n]*GPS data[^\n]*facing 45 degrees/);
-assert.match(facts, /hole 7 \(par 3\): tee \(344, 178\), green \(350, -6\)/);
+assert.match(facts, /1064 x 1064 pixels, north up, 0\.41 metres per pixel/);
+assert.match(facts, /taken at pixel \(532, 532\)[^\n]*GPS data[^\n]*facing 45 degrees/);
+assert.match(facts, /hole 7 \(par 3\): tee \(653, 339\), green \(665, -12\)/);
 assert.doesNotMatch(facts, /hole 1 \(/, 'holes out of view are left out');
 assert.match(factsFor({ ...b, pos: null, hole: null }, whole, holes, { name: 'Test Links' }), /Where it was taken is not known/);
 
 // ---- Claude's answer read
-const area = aerialArea(a, holes, grid);   // 440 m across 560 px, centred on (250, 120)
-const F = (o) => ({ type: 'tree', x: 280, y: 280, radius_m: 0, species: '', size: '', density: '', height_min_m: 0, height_max_m: 0, building: '', note: '', sure: 'high', ...o });
+const area = aerialArea(a, holes, grid);   // 440 m across 1064 px, centred on (250, 120)
+const F = (o) => ({ type: 'tree', x: 280, y: 280, radius_m: 0, species: '', size: '', density: '', height_min_m: 0, height_max_m: 0, building: '', note: '', sure: 'high', ...o, x: (o.x ?? 280) * 1.9, y: (o.y ?? 280) * 1.9 });   // (x, y: of 560)
 const answer = {
   summary: 'The seventh green from the tee, a pond short right.', hole: 7, camera: { x: 281, y: 279, facing_deg: 44, sure: 'high' },
   findings: [
@@ -151,15 +151,48 @@ assert.deepEqual([got.hole, got.camera.heading], [7, 44]);
 assert.equal(readAnswer({ ...answer, camera: { x: 281, y: 279, facing_deg: 44, sure: 'low' } }, a, area, grid).camera, null, 'an unsure camera position is not kept');
 assert.deepEqual(readAnswer(null, a, area, grid).suggestions, [], 'no answer: nothing');
 
+// ---- the aerial asked for in the shape its degrees have (else the server shows more ground than asked)
+{ const { photoRequestSize, resizeRGB } = await import('../lib/imagery.js');
+  const b = { minLat: 36.56, maxLat: 36.564, minLon: -121.945, maxLon: -121.94 };
+  const q = photoRequestSize(b, 1064, 1064);
+  assert.ok(q.w >= 1064 && q.h >= 1064); near(q.w / q.h, 1.25, 0.002, "the picture's shape is the area's");
+  near(photoRequestSize(b, 4096, 4096).w, 4096, 0, 'no more than the server gives');
+  const px = resizeRGB({ w: 4, h: 2, rgb: Uint8Array.from([0, 0, 0, 100, 0, 0, 200, 0, 0, 40, 0, 0, 0, 0, 0, 100, 0, 0, 200, 0, 0, 40, 0, 0]) }, 2, 4);
+  assert.deepEqual([px.w, px.h, px.rgb.length, px.rgb[0], px.rgb[3], px.rgb[18], px.rgb[21]], [2, 4, 24, 50, 120, 50, 120]);
+}
+
+// ---- what's built there already: told to Claude, and its answer checked against it
+{ const sat = fs.mkdtempSync(path.join(os.tmpdir(), 'otg-built-'));
+  const box = (x, z, w, h) => [[x - w / 2, z - h / 2], [x + w / 2, z - h / 2], [x + w / 2, z + h / 2], [x - w / 2, z + h / 2]];
+  fs.writeFileSync(path.join(sat, 'buildings.json'), JSON.stringify([{ h: 6, pts: box(250, 160, 30, 20), kind: 'house' }, { h: 6, pts: box(100, 100, 12, 12), kind: 'house' }]));
+  fs.writeFileSync(path.join(sat, 'phototrees.json'), JSON.stringify({ trees: [[200, 50, 12, 4], [205, 50, 12, 4], [300, 0, 12, 4]] }));
+  const built = builtThings(sat, { buildingTypes: { '100,100': 'removed' }, removedTrees: [[300, 0]], treeAreas: [{ pts: box(250, 160, 60, 60), density: 'dense', hMin: 8, hMax: 9 }] }, holes);
+  assert.deepEqual(built.buildings.map((q) => q.type), ['house'], 'a building taken out in the editor is not built');
+  assert.ok(!built.trees.some((t) => t.x === 300), 'nor a tree taken out');
+  assert.ok(built.trees.length > 10 && !built.trees.some((t) => Math.abs(t.x - 250) < 15 && Math.abs(t.z - 160) < 10), "an area's trees stand round the building, not in it");
+  built.trees = built.trees.filter((t) => t.z < 100);
+  assert.match(factsFor(a, area, holes, { name: 'Test Links' }, built), /house: x 496 to 568, y 411 to 459/);
+  const f2 = (type, x, z, o = {}) => { const [px, py] = toPx(area, x, z); return { ...F({ type, ...o }), x: px, y: py }; };
+  const r = readAnswer({ ...answer, findings: [
+    f2('tree', 250, 160), f2('tree', 200, 50), f2('tree', 250, 190),
+    f2('tree_area', 250, 160, { radius_m: 20 }), f2('tree_area', 202, 50, { radius_m: 5 }), f2('tree_area', 250, 200, { radius_m: 20 }),
+    f2('remove_trees', 400, -50, { radius_m: 10 }), f2('remove_trees', 200, 50, { radius_m: 10 }),
+    f2('building_type', 240, 155, { building: 'house' }), f2('building_type', 240, 155, { building: 'clubhouse' }), f2('building_type', 100, 100, { building: 'barn' }),
+  ] }, a, area, grid, built);
+  assert.deepEqual(r.suggestions.map((s) => `${s.type} ${Math.round(s.x)},${Math.round(s.z)}`), ['tree 250,190', 'tree_area 250,200', 'remove_trees 200,50', 'building_type 250,160'], 'only what would change something');
+  assert.equal(r.dropped, 7);
+  fs.rmSync(sat, { recursive: true, force: true });
+}
+
 // ---- Claude looks at the pictures (stood in for), two at a time, each saved as it's done
 const asked = [];
-const ask = async ({ picture: pic, aerial, facts: f }) => {
+const ask = async ({ picture: pic, aerial, map, facts: f }) => {
   asked.push(f);
-  assert.ok(pic.data.length > 100 && aerial.equals(Buffer.from('aerial')));
+  assert.ok(pic.data.length > 100 && aerial.equals(Buffer.from('aerial')) && map.equals(Buffer.from('map')));
   if (/Where it was taken is not known/.test(f)) throw new Error('The model gave no usable answer');
   return /said to show hole 7/.test(f) ? answer : { ...answer, summary: 'The first tee.', hole: 1, findings: [F({ type: 'tree', x: 200, y: 200 })], cannot_build: [{ what: 'Hole sign', where: 'by the tee', why: 'no signs' }] };
 };
-const fakeAerial = async () => Buffer.from('aerial');
+const fakeAerial = async () => ({ aerial: Buffer.from('aerial'), map: Buffer.from('map') });
 assert.deepEqual(lookAtPhotos(dir, { name: 'Test Links', location: 'Ohio' }, ctx, { ask, aerial: fakeAerial }), { started: true, total: 3 });
 assert.equal(lookAtPhotos(dir, { name: 'Test Links' }, ctx, { ask, aerial: fakeAerial }).error, 'Already busy with this course');
 assert.equal(refsState(dir).job.state, 'run');

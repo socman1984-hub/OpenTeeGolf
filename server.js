@@ -33,7 +33,7 @@ import { ensurePaths } from './lib/paths.js';
 import { ensureParking } from './lib/parking.js';
 import { ensureRoads } from './lib/roads.js';
 import { ensurePhoto, photoMeta, photoStale, savePhoto } from './lib/coursephoto.js';
-import { refsState, refFile, addPhoto, updatePhoto, removePhoto, markSuggestions, findPhotos, lookAtPhotos, wishlistText, clearWishlist, holeList } from './lib/photoref.js';
+import { refsState, refFile, addPhoto, updatePhoto, removePhoto, markSuggestions, findPhotos, lookAtPhotos, wishlistText, clearWishlist, holeList, builtThings } from './lib/photoref.js';
 import { ensureCanopy } from './lib/canopy.js';
 import { ensureFarLand, farHalfFor } from './lib/farland.js';
 import { listProjects, readProject, createProject, saveProject, deleteProject, alignment, photoFile, finishLost, tidyLost } from './lib/lostcourse.js';
@@ -1199,11 +1199,16 @@ const httpServer = http.createServer(async (req, res) => {
       //   GET  refs/wishlist         the wish list as text; DELETE empties it
       //   GET  refs/img/<file>       a picture
       //   POST refs/photo/<id>       { pos, heading, hole }; DELETE takes it out
+      // Off unless OTG_PHOTO_REFS=1: asking Claude costs more than it gives for now. The editor's
+      // panel stays hidden while this says so, and nothing here can reach Claude or the web.
+      if (process.env.OTG_PHOTO_REFS !== '1') return json(res, { disabled: true, error: 'Photos of the real course are turned off' }, !m[2] && req.method === 'GET' ? 200 : 403);
       const f = courseFile(m[1]);
       const cg = f && courseGeo(f);
       if (!cg) return json(res, { error: 'No real-world data for this course' }, 404);
       const dir = cg.sat, [, , what, arg] = m;
       const info = photoInfo(f), ctx = { geo: cg.geo, grid: cg.grid, holes: holeList(readCourseData(f)) };
+      // (what's built there already: worked out when Claude is asked, not on every request)
+      ctx.built = () => builtThings(dir, JSON.parse(fs.readFileSync(realFile(f), 'utf8')), ctx.holes);
       const log = (msg) => console.log(`[refs] ${m[1]}: ${msg}`);
       const done = (r) => json(res, r, r?.error ? 400 : 200);
       if (!what && req.method === 'GET') return json(res, refsState(dir));

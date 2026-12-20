@@ -26,6 +26,7 @@ import { MOW_WIDTH, mowIndex } from './mowing.js';
 import { layoutParking, bayCorners, carColour } from './parking.js';
 import { roadLines, roadSamples, stripTriangles, onRoad } from './roads.js';
 import { buildBuildings } from './buildings.js';
+import { buildingTest, keptBuildings } from './buildingtypes.js';
 import { buildPools } from './pools.js';
 import { Plants, placePlants, PLANTS } from './plants.js';
 import { MIN_HW, flowSpeed } from './streams.js';
@@ -448,7 +449,7 @@ export class CourseScene {
     this.pendingTrees = []; this.photoTrees = 0; this.photoTreeList = null;
     if (canopy) this.addTreesFromCanopy(course, canopy);
     else if (!sat && course.autoTrees !== false) this.addTrees(course); // (practice areas bring their own)
-    this.addOsmTrees(course, canopy);
+    this.addOsmTrees(course, canopy, keptBuildings(buildings, buildingTypes));
     if (this.photoRaster) this.addPhotoTrees(course, canopy);
     this.photoRaster = null;
     this.pendingTrees = removeTrees(this.pendingTrees, course.removedTrees);
@@ -2383,7 +2384,7 @@ export class CourseScene {
 
   // Trees mapped in OpenStreetMap (single trees and tree rows), merged with the ones found above
   // (and the ones added in the course editor: single trees and tree areas)
-  addOsmTrees(course, canopy) {
+  addOsmTrees(course, canopy, buildings = []) {
     this.osmTrees = null;
     if (!course.trees?.length && !course.treeRows?.length && !course.userTrees?.length && !course.treeAreas?.length) return;
     const trees = (this.pendingTrees ||= []);
@@ -2400,8 +2401,9 @@ export class CourseScene {
     const NO = new Set(['green', 'fringe', 'tee', 'sand', 'water', 'path']);
     const allowed = (x, z) => course.heightAt(x, z) !== null && !NO.has(this.fastSurface(x, z)) && !NO.has(course.surfaceAt(x, z));
     const { added, matched } = addMappedTrees(trees, course.trees, course.treeRows, { heightAt: heightAt || undefined, allowed });
-    // (tree areas also keep off fairways; single trees go wherever the player put them)
-    const areaOk = (x, z) => allowed(x, z) && !['fairway', 'firstcut'].includes(this.fastSurface(x, z)) && course.surfaceAt(x, z) !== 'fairway';
+    // (tree areas also keep off fairways and buildings; single trees go wherever the player put them)
+    const inBuilding = buildingTest(buildings);
+    const areaOk = (x, z) => allowed(x, z) && !inBuilding(x, z) && !['fairway', 'firstcut'].includes(this.fastSurface(x, z)) && course.surfaceAt(x, z) !== 'fairway';
     const user = addTreeAreas(trees, course.userTrees, course.treeAreas, { heightAt: heightAt || undefined, allowed: areaOk });
     if (added || user) assignSpecies(trees, this.photoAt(), this.treeRegion);
     this.osmTrees = { added, matched, user };
