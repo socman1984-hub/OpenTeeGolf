@@ -55,9 +55,18 @@ void FOTGOpenConnectServer::SetPlayer(const FString& InHanded, const FString& In
 	bPlayerChanged = true;
 }
 
-FString FOTGOpenConnectServer::PlayerJson()
+FString FOTGOpenConnectServer::PlayerJson(bool bOgs)
 {
 	FScopeLock L(&PlayerLock);
+	if (bOgs)
+	{
+		// OpenGolfSim's club ids put the number first (W3 -> 3W, H4 -> 4H, I7 -> 7I); DR, PW..LW, PT as they are.
+		// (distance: OpenGolfSim's is the club's, in metres; the game's nearest is the distance to the target)
+		FString Id = Club;
+		if (Id.Len() == 2 && (Id[0] == 'W' || Id[0] == 'H' || Id[0] == 'I') && FChar::IsDigit(Id[1])) Id = FString::Printf(TEXT("%c%c"), Id[1], Id[0]);
+		return FString::Printf(TEXT("{\"type\":\"player\",\"data\":{\"playerId\":\"1\",\"handed\":\"%s\",\"club\":{\"name\":\"%s\",\"id\":\"%s\",\"distance\":%g,\"handedness\":\"%s\"}}}\n"),
+			*Escape(Handed), *Escape(Id), *Escape(Id), FMath::RoundToDouble(Distance * 0.9144 * 10) / 10, *Escape(Handed));
+	}
 	return FString::Printf(TEXT("{\"Code\":201,\"Message\":\"Player Information\",\"Player\":{\"Handed\":\"%s\",\"Club\":\"%s\",\"DistanceToTarget\":%g}}"),
 		*Escape(Handed), *Escape(Club), Distance);
 }
@@ -134,15 +143,15 @@ uint32 FOTGOpenConnectServer::Run()
 				UE_LOG(LogOTGLM, Display, TEXT("Launch monitor connected from %s"), *Cl.Addr);
 				FlushRepeats();
 				Log(FString::Printf(TEXT("%s connected"), *Cl.Addr));
-				SendJson(Cl, PlayerJson());
+				SendJson(Cl, PlayerJson(false));   // (its dialect isn't known until it speaks)
 				Publish();
 			}
 		}
 		if (bPlayerChanged)
 		{
 			bPlayerChanged = false;
-			const FString P = PlayerJson();
-			for (FClient& C : Clients) SendJson(C, P);
+			const FString P = PlayerJson(false), Ogs = PlayerJson(true);
+			for (FClient& C : Clients) SendJson(C, C.bOgs ? Ogs : P);
 		}
 		for (int32 i = Clients.Num() - 1; i >= 0; i--)
 		{
@@ -240,7 +249,7 @@ void FOTGOpenConnectServer::SendJson(FClient& C, const FString& Json)
 {
 	if (!C.Sock) return;
 	// (the game's answers to heartbeats aren't logged: one per heartbeat, always the same)
-	if (!Json.Contains(TEXT("Heartbeat received"))) { FlushRepeats(); LastIn.Reset(); Log(TEXT("game -> ") + C.Addr + TEXT(" ") + Json); }
+	if (!Json.Contains(TEXT("Heartbeat received"))) { FlushRepeats(); LastIn.Reset(); Log(TEXT("game -> ") + C.Addr + TEXT(" ") + Json.TrimEnd()); }
 	const FTCHARToUTF8 U(*Json);
 	int32 Sent = 0;
 	C.Sock->Send((const uint8*)U.Get(), U.Length(), Sent);
@@ -260,9 +269,15 @@ void FOTGOpenConnectServer::Handle(FClient& C, const FString& Json)
 	if (Msg->TryGetStringField(TEXT("DeviceID"), Id) && !Id.IsEmpty() && Id != Device) { Device = Id; Publish(); }
 	// OpenGolfSim's own messages (rela set to "OpenGolfSim" rather than "GSPro"): {"type":"device",
 	// "status":"ready"|"busy"} and {"type":"shot","unit":"imperial"|"metric","shot":{ballSpeed,
-	// verticalLaunchAngle, horizontalLaunchAngle, spinSpeed, spinAxis}}; nothing is answered
+	// verticalLaunchAngle, horizontalLaunchAngle, spinSpeed, spinAxis}}; nothing is answered. The first
+	// one marks the connector as speaking that dialect, and it's told the club again in it.
 	FString Type;
 	Msg->TryGetStringField(TEXT("type"), Type);
+	if (!Type.IsEmpty() && !C.bOgs)
+	{
+		C.bOgs = true;
+		SendJson(C, PlayerJson(true));
+	}
 	if (Type == TEXT("device"))
 	{
 		FString St;
