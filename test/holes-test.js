@@ -3,7 +3,7 @@
 //   node test/holes-test.js
 
 import assert from 'node:assert/strict';
-import { holeRef, numberHoles, splitRounds } from '../lib/builder.js';
+import { holeRef, numberHoles, splitRounds, withinPoly } from '../lib/builder.js';
 
 // ---- a hole's number: its ref, else its name
 assert.equal(holeRef({ ref: '7' }), 7);
@@ -20,6 +20,16 @@ assert.equal(holeRef({ ref: '0' }), 0);
 // a hole from (x, z) running 300 m north
 const hole = (ref, x, z, more = {}) => ({ ref, pts: [[x, z], [x, z + 300]], ...more });
 const nums = (lines) => numberHoles(lines).map(({ h, number }) => `${h.id ?? h.ref}:${number}`).join(' ');
+
+// ---- in or near a course's boundary, where that cuts inward too (a U, its notch from the top)
+{
+  const U = [[0, 0], [300, 0], [300, 300], [200, 300], [200, 40], [100, 40], [100, 300], [0, 300]];
+  assert.ok(withinPoly(U, 90, 200, 30), 'inside, beside the notch');
+  assert.ok(withinPoly(U, 150, 30, 30), 'inside, under the notch');
+  assert.ok(withinPoly(U, 150, 60, 30), 'in the notch, 20 m from the edge');
+  assert.ok(!withinPoly(U, 150, 200, 30), 'in the notch, 50 m from every edge');
+  assert.ok(withinPoly(U, -29, 100, 30) && !withinPoly(U, -31, 100, 30), 'outside');
+}
 
 // ---- every hole keeps its own number, in playing order, however the map lists them
 assert.equal(nums([hole('3', 0, 0), hole('1', 50, 0), hole('2', 100, 0)]), '1:1 2:2 3:3');

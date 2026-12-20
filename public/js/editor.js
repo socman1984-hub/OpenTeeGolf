@@ -1695,12 +1695,15 @@ function drawMowPreview(kind) {
 }
 $('h-add').onclick = () => {
   change();
-  const n = holes.reduce((m, h) => Math.max(m, h.number), 0) + 1;
+  // (the first number no hole has: one the map left out is filled in, else one after the last)
+  let n = 1;
+  while (holes.some((h) => h.number === n)) n++;
   const [cx, cz] = [view.cx, view.cz];
   const h = { number: n, par: 4, index: n, tees: { White: { x: cx, z: cz - 150 } }, aims: [], green: { x: cx, z: cz + 150 }, pins: {} };
   autoPins(h);
   holes.push(h);
-  sel.hole = holes.length - 1;
+  holes.sort((a, b) => a.number - b.number);
+  sel.hole = holes.indexOf(h);
   renderHoles(); fitHole();
   setStatus(`Added hole ${n} — drag its tee, green and pins into place`);
 };

@@ -866,6 +866,13 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPinned()
 	return Box(V, FMargin(10, 8), Solid);
 }
 
+// The holes in order of their numbers, hole Number the one being edited
+void SOTGCourseEditor::SortHoles(int32 Number)
+{
+	Src.Holes.StableSort([](const FOTGSourceHole& A, const FOTGSourceHole& B) { return A.Number < B.Number; });
+	HoleI = FMath::Max(0, Src.Holes.IndexOfByPredicate([Number](const FOTGSourceHole& O) { return O.Number == Number; }));
+}
+
 TSharedRef<SWidget> SOTGCourseEditor::HolePanel()
 {
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
@@ -880,14 +887,16 @@ TSharedRef<SWidget> SOTGCourseEditor::HolePanel()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("+ Add hole"), [this]() {
 			Change();
 			FOTGSourceHole H;
-			for (const FOTGSourceHole& O : Src.Holes) H.Number = FMath::Max(H.Number, O.Number + 1);
+			// (the first number no hole has: one the map left out is filled in, else one after the last)
+			H.Number = 1;
+			while (Src.Holes.ContainsByPredicate([&H](const FOTGSourceHole& O) { return O.Number == H.Number; })) H.Number++;
 			const FVector2D C(Canvas->Cx, Canvas->Cz);
 			H.Green = C + FVector2D(0, 120);
 			H.Tees.Add(TEXT("White"), C - FVector2D(0, 120));
 			AutoPins(H);
 			Src.Holes.Add(H);
-			HoleI = Src.Holes.Num() - 1;
-			Status = TEXT("A new hole in the middle of the map: place its tees, green and pins");
+			SortHoles(H.Number);
+			Status = FString::Printf(TEXT("Hole %d added in the middle of the map: place its tees, green and pins"), H.Number);
 			Changed();
 		}, 12)]
 		+ SHorizontalBox::Slot().AutoWidth()[Button(Status == TEXT("Delete this hole?") ? TEXT("Yes, delete it") : TEXT("Delete hole"), [this]() {
@@ -914,7 +923,10 @@ TSharedRef<SWidget> SOTGCourseEditor::HolePanel()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Num(TEXT("Hole #"), H.Number, 1, 36, [this](int32 X) {
 			if (!Src.Holes.IsValidIndex(HoleI) || X == Src.Holes[HoleI].Number) return;
 			if (Src.Holes.ContainsByPredicate([X](const FOTGSourceHole& O) { return O.Number == X; })) { Status = FString::Printf(TEXT("Hole %d already exists"), X); Changed(); return; }
-			Change(); Src.Holes[HoleI].Number = X; Changed();
+			Change();
+			// (the shapes traced for it go with it)
+			for (FOTGSourceShape& S : Src.Shapes) if (S.ForHole == Src.Holes[HoleI].Number) S.ForHole = X;
+			Src.Holes[HoleI].Number = X; SortHoles(X); Changed();
 		})]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Num(TEXT("Par"), H.Par, 3, 6, [this](int32 X) { if (Src.Holes.IsValidIndex(HoleI) && X != Src.Holes[HoleI].Par) { Change(); Src.Holes[HoleI].Par = X; Changed(); } })]
 		+ SHorizontalBox::Slot().AutoWidth()[Num(TEXT("Handicap"), FMath::Max(1, H.Index), 1, 18, [this](int32 X) { if (Src.Holes.IsValidIndex(HoleI) && X != Src.Holes[HoleI].Index) { Change(); Src.Holes[HoleI].Index = X; Changed(); } })]
