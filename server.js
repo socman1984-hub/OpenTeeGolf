@@ -661,7 +661,7 @@ const okPts = (pts, min) => Array.isArray(pts) && pts.length >= min && pts.every
 function ownPaths(real) {
   const l = real?.features?.cartpath;
   if (!Array.isArray(l)) return null;
-  return l.filter((p) => okPts(p?.pts, 2)).map((p) => ({ width: Math.min(8, Math.max(1, +p.width || 2.4)), pts: p.pts.map(([x, z]) => [+x, +z]), surface: typeof p.surface === 'string' ? p.surface : 'asphalt' }));
+  return l.filter((p) => okPts(p?.pts, 2)).map((p) => ({ width: Math.min(8, Math.max(1, +p.width || 2.4)), pts: p.pts.map(([x, z]) => [+x, +z]), surface: typeof p.surface === 'string' ? p.surface : 'asphalt', ...(p.bridge === true ? { bridge: true } : {}) }));
 }
 function ownLots(real) {
   const l = real?.features?.parking;
