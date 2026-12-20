@@ -1125,7 +1125,7 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Click a shape on the map to pick it: drag its corners, drag a corner's middle for a new one, right-click a corner to take it away, drag inside it to move it. A cart path: click along it, double-click to finish."))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Find one in the photo"), 13, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Fw]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Shows the photo recoloured to trace by while finding or drawing a shape: mown turf, sand and water bright, their edges sharpened, rough and trees darker. T on the map goes back and forth.")))
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Shows the photo recolored to trace by while finding or drawing a shape: mown turf, sand and water bright, their edges sharpened, rough and trees darker. T on the map goes back and forth.")))
 			[Check(TEXT("Tracing view (T)"), bTraceView, [this](bool b) { SetTraceView(b); })]]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
 		[
@@ -1134,7 +1134,7 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).IsEnabled(CanFindStep(-1))[Button(TEXT("Smaller"), [this]() { FindStep(-1); }, 12)]]
 				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).IsEnabled(CanFindStep(1))[Button(TEXT("Bigger"), [this]() { FindStep(1); }, 12)]])
 		]
-		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Missing a fairway, green, tee, bunker or pond? Pick its kind, then hold the button and trace round it on the photo - loosely, a little outside its edges, is fine: it's fitted to where the photo changes, inside your trace (where the photo shows no edge, it's drawn as you traced it). Or click inside it, where it looks most like itself, and its colour is followed out to its edges. The tracing view (T) recolours the photo so mown turf, sand and water stand out. Where fairway and rough look alike it may take too much or too little: Smaller and Bigger try the other sizes it found. Reshape it if it's off, Undo if it's wrong, or try again a little elsewhere. Right-drag moves the map."))]
+		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Missing a fairway, green, tee, bunker or pond? Pick its kind, then hold the button and trace round it on the photo - loosely, a little outside its edges, is fine: it's fitted to where the photo changes, inside your trace (where the photo shows no edge, it's drawn as you traced it). Or click inside it, where it looks most like itself, and its color is followed out to its edges. The tracing view (T) recolors the photo so mown turf, sand and water stand out. Where fairway and rough look alike it may take too much or too little: Smaller and Bigger try the other sizes it found. Reshape it if it's off, Undo if it's wrong, or try again a little elsewhere. Right-drag moves the map."))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Line up with the photo"), 13, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Ph]);
 }
@@ -1376,7 +1376,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TreePanel()
 	auto KLabel = [](const FString& K) { return FOTGCourseSource::Mixes().Contains(K) ? FOTGCourseSource::MixLabel(K) : FOTGTreeDesign::SpeciesLabel(K); };
 	V->AddSlot().AutoHeight()[Row(TEXT("On the map"), SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Check(TEXT("Shown"), bShowTrees, [this](bool b) { bShowTrees = b; Changed(); })]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Check(TEXT("Colour by species"), bColourSpecies, [this](bool b) { bColourSpecies = b; Changed(); })])];
+		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Check(TEXT("Color by species"), bColourSpecies, [this](bool b) { bColourSpecies = b; Changed(); })])];
 	if (!Found.Num()) V->AddSlot().AutoHeight()[Note(TEXT("The trees the game plants show once the course is in the game (Save and put in the game)."))];
 	V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)
 	[

@@ -439,7 +439,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 			Swatches->AddSlot()
 			[
 				SNew(SButton).ButtonStyle(&TabStyle()).ContentPadding(FMargin(0))
-				.ToolTipText(FText::FromString(bOn ? TEXT("This player's colour") : TEXT("Use this colour")))
+				.ToolTipText(FText::FromString(bOn ? TEXT("This player's color") : TEXT("Use this color")))
 				.OnClicked_Lambda([this, i, C]() { if (Draft.IsValidIndex(i)) { Draft[i].Colour = C; Rebuild(); } return FReply::Handled(); })
 				[
 					SNew(SBorder).BorderImage(bOn ? &Ring : &NoRing).Padding(3)
@@ -483,7 +483,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 				}, 13)]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)[Divider()]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Choice(TEXT("Colour"), Swatches)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Choice(TEXT("Color"), Swatches)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
 			[
 				Choice(TEXT("Hand"), SNew(SHorizontalBox)
@@ -493,8 +493,8 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 			+ SVerticalBox::Slot().AutoHeight()[Choice(TEXT("Tees"), Tees)];
 		Cards.Add(Card(CardBody, FMargin(24, 18)));
 	}
-	if (!Draft.Num()) Cards.Add(Card(Para(TEXT("No players yet. Add a player to give them a name, colour, hand and tees."), 14, Soft), FMargin(24, 18)));
-	return SetPage(SetHeader(TEXT("Players"), TEXT("Everyone who plays on this computer: their name, colour, handicap, which hand they play with and their usual tees. Save to keep your changes."),
+	if (!Draft.Num()) Cards.Add(Card(Para(TEXT("No players yet. Add a player to give them a name, color, hand and tees."), 14, Soft), FMargin(24, 18)));
+	return SetPage(SetHeader(TEXT("Players"), TEXT("Everyone who plays on this computer: their name, color, handicap, which hand they play with and their usual tees. Save to keep your changes."),
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Add a player"), [this]() { Draft.Add(FOTGPlayers::NewProfile(FString::Printf(TEXT("Player %d"), Draft.Num() + 1), Draft.Num())); Rebuild(); }, 15)]
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save the players"), [this]() {

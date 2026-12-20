@@ -175,7 +175,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			if (Level < 0 && !bCartoon) Q.Add(TEXT("custom"));
 			const FString NowQ = bCartoon ? FString(TEXT("cartoon")) : Level < 0 ? FString(TEXT("custom")) : FString::FromInt(Level);
 			C.Add(TEXT("Graphics quality"), bCartoon
-					? TEXT("Simple (cartoon): flat colours, no grass blades or ground mist, still water. For slow PCs; it shows from the next course you open.")
+					? TEXT("Simple (cartoon): flat colors, no grass blades or ground mist, still water. For slow PCs; it shows from the next course you open.")
 					: Level < 0 ? TEXT("Custom: shadows, effects, foliage and view distance are at different levels. Pick one to set them all the same.")
 					: TEXT("Lower it if the game runs slowly: grass, trees and shadows cost the most. Simple (cartoon) is for slow PCs."),
 				SetDrop(Dropdown(Q, NowQ,

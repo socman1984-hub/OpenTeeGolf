@@ -1178,7 +1178,7 @@ def build_ground(land):
     # the first cut: a band FirstCutM wide round the fairways, tees and collars (the game sets it - 0
     # when the first cut is off), on the rough - no blades grow on it (OTGGrassKinds.cpp cut1), so it's
     # the mown turf's ground there, not the rough's (nor its thatch close by)
-    band = None
+    band = band_in = None   # (band_in: the same, before the rough's own edge fades it)
     rough_w = m["rough"]
     try:
         bm, bout = None, ""
@@ -1200,9 +1200,10 @@ def build_ground(land):
             mel.connect_material_expressions(bm, bout, inner, "Value")
             on = E(unreal.MaterialExpressionSaturate, -1800, 2700)
             mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, fc, const(10.0, -1900, 2720), -1850, 2700), "", on, "")
-            band = op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, inner, on, -1650, 2450), m["rough"], -1550, 2450)
+            band_in = op(unreal.MaterialExpressionMultiply, inner, on, -1650, 2450)
+            band = op(unreal.MaterialExpressionMultiply, band_in, m["rough"], -1550, 2450)
     except Exception:
-        band = None
+        band = band_in = None
         warn("First cut's mown ground skipped:" + chr(10) + traceback.format_exc())
 
     def custom(code, out_type, inputs, x, y):
@@ -1572,16 +1573,36 @@ def build_ground(land):
         mel.connect_material_expressions(photo_col, "", lp, "B")
         mel.connect_material_expressions(pc, "", lp, "Alpha")
         return lp
+
+    def looked(base, k, x, y):
+        """A surface's colour turned as the grass designer has it: times TurfLook_<k>, over the aerial
+        photo's colours as over the game's (in the palette's tint alone, a course with the photo's
+        colours had its sliders do nothing)"""
+        p = E(unreal.MaterialExpressionVectorParameter, x - 200, y + 60)
+        p.set_editor_property("parameter_name", "TurfLook_" + k)
+        p.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
+        return op(unreal.MaterialExpressionMultiply, base, p, x, y, "", "RGB")
     for i, (k, w, wout) in enumerate((("fairway", fair_tee, ""), ("green", m["green"], ""), ("rough", m["rough"], ""), ("bunker", m["bunker"], ""), ("water", m["water"], ""))):
         base = const3(TURF[k], -1300, -300 + i * 120)
         if k in ("fairway", "green", "rough"):
-            # (the turf's palette and the grass designer's colour for the fairways (and tees), greens
-            # and rough: a multiplier, white leaving it as it is - AOTGRuntimeCourse::TintGround)
+            # (the turf's palette for the fairways (and tees), greens and rough: a multiplier, white
+            # leaving it as it is - FOTGCourseTurf::TintGround - and the grass designer's, looked)
             tint = E(unreal.MaterialExpressionVectorParameter, -1500, -300 + i * 120)
             tint.set_editor_property("parameter_name", "TurfTint_" + k)
             tint.set_editor_property("default_value", unreal.LinearColor(1, 1, 1, 1))
             base = op(unreal.MaterialExpressionMultiply, base, tint, -1200, -280 + i * 120, "", "RGB")
-            base = photo_or(base, k, -1150, -300 + i * 120)
+            base = looked(photo_or(base, k, -1150, -300 + i * 120), k, -1120, -290 + i * 120)
+            if k == "rough" and band_in is not None:
+                # (the first cut's band in its own colour from the grass designer, as its blades are:
+                # TurfLook_cut1. Full from where the band starts to show, not faded in with it: else its
+                # edges kept a line of the colour it was)
+                fcl = E(unreal.MaterialExpressionLinearInterpolate, -1110, -285 + i * 120)
+                fca = E(unreal.MaterialExpressionSaturate, -1150, -200 + i * 120)
+                mel.connect_material_expressions(op(unreal.MaterialExpressionMultiply, band_in, const(5.0, -1250, -190 + i * 120), -1200, -200 + i * 120), "", fca, "")
+                mel.connect_material_expressions(base, "", fcl, "A")
+                mel.connect_material_expressions(looked(base, "cut1", -1130, -240 + i * 120), "", fcl, "B")
+                mel.connect_material_expressions(fca, "", fcl, "Alpha")
+                base = fcl
         elif k == "bunker":
             # (the sand's colour turned at run time too - OTG.Palette.Sand*, FOTGCourseTurf::TintGround:
             # as made it read near white beside the turf, its grain lost)

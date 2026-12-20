@@ -410,7 +410,7 @@ void SOTGStudio::Rebuild()
 	[
 		SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(bForests
 			? TEXT("A mix of trees for a forest: the species and how many of each, how tall, how close, and the grass under them. The course editor gives a course's forests one.")
-			: TEXT("A mix of tall grass for the deep rough and the wild places (the rough itself stays one even colour). The course editor gives a course's tall grass one, and areas of it their own.")))
+			: TEXT("A mix of tall grass for the deep rough and the wild places (the rough itself stays one even color). The course editor gives a course's tall grass one, and areas of it their own.")))
 	];
 	// the saved ones
 	TSharedRef<SWrapBox> Saved = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(4, 4));
@@ -520,14 +520,14 @@ TSharedRef<SWidget> SOTGStudio::KindRow(int32 I)
 	}
 	using G = otg::FGrassKind;
 	if (K.IsKite())
-		Add(Text(TEXT("Its colour: a modelled plant (KiteDemo, Greenleaf) keeps its own colours"), 11, Soft));
+		Add(Text(TEXT("Its color: a modelled plant (KiteDemo, Greenleaf) keeps its own colors"), 11, Soft));
 	else
 	{
 		if (!K.Fab.Num())
-			Add(Slider(TEXT("Colour"), -G::HueMax, G::HueMax, Get([](const G& X) { return X.Hue; }), Put([](G& X, float F) { X.Hue = FMath::Abs(F) < 1.5f ? 0.f : FMath::RoundToFloat(F); }),
+			Add(Slider(TEXT("Color"), -G::HueMax, G::HueMax, Get([](const G& X) { return X.Hue; }), Put([](G& X, float F) { X.Hue = FMath::Abs(F) < 1.5f ? 0.f : FMath::RoundToFloat(F); }),
 				Say([](const G& X) { const int32 D = FMath::RoundToInt(X.Hue); return D == 0 ? FString(TEXT("as it grows")) : D < 0 ? FString::Printf(TEXT("%d° golder"), -D) : FString::Printf(TEXT("%d° bluer"), D); })));
-		else Add(Text(TEXT("Its colour: a Megascans plant keeps its own hue"), 11, Soft));
-		Add(Slider(TEXT("Colour strength"), G::SatLo, G::SatHi, Get([](const G& X) { return X.Sat; }), Put([](G& X, float F) { X.Sat = FMath::Abs(F - 1) < 0.03f ? 1.f : F; }), Say([](const G& X) { return Pct(X.Sat); })));
+		else Add(Text(TEXT("Its color: a Megascans plant keeps its own hue"), 11, Soft));
+		Add(Slider(TEXT("Color strength"), G::SatLo, G::SatHi, Get([](const G& X) { return X.Sat; }), Put([](G& X, float F) { X.Sat = FMath::Abs(F - 1) < 0.03f ? 1.f : F; }), Say([](const G& X) { return Pct(X.Sat); })));
 		Add(Slider(TEXT("Brightness"), G::BrightLo, G::BrightHi, Get([](const G& X) { return X.Bright; }), Put([](G& X, float F) { X.Bright = FMath::Abs(F - 1) < 0.03f ? 1.f : F; }), Say([](const G& X) { return Pct(X.Bright); })));
 	}
 	return V;

@@ -460,22 +460,57 @@ static TAutoConsoleVariable<float> CVarRoughVary(TEXT("OTG.Grass.RoughVary"), 1.
 static TAutoConsoleVariable<float> CVarRoughUnderGrey(TEXT("OTG.Grass.RoughUnderGrey"), 0.f, TEXT("The ground under the rough's blades: how far toward grey (the blades read greyer than their colour, with the sky's sheen on them)"));
 static TAutoConsoleVariable<float> CVarPalCut1(TEXT("OTG.Palette.FirstCut"), 0.92f, TEXT("The first cut's blades against the rough's colour (darker: its short blades, lit through from the side, read lighter than their colour - at 1.04 a pale ring round every green)"));
 
-// The ground's colour on every surface: the palette's, turned by the grass designer's colours - the
-// fairways' and greens' looks, and the rough's kind (the ground under its blades the same as they are)
+static TAutoConsoleVariable<float> CVarPhotoCut(TEXT("OTG.Photo.FirstCut"), 0.5f, TEXT("'Aerial photo colors': the first cut's ground, how far from the rough's colour (0) to the fairways' (1); under 0 the photo's plain rough, a vivid green band between the two"));
+static TAutoConsoleVariable<float> CVarPhotoCutLight(TEXT("OTG.Photo.FirstCutLight"), 0.8f, TEXT("'Aerial photo colors': the first cut's ground, lighter or darker"));
+
+static TAutoConsoleVariable<float> CVarPhotoCutRed(TEXT("OTG.Photo.FirstCutRed"), 1.13f, TEXT("'Aerial photo colors': the first cut's red (above 1 an olive: it reads greener lit than its colour)"));
+
+// 'Aerial photo colors': the first cut's band is the mown ground in the photo's rough, with neither the rough's
+// olive (OTG.Palette.RoughOlive) nor its blades over it - it read a vivid green against both sides. Its own
+// colour instead, between the rough's and the fairways', ground and blades: what turns From into it (white on
+// a course in the game's colours)
+static FLinearColor PhotoCutTint(const FLinearColor& From)
+{
+	const float T = CVarPhotoCut.GetValueOnGameThread();
+	if (T < 0 || !otg::Palette::FromPhoto().Contains(TEXT("rough"))) return FLinearColor::White;
+	const float L = FMath::Max(0.f, CVarPhotoCutLight.GetValueOnGameThread());
+	const FLinearColor To = FMath::Lerp(otg::Palette::Of(TEXT("rough")), otg::Palette::Of(TEXT("fairway")), FMath::Min(T, 1.f));
+	return FLinearColor(L * FMath::Max(0.f, CVarPhotoCutRed.GetValueOnGameThread()) * To.R / FMath::Max(From.R, 0.0005f), L * To.G / FMath::Max(From.G, 0.0005f), L * To.B / FMath::Max(From.B, 0.0005f), 1.f);
+}
+// (the ground's: from the photo's rough as it's drawn)
+static FLinearColor PhotoCutGround()
+{
+	const FLinearColor* Drawn = otg::Palette::FromPhoto().Find(TEXT("rough"));
+	return Drawn ? PhotoCutTint(*Drawn) : FLinearColor::White;
+}
+
+// The ground's colour on every surface: the palette's (TurfTint_<surface>) or the aerial photo's, either
+// turned by the grass designer's colours (TurfLook_<surface>: build_course.py looked) - the fairways' and
+// greens' looks, and the first cut's and the rough's kinds (the ground under their blades as they are)
 void FOTGCourseTurf::TintGround()
 {
 	if (!Course->GroundMat) return;
 	const FLinearColor TurfGreen(0.06f, 0.09f, 0.022f);
 	for (const TCHAR* S : { TEXT("fairway"), TEXT("green") })
 	{
-		otg::FGrassKind K;
-		if (const FOTGTurfLook* L = TurfLooks.Find(S)) { K.Hue = L->Hue; K.Sat = L->Sat; K.Bright = L->Bright; }
-		Course->GroundMat->SetVectorParameterValue(*(FString(TEXT("TurfTint_")) + S), otg::Palette::Factor(S) * K.TintFor(otg::Palette::Of(S)));
+		Course->GroundMat->SetVectorParameterValue(*(FString(TEXT("TurfTint_")) + S), otg::Palette::Factor(S));
+		Course->GroundMat->SetVectorParameterValue(*(FString(TEXT("TurfLook_")) + S), TurfLookTint(S));
 	}
 	FLinearColor RoughLook = FLinearColor::White;
 	if (Grass.IsValid())
 		if (const otg::FGrassKind* R = Grass->Kinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("rough"); })) RoughLook = R->TintFor(TurfGreen);
-	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_rough"), otg::Palette::Factor(TEXT("rough")) * RoughLook);
+	// (the first cut's colour from the photo: on all the rough's ground where its blades' colour covers the rest
+	// of it - on the band alone, a line of the photo's green was left along the fairways)
+	bool bCutAll = false;
+	if (Grass.IsValid() && otg::FGrass::FirstCutM(Grass->Kinds()) > 0)
+		if (const otg::FGrassKind* R = Grass->Kinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("rough"); }))
+			bCutAll = R->bOn && R->bUnder && CVarRoughUnder.GetValueOnGameThread() >= 1.f && CVarRoughUnderFar.GetValueOnGameThread() >= 1.f;
+	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_rough"), otg::Palette::Factor(TEXT("rough")));
+	Course->GroundMat->SetVectorParameterValue(TEXT("TurfLook_rough"), RoughLook * (bCutAll ? PhotoCutGround() : FLinearColor::White));
+	FLinearColor CutLook = FLinearColor::White;
+	if (Grass.IsValid())
+		if (const otg::FGrassKind* C = Grass->Kinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("cut1"); })) CutLook = C->TintFor(TurfGreen);
+	Course->GroundMat->SetVectorParameterValue(TEXT("TurfLook_cut1"), CutLook * (bCutAll ? FLinearColor::White : PhotoCutGround()));
 	// (the ground under the rough's blades, close by: their colour - the palette's rough, turned as the designer
 	// turned them - as they read, lit: greyer and darker than the flat ground in the same colour. Over the aerial
 	// photo's colours too, which are nothing like the blades')
@@ -547,8 +582,9 @@ void FOTGCourseTurf::TintGrass()
 				{
 					const FString S = otg::Palette::SurfaceOf(K.BaseName());
 					const float Cut1 = K.Name == TEXT("cut1") ? CVarPalCut1.GetValueOnGameThread() : 1.f;
+					const FLinearColor CutTint = K.Name == TEXT("cut1") ? PhotoCutTint(otg::Palette::Of(TEXT("rough"))) : FLinearColor::White;
 					const FLinearColor Trim = S == TEXT("rough") ? FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f) * BladeLit() : FLinearColor::White;
-					M->SetVectorParameterValue(TEXT("Tint"), K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Cut1 * Trim));
+					M->SetVectorParameterValue(TEXT("Tint"), K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Cut1 * Trim * CutTint));
 					M->SetScalarParameterValue(TEXT("FirstCutM"), FirstCut);
 					M->SetScalarParameterValue(TEXT("RoughVary"), FMath::Max(0.f, CVarRoughVary.GetValueOnGameThread()));
 					// (the fairways' and greens' blades take the look their ground does: SetTurfLook)

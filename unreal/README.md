@@ -529,7 +529,8 @@ Everything the golf needs runs inside the game, in C++.
     folds them away exactly on each outline, so the lines round tees, collars and bunkers are smooth.
 - The turf's colours come from one palette (`OTGPalette.h`, `OTG.Palette.*`): one hue for every cut,
   the green lightest, then the fairways and tees, the collars, the rough. It feeds the ground's
-  material (`TurfTint_<surface>`), our blades and Greensward's mats; the grass designer's colours turn
+  material (`TurfTint_<surface>`), our blades and Greensward's mats; the grass designer's colours
+  (`TurfLook_<surface>` on the ground, over the aerial photo's colours as over the palette's) turn
   it as before. `python unreal/tests/turf_colours.py --course <id> --hole <n>` photographs each cut
   from straight above (`OTG.Look.Swatch`) and checks that they're one hue and step down in lightness.
   - For comparing looks and frame times, `-oldsky` gives the level's own sky and `-oldgrass` gives

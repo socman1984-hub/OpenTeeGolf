@@ -998,8 +998,8 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 		const FOTGCourseInfo* CourseInfo = CourseList.FindByPredicate([&](const FOTGCourseInfo& I) { return I.Id == RP->CourseId; });
 		const TSharedPtr<const FHistPhoto> Photo = HPhotoOf(CourseInfo ? CourseInfo->ExportDir : FString());
 		V->AddSlot().AutoHeight()[HSection(TEXT("Shot by shot"), Photo.IsValid()
-			? TEXT("Every shot of the hole on the course's aerial photo, to scale: the flight in each player's colour, the roll paler, where it stopped a dot, the water and out of bounds a cross. On the right, each shot's strokes gained.")
-			: TEXT("Every shot of the hole from above: the flight in each player's colour, the roll paler, where it stopped a dot, the water and out of bounds a cross - drawn wider than it is, so the misses show. On the right, each shot's strokes gained."),
+			? TEXT("Every shot of the hole on the course's aerial photo, to scale: the flight in each player's color, the roll paler, where it stopped a dot, the water and out of bounds a cross. On the right, each shot's strokes gained.")
+			: TEXT("Every shot of the hole from above: the flight in each player's color, the roll paler, where it stopped a dot, the water and out of bounds a cross - drawn wider than it is, so the misses show. On the right, each shot's strokes gained."),
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth()[HolePick]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)[Text(H.Scores.IsValidIndex(P) && H.Scores[P].Strokes >= 0 ? FString::Printf(TEXT("%s: %d (%s)"), *Name, H.Scores[P].Strokes, *HToPar(H.Scores[P].Strokes - H.Par)) : FString(), 13, Soft)]]
@@ -1243,7 +1243,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryTrends(const TArray<otg::history::FSave
 	// ---- over time
 	{
 		TArray<SOTGHistLine::FSeries> ScoreSet = { Diff, Idx, ToParS, Avg5(ToParS, FLinearColor(Mine.R, Mine.G, Mine.B, 0.5f)) };
-		V->AddSlot().AutoHeight()[HSection(TEXT("Over time"), TEXT("Each round: its score over par (scaled to 18 holes) in your colour with the average of the last five, its differential pale, and the index gold."),
+		V->AddSlot().AutoHeight()[HSection(TEXT("Over time"), TEXT("Each round: its score over par (scaled to 18 holes) in your color with the average of the last five, its differential pale, and the index gold."),
 			HChart(TEXT("Score to par"), FString::Printf(TEXT("latest %s"), *HToParF(Last(ToParS))), SNew(SOTGHistLine, ScoreSet, Xs, [](double v) { return HToParF(v); }, 200)))];
 		auto Small = [&](const FString& T, const SOTGHistLine::FSeries& S, TFunction<FString(double)> F) {
 			return HChart(T, FMath::IsFinite(Last(S)) ? F(Last(S)) : FString(TEXT("-")), SNew(SOTGHistLine, TArray<SOTGHistLine::FSeries>{ S, Avg5(S, FLinearColor(S.Colour.R, S.Colour.G, S.Colour.B, 0.45f)) }, Xs, F, 130));

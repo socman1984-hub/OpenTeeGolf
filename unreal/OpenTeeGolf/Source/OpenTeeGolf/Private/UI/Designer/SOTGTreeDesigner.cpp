@@ -411,10 +411,10 @@ TSharedRef<SWidget> SOTGTreeDesigner::PickPanel()
 			[this, X, Z, Base]() { const FOTGTreeEdit* E = Edit.TreeEditAt(X, Z); const float S = E ? E->Size : 1.f; return FString::Printf(TEXT("%.1f m (%d%%)"), Base * S, FMath::RoundToInt(S * 100)); });
 	}
 	if (!Picked.bColourable)
-		Row(TEXT("Leaf colour"), Text(TEXT("this model keeps its own colour"), 11, Soft));
+		Row(TEXT("Leaf color"), Text(TEXT("this model keeps its own color"), 11, Soft));
 	else
 	{
-		Slider(TEXT("Leaf colour"), FOTGTreeEdit::HueLo, FOTGTreeEdit::HueHi,
+		Slider(TEXT("Leaf color"), FOTGTreeEdit::HueLo, FOTGTreeEdit::HueHi,
 			[this, X, Z]() { const FOTGTreeEdit* E = Edit.TreeEditAt(X, Z); return E ? E->Hue : 0.f; },
 			[this, X, Z](float F) { float H = FMath::RoundToFloat(F); if (FMath::Abs(H) < 2) H = 0; Edit.TreeEdit(X, Z).Hue = H; },
 			[this, X, Z]() {
