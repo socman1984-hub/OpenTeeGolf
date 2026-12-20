@@ -469,7 +469,13 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 			}
 	}
 	// (the rough given what the sand gave up, and taken off what it took: with neither there - the old outline's
-	// corners - the ground showed the aerial photo, a black wedge by the sand)
+	// corners - the ground showed the aerial photo, a black wedge by the sand. But only as far as the mown
+	// turf leaves room: the sand's field reaches 3 m past its outline, and where a fairway runs close by,
+	// the rough raised over the fairway's edge too had both drawn there, twice as bright - a pale crescent)
+	const uint8* Mown[4] = {};
+	int32 MownN = 0;
+	for (const TCHAR* K : { TEXT("fairway"), TEXT("green"), TEXT("tee"), TEXT("fringe") })
+		if (const otg::FPicture* P = Masks.Find(K); P && P->W == W && P->H == H && P->Channels == 1 && P->Pixels.Num() >= W * H) Mown[MownN++] = P->Pixels.GetData();
 	if (otg::FPicture* Ro = Masks.Find(TEXT("rough")); Ro && Ro->W == W && Ro->H == H && Ro->Channels == 1 && Ro->Pixels.Num() >= W * H)
 		for (const FOne& O : Ones)
 			for (int32 j = O.Box.Min.Y; j <= O.Box.Max.Y; j++)
@@ -478,7 +484,12 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 					const int32 q = j * W + i;
 					const int32 Was = Old[q], Now = B->Pixels[q];
 					uint8& R = Ro->Pixels[q];
-					if (Now < Was) R = uint8(FMath::Min(255, int32(R) + (Was - Now)));
+					if (Now < Was)
+					{
+						int32 Turf = 0;
+						for (int32 m = 0; m < MownN; m++) Turf = FMath::Max(Turf, int32(Mown[m][q]));
+						R = uint8(FMath::Max(int32(R), FMath::Min(int32(R) + (Was - Now), 255 - Turf)));
+					}
 					else if (Now > Was) R = uint8(FMath::Min(int32(R), 255 - Now));
 				}
 	// the ball's sand: the surfaces' cells by the new outline
