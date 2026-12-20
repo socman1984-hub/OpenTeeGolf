@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { initVoice, setVoiceEngine, voiceId, voiceList, voiceSay, voiceWarm, voiceReady, speakable, voiceName } from '../lib/voice.js';
+import { initVoice, isVoiceStyle, setVoiceEngine, voiceId, voiceList, voiceSay, voiceWarm, voiceReady, speakable, voiceName } from '../lib/voice.js';
 import { caddieSay, caddieStatus, caddieWarm, initCaddie } from '../lib/caddie.js';
 
 // units written short are said in full (a voice reads "yd" as "Y D"); words that look alike are left
@@ -16,6 +16,15 @@ assert.equal(speakable('2 in the bunker, 3 min, par 4, the ft line'), '2 in the 
 // a voice's name, for the commentators: none for one without a real one
 assert.equal(voiceName('kokoro:bm_george'), 'George');
 assert.equal(voiceName('supertonic:M1'), '');
+
+// a voice's file told from a web page in its place: a style's numbers may have a "<" among their bytes
+const style = Buffer.alloc(51712, 0x3d);
+style.set([0x5d, 0x6d, 0x1a, 0xbc, 0x38, 0x87, 0xbb, 0x3c], 0);   // (M2's own first bytes)
+assert.equal(isVoiceStyle(style), true);
+assert.equal(isVoiceStyle(style.subarray(0, 51711)), false);
+assert.equal(isVoiceStyle(style.subarray(0, 512)), false);
+for (const top of ['<!DOCTYPE html><html>', '\n  <html lang="en">', '\ufeff<?xml version="1.0"?>'])
+  assert.equal(isVoiceStyle(Buffer.concat([Buffer.from(top), Buffer.alloc(4096 - Buffer.byteLength(top), 0x20)])), false);
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'otg-voice-'));
 initVoice(dir);
