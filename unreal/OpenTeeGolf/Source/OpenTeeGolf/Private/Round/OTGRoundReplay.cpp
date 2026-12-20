@@ -203,13 +203,7 @@ void FOTGRoundReplay::Start(const FOTGShotRecord& Rec)
 	R->bCarryShown = false;
 	R->BlendT0 = -1;
 	R->Camera.ShotFrom = R->World(R->Ball);
-	R->Camera.FlightTopZ = R->Camera.ShotFrom.Z;
-	R->Camera.PinLean = 0;
-	R->Camera.bChasing = false;
-	R->Camera.ChaseDir = FVector::ZeroVector;
-	R->Camera.ApexAt = -1;
-	R->Camera.ChaseSide = 0;
-	R->Camera.ChaseSideSign = 0;
+	R->Camera.ResetFlight();
 	R->ClearTracer();
 	if (R->AimMesh) R->AimMesh->SetVisibility(false);
 	R->HudView.ShowShotData(false);

@@ -62,7 +62,7 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs PenaltyCmd(TEXT("OTG.Round.Penalty"), TEXT("OTG.Round.Penalty <1|2>: after out of bounds or the water, that choice (the buttons)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->PickPenalty(FCString::Atoi(*A[0]) - 1); }));
 	FAutoConsoleCommandWithWorldAndArgs HoleCmd(TEXT("OTG.Round.Hole"), TEXT("OTG.Round.Hole <number>: (testing) straight to that hole"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W); R && A.Num()) R->TestHole(FCString::Atoi(*A[0])); }));
 	FAutoConsoleCommandWithWorldAndArgs PauseCmd(TEXT("OTG.Round.Pause"), TEXT("The pause menu (the Esc key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->TogglePause(); }));
-	FAutoConsoleCommandWithWorldAndArgs MenuCmd(TEXT("OTG.Round.Menu"), TEXT("OTG.Round.Menu [0|1|2]: the round's menu open on that tab (the round, settings, the launch monitor)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+	FAutoConsoleCommandWithWorldAndArgs MenuCmd(TEXT("OTG.Round.Menu"), TEXT("OTG.Round.Menu [0|1|2|3]: the round's menu open on that tab (the round, settings, the launch monitor, the camera)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (AOTGRound* R = RoundIn(W)) { if (!R->IsPaused()) R->TogglePause(); if (A.Num()) R->ShowMenu(FCString::Atoi(*A[0])); }
 	}));
 	FAutoConsoleCommandWithWorldAndArgs FlyoverCmd(TEXT("OTG.Round.Flyover"), TEXT("The hole's flyover again"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->WatchFlyover(); }));

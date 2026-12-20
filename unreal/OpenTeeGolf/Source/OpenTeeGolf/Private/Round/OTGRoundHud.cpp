@@ -105,7 +105,9 @@ namespace
 void FOTGRoundHud::UpdatePinTag()
 {
 	if (!Round->Hud) return;
-	const bool bWant = !Round->bRange && !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting) && !Round->bPaused;
+	// (and once the ball's down, its distance from the pin counted as it rolls - with the camera keeping both in view)
+	const bool bRolling = Round->Phase == AOTGRound::EPhase::Flying && Round->Res.hasCarryPoint && Round->AnimT >= Round->Res.carryPoint.t && otg::prefs::CameraPin();
+	const bool bWant = !Round->bRange && !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting || bRolling) && !Round->bPaused;
 	APlayerController* PC = bWant ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
 	FVector2D Px;
 	const otg::V3 P = Round->Pin();
@@ -118,12 +120,13 @@ void FOTGRoundHud::UpdatePinTag()
 	const double K = Local.X > 1 && Vp.X > 1 ? Local.X / Vp.X : 1.0;
 	const FVector2D At = Px * K;
 	if (At.X < 0 || At.Y < 0 || At.X > Local.X || At.Y > Local.Y) { Round->Hud->SetPinTag(false, FVector2D::ZeroVector, FString(), FString(), FLinearColor::White); return; }
-	const double D = Round->DistToPin();
-	const double UpM = P.y - Round->Ball.y;   // (the hole above the ball +, below -)
+	const otg::V3 From = bRolling ? Round->OnGround(Round->BallShown.x, Round->BallShown.z) : Round->Ball;
+	const double D = Dist(From, P);
+	const double UpM = P.y - From.y;   // (the hole above the ball +, below -)
 	const int32 Ft = FMath::RoundToInt(UpM * M_TO_FT);   // (level: within half a foot, in either units)
 	const FString Elev = Ft == 0 ? FString(TEXT("level")) : FString::Printf(TEXT("%s %s"), *otg::units::Short(FMath::Abs(UpM)), Ft > 0 ? TEXT("uphill") : TEXT("downhill"));
 	const FLinearColor C = Ft >= 1 ? FLinearColor(1.f, 0.62f, 0.45f) : Ft <= -1 ? FLinearColor(0.55f, 0.8f, 1.f) : FLinearColor(0.8f, 0.85f, 0.8f);
-	Round->Hud->SetPinTag(true, At, Round->OnGreen() ? Round->Putt(D) : Round->Len(D), Elev, C);
+	Round->Hud->SetPinTag(true, At, (bRolling ? Round->Course.SurfaceAt(From.x, From.z) == otg::Surface::Green : Round->OnGreen()) ? Round->Putt(D) : Round->Len(D), Elev, C);
 }
 
 // The ball in the rough, deep rough or heather, waiting to be hit: the grass hides it, so a tag over it
@@ -136,10 +139,14 @@ void FOTGRoundHud::UpdateBallTag()
 	auto Off = [this]() { Round->Hud->SetBallTag(false, FVector2D::ZeroVector); Round->Hud->SetBallRing(false, FVector2D::ZeroVector, 0); };
 	const otg::Surface L = Round->Lie;
 	const bool bLong = L == otg::Surface::Rough || L == otg::Surface::DeepRough || L == otg::Surface::Native;
-	const bool bWant = Marker != TEXT("none") && bLong && !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting) && !Round->bPaused;
+	// (and down but far from the camera, which drops back to show the pin too: its true size is a speck there)
+	const bool bDown = Round->Phase == AOTGRound::EPhase::Resting || (Round->Phase == AOTGRound::EPhase::Flying && Round->Res.hasCarryPoint && Round->AnimT >= Round->Res.carryPoint.t);
+	const bool bFar = bDown && !Round->Camera.bFreeView && FVector::Dist(Round->Camera.CamPos, Round->World(Round->BallShown)) > 2000.0;
+	const bool bWant = Marker != TEXT("none") && !Round->bMini && !Round->bPaused
+		&& (bFar || (bLong && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting)));
 	APlayerController* PC = bWant ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
 	FVector2D Px;
-	const FVector Ball = Round->World(Round->Ball);
+	const FVector Ball = Round->World(bDown ? Round->BallShown : Round->Ball);
 	if (!PC || !PC->ProjectWorldLocationToScreen(Ball, Px, true)) { Off(); return; }
 	FVector2D Vp(1, 1);
 	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Vp);

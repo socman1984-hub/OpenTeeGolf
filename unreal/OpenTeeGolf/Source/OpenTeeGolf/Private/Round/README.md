@@ -10,7 +10,7 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | Part | Files | What it does |
 |---|---|---|
 | `FOTGRoundTurns` | `OTGRoundTurns.cpp` | Players taking turns and the game's scoring (`FOTGGame`, `OTGPlayers.h`). |
-| `FOTGRoundCamera` | `OTGRoundView.cpp`, `OTGRoundExtras.cpp` | The cameras: the hole from above, behind the ball, the flight, and the free view. |
+| `FOTGRoundCamera` | `OTGRoundView.cpp`, `OTGRoundExtras.cpp` | The cameras: the hole from above, behind the ball, the flight (the player's choices: `otg::prefs::CameraChoices`; ball and pin both in view at the landing: `SolveFrame`; `-cameratest` checks it), and the free view. |
 | `FOTGRoundHud` | `OTGRoundHud.cpp` | What the HUD shows: the hole, the shot's numbers, the minimap, the wind, banners, the scorecard. |
 | `FOTGRoundScene` | `OTGRoundLook.cpp`, `OTGSky.cpp`, `OTGRoundExtras.cpp` | The course's look, the weather on the sky, sun and fog, the Meridian sky, storms and the weather's sound. |
 | `FOTGRoundChanging` | `OTGRoundExtras.cpp` | Changing weather, blended from one state to the next. |
