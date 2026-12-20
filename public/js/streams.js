@@ -10,10 +10,10 @@
 // they're read the same way.
 
 const STEP = 2;
-// Narrowest a stream is drawn (half width, m). The ground is a mesh of 2 m squares: across a
-// narrower channel there's often no ground point inside it, and the ground then spans straight
-// from bank to bank above the water (brown teeth across the stream). 3.8 m always holds some.
-export const MIN_HW = 1.9;
+// Narrowest a stream is drawn (half width, m): a small creek, 2.5 m across. The export cuts its banks
+// into the landscape along the outline itself (export-unreal.js), whose points are about a metre
+// apart: across a narrower channel there'd often be none inside it, and the ground would span it.
+export const MIN_HW = 1.25;
 // Turn the downhill gradient into a visible current. A 1% drop is about 0.9 m/s; steeper runs
 // accelerate quickly, with a practical cap before waterfalls become excessively fast.
 export const flowSpeed = (slope) => Math.min(4.5, 0.16 + Math.max(0, slope) * 72);
@@ -90,6 +90,12 @@ function smoothLine(pts, vals, r, passes) {
   return [p, v];
 }
 
+// Unit normals (to the left) along a line, from the neighbouring samples
+export const lineNormals = (pts) => pts.map((p, i) => {
+  const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = dist(a, b) || 1;
+  return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+});
+
 // Corner-cutting for a closed outline
 function chaikin(ring, passes) {
   let p = ring;
@@ -135,18 +141,15 @@ export function streamChains(list) {
   ribbons.forEach((r, i) => { if (!used.has(i)) follow(i); }); // (loops)
 
   return { rest, chains: chains.map((c) => {
-    // Smooth over about 12 m each side: sharp mapped corners become gentle bends
+    // Smooth over about 12 m each side: sharp mapped corners become gentle bends. (Less for a
+    // narrow stream: its bends are tighter, and smoothed as much it would leave its own channel)
     let [pts, hw] = resample(c.pts, c.hw, 1);
-    [pts, hw] = smoothLine(pts, hw, 12, 2);
+    const r = Math.round(Math.min(12, Math.max(5, Math.max(...c.hw) * 3)));
+    [pts, hw] = smoothLine(pts, hw, r, 2);
     [pts, hw] = resample(pts, hw, STEP);
     const s = [0];
     for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + dist(pts[i - 1], pts[i]));
-    // Unit normals (to the left), from the neighbouring samples
-    const nrm = pts.map((p, i) => {
-      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = dist(a, b) || 1;
-      return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
-    });
-    return { pts, hw, s, nrm, pieces: c.pieces, banks: c.pieces.every((f) => f.banks) };
+    return { pts, hw, s, nrm: lineNormals(pts), pieces: c.pieces, banks: c.pieces.every((f) => f.banks) };
   }) };
 }
 

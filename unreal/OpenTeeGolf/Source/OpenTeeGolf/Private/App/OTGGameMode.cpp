@@ -258,6 +258,7 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("menu"), [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); });
 	Action(TEXT("shot_panel"), [](AOTGRound* R) { R->ToggleShotPanel(); });
 	Action(TEXT("free_view"), [](AOTGRound* R) { R->ToggleFreeView(); });
+	Action(TEXT("camera"), [](AOTGRound* R) { R->CameraKey(); });
 	Action(TEXT("slope_grid"), [](AOTGRound* R) { R->ToggleSlopeGrid(); });
 	Action(TEXT("perf"), [](AOTGRound* R) { R->TogglePerf(); });
 	Action(TEXT("shot_data"), [](AOTGRound* R) { R->ToggleShotSettings(); });

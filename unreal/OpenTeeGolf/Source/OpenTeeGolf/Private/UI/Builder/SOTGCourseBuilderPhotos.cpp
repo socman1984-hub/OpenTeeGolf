@@ -133,7 +133,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PhotoPicker(const FString& CourseId, bool
 	if (bPhotosLoading)
 	{
 		V->AddSlot().AutoHeight()[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
-			.Text(FText::FromString(TEXT("Comparing the aerial photos of each source (clarity, sharpness, colour)…")))];
+			.Text(FText::FromString(TEXT("Comparing the aerial photos of each source (clarity, sharpness, color)…")))];
 		V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[SNew(SBox).HeightOverride(6)[SNew(SProgressBar).FillColorAndOpacity(FLinearColor(0.3f, 0.75f, 0.4f, 1.f))]];
 		return V;
 	}
@@ -145,7 +145,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PhotoPicker(const FString& CourseId, bool
 	}
 	const bool bMany = Photos.Num() > 1;
 	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400).Text(FText::FromString(
-		bMany ? FString::Printf(TEXT("Each source's photo of the course, scored for clarity (haze, cloud), sharpness and natural colour. %s Click another to use it."),
+		bMany ? FString::Printf(TEXT("Each source's photo of the course, scored for clarity (haze, cloud), sharpness and natural color. %s Click another to use it."),
 			PhotoPick == TEXT("user") ? TEXT("You picked the one in use.") : TEXT("The best-scoring one is in use."))
 		: FString(TEXT("Only one source has aerial photos here.")))) ];
 	// (the photos side by side, as a thumbnail list: the one in use lit)
@@ -156,7 +156,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PhotoPicker(const FString& CourseId, bool
 		const FString Prov = P.Provider;
 		const float H = FMath::Clamp(W / P.Aspect, W * 0.6f, W * 1.4f);
 		const FString Tip = P.bScored
-			? FString::Printf(TEXT("%s\nClarity %s · Sharpness %s · Colour %s · Score %.1f\n%s"), *P.Name, *Signed(P.Clarity), *Signed(P.Sharp), *Signed(P.Colour), P.Total,
+			? FString::Printf(TEXT("%s\nClarity %s · Sharpness %s · Color %s · Score %.1f\n%s"), *P.Name, *Signed(P.Clarity), *Signed(P.Sharp), *Signed(P.Colour), P.Total,
 				P.bDownloaded ? TEXT("Downloaded") : TEXT("Downloaded when picked"))
 			: P.Name + TEXT("\n") + (P.Error.IsEmpty() ? FString(TEXT("Not scored")) : P.Error);
 		const bool bCan = !P.bInUse && PhotoBusy.IsEmpty() && !(P.bNone && !P.bDownloaded);
@@ -185,7 +185,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PhotoPicker(const FString& CourseId, bool
 	for (const FPhotoChoice& P : Photos)
 		if (P.bScored && (P.bInUse || (P.bBest && bMany)))
 			V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Soft).WrapTextAt(400).Text(FText::FromString(FString::Printf(
-				TEXT("%s: clarity %s, sharpness %s, colour %s = %.1f"), *P.Name, *Signed(P.Clarity), *Signed(P.Sharp), *Signed(P.Colour), P.Total)))];
+				TEXT("%s: clarity %s, sharpness %s, color %s = %.1f"), *P.Name, *Signed(P.Clarity), *Signed(P.Sharp), *Signed(P.Colour), P.Total)))];
 	if (bMany && PhotoPick == TEXT("user"))
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Button(TEXT("Back to the best-scoring one"), [this]() { ChoosePhoto(TEXT("auto")); }, 11)];
 	if (!PhotoAttribution.IsEmpty())

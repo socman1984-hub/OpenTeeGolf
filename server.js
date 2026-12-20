@@ -33,6 +33,7 @@ import { ensurePaths } from './lib/paths.js';
 import { ensureParking } from './lib/parking.js';
 import { ensureRoads } from './lib/roads.js';
 import { ensurePhoto, photoMeta, photoStale, savePhoto } from './lib/coursephoto.js';
+import { refsState, refFile, addPhoto, updatePhoto, removePhoto, markSuggestions, findPhotos, lookAtPhotos, wishlistText, clearWishlist, holeList, builtThings } from './lib/photoref.js';
 import { ensureCanopy } from './lib/canopy.js';
 import { ensureFarLand, farHalfFor } from './lib/farland.js';
 import { listProjects, readProject, createProject, saveProject, deleteProject, alignment, photoFile, finishLost, tidyLost } from './lib/lostcourse.js';
@@ -660,7 +661,7 @@ const okPts = (pts, min) => Array.isArray(pts) && pts.length >= min && pts.every
 function ownPaths(real) {
   const l = real?.features?.cartpath;
   if (!Array.isArray(l)) return null;
-  return l.filter((p) => okPts(p?.pts, 2)).map((p) => ({ width: Math.min(8, Math.max(1, +p.width || 2.4)), pts: p.pts.map(([x, z]) => [+x, +z]), surface: typeof p.surface === 'string' ? p.surface : 'asphalt' }));
+  return l.filter((p) => okPts(p?.pts, 2)).map((p) => ({ width: Math.min(8, Math.max(1, +p.width || 2.4)), pts: p.pts.map(([x, z]) => [+x, +z]), surface: typeof p.surface === 'string' ? p.surface : 'asphalt', ...(p.bridge === true ? { bridge: true } : {}) }));
 }
 function ownLots(real) {
   const l = real?.features?.parking;
@@ -1187,6 +1188,47 @@ const httpServer = http.createServer(async (req, res) => {
       const meta = await ensurePhoto(dir, photoInfo(f), { force, log: (msg) => console.log(`[photo] ${msg}`) });
       if (force || url.searchParams.has('meta')) return json(res, meta || { file: null });
       return meta?.file ? serveFile(res, dir, meta.file) : notFound(res);
+    }
+    if ((m = p.match(/^\/api\/courses\/([\w-]+)\/refs(?:\/([\w-]+)(?:\/([\w.-]+))?)?$/))) {
+      // Photos of the real course, what Claude saw in them and the wish list (lib/photoref.js):
+      //   GET  refs                  the photos, suggestions, notes, wish list, and the job running
+      //   PUT  refs/photo            a picture of the player's (raw image bytes; ?caption=)
+      //   POST refs/find             look for pictures on the web
+      //   POST refs/look             Claude looks at them ({ ids? })
+      //   POST refs/mark             { suggestions: [{ id, state }] }
+      //   GET  refs/wishlist         the wish list as text; DELETE empties it
+      //   GET  refs/img/<file>       a picture
+      //   POST refs/photo/<id>       { pos, heading, hole }; DELETE takes it out
+      // Off unless OTG_PHOTO_REFS=1: asking Claude costs more than it gives for now. The editor's
+      // panel stays hidden while this says so, and nothing here can reach Claude or the web.
+      if (process.env.OTG_PHOTO_REFS !== '1') return json(res, { disabled: true, error: 'Photos of the real course are turned off' }, !m[2] && req.method === 'GET' ? 200 : 403);
+      const f = courseFile(m[1]);
+      const cg = f && courseGeo(f);
+      if (!cg) return json(res, { error: 'No real-world data for this course' }, 404);
+      const dir = cg.sat, [, , what, arg] = m;
+      const info = photoInfo(f), ctx = { geo: cg.geo, grid: cg.grid, holes: holeList(readCourseData(f)) };
+      // (what's built there already: worked out when Claude is asked, not on every request)
+      ctx.built = () => builtThings(dir, JSON.parse(fs.readFileSync(realFile(f), 'utf8')), ctx.holes);
+      const log = (msg) => console.log(`[refs] ${m[1]}: ${msg}`);
+      const done = (r) => json(res, r, r?.error ? 400 : 200);
+      if (!what && req.method === 'GET') return json(res, refsState(dir));
+      if (what === 'img' && arg) { const file = refFile(dir, arg); return file ? serveFile(res, path.dirname(file), arg) : notFound(res); }
+      if (what === 'photo' && !arg && req.method === 'PUT') {
+        const body = await readRaw(req, 1.2e7).catch(() => null);
+        if (!body) return json(res, { error: 'That picture is too large (12 MB at most)' }, 413);
+        return done(addPhoto(dir, body, { source: 'upload', caption: url.searchParams.get('caption') || '' }, ctx));
+      }
+      if (what === 'photo' && arg && req.method === 'POST') return done(updatePhoto(dir, arg, await readBody(req).catch(() => ({})), ctx));
+      if (what === 'photo' && arg && req.method === 'DELETE') return done(removePhoto(dir, arg));
+      if (what === 'find' && req.method === 'POST') return done(findPhotos(dir, info, ctx, log));
+      if (what === 'look' && req.method === 'POST') {
+        const b = await readBody(req).catch(() => ({}));
+        return done(lookAtPhotos(dir, info, ctx, { ids: Array.isArray(b.ids) ? b.ids.map(String) : null, log }));
+      }
+      if (what === 'mark' && req.method === 'POST') return done(markSuggestions(dir, (await readBody(req, 1e6).catch(() => ({}))).suggestions));
+      if (what === 'wishlist' && req.method === 'DELETE') return done(clearWishlist(dir));
+      if (what === 'wishlist') return json(res, wishlistText(dir, info, VERSION));
+      return notFound(res);
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/aerial$/))) {
       // The middle tile of the downloaded aerial imagery, for menu cards without a photo

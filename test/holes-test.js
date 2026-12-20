@@ -3,7 +3,8 @@
 //   node test/holes-test.js
 
 import assert from 'node:assert/strict';
-import { holeRef, numberHoles, splitRounds } from '../lib/builder.js';
+import { holeRef, numberHoles, splitRounds, withinPoly } from '../lib/builder.js';
+import { assignTees, findMissing } from '../lib/phototrace.js';
 
 // ---- a hole's number: its ref, else its name
 assert.equal(holeRef({ ref: '7' }), 7);
@@ -20,6 +21,16 @@ assert.equal(holeRef({ ref: '0' }), 0);
 // a hole from (x, z) running 300 m north
 const hole = (ref, x, z, more = {}) => ({ ref, pts: [[x, z], [x, z + 300]], ...more });
 const nums = (lines) => numberHoles(lines).map(({ h, number }) => `${h.id ?? h.ref}:${number}`).join(' ');
+
+// ---- in or near a course's boundary, where that cuts inward too (a U, its notch from the top)
+{
+  const U = [[0, 0], [300, 0], [300, 300], [200, 300], [200, 40], [100, 40], [100, 300], [0, 300]];
+  assert.ok(withinPoly(U, 90, 200, 30), 'inside, beside the notch');
+  assert.ok(withinPoly(U, 150, 30, 30), 'inside, under the notch');
+  assert.ok(withinPoly(U, 150, 60, 30), 'in the notch, 20 m from the edge');
+  assert.ok(!withinPoly(U, 150, 200, 30), 'in the notch, 50 m from every edge');
+  assert.ok(withinPoly(U, -29, 100, 30) && !withinPoly(U, -31, 100, 30), 'outside');
+}
 
 // ---- every hole keeps its own number, in playing order, however the map lists them
 assert.equal(nums([hole('3', 0, 0), hole('1', 50, 0), hole('2', 100, 0)]), '1:1 2:2 3:3');
@@ -72,4 +83,22 @@ assert.ok(splitRounds(fresh([...A, hole('4', 900, 0, { id: 'x4' })])).every((h) 
 // rounds that aren't nine holes
 assert.deepEqual(Object.keys(sets(splitRounds(fresh([...A.slice(0, 6), ...B.slice(0, 6)])))).sort(), ['Round A', 'Round B']);
 
-console.log('hole numbers: ok');
+// ---- each tee box goes to the hole it fits best, whichever hole is asked first
+// (Maryland National's 1st and 10th, as mapped: the 1st starts 80 m past the 10th's tees and runs
+// the other way, its line's first leg only 17 m long)
+{
+  const first = { number: 1, line: [[342, -47], [325, -44], [309, -41], [136, -8], [-1, -36]] };
+  const tenth = { number: 10, line: [[421, -30], [456, -208], [504, -316]] };
+  const boxes = [[271, -27], [316, -40], [340, -46], [418, -29], [424, -49], [435, -79], [449, -113], [258, 155]];
+  assert.deepEqual(assignTees([first, tenth], boxes), [0, 0, 0, 1, 1, 1, 1, -1]);
+  assert.deepEqual(assignTees([tenth, first], boxes), [1, 1, 1, 0, 0, 0, 0, -1]);
+  // a back tee behind where the line starts is still the hole's, with no other hole near
+  assert.deepEqual(assignTees([tenth], [[415, 10]]), [0]);
+  // a hole whose only box in reach is another's has none of its own: traced from the photo
+  const at = ([x, z]) => ({ hole: false, pts: [[x - 4, z - 3], [x + 4, z - 3], [x + 4, z + 3], [x - 4, z + 3]] });
+  const has = (bs) => findMissing([first, tenth], { tee: bs.map(at) }).map((m) => m.tee);
+  assert.deepEqual(has([[424, -49]]), [false, true]);
+  assert.deepEqual(has([[424, -49], [340, -46]]), [true, true]);
+}
+
+console.log('hole numbers and tees: ok');

@@ -43,6 +43,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGSky, Log, All);
 
 static TAutoConsoleVariable<float> CVarSkyFog(TEXT("OTG.Sky.Fog"), 0.4f, TEXT("Meridian's own fog, when the level has none of its own (x the level's fog as the look has it)"));
+static TAutoConsoleVariable<float> CVarUdsCloudExposure(TEXT("OTG.Uds.CloudExposure"), 0.7f, TEXT("Exposure added under full cloud with Ultra Dynamic Sky (stops: the eye adapts to the pale sky and left the turf near black)"));
 static TAutoConsoleVariable<float> CVarMistLight(TEXT("OTG.Weather.MistLight"), 1.f, TEXT("How bright the rain's grey mist is lit (x)"));
 static TAutoConsoleVariable<float> CVarSkyBoost(TEXT("OTG.Sky.CloudBoost"), 1.5f, TEXT("The Meridian sky's sky light under full cloud (x)"));
 
@@ -309,10 +310,11 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 		Grade.ColorContrast=FVector4(Contrast,Contrast,Contrast,1.f);
 	}
 	// (Ultra Dynamic Sky: the haze is its fog, and it sets its own exposure for cloud and rain - the
-	// look's grade stays, without our darkening for the weather on top)
+	// look's grade stays, without our darkening for the weather on top. A grey sky is far brighter than
+	// the ground under it, though, and the eye adapts to it: the turf read near black, so it's lifted (less the harder it rains: a storm's meant to be dark))
 	if (Uds)
 	{
-		if (LookVolume) LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.8f) + ToonLift());
+		if (LookVolume) LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.8f) + ToonLift()) + otg::prefs::Brightness() + CVarUdsCloudExposure.GetValueOnGameThread() * Over * (1.f - Storm);
 		ApplyMist();
 		return;
 	}
@@ -334,7 +336,7 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 	if (LookVolume)
 	{
 		const float Gloom = float(FMath::Clamp((Mm - 0.05) / 7.0, 0.0, 1.0));
-		LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.8f) + ToonLift()) - (Mm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
+		LookVolume->Settings.AutoExposureBias = (Cv(TEXT("OTG.Look.Exposure"), -0.8f) + ToonLift()) + otg::prefs::Brightness() - (Mm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
 	}
 	ApplyMist();   // (the ground mist: OTGMist.cpp)
 }

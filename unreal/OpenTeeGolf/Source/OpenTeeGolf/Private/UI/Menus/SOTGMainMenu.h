@@ -158,7 +158,7 @@ private:
 	int32 OnlinePort = 7787;
 	FString HostProblem;
 	TSharedRef<SWidget> SettingsPage();
-	int32 SettingsCat = 0;   // (Settings > Game: the part shown - Display, Sound, Playing, Screen layout, Updates and files)
+	int32 SettingsCat = 0;   // (Settings > Game: the part shown - Display, Sound, Playing, Camera, Screen layout, Updates and files)
 	// The round's keys (OTGKeys.h): each action's two, a click on one then a key press to change it
 	// (SOTGMainMenuKeys.cpp)
 	TSharedRef<SWidget> KeysPage();

@@ -330,7 +330,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 				? TArray<TFunction<void()>>{ [this]() { GoToPage(EPage::Play); }, [this]() { GoToPage(EPage::Online); }, [this]() { GoToPage(EPage::Practice); }, [this]() { GoToPage(EPage::Shots); },
 					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); } }
 				: TArray<TFunction<void()>>{ [this]() { SettingsCat = 0; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 1; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 2; GoToPage(EPage::Settings); },
-					[this]() { SettingsCat = 3; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 4; GoToPage(EPage::Settings); },
+					[this]() { SettingsCat = 3; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 4; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 5; GoToPage(EPage::Settings); },
 					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); }, [this]() { GoToPage(EPage::Commentary); } };
 			++Step;
 			if (Step < 0) return EActiveTimerReturnType::Continue;
@@ -1207,7 +1207,7 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 {
 	if (Name == TEXT("biomes") || Name == TEXT("forests")) { OpenStudio(Name == TEXT("forests")); return; }
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
-	// (settings<N>: Settings at its Nth part - settings3 the screen layout)
+	// (settings<N>: Settings at its Nth part - settings3 the camera)
 	if (Name.StartsWith(TEXT("settings")) && Name.Len() > 8 && FChar::IsDigit(Name[8])) { SettingsCat = FCString::Atoi(*Name.Mid(8)); ShowPage(TEXT("settings")); return; }
 	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("commentary") ? EPage::Commentary : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }

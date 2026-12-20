@@ -39,6 +39,69 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The flight camera on a full shot (FOTGRoundCamera: [OpenTeeGolf.Camera]) - each a dropdown on the main
+	// menu's Settings > Camera and the round menu's Camera tab, drawn from this one list. Read every frame
+	// of a flight, so a change made mid-shot counts at once
+	struct FCameraChoice
+	{
+		const TCHAR* Key;
+		const TCHAR* Label;
+		const TCHAR* Help;
+		const TCHAR* Default;
+		TArray<TPair<FString, FString>> Values;   // (as kept, as shown)
+	};
+	inline const TArray<FCameraChoice>& CameraChoices()
+	{
+		static const TArray<FCameraChoice> L = {
+			{ TEXT("Start"), TEXT("Follow the ball"), TEXT("When the camera leaves you and goes after the ball. A ball that lands sooner is followed from where it lands."), TEXT("top"),
+				{ { TEXT("hit"), TEXT("As soon as it's hit") }, { TEXT("1"), TEXT("1 second after") }, { TEXT("2"), TEXT("2 seconds after") }, { TEXT("3"), TEXT("3 seconds after") },
+				  { TEXT("top"), TEXT("Just past its peak") }, { TEXT("down"), TEXT("On its way down") }, { TEXT("stay"), TEXT("Never: watch from where you are") } } },
+			{ TEXT("Distance"), TEXT("How far behind it"), TEXT("How close the camera flies behind the ball. It drops further back when that's what it takes to show the pin."), TEXT("usual"),
+				{ { TEXT("close"), TEXT("Close") }, { TEXT("usual"), TEXT("Medium") }, { TEXT("far"), TEXT("Far") }, { TEXT("veryfar"), TEXT("Very far") } } },
+			{ TEXT("Height"), TEXT("How high over it"), TEXT("Low for a feel of speed, high to see more of the ground."), TEXT("usual"),
+				{ { TEXT("low"), TEXT("Low") }, { TEXT("usual"), TEXT("Medium") }, { TEXT("high"), TEXT("High") }, { TEXT("veryhigh"), TEXT("Very high") } } },
+			{ TEXT("Side"), TEXT("Which side of it"), TEXT("To one side, the tracer stays out of the way of the ball."), TEXT("curve"),
+				{ { TEXT("curve"), TEXT("The side it curves to") }, { TEXT("behind"), TEXT("Straight behind") }, { TEXT("left"), TEXT("Left") }, { TEXT("right"), TEXT("Right") } } },
+			{ TEXT("Speed"), TEXT("How it catches up"), TEXT("How fast the camera swoops to the ball once it sets off."), TEXT("usual"),
+				{ { TEXT("gentle"), TEXT("Gently") }, { TEXT("usual"), TEXT("Medium") }, { TEXT("quick"), TEXT("Quickly") } } },
+		};
+		return L;
+	}
+	inline FString CameraGet(const FString& Key)
+	{
+		const FCameraChoice* C = CameraChoices().FindByPredicate([&](const FCameraChoice& X) { return Key == X.Key; });
+		if (!C) return FString();
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf.Camera"), *Key, S, GGameUserSettingsIni);
+		for (const TPair<FString, FString>& V : C->Values) if (V.Key == S) return S;
+		return C->Default;
+	}
+	inline void CameraSet(const FString& Key, const FString& V)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf.Camera"), *Key, *V, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	// (the pin kept in the picture with the ball as it comes down, lands and rolls)
+	inline bool CameraPin()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf.Camera"), TEXT("Pin"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetCameraPin(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf.Camera"), TEXT("Pin"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline void ResetCamera()
+	{
+		if (!GConfig) return;
+		GConfig->EmptySection(TEXT("OpenTeeGolf.Camera"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Practice on a course: every shot from the same spot (the one the ball was dropped on, or the tee) -
 	// off, play on from where it finishes, back to the spot once it's holed
 	inline bool PracticeSameSpot()
@@ -66,6 +129,43 @@ namespace otg::prefs
 	{
 		if (!GConfig) return;
 		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("BallMarker"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
+	// The picture's brightness: stops added to the camera's exposure (0 as the game has it) - for a
+	// projector, or a bright room, that shows the course too dark. Its choices are the dropdown's, on the
+	// main menu's Settings > Display and the round menu's Settings
+	inline const TArray<TPair<FString, FString>>& BrightnessChoices()
+	{
+		static const TArray<TPair<FString, FString>> L = {
+			{ TEXT("-0.5"), TEXT("Darker") }, { TEXT("0"), TEXT("Normal") }, { TEXT("0.5"), TEXT("Brighter") },
+			{ TEXT("1"), TEXT("Much brighter") }, { TEXT("1.5"), TEXT("Brightest") },
+		};
+		return L;
+	}
+	inline FString BrightnessKey()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Brightness"), S, GGameUserSettingsIni);
+		for (const TPair<FString, FString>& V : BrightnessChoices()) if (V.Key == S) return S;
+		return TEXT("0");
+	}
+	inline float Brightness() { return FCString::Atof(*BrightnessKey()); }
+	inline TArray<FString> BrightnessKeys()
+	{
+		TArray<FString> K;
+		for (const TPair<FString, FString>& V : BrightnessChoices()) K.Add(V.Key);
+		return K;
+	}
+	inline FString BrightnessLabel(const FString& Key)
+	{
+		for (const TPair<FString, FString>& V : BrightnessChoices()) if (V.Key == Key) return V.Value;
+		return Key;
+	}
+	inline void SetBrightness(const FString& Key)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("Brightness"), *Key, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 

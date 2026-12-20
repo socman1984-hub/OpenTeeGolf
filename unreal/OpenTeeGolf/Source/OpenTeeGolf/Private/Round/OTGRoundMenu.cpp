@@ -29,7 +29,7 @@ using namespace otg::ui;
 void AOTGRound::ShowMenu(int32 Tab)
 {
 	if (!Hud) return;
-	if (Tab >= 0) MenuTab = FMath::Clamp(Tab, 0, 2);
+	if (Tab >= 0) MenuTab = FMath::Clamp(Tab, 0, 3);
 	TWeakObjectPtr<AOTGRound> Self(this);
 	auto Do = [Self](TFunction<void(AOTGRound&)> F) { return [Self, F]() { if (Self.IsValid()) F(*Self); }; };
 	// (the menu closed first: play goes on)
@@ -38,8 +38,8 @@ void AOTGRound::ShowMenu(int32 Tab)
 
 	// the tabs
 	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
-	const TCHAR* Names[] = { TEXT("This round"), TEXT("Settings"), TEXT("Launch monitor") };
-	for (int32 t = 0; t < 3; t++)
+	const TCHAR* Names[] = { TEXT("This round"), TEXT("Settings"), TEXT("Launch monitor"), TEXT("Camera") };
+	for (int32 t : { 0, 1, 3, 2 })
 		Tabs->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(Names[t], Do([t](AOTGRound& R) { R.ShowMenu(t); }), 14, MenuTab == t)];
 
 	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
@@ -166,6 +166,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 		Row(TEXT("Course conditions"), Dropdown({ TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm") }, otg::prefs::Ground(),
 			[](const FString& V) { return V == TEXT("soft") ? FString(TEXT("Soft")) : V == TEXT("normal") ? FString(TEXT("Normal")) : V == TEXT("firm") ? FString(TEXT("Firm")) : FString(TEXT("As the weather left it")); },
 			[Again](const FString& V) { otg::prefs::SetGround(V); Again(); }, 14));
+		// (the look's applied again as soon as it's changed: FOTGRoundScene::LookStampNow)
+		Row(TEXT("Picture brightness"), Dropdown(otg::prefs::BrightnessKeys(), otg::prefs::BrightnessKey(), [](const FString& V) { return otg::prefs::BrightnessLabel(V); },
+			[Again](const FString& V) { otg::prefs::SetBrightness(V); Again(); }, 14));
 		Section(TEXT("Help while you play"));
 		Row(TEXT("Ball in long grass"), Dropdown({ TEXT("outline"), TEXT("tag"), TEXT("none") }, otg::prefs::BallMarker(),
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },
@@ -268,6 +271,28 @@ void AOTGRound::ShowMenu(int32 Tab)
 		}
 		Note(TEXT("Everything else - the display, sound, keys, the caddie's voice and setting up Claude or a local model - is in the main menu's Settings."));
 	}
+	else if (MenuTab == 3)
+	{
+		// (the flight camera: the same choices as the main menu's Settings > Camera)
+		Note(TEXT("How the camera follows a full shot. Changes take effect at once, even with the ball in the air."));
+		for (const otg::prefs::FCameraChoice& C : otg::prefs::CameraChoices())
+		{
+			const FString Key = C.Key;
+			TArray<FString> Ids;
+			TMap<FString, FString> Shown;
+			for (const TPair<FString, FString>& V : C.Values) { Ids.Add(V.Key); Shown.Add(V.Key, V.Value); }
+			// (watching from where it was hit: nothing follows, so the rest don't count)
+			Row(C.Label, Dropdown(Ids, otg::prefs::CameraGet(Key), [Shown](const FString& V) { return Shown.FindRef(V); },
+				[Key, Again](const FString& V) { otg::prefs::CameraSet(Key, V); Again(); }, 14), Key == TEXT("Start") || otg::prefs::CameraGet(TEXT("Start")) != TEXT("stay"));
+		}
+		Row(TEXT("Pin in the picture"), Check(TEXT("Show it as the ball lands"), otg::prefs::CameraPin(), [Again](bool b) { otg::prefs::SetCameraPin(b); Again(); }, 14));
+		TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
+		TSharedRef<SButton> See = Button(TEXT("Replay the last shot with these"), Closed([](AOTGRound& R) { R.ReplayLast(); }), 15);
+		See->SetEnabled(bHasRes && Phase != EPhase::Flying);
+		Line->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[See];
+		Line->AddSlot().AutoWidth()[Button(TEXT("Put them all back"), [Again]() { otg::prefs::ResetCamera(); Again(); }, 15)];
+		Body->AddSlot().AutoHeight().Padding(0, 12, 0, 3)[Line];
+	}
 	else
 	{
 		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[SNew(SOTGLaunchMonitorPanel)];
@@ -285,6 +310,13 @@ void AOTGRound::ShowMenu(int32 Tab)
 			+ SVerticalBox::Slot().AutoHeight()[Tabs]
 			+ SVerticalBox::Slot().AutoHeight()[Body]
 		]);
+}
+
+void AOTGRound::CameraKey()
+{
+	if (bPaused && MenuTab == 3) { TogglePause(); return; }
+	if (!bPaused) TogglePause();
+	ShowMenu(3);
 }
 
 // ------------------------------------------------------------------ the hole

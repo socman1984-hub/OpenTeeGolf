@@ -39,6 +39,19 @@ namespace
 	// (the level an exported course is built in: sky, sun, fog and clouds, nothing else)
 	const TCHAR* TemplateLevel = TEXT("/Game/OpenTeeGolf/Game/L_Course.L_Course");
 
+	// Which export of a course is in its folder: when the files its play data is read from were written,
+	// and their sizes
+	FString ExportFiles(const FString& Dir)
+	{
+		FString Out;
+		for (const TCHAR* F : { TEXT("play.json"), TEXT("heightmap.png"), TEXT("surfaces.png") })
+		{
+			const FFileStatData S = IFileManager::Get().GetStatData(*FPaths::Combine(Dir, F));
+			Out += FString::Printf(TEXT("%lld:%lld "), S.ModificationTime.GetTicks(), S.FileSize);
+		}
+		return Out;
+	}
+
 	// An exported course's name, place and holes, from its play.json (without loading the rest)
 	bool PeekExport(const FString& Dir, FOTGCourseInfo& Out)
 	{
@@ -341,7 +354,13 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 	for (const FOTGCourseInfo& C : ListCourses())
 	{
 		if (C.Id != Id || C.ExportDir.IsEmpty()) continue;
-		if (LastExport && LastExport->CourseId == Id && LastExport->ExportDir == C.ExportDir)
+		// (read again if it was exported since - updated from the course list, say: the ground is built
+		// from these heights, the paths and water from the folder's own files, and with the old heights
+		// kept they floated over it. The files looked at before they're read: changed meanwhile, again)
+		const FString Files = ExportFiles(C.ExportDir);
+		const bool bSame = LastExport && LastExport->CourseId == Id && LastExport->ExportDir == C.ExportDir;
+		if (bSame && LastExportFiles != Files) UE_LOG(LogOTGCourses, Display, TEXT("%s: exported again since it was read, reading it again"), *Id);
+		if (bSame && LastExportFiles == Files)
 		{
 			LastExport->RevertUnsavedGround();   // (shaped in the last round but not saved: as saved)
 			LastExport->RevertUnsavedRough();    // (deep rough painted in the last round but not saved: as saved)
@@ -356,6 +375,7 @@ UOTGCourseData* UOTGCourseSubsystem::LoadCourse(const FString& Id) const
 		D->Level = TSoftObjectPtr<UWorld>(FSoftObjectPath(TemplateLevel));
 		D->LevelOrigin = FVector::ZeroVector;   // (the export's north-west corner, at its base height)
 		LastExport = D;
+		LastExportFiles = Files;
 		return D;
 	}
 	const FSoftObjectPath Path = UAssetManager::Get().GetPrimaryAssetPath(FPrimaryAssetId(CourseType, FName(*Id)));

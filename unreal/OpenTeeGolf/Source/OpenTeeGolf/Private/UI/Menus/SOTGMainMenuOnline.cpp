@@ -322,7 +322,7 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 			Who->AddSlot().Padding(0, 0, 8, 6)[Chip(P.Name, [this, Id]() { OnlineProfile = Id; SaveOnline(); Rebuild(); }, P.Id == OnlineProfile, P.Colour)];
 		}
 		WhoRows->AddSlot().AutoHeight()[Who];
-		WhoRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Hint(TEXT("One player at each computer: the others see your name, colour, tees and handicap. Your round is kept with your player, as on your own."))];
+		WhoRows->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Hint(TEXT("One player at each computer: the others see your name, color, tees and handicap. Your round is kept with your player, as on your own."))];
 	}
 	else
 	{

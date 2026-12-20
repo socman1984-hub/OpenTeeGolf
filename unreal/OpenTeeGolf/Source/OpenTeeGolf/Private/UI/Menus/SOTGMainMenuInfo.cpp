@@ -113,7 +113,7 @@ TSharedRef<SWidget> SOTGMainMenu::WhatsNewPage()
 		+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[List]];
 }
 
-// Settings > Game: the game's settings in five parts - Display, Sound, Playing, Screen layout,
+// Settings > Game: the game's settings in six parts - Display, Sound, Playing, Camera, Screen layout,
 // Updates and files - picked in a list down the side, each a card of rows (a setting's name and
 // what it does on the left, its control on the right). Display ones are applied and saved at once
 // (GameUserSettings.ini); the rest are otg::prefs.
@@ -126,6 +126,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		{ TEXT("Display"), TEXT("Screen, quality, speed") },
 		{ TEXT("Sound"), TEXT("Speakers and microphone") },
 		{ TEXT("Playing"), TEXT("Units, greens, the ball, help") },
+		{ TEXT("Camera"), TEXT("How it follows your shots") },
 		{ TEXT("Screen layout"), TEXT("Where things show in a round") },
 		{ TEXT("Updates and files"), TEXT("Updates, the courses folder") },
 	};
@@ -159,6 +160,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					FString X, Y;
 					if (R.Split(TEXT(" x "), &X, &Y)) { GS->SetScreenResolution(FIntPoint(FCString::Atoi(*X), FCString::Atoi(*Y))); Apply(); }
 				}, 14)));
+			C.Add(TEXT("Picture brightness"), TEXT("Brighter suits a projector, or a room that isn't dark. It shows on the course, not on these pages."),
+				SetDrop(Dropdown(otg::prefs::BrightnessKeys(), otg::prefs::BrightnessKey(), [](const FString& V) { return otg::prefs::BrightnessLabel(V); },
+					[this](const FString& V) { otg::prefs::SetBrightness(V); Rebuild(); }, 14)));
 			C.Add(TEXT("Vertical sync"), TEXT("Stops tearing in the picture; caps the frame rate at your screen's."),
 				SetTick([GS]() { return GS->IsVSyncEnabled(); }, [GS, Apply](bool b) { GS->SetVSyncEnabled(b); Apply(); }));
 			Cards.Add(C.Make(TEXT("Screen")));
@@ -172,7 +176,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			if (Level < 0 && !bCartoon) Q.Add(TEXT("custom"));
 			const FString NowQ = bCartoon ? FString(TEXT("cartoon")) : Level < 0 ? FString(TEXT("custom")) : FString::FromInt(Level);
 			C.Add(TEXT("Graphics quality"), bCartoon
-					? TEXT("Simple (cartoon): flat colours, no grass blades or ground mist, still water. For slow PCs; it shows from the next course you open.")
+					? TEXT("Simple (cartoon): flat colors, no grass blades or ground mist, still water. For slow PCs; it shows from the next course you open.")
 					: Level < 0 ? TEXT("Custom: shadows, effects, foliage and view distance are at different levels. Pick one to set them all the same.")
 					: TEXT("Lower it if the game runs slowly: grass, trees and shadows cost the most. Simple (cartoon) is for slow PCs."),
 				SetDrop(Dropdown(Q, NowQ,
@@ -312,6 +316,27 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		}
 	}
 	else if (SettingsCat == 3)
+	{
+		// the flight camera (otg::prefs::CameraChoices): the round menu's Camera tab has the same
+		About = FString::Printf(TEXT("How the camera follows a full shot. In a round, %s opens these too, and you can replay your last shot to see a change."),
+			otg::keys::Get(TEXT("camera")).Num() ? *otg::keys::Names(TEXT("camera")) : TEXT("the menu's Camera tab"));
+		FSetCard C;
+		for (const otg::prefs::FCameraChoice& Ch : otg::prefs::CameraChoices())
+		{
+			const FString Key = Ch.Key;
+			TArray<FString> Ids;
+			TMap<FString, FString> Shown;
+			for (const TPair<FString, FString>& V : Ch.Values) { Ids.Add(V.Key); Shown.Add(V.Key, V.Value); }
+			// (watching from where it was hit: nothing follows, so the rest don't count)
+			C.Add(Ch.Label, Ch.Help, SetDrop(Dropdown(Ids, otg::prefs::CameraGet(Key), [Shown](const FString& V) { return Shown.FindRef(V); },
+				[this, Key](const FString& V) { otg::prefs::CameraSet(Key, V); Rebuild(); }, 14)),
+				TAttribute<bool>::CreateLambda([Key]() { return Key == TEXT("Start") || otg::prefs::CameraGet(TEXT("Start")) != TEXT("stay"); }));
+		}
+		C.Add(TEXT("Keep the pin in the picture"), TEXT("As the ball comes down, the camera moves to where you can see the pin too, so you can tell how close you are while it lands and rolls. Off, it only follows the ball."),
+			SetTick([]() { return otg::prefs::CameraPin(); }, [](bool b) { otg::prefs::SetCameraPin(b); }));
+		Cards.Add(C.Make(TEXT("The flight camera"), FString(), Button(TEXT("Put them all back"), [this]() { otg::prefs::ResetCamera(); Rebuild(); }, 13)));
+	}
+	else if (SettingsCat == 4)
 	{
 		// where each part of the round's screen shows (SOTGHud::HudParts; the shot data's own place too) -
 		// the same choices as the round's shot data settings (I), there seen at once

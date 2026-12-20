@@ -49,6 +49,24 @@ export function footprintInfo(pts) {
   if (Math.abs(a) < 1e-6) { let sx = 0, sz = 0; for (let i = 0; i < n; i++) { sx += pts[i][0]; sz += pts[i][1]; } return { area: 0, cx: sx / n, cz: sz / n }; }
   return { area: Math.abs(a) / 2, cx: cx / (3 * a), cz: cz / (3 * a) };
 }
+// Whether a spot is in one of these buildings, or within pad metres of its walls: (x, z) => boolean
+export function buildingTest(buildings, pad = 1) {
+  const list = (buildings || []).filter((b) => b.pts?.length >= 3).map(({ pts }) => {
+    const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+    return { pts, x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, z0: Math.min(...zs) - pad, z1: Math.max(...zs) + pad };
+  });
+  return (x, z) => list.some((b) => {
+    if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) return false;
+    let inside = false;
+    for (let i = 0, j = b.pts.length - 1; i < b.pts.length; j = i++) {
+      const [ax, az] = b.pts[j], [bx, bz] = b.pts[i], dx = bx - ax, dz = bz - az;
+      if ((az > z) !== (bz > z) && x < (dx * (z - az)) / dz + ax) inside = !inside;
+      const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - ax - dx * u, z - az - dz * u) < pad) return true;
+    }
+    return inside;
+  });
+}
 export const buildingKey = (b) => { const { cx, cz } = footprintInfo(b.pts); return `${Math.round(cx)},${Math.round(cz)}`; };
 
 // buildings: [{ pts, kind?, use?, name? }]; start: [{ x, z }] where the round starts and turns

@@ -55,6 +55,7 @@ import { hash } from './treeplace.js';
 import { tuftGeometry } from './grass.js';
 import { pointInPoly } from './course.js';
 import { deriveLayers } from './derive-layers.js';
+import { MIN_HW } from './streams.js';
 import { bayCorners } from './parking.js';
 
 const SIZES = [505, 1009, 2017, 4033, 8129];
@@ -844,10 +845,10 @@ function waterBodies(course, ue) {
     for (let i = 0; i < c.pts.length; i += 5) {
       const [x, z] = c.pts[i], lvl = c.level ? c.level[i] : null;
       if (lvl == null) continue;
-      pts.push({ ...ue(x, lvl, z), w: Math.round(c.hw[i] * 200) });
+      pts.push({ ...ue(x, lvl, z), w: Math.round(Math.max(MIN_HW, c.hw[i]) * 200) });
     }
     const n = c.pts.length - 1;
-    if (n % 5 && c.level) { const [x, z] = c.pts[n]; pts.push({ ...ue(x, c.level[n], z), w: Math.round(c.hw[n] * 200) }); }
+    if (n % 5 && c.level) { const [x, z] = c.pts[n]; pts.push({ ...ue(x, c.level[n], z), w: Math.round(Math.max(MIN_HW, c.hw[n]) * 200) }); }
     if (pts.length >= 2) out.push({ type: 'river', points: pts });
   }
   return out;

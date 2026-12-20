@@ -175,13 +175,7 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	AnimT = 0;
 	bCarryShown = false;
 	Camera.ShotFrom = World(Ball);
-	Camera.FlightTopZ = Camera.ShotFrom.Z;
-	Camera.PinLean = 0;
-	Camera.bChasing = false;
-	Camera.ChaseDir = FVector::ZeroVector;
-	Camera.ApexAt = -1;
-	Camera.ChaseSide = 0;
-	Camera.ChaseSideSign = 0;
+	Camera.ResetFlight();
 	ClearTracer();
 	AimMesh->SetVisibility(false);
 	TellLaunchMonitor(false);

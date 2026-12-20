@@ -86,6 +86,13 @@ struct FOTGRoundCamera
 	void AddressView(bool bSnap);
 	void OverviewView();
 	void UpdateCamera(float Dt);
+	void ResetFlight();   // (a shot setting off, or a replay of one: from ShotFrom)
+	// Where to watch a ball come down from so the pin's in the picture with it, where it lands and where it
+	// stops: the turn round the ball from the way it flies, how far back and how high - worked out once for
+	// the shot (again if its path is corrected, or a setting changes)
+	void SolveFrame(const FVector& Land, const FVector& Rest, const FVector& LandDir, double Back0, double Height0, double Side);
+	void StartTest();     // (testing, -cameratest)
+	double HalfViewV() const;   // (half the picture's height, radians: 60 degrees across, whatever the window's shape)
 	void ToggleFreeView();
 	void FreeFly(float Dt, const FVector& Move, const FVector2D& Look, bool bFast);
 	// The overhead view (the course designer's Ground tab): the free view straight down over where it
@@ -109,6 +116,11 @@ struct FOTGRoundCamera
 	double ChaseSide = 0;
 	int32 ChaseSideSign = 0;   // (the side it sits: 1 right, -1 left, 0 not chosen yet this shot)   // (cm to the right of the ball's line - left if less: eased toward the side it curves to)
 	double PinLean = 0;   // (how far the flight camera has turned from the ball toward the pin, 0 to 0.5)
+	double FrameK = 0;    // (how far it's moved to where the pin shows too - SolveFrame's place: 0 to 1)
+	bool bFrameSolved = false;
+	FVector FrameLand = FVector::ZeroVector, FrameRest = FVector::ZeroVector, FrameAsk = FVector::ZeroVector;   // (what it was worked out for)
+	double FrameTurn = 0, FrameBack = 0, FrameHeight = 0;            // (its answer: radians, cm, cm)
+	double FrameTurnNow = 0, FrameBackNow = 0, FrameHeightNow = 0;   // (eased to it)
 	double OverviewLeft = 0;
 	float CamSpeed = 3.f;
 	FVector OrbitCentre = FVector::ZeroVector, OrbitGoal = FVector(1e30);   // (the address view: AddressView, UpdateCamera)

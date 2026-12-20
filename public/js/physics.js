@@ -500,14 +500,18 @@ function cup(p, v, pin, state, dt) {
   return 'lipout';
 }
 
-// Convert any OpenConnect-style ball data into back/side spin.
+// Convert any OpenConnect-style ball data into back/side spin. Some connectors' back and side don't
+// make up their own total and axis (rela sends back = total - side, and twice the side spin): total
+// and axis are what's measured and shown, so the ball flies by them. An axis of exactly 0 beside a
+// side spin is one left unfilled, and an axis tilted the other way another sign convention: back and
+// side stand then.
 export function normalizeSpin(b) {
   let back = b.BackSpin, side = b.SideSpin;
   const total = b.TotalSpin, axis = b.SpinAxis;
-  if ((back == null || (back === 0 && side === 0)) && total != null) {
-    const ax = ((axis || 0) * Math.PI) / 180;
-    back = total * Math.cos(ax);
-    side = total * Math.sin(ax);
-  }
+  const ax = ((axis || 0) * Math.PI) / 180;
+  const tb = total * Math.cos(ax), ts = total * Math.sin(ax);
+  const disagree = total > 0 && total <= 16000 && axis && Math.abs(axis) < 90 && axis * (side || 0) >= 0 &&
+    Math.hypot((back || 0) - tb, (side || 0) - ts) > Math.max(50, total * 0.03); // (past rounding)
+  if (total != null && (back == null || (back === 0 && side === 0) || disagree)) { back = tb; side = ts; }
   return { backSpin: back || 0, sideSpin: side || 0 };
 }

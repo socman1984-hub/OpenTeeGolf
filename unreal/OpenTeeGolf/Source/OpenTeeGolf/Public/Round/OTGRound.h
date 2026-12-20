@@ -86,6 +86,7 @@ public:
 	void AimAtWorld(const FVector& W);
 	void AimAlongRay(const FVector& Origin, const FVector& Dir);   // (a click: where the line meets the ground)
 	void ToggleShotPanel();
+	void CameraKey();                 // (X: the round's menu on its Camera tab, or closed again)
 	void ToggleShotSettings();        // (D: which shot numbers show, and where)
 	// the free view (F): fly round the course
 	void ToggleFreeView() { Camera.ToggleFreeView(); }

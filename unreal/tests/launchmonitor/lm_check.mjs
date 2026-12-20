@@ -302,10 +302,40 @@ async function r50Run() {
   check((replies.join('').match(/"Code":200/g) || []).length >= 2, 'heartbeat and shot answered');
 }
 
+// ---------------------------------------------------------------- rela (spin that doesn't add up)
+// rela's back and side spin don't make up the total and axis it sends with them (back = total - side):
+// the ball must fly by total and axis. Two shots from a player's rela log.
+async function relaRun() {
+  console.log("rela's spin (OpenConnect)");
+  const ocPort = await freePort();
+  const balls = [
+    { Speed: 120, HLA: -1.1, VLA: 16.6, TotalSpin: 4776, BackSpin: 3718, SideSpin: 1058, SpinAxis: 6.3 },
+    { Speed: 115.5, HLA: 0.1, VLA: 15.6, TotalSpin: 4487, BackSpin: 3326, SideSpin: 1161, SpinAxis: 7.1 },
+  ];
+  let sent = false;
+  const send = () => {
+    if (sent) return;
+    sent = true;
+    const sock = net.connect(ocPort, '127.0.0.1', () => {
+      balls.forEach((BallData, i) => setTimeout(() => sock.write(JSON.stringify({ DeviceID: 'rela', Units: 'Yards', ShotNumber: 21 + i, APIversion: '1', BallData, ShotDataOptions: { ContainsBallData: true, IsHeartBeat: false } })), 300 + i * 1500));
+      setTimeout(() => sock.end(), 3500);
+    });
+    sock.on('data', () => {});
+    sock.on('error', () => {});
+  };
+  const { shots } = await runGame(['-lm=rela', `-ocport=${ocPort}`], { seconds: 13, onLine: (l) => { if (/OpenConnect listener on port/.test(l)) setTimeout(send, 4000); } });
+  const oc = shots.filter((s) => s.source === 'launch-monitor');
+  check(oc.length === 2, `two rela shots (got ${oc.length})`);
+  oc.forEach((s, i) => sameShot(s, toShot(balls[i]), `rela shot ${i + 1}`));
+  [[4747, 524], [4453, 555]].forEach(([back, side], i) =>
+    check(Math.abs(oc[i]?.backSpin - back) < 1.5 && Math.abs(oc[i]?.sideSpin - side) < 1.5, `rela shot ${i + 1} flies by its total and axis (${back} back, ${side} side)`));
+}
+
 await mevoRun();
 await rapsodoRun();
 await proteeRun();
 await r50Run();
+await relaRun();
 await mevoDropRun();
 await frpRun();
 await bridgeRun();

@@ -44,6 +44,7 @@ struct OPENTEEGOLF_API FOTGSourceShape
 	double Width = 2.4;
 	FString Surface;
 	bool bAuto = false;                           // car park: found in the photo (not mapped, not drawn)
+	bool bBridge = false;                         // cart path: a bridge on the map (a deck its whole length)
 	bool IsLine() const { return Kind == TEXT("cartpath"); }
 	// Where a green, fairway, tee, bunker or water came from (real.json's "src"): empty, the map
 	// (OpenStreetMap); "photo", traced from the aerial photo by the builder where the map has none

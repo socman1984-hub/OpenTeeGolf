@@ -76,6 +76,9 @@ TSharedRef<SWidget> SOTGGrassDesigner::TurfRow(const FString& Surface, const FSt
 	// (the colour: the fairways' - the tees take it too - and the greens')
 	if (Surface != TEXT("fairway") && Surface != TEXT("green"))
 	{
+		// (the first cut's and the rough's: their blades' sliders colour the ground under them too - FOTGCourseTurf::TintGround)
+		if (Surface == TEXT("cut1") || Surface == TEXT("rough"))
+			V->AddSlot().AutoHeight().Padding(130, 2, 0, 0)[Text(Surface == TEXT("cut1") ? TEXT("Its color is with its blades: First cut, below") : TEXT("Its color is with its blades: Rough grass, below"), 11, Soft)];
 		V->AddSlot().AutoHeight().Padding(130, 2, 0, 0).HAlign(HAlign_Left)
 			[Button(TEXT("Game's own"), [this, Surface]() { if (Course.IsValid()) { Course->SetTurfLook(Surface, FOTGCourseTurf::DefaultTurfLook(Surface)); bUnsaved = true; Rebuild(); } }, 11)];
 		return V;
@@ -107,11 +110,11 @@ TSharedRef<SWidget> SOTGGrassDesigner::TurfRow(const FString& Surface, const FSt
 			]
 		];
 	};
-	Colour(TEXT("Colour"), -G::HueMax, G::HueMax, &FOTGTurfLook::Hue, [](float F) {
+	Colour(TEXT("Color"), -G::HueMax, G::HueMax, &FOTGTurfLook::Hue, [](float F) {
 		const int32 D = FMath::RoundToInt(F);
 		return D == 0 ? FString(TEXT("as mown")) : D < 0 ? FString::Printf(TEXT("%d° golder"), -D) : FString::Printf(TEXT("%d° bluer"), D);
 	});
-	Colour(TEXT("Colour strength"), G::SatLo, G::SatHi, &FOTGTurfLook::Sat, [](float F) { return FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("as mown")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
+	Colour(TEXT("Color strength"), G::SatLo, G::SatHi, &FOTGTurfLook::Sat, [](float F) { return FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("as mown")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
 	Colour(TEXT("Brightness"), G::BrightLo, G::BrightHi, &FOTGTurfLook::Bright, [](float F) { return FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("as mown")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
 	V->AddSlot().AutoHeight().Padding(130, 2, 0, 0).HAlign(HAlign_Left)
 		[Button(TEXT("As mown"), [this, Surface]() { if (Course.IsValid()) { Course->SetTurfLook(Surface, FOTGCourseTurf::DefaultTurfLook(Surface)); bUnsaved = true; Rebuild(); } }, 11)];
@@ -249,7 +252,7 @@ TSharedRef<SWidget> SOTGGrassDesigner::KindRow(int32 I)
 	if (K.Name == TEXT("rough"))
 		V->AddSlot().AutoHeight().Padding(130, 4, 0, 0).HAlign(HAlign_Left)
 		[
-			Check(TEXT("Ground under it in the blades' colour"), K.bUnder, [this, I](bool bOn) { if (Edit.IsValidIndex(I)) { Edit[I].bUnder = bOn; Apply(); Rebuild(); } })
+			Check(TEXT("Ground under it in the blades' color"), K.bUnder, [this, I](bool bOn) { if (Edit.IsValidIndex(I)) { Edit[I].bUnder = bOn; Apply(); Rebuild(); } })
 		];
 	if (K.Name == TEXT("rough"))
 	{
@@ -340,21 +343,21 @@ TSharedRef<SWidget> SOTGGrassDesigner::KindRow(int32 I)
 	if (K.IsKite())
 	{
 		// (KiteDemo's materials have no tint to turn)
-		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[Text(TEXT("Its colour: a modelled plant (KiteDemo, Greenleaf) keeps its own colours"), 11, Soft)];
+		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[Text(TEXT("Its color: a modelled plant (KiteDemo, Greenleaf) keeps its own colors"), 11, Soft)];
 		return V;
 	}
 	if (K.Fab.Num() && !K.IsGolfTurf())   // (the golf turf pack's tufts take any colour, as our blades do)
-		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[Text(TEXT("Its colour: a Megascans plant keeps its own hue"), 11, Soft)];
+		V->AddSlot().AutoHeight().Padding(18, 2, 0, 0)[Text(TEXT("Its color: a Megascans plant keeps its own hue"), 11, Soft)];
 	else
-	Colour(TEXT("Colour"), -G::HueMax, G::HueMax, &G::Hue, [](float F) {
+	Colour(TEXT("Color"), -G::HueMax, G::HueMax, &G::Hue, [](float F) {
 		const int32 D = FMath::RoundToInt(F);
 		return D == 0 ? FString(TEXT("as it grows")) : D < 0 ? FString::Printf(TEXT("%d° golder"), -D) : FString::Printf(TEXT("%d° bluer"), D);
 	});
-	Colour(TEXT("Colour strength"), G::SatLo, G::SatHi, &G::Sat, [](float F) { return FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("as it grows")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
+	Colour(TEXT("Color strength"), G::SatLo, G::SatHi, &G::Sat, [](float F) { return FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("as it grows")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
 	Colour(TEXT("Brightness"), G::BrightLo, G::BrightHi, &G::Bright, [](float F) { return FMath::IsNearlyEqual(F, 1.f) ? FString(TEXT("as it grows")) : FString::Printf(TEXT("%d%%"), FMath::RoundToInt(F * 100)); });
 	if (!K.IsOwnColour())
 		V->AddSlot().AutoHeight().Padding(130, 2, 0, 0).HAlign(HAlign_Left)
-			[Button(TEXT("Its own colour"), [this, I]() { if (!Edit.IsValidIndex(I)) return; Edit[I].Hue = 0; Edit[I].Sat = 1; Edit[I].Bright = 1; ApplyColours(); Rebuild(); }, 11)];
+			[Button(TEXT("Its own color"), [this, I]() { if (!Edit.IsValidIndex(I)) return; Edit[I].Hue = 0; Edit[I].Sat = 1; Edit[I].Bright = 1; ApplyColours(); Rebuild(); }, 11)];
 	return V;
 }
 
@@ -375,7 +378,7 @@ TSharedRef<SWidget> SOTGGrassDesigner::BiomePanel()
 	TArray<FString> Names = { FString() };
 	for (const FOTGBiome& L : LibBiomes) Names.Add(L.Name);
 	V->AddSlot().AutoHeight()[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(470).Text(FText::FromString(
-		TEXT("The mix of tall grass the deep rough and wild places grow (made in the Course builder > Grass biomes). The rough itself stays one even colour.")))];
+		TEXT("The mix of tall grass the deep rough and wild places grow (made in the Course builder > Grass biomes). The rough itself stays one even color.")))];
 	auto Row = [&](const FString& Label, TSharedRef<SWidget> W) {
 		V->AddSlot().AutoHeight().Padding(18, 3, 0, 0)
 		[
@@ -445,7 +448,7 @@ void SOTGGrassDesigner::Rebuild()
 	// the mown turf: the fairways (and tees) and the greens - their colour, seen at once
 	List->AddSlot().AutoHeight().Padding(0, 4, 0, 6)[BiomePanel()];
 	List->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Text(TEXT("Grass textures"), 15, Gold, "Bold")];
-	List->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("Each surface's grass texture on the ground - the mown turf, and under the rough and the tall grass - and the colour of the fairways (with the tees) and the greens."))).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(470)];
+	List->AddSlot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("Each surface's grass texture on the ground - the mown turf, and under the rough and the tall grass - and the color of the fairways (with the tees) and the greens."))).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(470)];
 	List->AddSlot().AutoHeight()[TurfRow(TEXT("fairway"), TEXT("Fairways"))];
 	List->AddSlot().AutoHeight()[TurfRow(TEXT("tee"), TEXT("Tees"))];
 	List->AddSlot().AutoHeight()[TurfRow(TEXT("green"), TEXT("Greens"))];

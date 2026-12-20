@@ -5,8 +5,9 @@ import { turfOutline } from './course.js';
 import { fitBunkers, needsBunkerFit } from './bunkerfit.js';
 import { treesFromCanopy, treesFromPhoto, removeTrees, addMappedTrees, addTreeAreas, TREE_SIZES, TREE_SPECIES, TREE_MIXES, AREA_HEIGHTS, holeDistance, nearHoles, assignSpecies, swapSpecies, treeRegion } from './treeplace.js';
 import { MOW_PATTERNS, MOW_WIDTH, courseMowing, mowShade, GRASS_RANGE, grassCm, nearestGrass, courseGrass, SURFACE_PARTS, courseSurface } from './mowing.js';
-import { BUILDING_TYPES, classifyBuildings, footprintInfo } from './buildingtypes.js';
+import { BUILDING_TYPES, classifyBuildings, footprintInfo, buildingTest, keptBuildings } from './buildingtypes.js';
 import { PLANTS, PLANT_GROUPS, plantsHere, coursePlants } from './plants-data.js';
+import { initPhotoRefs } from './photo-refs.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -66,6 +67,7 @@ let hover = null;
 const undoStack = [];
 let dirty = false;
 let editable = true;
+let photoRefs = null;   // (the "Photos of the real course" panel: photo-refs.js)
 
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
@@ -442,12 +444,15 @@ const areaData = (s) => ({
 // Found trees plus the player's, recomputed only when the player's trees or areas change
 function plannedTrees() {
   const areas = shapes.filter((s) => s.kind === 'trees').map(areaData);
-  const key = JSON.stringify([userTrees, areas, baseTrees.length, removedTrees]);
+  const key = JSON.stringify([userTrees, areas, baseTrees.length, removedTrees, buildings.length, buildingTypes]);
   if (key !== shownKey) {
     const mine = [];
-    addTreeAreas(mine, userTrees, areas, { heightAt: treeEnv.heightAt, allowed: treeEnv.allowed });
+    // (an area's trees keep off the buildings, as in the game)
+    const inBuilding = buildingTest(keptBuildings(buildings, buildingTypes));
+    addTreeAreas(mine, userTrees, areas, { heightAt: treeEnv.heightAt, allowed: (x, z) => (!treeEnv.allowed || treeEnv.allowed(x, z)) && !inBuilding(x, z) });
     // (trees in the player's areas can be taken out one by one, like found ones)
-    const kept = removeTrees(mine, removedTrees);
+    // (a copy: with nothing removed, removeTrees hands back the list it was given)
+    const kept = [...removeTrees(mine, removedTrees)];
     mine.length = 0; mine.push(...kept);
     // (photo trees give way to the player's trees, as in the game)
     const near = (t) => mine.some((m) => Math.abs(m.x - t.x) < 4 && Math.abs(m.z - t.z) < 4 && Math.hypot(m.x - t.x, m.z - t.z) < 4);
@@ -692,6 +697,8 @@ function draw() {
     ctx.lineWidth = 1.5; ctx.strokeStyle = mode.erase ? '#ff5a48' : '#ffc061'; ctx.setLineDash(mode.erase ? [4, 3] : []);
     ctx.beginPath(); ctx.arc(hover[0], hover[1], Math.max(2, brush.r * view.scale), 0, 7); ctx.stroke(); ctx.setLineDash([]);
   }
+  // Photos of the real course and what Claude suggests from them (while that panel is open)
+  photoRefs?.drawOverlay(ctx, view.scale);
   // Scale bar
   const m = [10, 25, 50, 100, 200, 500].find((v) => v * view.scale > 70) || 1000;
   ctx.fillStyle = '#fff'; ctx.fillRect(16, H() - 22, m * view.scale, 3);
@@ -1016,6 +1023,7 @@ canvas.addEventListener('mousedown', (e) => {
   const [x, z] = toWorld(sx, sy);
   if (e.button !== 0) { drag = { type: 'pan', sx, sy, cx: view.cx, cz: view.cz }; return; }
   if (mode?.type === 'place') { placePoint(x, z); return; }
+  if (mode?.type === 'refpos') { const id = mode.id; setMode(null); photoRefs.placed(id, x, z); return; }
   if (mode?.type === 'tree') {
     change();
     userTrees.push({ x, z, size: treeOpts.size, kind: treeOpts.kind });
@@ -1212,6 +1220,7 @@ function setMode(m) {
     hint.classList.remove('hidden');
     hint.textContent = m.type === 'place'
       ? `Click the map to place: ${m.label}  (Esc to cancel)`
+      : m.type === 'refpos' ? 'Click the map where the photo was taken  (Esc to cancel)'
       : m.type === 'tree' ? `Click the map to add ${treeOpts.size} trees, one per click · Esc when done`
       : m.type === 'cut' ? `Remove trees: click or drag over them (any tree: from the tree-height map, OpenStreetMap, the photo or your areas) · ${cutBrush.r * 2} m wide · Ctrl+Z undoes a stroke · Esc when done`
       : m.type === 'brush' ? `${m.erase ? 'Rub out' : 'Paint'} tall grass: hold the mouse button and drag · ${brush.r * 2} m wide (change it in the panel) · right-drag moves the map · Esc when done`
@@ -1265,8 +1274,7 @@ function deleteTree() {
 // The remove-trees brush: every tree under it at (x, z) is taken out (found ones and those in the
 // player's areas marked removed; the player's own single trees deleted). Returns how many.
 const cutBrush = { r: 6 };
-function cutTrees(x, z) {
-  const r = cutBrush.r;
+function cutTrees(x, z, r = cutBrush.r) {
   let n = 0;
   for (const t of plannedTrees()) {
     if (Math.hypot(t.x - x, t.z - z) > r) continue;
@@ -1311,6 +1319,49 @@ function restoreRemoved() {
   clearTreeSel();
   renderShapePanel(); draw();
 }
+
+// ------------------------------------------------------------------ photos of the real course
+
+// One of Claude's suggestions from a photo (public/js/photo-refs.js, lib/photoref.js) made in the
+// course, as the same tool by hand would: what was done, in words, or null if there was nothing
+// there to change. step: this is the start of an undo step (false for the rest of a batch).
+function applySuggestion(s, step = true) {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const species = s.species && [...TREE_MIXES, ...TREE_SPECIES].some((o) => o.id === s.species) ? s.species : 'auto';
+  const begin = () => { if (step) change(); else setDirty(true); };
+  let did = null;
+  if (s.type === 'tree') {
+    begin();
+    userTrees.push({ x: s.x, z: s.z, size: TREE_SIZES[s.size] ? s.size : 'medium', kind: species });
+    did = 'Tree added';
+  } else if (s.type === 'tree_area') {
+    begin();
+    const pts = Array.from({ length: 14 }, (_, i) => [r2(s.x + s.r * Math.cos((i / 14) * 2 * Math.PI)), r2(s.z + s.r * Math.sin((i / 14) * 2 * Math.PI))]);
+    shapes.push({ kind: 'trees', pts, density: s.density || 'medium', species, ...(Number.isFinite(s.hMin) && Number.isFinite(s.hMax) ? { hMin: s.hMin, hMax: s.hMax } : { hMin: AREA_HEIGHTS.min, hMax: AREA_HEIGHTS.max }) });
+    did = 'Tree area drawn';
+  } else if (s.type === 'remove_trees') {
+    const snap = snapshot(), was = dirty;
+    const n = cutTrees(s.x, s.z, s.r);
+    if (n) { if (step) { undoStack.push(snap); if (undoStack.length > 100) undoStack.shift(); } did = `${n} tree${n === 1 ? '' : 's'} taken out`; } else setDirty(was);
+  } else if (s.type === 'tall_grass' || s.type === 'clear_tall_grass') {
+    begin();
+    grassStrokes.push({ pts: [[r2(s.x), r2(s.z)]], r: Math.min(50, s.r), erase: s.type === 'clear_tall_grass' });
+    repaint(); renderNativeInfo();
+    did = s.type === 'tall_grass' ? 'Tall grass painted' : 'Tall grass rubbed out';
+  } else if (s.type === 'building_type' && BUILDING_TYPES.some((t) => t.id === s.building)) {
+    // (the building there: the nearest within 40 m of the spot)
+    let best = -1, bestD = 40;
+    buildings.forEach((b, i) => { const f = footprintInfo(b.pts), d = Math.hypot(f.cx - s.x, f.cz - s.z); if (d < bestD) { bestD = d; best = i; } });
+    const k = best >= 0 ? kinds()[best] : null;
+    if (k && k.type !== s.building) { begin(); setBuildingType(k.key, s.building, k.auto); did = `Building made a ${s.building}`; }
+  }
+  if (did) { shownKey = ''; clearTreeSel(); sel.shape = -1; renderShapePanel(); draw(); }
+  return did;
+}
+photoRefs = initPhotoRefs({
+  courseId, toScreen, draw, setStatus, fit, apply: applySuggestion,
+  place: (id) => setMode({ type: 'refpos', id }),
+});
 
 function deleteShape() {
   if (sel.shape < 0) return;
@@ -1695,12 +1746,15 @@ function drawMowPreview(kind) {
 }
 $('h-add').onclick = () => {
   change();
-  const n = holes.reduce((m, h) => Math.max(m, h.number), 0) + 1;
+  // (the first number no hole has: one the map left out is filled in, else one after the last)
+  let n = 1;
+  while (holes.some((h) => h.number === n)) n++;
   const [cx, cz] = [view.cx, view.cz];
   const h = { number: n, par: 4, index: n, tees: { White: { x: cx, z: cz - 150 } }, aims: [], green: { x: cx, z: cz + 150 }, pins: {} };
   autoPins(h);
   holes.push(h);
-  sel.hole = holes.length - 1;
+  holes.sort((a, b) => a.number - b.number);
+  sel.hole = holes.indexOf(h);
   renderHoles(); fitHole();
   setStatus(`Added hole ${n} — drag its tee, green and pins into place`);
 };

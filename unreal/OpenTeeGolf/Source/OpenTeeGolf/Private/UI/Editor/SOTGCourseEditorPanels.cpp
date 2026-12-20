@@ -866,6 +866,13 @@ TSharedRef<SWidget> SOTGCourseEditor::TurfPinned()
 	return Box(V, FMargin(10, 8), Solid);
 }
 
+// The holes in order of their numbers, hole Number the one being edited
+void SOTGCourseEditor::SortHoles(int32 Number)
+{
+	Src.Holes.StableSort([](const FOTGSourceHole& A, const FOTGSourceHole& B) { return A.Number < B.Number; });
+	HoleI = FMath::Max(0, Src.Holes.IndexOfByPredicate([Number](const FOTGSourceHole& O) { return O.Number == Number; }));
+}
+
 TSharedRef<SWidget> SOTGCourseEditor::HolePanel()
 {
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
@@ -880,14 +887,16 @@ TSharedRef<SWidget> SOTGCourseEditor::HolePanel()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("+ Add hole"), [this]() {
 			Change();
 			FOTGSourceHole H;
-			for (const FOTGSourceHole& O : Src.Holes) H.Number = FMath::Max(H.Number, O.Number + 1);
+			// (the first number no hole has: one the map left out is filled in, else one after the last)
+			H.Number = 1;
+			while (Src.Holes.ContainsByPredicate([&H](const FOTGSourceHole& O) { return O.Number == H.Number; })) H.Number++;
 			const FVector2D C(Canvas->Cx, Canvas->Cz);
 			H.Green = C + FVector2D(0, 120);
 			H.Tees.Add(TEXT("White"), C - FVector2D(0, 120));
 			AutoPins(H);
 			Src.Holes.Add(H);
-			HoleI = Src.Holes.Num() - 1;
-			Status = TEXT("A new hole in the middle of the map: place its tees, green and pins");
+			SortHoles(H.Number);
+			Status = FString::Printf(TEXT("Hole %d added in the middle of the map: place its tees, green and pins"), H.Number);
 			Changed();
 		}, 12)]
 		+ SHorizontalBox::Slot().AutoWidth()[Button(Status == TEXT("Delete this hole?") ? TEXT("Yes, delete it") : TEXT("Delete hole"), [this]() {
@@ -914,7 +923,10 @@ TSharedRef<SWidget> SOTGCourseEditor::HolePanel()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Num(TEXT("Hole #"), H.Number, 1, 36, [this](int32 X) {
 			if (!Src.Holes.IsValidIndex(HoleI) || X == Src.Holes[HoleI].Number) return;
 			if (Src.Holes.ContainsByPredicate([X](const FOTGSourceHole& O) { return O.Number == X; })) { Status = FString::Printf(TEXT("Hole %d already exists"), X); Changed(); return; }
-			Change(); Src.Holes[HoleI].Number = X; Changed();
+			Change();
+			// (the shapes traced for it go with it)
+			for (FOTGSourceShape& S : Src.Shapes) if (S.ForHole == Src.Holes[HoleI].Number) S.ForHole = X;
+			Src.Holes[HoleI].Number = X; SortHoles(X); Changed();
 		})]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Num(TEXT("Par"), H.Par, 3, 6, [this](int32 X) { if (Src.Holes.IsValidIndex(HoleI) && X != Src.Holes[HoleI].Par) { Change(); Src.Holes[HoleI].Par = X; Changed(); } })]
 		+ SHorizontalBox::Slot().AutoWidth()[Num(TEXT("Handicap"), FMath::Max(1, H.Index), 1, 18, [this](int32 X) { if (Src.Holes.IsValidIndex(HoleI) && X != Src.Holes[HoleI].Index) { Change(); Src.Holes[HoleI].Index = X; Changed(); } })]
@@ -1113,7 +1125,7 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Click a shape on the map to pick it: drag its corners, drag a corner's middle for a new one, right-click a corner to take it away, drag inside it to move it. A cart path: click along it, double-click to finish."))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Find one in the photo"), 13, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Fw]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Shows the photo recoloured to trace by while finding or drawing a shape: mown turf, sand and water bright, their edges sharpened, rough and trees darker. T on the map goes back and forth.")))
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 2)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Shows the photo recolored to trace by while finding or drawing a shape: mown turf, sand and water bright, their edges sharpened, rough and trees darker. T on the map goes back and forth.")))
 			[Check(TEXT("Tracing view (T)"), bTraceView, [this](bool b) { SetTraceView(b); })]]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
 		[
@@ -1122,7 +1134,7 @@ TSharedRef<SWidget> SOTGCourseEditor::ShapePanel()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).IsEnabled(CanFindStep(-1))[Button(TEXT("Smaller"), [this]() { FindStep(-1); }, 12)]]
 				+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).IsEnabled(CanFindStep(1))[Button(TEXT("Bigger"), [this]() { FindStep(1); }, 12)]])
 		]
-		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Missing a fairway, green, tee, bunker or pond? Pick its kind, then hold the button and trace round it on the photo - loosely, a little outside its edges, is fine: it's fitted to where the photo changes, inside your trace (where the photo shows no edge, it's drawn as you traced it). Or click inside it, where it looks most like itself, and its colour is followed out to its edges. The tracing view (T) recolours the photo so mown turf, sand and water stand out. Where fairway and rough look alike it may take too much or too little: Smaller and Bigger try the other sizes it found. Reshape it if it's off, Undo if it's wrong, or try again a little elsewhere. Right-drag moves the map."))]
+		+ SVerticalBox::Slot().AutoHeight()[Note(TEXT("Missing a fairway, green, tee, bunker or pond? Pick its kind, then hold the button and trace round it on the photo - loosely, a little outside its edges, is fine: it's fitted to where the photo changes, inside your trace (where the photo shows no edge, it's drawn as you traced it). Or click inside it, where it looks most like itself, and its color is followed out to its edges. The tracing view (T) recolors the photo so mown turf, sand and water stand out. Where fairway and rough look alike it may take too much or too little: Smaller and Bigger try the other sizes it found. Reshape it if it's off, Undo if it's wrong, or try again a little elsewhere. Right-drag moves the map."))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[Text(TEXT("Line up with the photo"), 13, Gold, "Bold")]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[Ph]);
 }
@@ -1364,7 +1376,7 @@ TSharedRef<SWidget> SOTGCourseEditor::TreePanel()
 	auto KLabel = [](const FString& K) { return FOTGCourseSource::Mixes().Contains(K) ? FOTGCourseSource::MixLabel(K) : FOTGTreeDesign::SpeciesLabel(K); };
 	V->AddSlot().AutoHeight()[Row(TEXT("On the map"), SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Check(TEXT("Shown"), bShowTrees, [this](bool b) { bShowTrees = b; Changed(); })]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Check(TEXT("Colour by species"), bColourSpecies, [this](bool b) { bColourSpecies = b; Changed(); })])];
+		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Check(TEXT("Color by species"), bColourSpecies, [this](bool b) { bColourSpecies = b; Changed(); })])];
 	if (!Found.Num()) V->AddSlot().AutoHeight()[Note(TEXT("The trees the game plants show once the course is in the game (Save and put in the game)."))];
 	V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)
 	[
