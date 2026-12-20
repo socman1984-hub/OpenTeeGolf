@@ -771,13 +771,14 @@ export class CourseScene {
 
   // The lines painted on main roads (see roadLines), as thin strips just above the ground
   // ---- bridges: where a cart path runs into a pond or stream, a timber footbridge carries it
-  // across. Each spans the water plus about 2 m of bank either side, rising from the path's
+  // across, and where the map has a path as a bridge, its whole length is one (a dry gully, a stream
+  // the map draws a little to one side). Each spans the water plus about 2 m of bank either side, rising from the path's
   // height at each end to at least half a metre above the water mid-span (a gentle arch), with a
   // plank deck, a fascia board down each side, and posts and a rail along both edges.
   addBridges(course) {
     const water = (course.waterBodies || []).filter((wb) => wb.poly?.length > 2);
     this.bridgeCount = 0;
-    if (!water.length || !course.paths?.length) return;
+    if (!course.paths?.length || (!water.length && !course.paths.some((p) => p.bridge))) return;
     const bbox = water.map((wb) => {
       const xs = wb.poly.map((p) => p[0]), zs = wb.poly.map((p) => p[1]);
       return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
@@ -797,9 +798,21 @@ export class CourseScene {
         const [ax, az] = path.pts[i - 1], [bx, bz] = path.pts[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
         for (let k = i === 1 ? 0 : 1; k <= n; k++) S.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]);
       }
+      // (a path that starts or ends in the water, as a bridge mapped a little short does: carried
+      // straight on to the bank, 12 m at most)
+      for (const end of [0, 1]) {
+        if (S.length < 2 || !waterAt(...S[end ? S.length - 1 : 0])) continue;
+        const p = S[end ? S.length - 1 : 0], q = S[end ? Math.max(0, S.length - 4) : Math.min(S.length - 1, 3)];
+        const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, dx = (p[0] - q[0]) / l * 0.5, dz = (p[1] - q[1]) / l * 0.5, more = [];
+        for (let n = 1; n <= 24; n++) { more.push([p[0] + dx * n, p[1] + dz * n]); if (!waterAt(...more[n - 1])) break; }
+        if (waterAt(...more[more.length - 1])) continue;   // (a pier, or a path along the water)
+        for (let n = 1; n <= 4; n++) more.push([p[0] + dx * (more.length + 1), p[1] + dz * (more.length + 1)]);
+        if (end) S.push(...more); else S.unshift(...more.reverse());
+      }
+      const whole = path.bridge && S.length > 2 && S.length < 240;   // (over 120 m: only its water)
       for (let k = 0; k < S.length; k++) {
-        if (!waterAt(...S[k])) continue;
-        let e = k;
+        if (!whole && !waterAt(...S[k])) continue;
+        let e = whole ? S.length - 1 : k;
         while (e + 1 < S.length && waterAt(...S[e + 1])) e++;
         if (e - k >= 1) {
           const a = Math.max(0, k - 4), b = Math.min(S.length - 1, e + 4);

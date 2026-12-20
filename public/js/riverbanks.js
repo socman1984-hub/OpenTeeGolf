@@ -95,7 +95,9 @@ export function fitRiverBanks(water, photo, { ground = null, turf = [] } = {}) {
     const above = (i, x, z) => { const g = bed && heightAt(x, z); return Number.isFinite(g) && g > bed.level[i] + rise; };
     // (a stream only a few metres wide doesn't grow into a river: one with no bank in sight by here
     // has grass or shade beside it the same colour as itself, and keeps its mapped width)
-    const cap = (i) => (hw[i] <= NARROW ? hw[i] * 3 : MAX_OUT);
+    // (and no wider than half as much again as mapped: a creek to step over isn't 9 m across. Its
+    // channel in the ground is, bank top to bank top, but the water only lies along the bottom)
+    const cap = (i) => (hw[i] <= NARROW ? hw[i] * 1.5 : MAX_OUT);
     const grey = (q) => river && q[2] >= q[0] * 0.92 && q[1] <= q[0] * 1.5 && q[0] + q[1] + q[2] > 75;
     // Water: like the river's own colour, or (shallows shade off into a lighter, greener colour
     // over the gravel) like the water just crossed and not too unlike the river's
@@ -107,17 +109,17 @@ export function fitRiverBanks(water, photo, { ground = null, turf = [] } = {}) {
       const r = ref[i];
       if (!r) return [NaN, null];
       const [x, z] = pts[i], [nx, nz] = nrm[i];
-      let last = -1, dry = 0, seen = 0, run = null, d = 0, rose = false;
+      let last = -1, dry = 0, seen = 0, run = null, d = 0;
       for (; d <= MAX_OUT; d += SCAN) {
         const X = x + nx * d * s, Z = z + nz * d * s, q = px(X, Z);
         if (!q) break;
-        if (above(i, X, Z)) { if (d <= SCAN) return [NaN, null]; rose = true; break; }
+        if (above(i, X, Z)) { if (d <= SCAN) return [NaN, null]; break; }
         if (wet(q, r, run)) { last = d; dry = 0; seen++; run = mix(run, q); } else if ((dry += SCAN) >= DRY) break;
       }
       // (nothing like the river's water at the line itself: the photo can't tell here)
       if (seen < 2) return [NaN, null];
       const bank = last + SCAN / 2;
-      if (!river && bank > (rose ? Math.max(6, cap(i)) : cap(i))) return [NaN, null];
+      if (!river && bank > cap(i)) return [NaN, null];
       // A side channel: at least 6 m of the river's own colour again (strictly: shade under the
       // trees on the far bank mustn't pass for water), within SIDE of the bank. (A river of many colours has a wide tolerance, so
       // there it must also be the grey of water: grass mustn't pass either)

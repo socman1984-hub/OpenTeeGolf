@@ -10,10 +10,10 @@
 // they're read the same way.
 
 const STEP = 2;
-// Narrowest a stream is drawn (half width, m). The ground is a mesh of 2 m squares: across a
-// narrower channel there's often no ground point inside it, and the ground then spans straight
-// from bank to bank above the water (brown teeth across the stream). 3.8 m always holds some.
-export const MIN_HW = 1.9;
+// Narrowest a stream is drawn (half width, m): a small creek, 2.5 m across. The export cuts its banks
+// into the landscape along the outline itself (export-unreal.js), whose points are about a metre
+// apart: across a narrower channel there'd often be none inside it, and the ground would span it.
+export const MIN_HW = 1.25;
 // Turn the downhill gradient into a visible current. A 1% drop is about 0.9 m/s; steeper runs
 // accelerate quickly, with a practical cap before waterfalls become excessively fast.
 export const flowSpeed = (slope) => Math.min(4.5, 0.16 + Math.max(0, slope) * 72);

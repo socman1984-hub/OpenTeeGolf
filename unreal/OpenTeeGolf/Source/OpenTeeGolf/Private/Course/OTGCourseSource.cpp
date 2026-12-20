@@ -479,6 +479,7 @@ bool FOTGCourseSource::AddMapped(const FString& Kind, const TSharedPtr<FJsonValu
 		if (F->TryGetNumberField(TEXT("width"), W) && W > 0) S.Width = FMath::Clamp(W, 1.0, 8.0);
 		F->TryGetStringField(TEXT("surface"), S.Surface);
 		F->TryGetBoolField(TEXT("auto"), S.bAuto);
+		F->TryGetBoolField(TEXT("bridge"), S.bBridge);
 		if (S.Pts.Num() >= (bPath ? 2 : 3)) Shapes.Add(MoveTemp(S));
 	}
 	(bPath ? bPathsKnown : bParkingKnown) = true;
@@ -720,6 +721,7 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 			if (bPath) F->SetNumberField(TEXT("width"), R2(S.Width));
 			F->SetStringField(TEXT("surface"), S.Surface.IsEmpty() ? FString(TEXT("asphalt")) : S.Surface);
 			if (S.bAuto) F->SetBoolField(TEXT("auto"), true);
+			if (S.bBridge) F->SetBoolField(TEXT("bridge"), true);
 			if (S.Orig.Num()) F->SetArrayField(TEXT("orig"), WritePairs(S.Orig));
 			List.Add(MakeShared<FJsonValueObject>(F));
 		}

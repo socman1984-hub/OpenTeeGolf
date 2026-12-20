@@ -17,6 +17,8 @@ struct OTGMINIMAP_API FOTGMapState
 {
 	bool bValid = false;
 	FVector2D Ball, Aim, Pin, Tee;      // course x, z (metres)
+	FString AimElev;                    // (the aim point above or below the ball, as shown: "12 ft uphill")
+	FLinearColor AimElevInk = FLinearColor::White;
 	bool bOnGreen = false;
 	bool bGreenEdges = false;           // (the green's front and back, on the line from the ball to the pin)
 	FVector2D GreenFront, GreenBack;    // course x, z (metres)

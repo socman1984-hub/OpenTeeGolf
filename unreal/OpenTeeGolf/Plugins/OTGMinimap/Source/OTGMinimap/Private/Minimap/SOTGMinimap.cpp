@@ -225,7 +225,12 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 	{
 		Line(A, P, FLinearColor(1, 1, 1, 0.45f), 1.f, 3);
 		Label(Yd(Dist(State.Ball, State.Aim)), (B + A) / 2, Yellow);
-		if (Dist(State.Aim, State.Pin) > 5) Label(Yd(Dist(State.Aim, State.Pin)) + TEXT(" left"), (A + P) / 2, FLinearColor::White);
+		if (Dist(State.Aim, State.Pin) > 5)
+		{
+			Label(Yd(Dist(State.Aim, State.Pin)) + TEXT(" left"), (A + P) / 2, FLinearColor::White);
+			// (how far up or down the aim point is, beside its ring: the pin's own is over the flag)
+			if (!State.AimElev.IsEmpty()) Tiny(State.AimElev, A, FVector2D(A.X > Size.X / 2 ? -1 : 1, 0), State.AimElevInk);
+		}
 	}
 	// zoom in and out
 	for (const bool bIn : { true, false })
