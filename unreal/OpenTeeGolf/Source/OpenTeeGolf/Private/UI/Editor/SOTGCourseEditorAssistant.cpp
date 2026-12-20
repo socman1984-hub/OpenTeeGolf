@@ -80,6 +80,9 @@ namespace
 		double X = 0, Z = 0;
 		if (O->TryGetNumberField(TEXT("x"), X) && O->TryGetNumberField(TEXT("z"), Z)) { I.bAt = true; I.P = FVector2D(X, Z); }
 		O->TryGetNumberField(TEXT("r"), I.R);
+		FString When;
+		I.bKept = O->TryGetStringField(TEXT("kept"), When);
+		I.bRemoved = O->TryGetStringField(TEXT("removed"), When);
 		const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
 		if (O->TryGetArrayField(TEXT("pts"), Pts))
 			for (const TSharedPtr<FJsonValue>& Q : *Pts)
@@ -131,6 +134,9 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 			So->TryGetStringField(TEXT("at"), S.At);
 			So->TryGetStringField(TEXT("undone"), S.Undone);
 			So->TryGetNumberField(TEXT("made"), S.Made);
+			FString When;
+			S.bLookKept = So->TryGetStringField(TEXT("lookKept"), When);
+			S.bLookRemoved = So->TryGetStringField(TEXT("lookRemoved"), When);
 			const TArray<TSharedPtr<FJsonValue>>* C = nullptr;
 			if (So->TryGetArrayField(TEXT("changes"), C))
 				for (const TSharedPtr<FJsonValue>& Q : *C)
@@ -138,7 +144,10 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 			if (So->TryGetArrayField(TEXT("look"), C))
 				for (const TSharedPtr<FJsonValue>& Q : *C)
 					if (Q.IsValid() && Q->Type == EJson::String) S.Look.Add(Q->AsString());
-			Stamp += S.Id + (S.Undone.IsEmpty() ? TEXT("+ ") : TEXT("- "));
+			// (changes the player took out alter the saved course too: counted in)
+			int32 Out = S.bLookRemoved ? 1 : 0;
+			for (const FAssistItem& I : S.Changes) Out += I.bRemoved ? 1 : 0;
+			Stamp += S.Id + (S.Undone.IsEmpty() ? TEXT("+") : TEXT("-")) + (Out ? FString::Printf(TEXT("%d "), Out) : FString(TEXT(" ")));
 			AssistSets.Add(MoveTemp(S));
 		}
 	if (O->TryGetArrayField(TEXT("pending"), L))
@@ -148,6 +157,8 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 				AssistPending.Add(AssistReadItem(V->AsObject()));
 				Sig += AssistPending.Last().Id + TEXT(" ");
 			}
+	// (-editortestassistopen: the newest change set's list open, to see its changes)
+	if (AssistSets.Num() && !AssistOpen.Num() && FParse::Param(FCommandLine::Get(), TEXT("editortestassistopen"))) AssistOpen.Add(AssistSets[0].Id);
 	AssistStamp = Stamp;
 	Sig += TEXT("| ") + Stamp;
 	if (!bAssistKnown)
@@ -313,6 +324,25 @@ void SOTGCourseEditor::AssistUndo(const FString& SetId)
 		Later ? FString::Printf(TEXT("This also takes back the %d change set%s your assistant made after it."), Later, Later == 1 ? TEXT("") : TEXT("s")) : FString());
 }
 
+void SOTGCourseEditor::AssistOne(const FString& SetId, int32 Index, bool bKeep)
+{
+	if (!bKeep && bDirty) { Status = TEXT("Save your own changes first (or Undo them): removing this changes the saved course."); Changed(); return; }
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("set"), SetId);
+	if (Index == AssistLook) Body->SetStringField(TEXT("change"), TEXT("look"));
+	else if (Index == AssistAll) Body->SetStringField(TEXT("change"), TEXT("all"));
+	else Body->SetNumberField(TEXT("change"), Index);
+	Body->SetStringField(TEXT("do"), bKeep ? TEXT("keep") : TEXT("remove"));
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	AssistPost(TEXT("one"), Body, [Weak, bKeep](TSharedPtr<FJsonObject>) {
+		TSharedPtr<SOTGCourseEditor> S = Weak.Pin();
+		if (!S.IsValid()) return;
+		// (kept: only the list changes; removed: the saved course did, so it's read again)
+		if (bKeep) S->AssistRefresh();
+		else S->ReloadSource(TEXT("Removed. Save puts the course in the game as it is now."));
+	});
+}
+
 void SOTGCourseEditor::AssistShow(const FAssistItem& I, const FString& Key)
 {
 	AssistPicked = Key;
@@ -340,16 +370,28 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		return SNew(STextBlock).Font(bBold ? Font(Size, "Bold") : Font(Size)).ColorAndOpacity(C).WrapTextAt(At).Text(FText::FromString(S));
 	};
 	// One change: a dot in its colour, what it is and why, and its buttons
-	auto ItemRow = [this, &Wrap](const FAssistItem& I, const FString& Key, const FLinearColor& Dot, bool bWaiting) -> TSharedRef<SWidget> {
+	// (SetId and Index: a change made, which the player can keep or remove; empty: waiting, or nothing to decide)
+	auto ItemRow = [this, &Wrap](const FAssistItem& I, const FString& Key, const FLinearColor& Dot, bool bWaiting, const FString& SetId = FString(), int32 Index = 0) -> TSharedRef<SWidget> {
+		const bool bDecide = !SetId.IsEmpty(), bOut = I.bRemoved;
+		const float W = bWaiting ? 210.f : 310.f;
 		TSharedRef<SVerticalBox> Words = SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Wrap(AssistCapital(I.Text), 12, AssistPicked == Key ? FSlateColor(Gold) : FSlateColor(Ink), false, bWaiting ? 210.f : 310.f)];
-		if (!I.Why.IsEmpty()) Words->AddSlot().AutoHeight()[Wrap(I.Why, 11, FSlateColor(Soft), false, bWaiting ? 210.f : 310.f)];
+			+ SVerticalBox::Slot().AutoHeight()[Wrap((bOut ? TEXT("Removed: ") : TEXT("")) + AssistCapital(I.Text), 12, bOut ? FSlateColor(Soft) : AssistPicked == Key ? FSlateColor(Gold) : FSlateColor(Ink), false, W)];
+		if (!I.Why.IsEmpty()) Words->AddSlot().AutoHeight()[Wrap(I.Why, 11, FSlateColor(Soft), false, W)];
+		if (bDecide && I.bKept) Words->AddSlot().AutoHeight()[Wrap(TEXT("Kept"), 11, FSlateColor(FLinearColor(0.40f, 0.86f, 0.48f, 1.f)), true, W)];
+		// (keep or remove: on a line under the words, the panel being narrow)
+		if (bDecide && !I.bKept && !bOut)
+			Words->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 4, 0, 2)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Keep"), [this, SetId, Index]() { AssistOne(SetId, Index, true); }, 11, true)]
+				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Remove"), [this, SetId, Index]() { AssistOne(SetId, Index, false); }, 11)]
+			];
 		TSharedRef<SHorizontalBox> R = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 4, 6, 0)
-			[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(FSlateColor(Dot))]]
+			[SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(FSlateColor(bOut ? FLinearColor(0.45f, 0.48f, 0.46f, 1.f) : Dot))]]
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Words];
 		const FAssistItem Copy = I;
-		if (I.bAt) R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Show"), [this, Copy, Key]() { AssistShow(Copy, Key); }, 11, AssistPicked == Key)];
+		if (I.bAt && !bOut) R->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Show"), [this, Copy, Key]() { AssistShow(Copy, Key); }, 11, AssistPicked == Key)];
 		if (bWaiting)
 		{
 			const FString TheId = I.Id;
@@ -462,18 +504,24 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(bOpen ? TEXT("Hide") : TEXT("List"), [this, SetId]() {
 				if (AssistOpen.Contains(SetId)) AssistOpen.Remove(SetId); else AssistOpen.Add(SetId);
 				Changed(); }, 11, bOpen)];
+		int32 Open = (S.Look.Num() && !S.bLookKept && !S.bLookRemoved) ? 1 : 0;
+		for (const FAssistItem& I : S.Changes) Open += (!I.bKept && !I.bRemoved) ? 1 : 0;
 		if (!bUndone) Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Take back"), [this, SetId]() { AssistUndo(SetId); }, 11)];
 		C->AddSlot().AutoHeight().Padding(0, 4)[Head];
+		if (!bUndone && bOpen && Open > 1)
+			C->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(10, 0, 0, 4)[Button(FString::Printf(TEXT("Keep all %d left"), Open), [this, SetId]() { AssistOne(SetId, AssistAll, true); }, 11)];
 		if (!bOpen) continue;
-		for (const FString& T : S.Look)
+		// (one row for the look: it's kept or taken back as one)
+		if (S.Look.Num())
 		{
 			FAssistItem I;
-			I.Text = TEXT("The course's look: ") + T;
-			C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[ItemRow(I, FString(), Made, false)];
+			I.Text = TEXT("The course's look: ") + FString::Join(S.Look, TEXT("; "));
+			I.bKept = S.bLookKept; I.bRemoved = S.bLookRemoved;
+			C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[ItemRow(I, FString(), Made, false, bUndone ? FString() : S.Id, AssistLook)];
 		}
 		const int32 Shown = FMath::Min(S.Changes.Num(), 60);
 		for (int32 k = 0; k < Shown; k++)
-			C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[ItemRow(S.Changes[k], FString::Printf(TEXT("%s:%d"), *S.Id, k), AssistTakesOut(S.Changes[k].Type) ? Gone : Made, false)];
+			C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[ItemRow(S.Changes[k], FString::Printf(TEXT("%s:%d"), *S.Id, k), AssistTakesOut(S.Changes[k].Type) ? Gone : Made, false, bUndone ? FString() : S.Id, k)];
 		if (S.Changes.Num() > Shown) C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[Note(FString::Printf(TEXT("... and %d more, all marked on the map."), S.Changes.Num() - Shown))];
 		if (!NList) C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[Note(TEXT("Made before the game kept each change: nothing to list."))];
 	}

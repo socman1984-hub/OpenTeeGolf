@@ -253,6 +253,45 @@ assert.equal((await post({}, undefined)).body.error.code, -32700);
 await post({ 'user-agent': 'codex-cli/1.0' }, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'edit_course', arguments: { course: ID, note: 'by name', look: { green_speed: 11 } } } });
 assert.equal(JSON.parse((await tool('list_changes', { course: ID })).text).change_sets[0].by, 'codex-cli');
 
+// ---- one change kept, or taken out with the rest left
+const realNow = () => { const o = real(); delete o.edited; return o; };
+const beforeOne = realNow(), stimpBefore = courseData().DefaultStimp;
+r = await tool('edit_course', { course: ID, note: 'one by one', changes: [
+  { type: 'add_tree', x: -120, z: 40, size: 'large' }, { type: 'add_tree_area', x: 250, z: -300, radius_m: 15 },
+  { type: 'tall_grass', x: -200, z: 200, radius_m: 6 }, { type: 'set_building', x: 200, z: -100, building: 'clubhouse' },
+  { type: 'set_water', x: 0, z: -200, water: 'pond' }, { type: 'remove_trees', x: -50, z: -50, radius_m: 4 },
+], look: { green_speed: 8 } });
+assert.match(r.text, /6 made/);
+let one = mcp.editors.state(ID).sets[0];
+assert.ok(one.changes.every((c) => c.undo && Object.keys(c.undo).length), 'each change says what it did');
+assert.deepEqual(mcp.editors.one(ID, { set: one.id, change: 0, do: 'keep' }), { ok: true });
+assert.ok(mcp.editors.state(ID).sets[0].changes[0].kept);
+for (let i = 1; i < one.changes.length; i++) mcp.editors.one(ID, { set: one.id, change: i, do: 'remove' });
+let left = realNow();
+assert.ok(left.userTrees.some((t) => t.x === -120 && t.z === 40), 'the kept tree stays');
+const asSet = (l) => (l || []).map((t) => JSON.stringify(t)).sort();
+assert.deepEqual(asSet(left.userTrees.filter((t) => !(t.x === -120 && t.z === 40))), asSet(beforeOne.userTrees), 'the sapling remove_trees took out is back');
+const parts = (o) => [o.treeAreas || [], o.tallGrass || [], o.buildingTypes || {}, o.removedTrees || [], o.features.water];
+assert.deepEqual(parts(left), parts(beforeOne), 'the rest as it was (an empty list where there was none)');
+assert.throws(() => mcp.editors.one(ID, { set: one.id, change: 1, do: 'remove' }), /taken out already/);
+assert.equal(courseData().DefaultStimp, 8);
+mcp.editors.one(ID, { set: one.id, change: 'look', do: 'remove' });
+assert.equal(courseData().DefaultStimp, stimpBefore, 'the look taken back alone');
+assert.match(JSON.parse((await tool('list_changes', { course: ID })).text).change_sets[0].changes[1], /the player took this out/);
+r = await tool('edit_course', { course: ID, note: 'all kept', changes: [{ type: 'add_tree', x: -170, z: 80 }, { type: 'add_tree', x: -190, z: 100 }] });
+mcp.editors.one(ID, { set: mcp.editors.state(ID).sets[0].id, change: 'all', do: 'keep' });
+assert.ok(mcp.editors.state(ID).sets[0].changes.every((c) => c.kept), 'Keep all');
+// (a change made before changes said what they did: found by where it is)
+r = await tool('edit_course', { course: ID, note: 'old kind', changes: [{ type: 'add_tree', x: -150, z: 60, size: 'small' }, { type: 'tall_grass', x: -220, z: 220, radius_m: 5 }] });
+const store = path.join(`${base}.sat`, 'mcp', 'changes.json'), st = JSON.parse(fs.readFileSync(store, 'utf8'));
+for (const c of st.sets[0].changes) delete c.undo;
+fs.writeFileSync(store, JSON.stringify(st));
+const treesThen = real().userTrees.length, grassThen = real().tallGrass.length;
+mcp.editors.one(ID, { set: st.sets[0].id, change: 0, do: 'remove' });
+mcp.editors.one(ID, { set: st.sets[0].id, change: 1, do: 'remove' });
+assert.deepEqual([real().userTrees.length, real().tallGrass.length], [treesThen - 1, grassThen - 1]);
+assert.ok(!real().userTrees.some((t) => t.x === -150 && t.z === 60));
+
 // ---- over stdio
 const child = spawn(process.execPath, [path.join(ROOT, 'mcp-stdio.js')], { env: { ...process.env, OTG_COURSES_DIR: dir }, stdio: ['pipe', 'pipe', 'inherit'] });
 let outText = '';

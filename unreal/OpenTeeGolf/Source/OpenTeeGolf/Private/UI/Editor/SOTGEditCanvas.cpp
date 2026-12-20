@@ -494,6 +494,7 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 			for (int32 k = 0; k < Set.Changes.Num(); k++)
 			{
 				const SOTGCourseEditor::FAssistItem& It = Set.Changes[k];
+				if (It.bRemoved) continue;   // (taken out by the player: nothing there to mark)
 				const bool bOut = It.Type == TEXT("remove_trees") || It.Type == TEXT("clear_tall_grass");
 				Mark(It, bOut ? Gone : Made, bOut, Ed->AssistPicked == FString::Printf(TEXT("%s:%d"), *Set.Id, k));
 			}

@@ -181,8 +181,8 @@ public:
 	// helper's lib/coursemcp.js): its change sets, each change with where it is - listed on the AI
 	// assistant tab and marked on the map while that tab is open - and the changes waiting for the
 	// player's yes ("Ask me before each change")
-	struct FAssistItem { FString Id, Type, Text, Why; bool bAt = false; FVector2D P = FVector2D::ZeroVector; double R = 4; TArray<FVector2D> Pts; };
-	struct FAssistSet { FString Id, By, Note, At, Undone; int32 Made = 0; TArray<FAssistItem> Changes; TArray<FString> Look; };
+	struct FAssistItem { FString Id, Type, Text, Why; bool bAt = false; FVector2D P = FVector2D::ZeroVector; double R = 4; TArray<FVector2D> Pts; bool bKept = false, bRemoved = false; };
+	struct FAssistSet { FString Id, By, Note, At, Undone; int32 Made = 0; TArray<FAssistItem> Changes; TArray<FString> Look; bool bLookKept = false, bLookRemoved = false; };
 	TArray<FAssistSet> AssistSets;         // (newest first)
 	TArray<FAssistItem> AssistPending;
 	bool bAssistApprove = false, bAssistMarks = true;
@@ -207,6 +207,10 @@ private:
 	void AssistPost(const FString& What, const TSharedRef<class FJsonObject>& Body, TFunction<void(TSharedPtr<class FJsonObject>)> Then);
 	void AssistDecide(const TArray<FString>& Ids, bool bApply);
 	void AssistUndo(const FString& SetId);
+	// The player's word on one change of a set made: Index its change (AssistLook: the set's look, AssistAll:
+	// all not yet decided, keep only); bKeep keeps it, else it's taken out of the saved course
+	static constexpr int32 AssistLook = -1, AssistAll = -2;
+	void AssistOne(const FString& SetId, int32 Index, bool bKeep);
 	void AssistShow(const FAssistItem& I, const FString& Key);
 	void AssistPulse();
 	void ReloadSource(const FString& Say);

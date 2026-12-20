@@ -86,6 +86,9 @@ the web editor's side panel, the **AI assistant** tab in the game's.
 * **On the map**, while that panel is open, each change is ringed where it is: pink for what the
   assistant added or changed, red where it took something out, yellow for a change still waiting
   for you. Untick "Mark its changes on the map" to hide the rings.
+* **Keep** or **Remove** under each change (in the game's course editor): Remove takes that one
+  change out of the course and leaves the rest; Keep marks it as looked at. **Keep all** keeps the
+  rest of a set at once.
 * **Take back** puts the course back as it was before a change set. Change sets made after it go
   back too, since they were made on top of it.
 
