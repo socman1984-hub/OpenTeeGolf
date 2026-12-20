@@ -94,6 +94,8 @@ const SURFACE_RGB = {
   water: [60, 70, 50],
   oob: [62, 82, 36],
   sand: [214, 196, 150],
+  path: [150, 148, 140],
+  native: [132, 124, 72],
 };
 // Surfaces that grow rough grass (tufts, the patch around a ball at rest)
 const ROUGH = new Set(['rough', 'deeprough', 'native', 'oob']);
@@ -1770,7 +1772,7 @@ export class CourseScene {
         let s = course.surfaceAt(x, z) || 'oob';
         // With real terrain the ponds are drawn from the map; the rest of a penalty area is grass
         if (s === 'water' && course.real) s = 'rough';
-        const base = SURFACE_RGB[s];
+        const base = SURFACE_RGB[s] || SURFACE_RGB.rough;
         let k = 1 + 0.06 * noise(x / 6, z / 6) + 0.05 * noise(x / 23, z / 23);
         if (s === 'fairway' || s === 'green' || s === 'tee') {
           const stripe = s === 'green' ? 4 : 9;
