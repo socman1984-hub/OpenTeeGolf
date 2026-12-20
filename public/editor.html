@@ -137,6 +137,22 @@
         <div class="muted small">Each building is drawn in the game as its type. Click one on the map to change it. The game guesses from the map (and finds the clubhouse near where holes 1, 9, 10 and 18 start and finish); anything it can't tell is a house.</div>
       </details>
 
+      <details id="refs">
+        <summary>Photos of the real course</summary>
+        <div class="muted small">Give Claude photos of the real course and it suggests what would make this one look more like it: trees and their heights and kinds, tall grass, what a building is. Nothing changes until you apply a suggestion.</div>
+        <div class="btn-row">
+          <button id="r-find" title="Freely licensed photos taken on the course (Wikimedia Commons), and the pictures on the course's own website">Find photos on the web</button>
+          <label class="button">Add your own…<input id="r-file" type="file" accept="image/jpeg,image/png" multiple hidden></label>
+        </div>
+        <div id="r-job" class="muted small"></div>
+        <ul id="r-photos" class="ref-photos"></ul>
+        <div class="btn-row"><button id="r-look" class="primary">Ask Claude what they show</button></div>
+        <div class="muted small">A photo of your own is placed by its GPS data when it has any (a phone's usually does). Otherwise place it with a click, or leave it to Claude to work out. Photos from a website stay on this computer: they're only for Claude to look at.</div>
+        <div id="r-sugs"></div>
+        <div id="r-notes"></div>
+        <div id="r-wish"></div>
+      </details>
+
       <details>
         <summary>Help</summary>
         <ul class="help">
