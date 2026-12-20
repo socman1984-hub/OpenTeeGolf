@@ -52,7 +52,7 @@ void SOTGCourseEditor::Rebuild()
 	if (!Side.IsValid()) return;
 	if (!bLoaded) { Side->SetContent(SNullWidget::NullWidget); return; }
 	// the tabs: one section at a time, no scrolling past the others
-	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings, roads") };
+	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings, roads"), TEXT("AI assistant") };
 	TSharedRef<SWrapBox> Tabs = SNew(SWrapBox).UseAllottedSize(true);
 	for (int32 t = 0; t < UE_ARRAY_COUNT(Names); t++)
 		Tabs->AddSlot().Padding(0, 0, 4, 4)[Button(Names[t], [this, t]() { Tab = t; Changed(); }, 13, Tab == t)];
@@ -71,6 +71,7 @@ void SOTGCourseEditor::Rebuild()
 	case 4: Add(CoursePanel()); break;
 	case 5: Add(TurfPanel()); break;
 	case 6: Add(PlantPanel()); break;
+	case AssistTab: Add(AssistantPanel()); break;
 	default: Add(BuildingPanel()); break;
 	}
 	if (!bPicked)
@@ -133,9 +134,10 @@ TSharedRef<SWidget> SOTGCourseEditor::TopBar()
 	// (the one Save - quick update, and the full export by itself when the change needs it - in gold with
 	// why under it while there's something for it: changes not saved, or saved ones the game hasn't all of
 	// yet (a full export that failed, or the editor closed first); not while the game's being updated)
-	const bool bBusy = bQuicking || bExporting, bNeedSave = !bBusy && bDirty, bNeedFull = !bBusy && !bDirty && FullNeeds.Num() > 0;
+	const bool bBusy = bQuicking || bExporting, bNeedSave = !bBusy && bDirty, bNeedFull = !bBusy && !bDirty && (FullNeeds.Num() > 0 || bAssistToGame);
 	auto OnSave = [this]() { if (!bQuicking && !bExporting) AskSave(0); };
-	const FString FullWhy = FullNeeds.Num() == 1 && FullNeeds[0].StartsWith(TEXT("putting the course")) ? FString(TEXT("Not in the game yet: Save builds it"))
+	const FString FullWhy = !FullNeeds.Num() ? FString(TEXT("Your AI assistant's changes aren't in the game yet"))
+		: FullNeeds.Num() == 1 && FullNeeds[0].StartsWith(TEXT("putting the course")) ? FString(TEXT("Not in the game yet: Save builds it"))
 		: TEXT("Still to go in the game: ") + FString::Join(FullNeeds, TEXT(", "));
 	const TSharedRef<SWidget> SaveBtn = bNeedSave ? NextButton(TEXT("Save"), OnSave, 14, TEXT("Changes not saved yet"))
 		: bNeedFull ? NextButton(TEXT("Save"), OnSave, 14, FullWhy)

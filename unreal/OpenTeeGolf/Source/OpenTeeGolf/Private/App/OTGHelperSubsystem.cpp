@@ -685,6 +685,16 @@ bool UOTGHelperSubsystem::HasSource(const FString& CourseId) const
 	return !CourseId.IsEmpty() && FPaths::FileExists(FPaths::Combine(SourcesDir(), CourseId, CourseId + TEXT(".course.json")));
 }
 
+bool UOTGHelperSubsystem::AssistantProgram(FString& Node, FString& Script, FString& Courses) const
+{
+	const FString Dir = HelperDir();
+	if (Dir.IsEmpty()) return false;
+	Node = NodeExe(Dir);
+	Script = FPaths::Combine(Dir, TEXT("mcp-stdio.js"));
+	Courses = SourcesDir();
+	return !Node.IsEmpty() && OnDisk(Script);
+}
+
 // Where the helper keeps its downloads and the queue (as Launch tells it)
 FString UOTGHelperSubsystem::DataDir() const
 {

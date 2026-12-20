@@ -17,7 +17,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
 # App files (no courses, imagery or caches: every player builds their own)
-foreach ($item in 'server.js', 'package.json', 'LICENSE', 'NOTICE.md', 'README.md', 'Start OpenTeeGolf.bat', 'lib', 'public', 'test') {
+foreach ($item in 'server.js', 'mcp-stdio.js', 'package.json', 'LICENSE', 'NOTICE.md', 'README.md', 'Start OpenTeeGolf.bat', 'lib', 'public', 'test') {
   Copy-Item -Recurse (Join-Path $root $item) $stage
 }
 New-Item -ItemType Directory -Force (Join-Path $stage 'courses') | Out-Null

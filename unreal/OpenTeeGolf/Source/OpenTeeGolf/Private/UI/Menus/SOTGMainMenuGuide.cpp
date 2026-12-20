@@ -3,12 +3,16 @@
 // Each lesson is a list of steps; the step picked shows what to do, a sketch of the screen it's on
 // with the part to look at lit, and (where it helps) a button that opens that screen for real.
 // The same guide, with screenshots, is on the website: docs/course-guide.html.
+// The last lesson connects the player's own AI assistant to the courses (lib/coursemcp.js, mcp-stdio.js;
+// docs/ai-assistant.md): its Copy buttons put the command, the settings and a request on the clipboard,
+// written with this computer's own paths.
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "App/OTGNetSubsystem.h"
 #include "App/OTGHelperSubsystem.h"
 #include "UI/OTGUi.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 using namespace otg::ui;
 
@@ -20,7 +24,7 @@ namespace
 	const TCHAR* HowToTip = TEXT("How to: press R to open the course designer, and R again to close it");
 
 	// the screens a step can be on, drawn as sketches; a part of one, in 0..1 of its width and height
-	enum class EHowToScreen : uint8 { Play, Builder, Editor, Round };
+	enum class EHowToScreen : uint8 { Play, Builder, Editor, Round, Assistant };
 	struct FHowToArea { float X0, Y0, X1, Y1; const TCHAR* Label; };
 	const TArray<FHowToArea>& HowToAreas(EHowToScreen S)
 	{
@@ -47,15 +51,19 @@ namespace
 			{ 0.03f, 0.23f, 0.36f, 0.79f, TEXT("The tab: what a click does, and the settings") },
 			{ 0.03f, 0.82f, 0.36f, 0.92f, TEXT("Save for this course") },
 			{ 0.40f, 0.10f, 0.97f, 0.92f, TEXT("The course: click on it") } };
-		return S == EHowToScreen::Play ? Play : S == EHowToScreen::Builder ? Builder : S == EHowToScreen::Editor ? Editor : Round;
+		static const TArray<FHowToArea> Assistant = {
+			{ 0.04f, 0.06f, 0.96f, 0.30f, TEXT("A terminal, or the app's settings: paste") },
+			{ 0.04f, 0.36f, 0.96f, 0.80f, TEXT("Your assistant: ask in your own words") },
+			{ 0.04f, 0.84f, 0.96f, 0.95f, TEXT("It asks before it changes anything") } };
+		return S == EHowToScreen::Play ? Play : S == EHowToScreen::Builder ? Builder : S == EHowToScreen::Editor ? Editor : S == EHowToScreen::Round ? Round : Assistant;
 	}
 	const TCHAR* HowToScreenName(EHowToScreen S)
 	{
-		return S == EHowToScreen::Play ? TEXT("The Play page") : S == EHowToScreen::Builder ? TEXT("The Course builder") : S == EHowToScreen::Editor ? TEXT("The course editor") : TEXT("A round, R pressed");
+		return S == EHowToScreen::Play ? TEXT("The Play page") : S == EHowToScreen::Builder ? TEXT("The Course builder") : S == EHowToScreen::Editor ? TEXT("The course editor") : S == EHowToScreen::Round ? TEXT("A round, R pressed") : TEXT("Your AI assistant's app");
 	}
 
 	// what a step's button does
-	enum class EHowToDo : uint8 { None, Builder, Play, Editor, Round };
+	enum class EHowToDo : uint8 { None, Builder, Play, Editor, Round, CopyCommand, CopySettings, CopyAsk };
 	struct FHowToStep { const TCHAR* Title; const TCHAR* Body; EHowToScreen Screen; int32 Lit; EHowToDo Do = EHowToDo::None; };
 	struct FHowToLesson { const TCHAR* Title; const TCHAR* About; TArray<FHowToStep> Steps; };
 
@@ -94,6 +102,16 @@ namespace
 				{ TEXT("Bridges and walls"), TEXT("On the Bridges tab, choose Add a bridge, or Add a wall at the water's edge, and click where it goes, then pick what it's made of. Or pick one to change it or take it out."), EHowToScreen::Round, 3 },
 				{ TEXT("Shape the ground"), TEXT("On the Ground tab, pick a tool and hold the left mouse button on the course: Raise, Lower, Smooth, Flatten (to where you start), Set height, Roll (gentle swells) and Put back. Mound and Hollow work with one click, and Ramp with two: where it starts and where it ends. A ring shows the brush; the mouse wheel sizes it, Ctrl + wheel sets its strength, and Shift does the opposite. Only on keeps it to one surface. Ctrl+Z undoes a stroke, and the ball plays the new ground at once."), EHowToScreen::Round, 3 },
 				{ TEXT("Save for this course"), TEXT("Changes show at once, but they're only kept when you press Save for this course. As saved goes back to your last save; As mapped (or The game's own) goes back to how the course started. The ball hits the trees, rocks, bushes and bridges you add and rolls on the ground you shape, and the course editor shows the trees you changed."), EHowToScreen::Round, 2 },
+			} },
+			{ TEXT("Let your AI assistant do it"), TEXT("Connect Claude or another AI assistant you already have, and ask it to make a course look like the real one."), {
+				{ TEXT("What this is"), TEXT("If you have an AI assistant that takes MCP servers (Claude Code, Claude Desktop, Codex and others), it can work on your courses for you. It looks at a course beside photos of the real one and fixes the trees, tall grass, buildings and water. It runs in its own app, on your own subscription: the game never sees your login, and it costs nothing more than you already pay for the assistant."), EHowToScreen::Assistant, 1 },
+				{ TEXT("Connect Claude Code"), TEXT("Press Copy the command, open a terminal (PowerShell or Command Prompt), paste it and press Enter. That's once: Claude Code remembers it. The command is written for this computer, with where the game keeps its courses."), EHowToScreen::Assistant, 0, EHowToDo::CopyCommand },
+				{ TEXT("Or Claude Desktop, or another app"), TEXT("Press Copy the settings. In Claude Desktop open Settings, Developer, Edit Config, and paste it into that file (if the file already has an mcpServers part, put the openteegolf entry inside it). Save the file and restart the app. Other apps that start a program for an MCP server take the same three things: the command, its argument and the OTG_COURSES_DIR setting."), EHowToScreen::Assistant, 0, EHowToDo::CopySettings },
+				{ TEXT("Approve each change, if you like"), TEXT("Left to itself the assistant changes the course, and you can take any of it back afterwards. To decide each change yourself, open the course in the course editor, go to its AI assistant tab and tick Ask me before each change. The assistant's changes then wait in that tab, each with Apply and Skip, and nothing changes until you say."), EHowToScreen::Editor, 0 },
+				{ TEXT("If the course editor is open"), TEXT("It's simplest to close the course editor while the assistant works. If you leave it open it notices what the assistant did: it won't save over that, and its AI assistant tab has Load it again."), EHowToScreen::Editor, 0 },
+				{ TEXT("Ask it"), TEXT("Pick a course and press Copy a request, then paste it to your assistant, or ask in your own words: one hole, only the trees, a photo you found. It goes hole by hole and asks before it uses each tool. A whole course is a lot of pictures, so on a smaller plan it may stop partway: what it has done is kept, and you can ask it to carry on from the next hole."), EHowToScreen::Assistant, 1, EHowToDo::CopyAsk },
+				{ TEXT("See it in the game"), TEXT("Open the course in the course editor and go to its AI assistant tab. Every change is listed there with why it was made, and ringed on the map: pink for what the assistant added or changed, red where it took something out, so you can tell it from what was there before. Show takes you to one. Press Save to put the changes in the playable course. Or pick the course here and open it now."), EHowToScreen::Play, 2, EHowToDo::Editor },
+				{ TEXT("Take it back, or pass it on"), TEXT("Everything the assistant changes is kept as a change set, one for each time it worked on the course. Take back on the editor's AI assistant tab puts the course back as it was before one (or ask the assistant to undo it). When a photo shows something the game can't build yet, it writes that down: ask it for the wish list and paste it in the OpenTeeGolf Discord, so the developers know what to add."), EHowToScreen::Assistant, 1 },
 			} },
 		};
 		return L;
@@ -139,10 +157,24 @@ namespace
 				[SNew(STextBlock).Font(Font(Size / 2, "Bold")).ColorAndOpacity(bOn ? FLinearColor(0.02f, 0.06f, 0.03f, 1.f) : Ink).Text(FText::AsNumber(N))]
 			];
 	}
+	// What the last lesson's Copy buttons put on the clipboard (empty: no assistant tools in this copy)
+	FString AssistantText(UOTGHelperSubsystem* H, EHowToDo What, const FString& CourseName)
+	{
+		if (What == EHowToDo::CopyAsk)
+			return FString::Printf(TEXT("Make %s in OpenTeeGolf look more like the real course. Find photos of it, go through it a hole at a time, and fix the trees, tall grass, buildings and water where the photos show a difference. Record anything the game can't build, and tell me what you changed."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
+		FString Node, Script, Courses;
+		if (!H || !H->AssistantProgram(Node, Script, Courses)) return FString();
+		// (forward slashes: Node and both apps take them on Windows, and JSON needs no escaping)
+		for (FString* P : { &Node, &Script, &Courses }) { FPaths::NormalizeFilename(*P); FPaths::CollapseRelativeDirectories(*P); }
+		if (What == EHowToDo::CopyCommand)
+			return FString::Printf(TEXT("claude mcp add --transport stdio --scope user --env \"OTG_COURSES_DIR=%s\" openteegolf -- \"%s\" \"%s\""), *Courses, *Node, *Script);
+		return FString::Printf(TEXT("{\n  \"mcpServers\": {\n    \"openteegolf\": {\n      \"command\": \"%s\",\n      \"args\": [\"%s\"],\n      \"env\": { \"OTG_COURSES_DIR\": \"%s\" }\n    }\n  }\n}\n"), *Node, *Script, *Courses);
+	}
 }
 
 void SOTGMainMenu::OpenGuide(int32 Lesson, int32 Step)
 {
+	GuideNote.Reset();
 	GuideLesson = FMath::Clamp(Lesson, 0, HowToLessons().Num() - 1);
 	GuideStep = FMath::Clamp(Step, 0, HowToLessons()[GuideLesson].Steps.Num() - 1);
 	Page = EPage::Guide;
@@ -162,6 +194,20 @@ void SOTGMainMenu::GuideDo(int32 What)
 		if (UOTGCourseSubsystem* C = Courses()) C->RoundTip = HowToTip;
 		Start();
 		break;
+	case EHowToDo::CopyCommand: case EHowToDo::CopySettings: case EHowToDo::CopyAsk:
+	{
+		UGameInstance* G = GameInstance();
+		const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == GuideCourse; });
+		const FString T = AssistantText(G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr, EHowToDo(What), I ? I->Name : FString());
+		if (T.IsEmpty()) GuideNote = TEXT("This copy of the game has no assistant tools: update the game.");
+		else
+		{
+			FPlatformApplicationMisc::ClipboardCopy(*T);
+			GuideNote = EHowToDo(What) == EHowToDo::CopyCommand ? TEXT("Copied. Paste it in a terminal and press Enter.") : EHowToDo(What) == EHowToDo::CopySettings ? TEXT("Copied. Paste it into the app's config file.") : TEXT("Copied. Paste it to your assistant.");
+		}
+		Rebuild();
+		break;
+	}
 	default: break;
 	}
 }
@@ -177,7 +223,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 	// the lessons
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
 	List->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Text(TEXT("How to"), 22, Ink, "Bold")];
-	List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[HowToPara(TEXT("Make a real course to play, then change it: in the course editor, or in a round with R."), 318, 13)];
+	List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[HowToPara(TEXT("Make a real course to play, then change it: in the course editor, in a round with R, or with your own AI assistant."), 318, 13)];
 	for (int32 i = 0; i < All.Num(); i++)
 	{
 		const bool bOn = i == GuideLesson;
@@ -221,7 +267,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 		Steps->AddSlot().AutoHeight().Padding(0, 0, 0, 5)
 		[
 			SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(12, bOn ? 12 : 8))
-			.OnClicked_Lambda([this, s]() { GuideStep = s; Rebuild(); return FReply::Handled(); })
+			.OnClicked_Lambda([this, s]() { GuideStep = s; GuideNote.Reset(); Rebuild(); return FReply::Handled(); })
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 0, 12, 0)[HowToDisc(s + 1, bOn)]
@@ -234,7 +280,9 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 	TSharedRef<SVerticalBox> Try = SNew(SVerticalBox);
 	if (Now.Do == EHowToDo::Builder) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Open the Course builder"), [this]() { GuideDo(int32(EHowToDo::Builder)); }, 14, true)];
 	else if (Now.Do == EHowToDo::Play) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Go to the Play page"), [this]() { GuideDo(int32(EHowToDo::Play)); }, 14, true)];
-	else if (Now.Do == EHowToDo::Editor || Now.Do == EHowToDo::Round)
+	else if (Now.Do == EHowToDo::CopyCommand) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the command"), [this]() { GuideDo(int32(EHowToDo::CopyCommand)); }, 14, true)];
+	else if (Now.Do == EHowToDo::CopySettings) Try->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Copy the settings"), [this]() { GuideDo(int32(EHowToDo::CopySettings)); }, 14, true)];
+	else if (Now.Do == EHowToDo::Editor || Now.Do == EHowToDo::Round || Now.Do == EHowToDo::CopyAsk)
 	{
 		// (the editor: the courses built in the game, which the helper has the sources of)
 		TArray<FString> Ids;
@@ -243,7 +291,7 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 		for (const FOTGCourseInfo& I : CourseList)
 			if (Now.Do == EHowToDo::Round || (!I.ExportDir.IsEmpty() && H && H->HasSource(I.Id))) Ids.Add(I.Id);
 		const bool bOnline = Net() && Net()->InSession();
-		if (bOnline) Try->AddSlot().AutoHeight()[HowToPara(TEXT("Not while you're in an online game."), 430, 13, Warn)];
+		if (bOnline && Now.Do != EHowToDo::CopyAsk) Try->AddSlot().AutoHeight()[HowToPara(TEXT("Not while you're in an online game."), 430, 13, Warn)];
 		else if (!Ids.Num())
 		{
 			Try->AddSlot().AutoHeight()[HowToPara(TEXT("No course to edit yet: build one first (lesson 1)."), 430, 13, Gold)];
@@ -256,17 +304,18 @@ TSharedRef<SWidget> SOTGMainMenu::GuidePage()
 				const FOTGCourseInfo* I = CourseList.FindByPredicate([&](const FOTGCourseInfo& X) { return X.Id == Id; });
 				return I ? I->Name : Id;
 			};
-			Try->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(TEXT("Try it on"))];
+			Try->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Caps(Now.Do == EHowToDo::CopyAsk ? TEXT("The course") : TEXT("Try it on"))];
 			Try->AddSlot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Dropdown(Ids, GuideCourse, NameOf, [this](const FString& Id) { GuideCourse = Id; Rebuild(); }, 13)]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[Button(Now.Do == EHowToDo::Editor ? TEXT("Open it in the editor") : TEXT("Start a round on it"), [this, D = Now.Do]() { GuideDo(int32(D)); }, 14, true)]
+				[Button(Now.Do == EHowToDo::CopyAsk ? TEXT("Copy a request") : Now.Do == EHowToDo::Editor ? TEXT("Open it in the editor") : TEXT("Start a round on it"), [this, D = Now.Do]() { GuideDo(int32(D)); }, 14, true)]
 			];
 		}
 	}
 
+	if (!GuideNote.IsEmpty()) Try->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[HowToPara(GuideNote, 430, 13, GuideNote.StartsWith(TEXT("Copied")) ? Accent : Warn)];
 	StepScroll->AddSlot()[Steps];
 	const bool bLastStep = GuideStep == L.Steps.Num() - 1, bLastLesson = GuideLesson == All.Num() - 1;
 	const float SW = 440, SH = 250;
@@ -337,7 +386,7 @@ void SOTGMainMenu::GuideTest()
 			else if (GEngine) GEngine->Exec(nullptr, *FString::Printf(TEXT("OTG.Shot howto_%d_%d"), GuideLesson + 1, GuideStep + 1));
 			return EActiveTimerReturnType::Continue;
 		}
-		if (FParse::Param(FCommandLine::Get(), TEXT("howtotestround"))) { OpenGuide(All.Num() - 1, 0); GuideDo(int32(EHowToDo::Round)); }
+		if (FParse::Param(FCommandLine::Get(), TEXT("howtotestround"))) { OpenGuide(3, 0); GuideDo(int32(EHowToDo::Round)); }   // (lesson 4: Change it in a round)
 		else FPlatformMisc::RequestExit(false, TEXT("howtotest"));
 		return EActiveTimerReturnType::Stop;
 	}));

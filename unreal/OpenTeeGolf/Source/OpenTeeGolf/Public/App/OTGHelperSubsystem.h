@@ -125,6 +125,10 @@ public:
 	// CourseSources, or a development copy's courses folder), and whether a course has one there
 	FString SourcesDir() const;
 	bool HasSource(const FString& CourseId) const;
+	// What the player's own AI assistant runs to work on the courses (mcp-stdio.js, lib/coursemcp.js;
+	// docs/ai-assistant.md): Node, the script, and the courses' sources for OTG_COURSES_DIR. False:
+	// no helper here, or one from before it had the script
+	bool AssistantProgram(FString& Node, FString& Script, FString& Courses) const;
 
 	FString StatusLine() const;
 

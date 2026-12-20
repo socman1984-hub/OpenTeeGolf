@@ -851,6 +851,22 @@ const httpServer = http.createServer(async (req, res) => {
   const p = decodeURIComponent(url.pathname);
   try {
     if (p === '/mcp') return await serveMcp(courseMcp, req, res, readBody);
+    const am = p.match(/^\/api\/courses\/([\w-]+)\/assistant(?:\/(undo|approve|decide))?$/);
+    if (am) {
+      // What the player's AI assistant did to the course, for the course editors (lib/coursemcp.js):
+      //   GET  assistant           { approve, sets: [{ id, at, by, note, changes, undone? }], pending }
+      //   POST assistant/undo      { id }: that change set taken back, and those after it
+      //   POST assistant/approve   { on }: the assistant's changes wait for the player's yes
+      //   POST assistant/decide    { answers: [{ id, do: 'apply' | 'skip' }] } for those waiting
+      try {
+        const ed = courseMcp.editors, b = req.method === 'POST' ? await readBody(req, 1e6) : {};
+        if (!am[2] && req.method === 'GET') return json(res, ed.state(am[1]));
+        if (am[2] === 'undo' && req.method === 'POST') return json(res, ed.undo(am[1], typeof b.id === 'string' ? b.id : ''));
+        if (am[2] === 'approve' && req.method === 'POST') return json(res, ed.approve(am[1], b.on));
+        if (am[2] === 'decide' && req.method === 'POST') return json(res, ed.decide(am[1], b.answers));
+        return notFound(res);
+      } catch (err) { return json(res, { error: err.message }, 400); }
+    }
     if (p === '/api/courses') return json(res, { dir: BUILT_DIR, courses: findCourses() });
     // ---- helper mode (the Unreal game builds and exports courses through these: lib/helper.js)
     if (p === '/api/helper/ping') return json(res, { ok: true, helper: HELPER, version: VERSION, browser: !!findBrowser(), dir: BUILT_DIR, game: GAME_COURSES });

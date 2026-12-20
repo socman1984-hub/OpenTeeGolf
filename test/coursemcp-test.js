@@ -161,6 +161,50 @@ assert.deepEqual([courseData().DefaultStimp, courseData().Mowing, courseData().T
 assert.ok((await tool('undo_changes', { course: ID })).isError, 'nothing left to take back');
 assert.ok((await tool('undo_changes', { course: ID, id: first })).isError);
 
+// ---- what the editors are told: each change of a set, where it is
+r = await tool('edit_course', { course: ID, note: 'marked', view, changes: [{ type: 'add_tree', px: 392, py: 392, size: 'large', why: 'a lone oak' }, { type: 'add_tree_area', points: [[300, -300], [340, -300], [340, -260]] }, { type: 'remove_trees', x: 200, z: 200, radius_m: 8 }], look: { green_speed: 9 } });
+let ed = mcp.editors.state(ID);
+assert.equal(ed.approve, false);
+assert.deepEqual(ed.sets[0].changes.map((c) => [c.type, c.x, c.z, c.r, c.why]), [['add_tree', 200, 200, 6, 'a lone oak'], ['add_tree_area', 326.7, -286.7, undefined, undefined], ['remove_trees', 200, 200, 8, undefined]]);
+assert.equal(ed.sets[0].changes[1].pts.length, 3);
+assert.deepEqual(ed.sets[0].look, ['green speed 9']);
+assert.match(ed.sets[0].changes[2].text, /^1 tree taken out/);
+assert.match(JSON.parse((await tool('list_changes', { course: ID })).text).change_sets[0].changes[0], /a large tree at \(200, 200\)/);
+mcp.editors.undo(ID, ed.sets[0].id);
+assert.ok(mcp.editors.state(ID).sets[0].undone);
+assert.throws(() => mcp.editors.undo(ID, 'nope'), /No such change set/);
+
+// ---- asked first: the changes wait, and nothing changes until the player says
+const untouched = fs.readFileSync(`${base}.real.json`, 'utf8'), untouchedCourse = fs.readFileSync(`${base}.course.json`, 'utf8');
+r = await tool('edit_course', { course: ID, note: 'to approve', mode: 'suggest', changes: [{ type: 'add_tree', x: -50, z: -50, size: 'small', why: 'a sapling' }, { type: 'add_tree', x: -50, z: -50 }, { type: 'tall_grass', x: 50, z: 50, radius_m: 9 }], look: { green_speed: 13 } });
+assert.match(r.text, /^3 changes wait for the player to approve/);
+assert.match(r.text, /2\. add_tree: a tree stands at \(-50, -50\) already/, 'each checked against those before it');
+assert.equal(fs.readFileSync(`${base}.real.json`, 'utf8'), untouched, 'nothing changed');
+assert.equal(fs.readFileSync(`${base}.course.json`, 'utf8'), untouchedCourse);
+ed = mcp.editors.state(ID);
+assert.deepEqual(ed.pending.map((p) => [p.type, p.x, p.z, p.r]), [['look', undefined, undefined, undefined], ['add_tree', -50, -50, 3], ['tall_grass', 50, 50, 9]]);
+assert.deepEqual(ed.pending[1].change, { type: 'add_tree', x: -50, z: -50, size: 'small' });
+assert.equal(JSON.parse((await tool('list_changes', { course: ID })).text).waiting_for_the_player.length, 3);
+let d = mcp.editors.decide(ID, [{ id: ed.pending[1].id, do: 'apply' }, { id: ed.pending[2].id, do: 'skip' }, { id: 'nope', do: 'apply' }]);
+assert.deepEqual(d, { applied: 1, skipped: 1, left: [] });
+assert.deepEqual(real().userTrees, [{ x: -50, z: -50, size: 'small' }]);
+ed = mcp.editors.state(ID);
+assert.deepEqual([ed.pending.length, ed.sets[0].note, ed.sets[0].changes[0].why], [1, 'to approve', 'a sapling']);
+d = mcp.editors.decide(ID, [{ id: ed.pending[0].id, do: 'apply' }]);
+assert.equal(d.applied, 1);
+assert.equal(courseData().DefaultStimp, 13);
+// (the player's switch: asked first whatever the assistant asks for; a change that no longer fits is said)
+assert.deepEqual(mcp.editors.approve(ID, true), { approve: true });
+r = await tool('edit_course', { course: ID, note: 'switched on', changes: [{ type: 'add_tree', x: 60, z: 60 }] });
+assert.match(r.text, /the player has asked to approve each change first/);
+assert.equal(real().userTrees.length, 1);
+mcp.editors.approve(ID, false);
+await tool('edit_course', { course: ID, note: 'meanwhile', changes: [{ type: 'add_tree', x: 60, z: 60 }] });
+d = mcp.editors.decide(ID, mcp.editors.state(ID).pending.map((p) => ({ id: p.id, do: 'apply' })));
+assert.equal(d.applied, 0);
+assert.match(d.left[0], /a tree stands at \(60, 60\) already/);
+assert.equal(mcp.editors.state(ID).pending.length, 0);
+
 // ---- photos and the wish list
 r = await tool('add_reference_photo', { course: ID, url: 'https://example.org/hole-2.jpg', caption: 'Hole 2 from the tee', page: 'https://example.org/tour' });
 assert.match(r.text, /^Kept: photo \w{12}, 800x600, hole 2/);
