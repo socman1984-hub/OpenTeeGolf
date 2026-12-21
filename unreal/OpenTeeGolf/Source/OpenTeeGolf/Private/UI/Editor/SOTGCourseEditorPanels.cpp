@@ -1835,9 +1835,11 @@ void SOTGCourseEditor::AskSave(int32 Then)
 		// (nothing new to save: the game brought up to date with what was - the full export, if saves
 		// before left it something to do, else the quick update if the game's behind)
 		if (Full.Num()) ShowDialog(TEXT("Finish putting it in the game?"), TEXT("Your changes are saved, but not all of them are in the game yet."), {},
-			{ { TEXT("Rebuild now"), [this, Full]() { QueueFull(Full); } }, { TEXT("Cancel"), nullptr } },
+			{ { TEXT("Rebuild now"), [this, Full]() { PutRocksInGame(); QueueFull(Full); } }, { TEXT("Cancel"), nullptr } },
 			bFirst ? Takes : FString::Printf(TEXT("%s %s the whole course rebuilt, in the background - %s. Keep editing or play meanwhile."), *Which, Full.Num() == 1 ? TEXT("needs") : TEXT("need"), *FullTime()));
-		else Quick();
+		// (the assistant's rocks aren't part of the quick update: a course loaded again has nothing to
+		// save, and they'd never have reached the game)
+		else { PutRocksInGame(); Quick(); }
 		return;
 	}
 	ShowDialog(FString::Printf(TEXT("Save %d change%s?"), L.Num(), L.Num() == 1 ? TEXT("") : TEXT("s")),
