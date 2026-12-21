@@ -352,7 +352,16 @@ void FOTGRoundHud::UpdateHudInfo()
 		const bool bLie = !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting);
 		// (and what it'll do to the shot, while it's being lined up - a putt's not changed by it)
 		const bool bFx = bLie && Round->Phase == AOTGRound::EPhase::Ready && !Round->OnGreen() && Round->Club != TEXT("PT");
-		Round->Hud->SetLie(bLie ? SurfaceDisplay(Round->Lie) : FString(), LieColour(Round->Lie), bFx ? LieEffectLine(Round->Lie, Round->Club) : FString());
+		FString Fx = bFx ? LieEffectLine(Round->Lie, Round->Club) : FString();
+		// (and the slope under it, for the club in hand's usual strike: Sloped lies)
+		if (bFx)
+		{
+			const otg::StanceSlope Sl = Round->StanceNow();
+			const FClub& C = Clubs[ClubIndex(Round->Club)];
+			const FString Slope = StanceLine(Sl, otg::StanceEffectFor(Sl, C.Vla, C.Spin, Round->HitterLeftHanded()));
+			if (!Slope.IsEmpty()) Fx = Fx.IsEmpty() ? Slope : Fx + TEXT("\n") + Slope;
+		}
+		Round->Hud->SetLie(bLie ? SurfaceDisplay(Round->Lie) : FString(), LieColour(Round->Lie), Fx);
 	}
 	// (watching a saved shot: what it was)
 	if (Round->Replay.bWatch)

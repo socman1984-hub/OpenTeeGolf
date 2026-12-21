@@ -110,10 +110,17 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 	LastBoost = BoostFactor();
 	Play.speedMph = Shot.SpeedMph * Fx.speed * LastBoost;
 	if (LastBoost > 1) History.OnBoost();
-	Play.vla = Shot.VLA;
-	Play.hla = Shot.HLA;
-	Play.backSpin = Shot.BackSpin * Fx.spin;
-	Play.sideSpin = Shot.SideSpin * Fx.spin;
+	// (and the slope it sits on: Sloped lies)
+	LastStance = StanceNow();
+	const otg::StanceEffect St = StanceFor(Shot.VLA, Shot.BackSpin);
+	Play.vla = Shot.VLA + St.vlaDeg;
+	Play.hla = Shot.HLA + St.hlaDeg;
+	Play.backSpin = Shot.BackSpin * Fx.spin * St.spin;
+	Play.sideSpin = (Shot.SideSpin + St.sideSpinRpm) * Fx.spin;
+	StanceNote = StanceLine(LastStance, St);
+	if (LastStance.uphillDeg != 0 || LastStance.aboveDeg != 0)
+		UE_LOG(LogOTGRound, Display, TEXT("Sloped lie: %+.1f uphill, ball %+.1f above the feet (%s-handed): launch %+.1f, direction %+.1f, spin x%.2f, side spin %+.0f"), LastStance.uphillDeg, LastStance.aboveDeg,
+			HitterLeftHanded() ? TEXT("left") : TEXT("right"), St.vlaDeg, St.hlaDeg, St.spin, St.sideSpinRpm);
 	otg::ShotOptions O;
 	O.heading = Heading;
 	O.altitudeM = Data->AltitudeM;
@@ -143,6 +150,30 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 	Online.SendShot(Shot, Play, O, Fx.speed, Fx.spin, Seed);
 	Online.bRemoteShot = false;
 	StartShot(Play, O, Fx.speed, Fx.spin, Seed);
+	StanceNote.Empty();
+}
+
+bool AOTGRound::HitterLeftHanded() const
+{
+	return Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx) ? Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].bLeftHanded : false;
+}
+
+otg::StanceSlope AOTGRound::StanceNow() const
+{
+	// (flat as on the mat: the setting off - online it's on for everyone, so no one plays flat lies the rest
+	// don't - a putt - the putting stroke's barely turned by it - or putt-putt)
+	return Club == TEXT("PT") ? otg::StanceSlope() : StanceAlong(Heading);
+}
+
+otg::StanceSlope AOTGRound::StanceAlong(double HeadingRad) const
+{
+	if (!(otg::prefs::SlopedLies() || Online.bOn) || bMini || OnGreen()) return otg::StanceSlope();
+	return otg::StanceSlopeAt(Course, Ball.x, Ball.z, HeadingRad, HitterLeftHanded());
+}
+
+otg::StanceEffect AOTGRound::StanceFor(double Vla, double BackSpin) const
+{
+	return otg::StanceEffectFor(LastStance, Vla, BackSpin, HitterLeftHanded());
 }
 
 void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSpeed, double FxSpin, int32 Seed)
@@ -181,8 +212,14 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	TellLaunchMonitor(false);
 	HudView.ShowShotData(false);
 	if (Hud) Hud->HideReplayBar();
-	if (Lie != otg::Surface::Tee && FxSpeed < 1)
-		HudView.Toast(FString::Printf(TEXT("From the %s: -%d%% ball speed, -%d%% spin"), *SurfaceDisplay(Lie).ToLower(), FMath::RoundToInt((1 - FxSpeed) * 100), FMath::RoundToInt((1 - FxSpin) * 100)), 3.f);
+	{
+		// (what the lie and the slope did to it: the slope's only known on the computer it was hit on)
+		TArray<FString> Said;
+		if (Lie != otg::Surface::Tee && FxSpeed < 1)
+			Said.Add(FString::Printf(TEXT("From the %s: -%d%% ball speed, -%d%% spin"), *SurfaceDisplay(Lie).ToLower(), FMath::RoundToInt((1 - FxSpeed) * 100), FMath::RoundToInt((1 - FxSpin) * 100)));
+		if (!StanceNote.IsEmpty()) Said.Add(StanceNote);
+		if (Said.Num()) HudView.Toast(FString::Join(Said, TEXT("\n")), 3.f + Said.Num() - 1);
+	}
 	HudView.UpdateHudInfo();
 	Commentary.ShotStruck();   // (where it will finish is known already: its lines made while it flies)
 }
@@ -206,10 +243,11 @@ void AOTGRound::OnShotUpdate(const FOTGShot& Shot)
 	}
 	otg::Shot Play;
 	Play.speedMph = Shot.SpeedMph * LastFxSpeed * LastBoost;
-	Play.vla = bMini ? FMath::Min(Shot.VLA, 4.0) : Shot.VLA;
-	Play.hla = Shot.HLA;
-	Play.backSpin = Shot.BackSpin * LastFxSpin;
-	Play.sideSpin = Shot.SideSpin * LastFxSpin;
+	const otg::StanceEffect St = StanceFor(Shot.VLA, Shot.BackSpin);
+	Play.vla = bMini ? FMath::Min(Shot.VLA, 4.0) : Shot.VLA + St.vlaDeg;
+	Play.hla = Shot.HLA + St.hlaDeg;
+	Play.backSpin = Shot.BackSpin * LastFxSpin * St.spin;
+	Play.sideSpin = (Shot.SideSpin + St.sideSpinRpm) * LastFxSpin;
 	const int32 Seed = Online.ShotSeed + 1;
 	Online.SendUpdate(Play, Seed);
 	RefineShot(Play, Seed);

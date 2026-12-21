@@ -556,10 +556,11 @@ struct FOTGCaddieAdvice
 	FString Skipped;             // (Long: a longer club passed over, and why - "Driver: reaches the water")
 	double TargetM = 0;          // (to the pin)
 	double PlaysM = 0;           // (Approach: the stock distance the shot's worth)
-	double WindM = 0, LieM = 0, GroundM = 0;   // (... its parts: + plays longer)
+	double WindM = 0, LieM = 0, StanceM = 0, GroundM = 0;   // (... its parts: + plays longer; StanceM the slope the ball sits on)
 	double CarryM = 0, TotalM = 0;   // (the pick as it's expected to fly from here)
 	double AimM = 0;             // (aim this far right of the target, - left, to finish on it)
 	double Power = 1;            // (Pitch: the share of a full swing's ball speed)
+	FString Stance;              // (what that slope does to the pick - "Ball above your feet: starts 2 degrees left ...", or empty)
 	FString Line1, Line2;        // (the HUD's)
 	// every club flown from the ball (the caddie's answers to "what about the 6 iron?")
 	struct FTry { FString Club; double CarryM = 0, TotalM = 0, AlongM = 0, OfflineM = 0; FString Bad; bool bSand = false; };

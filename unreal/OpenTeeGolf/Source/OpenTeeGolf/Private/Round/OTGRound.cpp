@@ -1001,8 +1001,7 @@ void AOTGRound::TellLaunchMonitor(bool bTurn)
 	if (!Data) return;
 	if (UOTGLaunchMonitorSubsystem* LM = GetGameInstance()->GetSubsystem<UOTGLaunchMonitorSubsystem>())
 	{
-		const bool bLeft = Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx) ? Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].bLeftHanded : false;
-		LM->SetPlayer(Club, (bRange ? AimDist : DistToPin()) * M_TO_YD, bLeft);
+		LM->SetPlayer(Club, (bRange ? AimDist : DistToPin()) * M_TO_YD, HitterLeftHanded());
 		LM->SetTurn(bTurn && Online.MayHit());   // (online, taking turns: only on this computer's player's)
 	}
 }
@@ -1018,6 +1017,13 @@ void AOTGRound::Tick(float Dt)
 	SlopeGrid.UpdateSlopeGrid(Dt);
 	// (the units changed - Settings, mid-round: the hole box and wind box drawn again in them at once)
 	if (HudView.UnitsShown >= 0 && HudView.UnitsShown != (otg::units::Metric() ? 1 : 0)) HudView.UpdateHudInfo();
+	// (the slope under the ball as the aim turns, or Sloped lies turned on or off: the line under the lie again)
+	if (Phase == EPhase::Ready)
+		if (const otg::StanceSlope S = StanceNow(); FMath::Abs(S.uphillDeg - StanceShown.uphillDeg) > 0.5 || FMath::Abs(S.aboveDeg - StanceShown.aboveDeg) > 0.5)
+		{
+			StanceShown = S;
+			HudView.UpdateHudInfo();
+		}
 	// the aim: a yardage stick standing on the spot - white, its top yellow - sized by how far it is
 	// from the camera so it reads the same on screen near or far (true size it'd vanish at 250 m)
 	{

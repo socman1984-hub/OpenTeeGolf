@@ -328,6 +328,13 @@ private:
 	double DistToPin() const;
 	bool OnGreen() const { return Lie == otg::Surface::Green; }
 	int32 MaxStrokes() const;
+	// The player whose turn it is plays left-handed
+	bool HitterLeftHanded() const;
+	// What the slope under the ball does to a shot struck now (Sloped lies on; not a putt, nor putt-putt):
+	// none on flat ground or with the setting off
+	otg::StanceSlope StanceNow() const;
+	otg::StanceSlope StanceAlong(double HeadingRad) const;   // (a full shot's, aimed that way: the caddie's)
+	otg::StanceEffect StanceFor(double Vla, double BackSpin) const;
 
 	// showing it
 	FVector World(const otg::V3& P) const;
@@ -431,6 +438,9 @@ private:
 	// from where the ball was onto the corrected path)
 	otg::ShotOptions LastOpts;
 	double LastFxSpeed = 1, LastFxSpin = 1, LastBoost = 1;
+	otg::StanceSlope LastStance;   // (the slope the last shot was struck from: OnShotUpdate plays it again)
+	otg::StanceSlope StanceShown;  // (the slope the line under the lie was last drawn for: Tick)
+	FString StanceNote;            // (what it did, in words, for the shot's toast: StartShot)
 	otg::V3 BlendOffset;
 	double BlendT0 = -1;
 	double PhaseTimer = 0;              // (Resting, Holed: seconds left)

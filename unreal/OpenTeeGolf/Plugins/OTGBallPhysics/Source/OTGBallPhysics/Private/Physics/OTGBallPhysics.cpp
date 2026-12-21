@@ -932,6 +932,50 @@ namespace otg
 		return fx;
 	}
 
+	StanceSlope StanceSlopeAt(const Course& course, double x, double z, double headingRad, bool leftHanded)
+	{
+		// (half a stance either way: the slope the feet and the ball sit on, not the grid's last bump)
+		const double h = 0.8;
+		const double fx = std::sin(headingRad), fz = std::cos(headingRad);   // toward the target
+		const double rx = std::cos(headingRad), rz = -std::sin(headingRad);  // to its right
+		const double ahead = course.HeightAt(x + fx * h, z + fz * h), behind = course.HeightAt(x - fx * h, z - fz * h);
+		const double right = course.HeightAt(x + rx * h, z + rz * h), left = course.HeightAt(x - rx * h, z - rz * h);
+		StanceSlope s;
+		if (std::isnan(ahead) || std::isnan(behind) || std::isnan(right) || std::isnan(left)) return s;
+		const double deg = 180 / kPi, maxDeg = 25;
+		s.uphillDeg = std::clamp(std::atan2(ahead - behind, 2 * h) * deg, -maxDeg, maxDeg);
+		// (a right-hander stands on the target line's left, a left-hander its right: the ground rising
+		// from the feet to the ball puts the ball above them)
+		const double rise = std::atan2(right - left, 2 * h) * deg;
+		s.aboveDeg = std::clamp(leftHanded ? -rise : rise, -maxDeg, maxDeg);
+		return s;
+	}
+
+	StanceEffect StanceEffectFor(const StanceSlope& slope, double vlaDeg, double backSpinRpm, bool leftHanded)
+	{
+		StanceEffect e;
+		const double rad = kPi / 180;
+		// up or down the slope: most of its angle on the launch (the player leans with it a little), never
+		// less than 40% of the launch measured on the mat - a downhill driver still gets airborne
+		if (vlaDeg > 0)
+		{
+			e.vlaDeg = 0.7 * slope.uphillDeg;
+			if (vlaDeg + e.vlaDeg < 0.4 * vlaDeg) e.vlaDeg = -0.6 * vlaDeg;
+		}
+		e.spin = std::clamp(1 + 0.015 * slope.uphillDeg, 0.8, 1.25);
+		// across it: the face's loft tilted with the lie turns it - by about atan(tan(loft) sin(tilt)), three
+		// quarters of it as the player doesn't sole the club flat. Its loft from the launch (a club's is about
+		// a quarter more than the launch it gives)
+		const double loft = std::clamp(vlaDeg * 1.25, 6.0, 60.0) * rad;
+		const double turn = std::atan(std::tan(loft) * std::sin(std::abs(slope.aboveDeg) * rad)) / rad * 0.75;
+		// (above the feet: left for a right-hander, right for a left-hander; below: the other way)
+		const double toRight = (slope.aboveDeg > 0 ? -1.0 : 1.0) * (leftHanded ? -1.0 : 1.0);
+		e.hlaDeg = toRight * turn;
+		// (the spin axis leaning with the face: half as much curve as it turns - a hook above, a fade below)
+		e.sideSpinRpm = backSpinRpm * std::tan(e.hlaDeg * rad) * 0.5;
+		return e;
+	}
+
 	namespace
 	{
 		// A putt off the putter's face is sliding, not rolling: the face sends the ball away with only a few

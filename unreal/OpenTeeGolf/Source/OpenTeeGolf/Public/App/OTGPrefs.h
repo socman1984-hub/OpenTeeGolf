@@ -22,6 +22,21 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// Sloped lies: a ball on a slope plays as from that stance - uphill higher, downhill lower, above the feet
+	// pulled and hooked, below them pushed and faded (otg::StanceEffectFor). Off: every shot as from flat ground
+	inline bool SlopedLies()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("SlopedLies"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetSlopedLies(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("SlopedLies"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// How each hole starts (AOTGRound's FOTGRoundFlyover): "flyover" (the camera flies down the hole from
 	// the tee to the green - the course's own flyover where its designer made one - then to the ball),
 	// "overview" (the hole from high behind the tee for a few seconds, as the game always did) or "none"

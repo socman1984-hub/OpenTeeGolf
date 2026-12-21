@@ -163,6 +163,8 @@ void AOTGRound::ShowMenu(int32 Tab)
 				[](const FString& V) { return V == TEXT("course") ? FString(TEXT("As the course has it")) : TEXT("Stimp ") + V; },
 				[Again](const FString& V) { otg::prefs::SetGreenSpeed(V == TEXT("course") ? 0.f : FCString::Atof(*V)); Again(); }, 14), !Online.bOn);
 		}
+		Row(Online.bOn ? TEXT("Sloped lies (always on online)") : TEXT("Sloped lies"), Check(TEXT("Slopes change the shot"), otg::prefs::SlopedLies() || Online.bOn,
+			[Again](bool b) { otg::prefs::SetSlopedLies(b); Again(); }, 14), !Online.bOn);
 		Row(TEXT("Course conditions"), Dropdown({ TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm") }, otg::prefs::Ground(),
 			[](const FString& V) { return V == TEXT("soft") ? FString(TEXT("Soft")) : V == TEXT("normal") ? FString(TEXT("Normal")) : V == TEXT("firm") ? FString(TEXT("Firm")) : FString(TEXT("As the weather left it")); },
 			[Again](const FString& V) { otg::prefs::SetGround(V); Again(); }, 14));

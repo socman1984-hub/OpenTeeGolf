@@ -139,4 +139,19 @@ namespace
 	double Dist(const otg::V3& A, const otg::V3& B) { return FMath::Sqrt((A.x - B.x) * (A.x - B.x) + (A.z - B.z) * (A.z - B.z)); }
 	double HeadingTo(const otg::V3& From, double X, double Z) { return FMath::Atan2(X - From.x, Z - From.z); }
 	bool Playable(otg::Surface S) { return S != otg::Surface::None && S != otg::Surface::Water && S != otg::Surface::Oob; }
+
+	// What a sloped stance does to the shot, in words (Sloped lies): "Uphill lie: launches 4° higher  ·  ball
+	// above your feet: starts 3° left, draws". Empty on ground within 2° of flat either way
+	FString StanceLine(const otg::StanceSlope& S, const otg::StanceEffect& E)
+	{
+		TArray<FString> Parts;
+		if (FMath::Abs(S.uphillDeg) >= 2 && FMath::Abs(E.vlaDeg) >= 0.5)
+			Parts.Add(FString::Printf(TEXT("%s lie: launches %.0f%s %s"), S.uphillDeg > 0 ? TEXT("Uphill") : TEXT("Downhill"), FMath::Abs(E.vlaDeg), DEG, E.vlaDeg > 0 ? TEXT("higher") : TEXT("lower")));
+		if (FMath::Abs(S.aboveDeg) >= 2 && FMath::Abs(E.hlaDeg) >= 0.5)
+			Parts.Add(FString::Printf(TEXT("ball %s your feet: starts %.0f%s %s, %s"), S.aboveDeg > 0 ? TEXT("above") : TEXT("below"), FMath::Abs(E.hlaDeg), DEG,
+				E.hlaDeg < 0 ? TEXT("left") : TEXT("right"), E.hlaDeg < 0 ? TEXT("curves left") : TEXT("curves right")));
+		FString Line = FString::Join(Parts, TEXT("  ·  "));
+		if (Line.Len()) Line[0] = FChar::ToUpper(Line[0]);
+		return Line;
+	}
 }

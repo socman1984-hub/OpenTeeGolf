@@ -199,12 +199,14 @@ TSharedRef<FJsonObject> FOTGRoundCaddie::Situation()
 			C->SetNumberField(TEXT("playsLike"), TalkUnits(A.PlaysM));
 			C->SetNumberField(TEXT("windAdds"), TalkUnits(A.WindM));
 			C->SetNumberField(TEXT("lieAdds"), TalkUnits(A.LieM));
+			if (A.StanceM != 0) C->SetNumberField(TEXT("slopedLieAdds"), TalkUnits(A.StanceM));
 			C->SetNumberField(TEXT("slopeAndAirAdd"), TalkUnits(A.GroundM));
 		}
 		if (A.Kind == FOTGCaddieAdvice::EKind::Pitch) C->SetNumberField(TEXT("swingPercentOfFull"), FMath::RoundToInt(A.Power * 100));
 		C->SetNumberField(TEXT("expectedCarry"), TalkUnits(A.CarryM));
 		C->SetNumberField(TEXT("expectedTotal"), TalkUnits(A.TotalM));
 		C->SetStringField(TEXT("aim"), A.AimM == 0 ? FString(TEXT("at the target")) : FString::Printf(TEXT("%d %s %s of it"), FMath::Abs(TalkUnits(A.AimM)), Unit, A.AimM > 0 ? TEXT("right") : TEXT("left")));
+		if (!A.Stance.IsEmpty()) C->SetStringField(TEXT("slopeUnderTheBall"), A.Stance);   // (the aim and the distances allow for it)
 		if (!A.Other.IsEmpty()) C->SetStringField(TEXT("nearlyAsGood"), Club(A.Other));
 		if (!A.Skipped.IsEmpty()) C->SetStringField(TEXT("passedOver"), A.Skipped);
 		J->SetObjectField(TEXT("recommended"), C);

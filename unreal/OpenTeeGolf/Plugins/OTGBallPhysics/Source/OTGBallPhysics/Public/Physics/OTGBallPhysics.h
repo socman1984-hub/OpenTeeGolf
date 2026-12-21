@@ -140,6 +140,22 @@ namespace otg
 	// lie takes above; a driver (11) twice that; the clubs between, in proportion. The spin's the same
 	OTGBALLPHYSICS_API LieEffect LieEffectFor(Surface lie, double clubVla);
 
+	// A sloped stance (Sloped lies on): the ground under the player tilts the strike. The slopes are in degrees
+	// - uphill: the ground rising toward the target (- downhill); above: the ball above the player's feet
+	// (- below), for the hand they play from. What it does to the measured launch:
+	//   uphill  - the club meets the ball swinging up the slope: a higher launch and a little more spin
+	//             (downhill: lower, less spin - it runs out)
+	//   above   - the face, its loft tilted with the lie, points left of where it's swung for a right-hander
+	//             (right for a left-hander) and the spin axis leans the same way: a pull-hook; below - a push-fade.
+	//             The more loft, the more it turns: a wedge several times a driver
+	struct Course;
+	struct StanceSlope { double uphillDeg = 0, aboveDeg = 0; };
+	struct StanceEffect { double vlaDeg = 0, hlaDeg = 0, spin = 1, sideSpinRpm = 0; };
+	// The slope a player stands on, from the ground's heights over a stance's width round the ball
+	// (headingRad: the way the shot's struck, 0 along +z)
+	OTGBALLPHYSICS_API StanceSlope StanceSlopeAt(const Course& course, double x, double z, double headingRad, bool leftHanded);
+	OTGBALLPHYSICS_API StanceEffect StanceEffectFor(const StanceSlope& slope, double vlaDeg, double backSpinRpm, bool leftHanded);
+
 	struct Course
 	{
 		virtual ~Course() = default;

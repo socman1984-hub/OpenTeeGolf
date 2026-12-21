@@ -259,6 +259,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 				SetDrop(Dropdown({ TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm") }, otg::prefs::Ground(),
 					[](const FString& V) { return V == TEXT("soft") ? FString(TEXT("Soft")) : V == TEXT("normal") ? FString(TEXT("Normal")) : V == TEXT("firm") ? FString(TEXT("Firm")) : FString(TEXT("As the weather left it")); },
 					[this](const FString& V) { otg::prefs::SetGround(V); Rebuild(); }, 14)));
+			// sloped lies: the slope the ball sits on changes the shot (otg::prefs::SlopedLies)
+			C.Add(TEXT("Sloped lies"), TEXT("A ball on a slope plays as if you stood on it. Uphill launches higher and downhill lower; with the ball above your feet it goes left and hooks, below them it goes right and fades (the other way round left-handed). The more loft, the more it turns. The line under your lie says what it'll do. Putts aren't changed. Off: every shot plays as from flat ground. Always on in online games."),
+				SetTick([]() { return otg::prefs::SlopedLies(); }, [](bool b) { otg::prefs::SetSlopedLies(b); }));
 			// club boost: more ball speed on every shot but a putt (otg::prefs::ClubBoost) - for playing on your own
 			const TArray<FString> Boosts = { TEXT("0"), TEXT("3"), TEXT("5"), TEXT("8"), TEXT("10"), TEXT("15"), TEXT("20"), TEXT("25") };
 			const FString BCur = FString::FromInt(FMath::RoundToInt(otg::prefs::ClubBoost()));

@@ -49,8 +49,9 @@ const FOTGCaddieAdvice& FOTGRoundCaddie::Advise()
 	double Mps, FromDeg;
 	R->HoleWind(Mps, FromDeg);
 	const FOTGWeather& W = R->Weather;
-	const FString Now = FString::Printf(TEXT("%s|%d|%d|%d|%d|%.2f|%.2f|%.2f|%.1f|%.0f|%.1f|%.2f|%.1f|%.3f|%d|%d"), *Key, R->HoleIndex, R->Turns.SideIdx, R->Strokes, int32(R->Lie),
-		R->Ball.x, R->Ball.y, R->Ball.z, Mps, FromDeg, W.TempC, W.PlayWet(), W.RainMm, R->BoostFactor(), R->History.bOn ? R->History.Rec.Shots.Num() : -1, otg::units::Metric() ? 1 : 0);
+	const FString Now = FString::Printf(TEXT("%s|%d|%d|%d|%d|%.2f|%.2f|%.2f|%.1f|%.0f|%.1f|%.2f|%.1f|%.3f|%d|%d|%d|%d"), *Key, R->HoleIndex, R->Turns.SideIdx, R->Strokes, int32(R->Lie),
+		R->Ball.x, R->Ball.y, R->Ball.z, Mps, FromDeg, W.TempC, W.PlayWet(), W.RainMm, R->BoostFactor(), R->History.bOn ? R->History.Rec.Shots.Num() : -1, otg::units::Metric() ? 1 : 0,
+		otg::prefs::SlopedLies() || R->Online.bOn ? 1 : 0, R->HitterLeftHanded() ? 1 : 0);
 	if (Now != Stamp)
 	{
 		Stamp = Now;
@@ -93,12 +94,21 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	O.stimp = R->Stimp();
 	const double Boost = R->BoostFactor();
 	int32 Sims = 0;
-	auto Fly = [&](const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie)
+	auto Fly = [&](const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie, bool bStance)
 	{
 		otg::Shot S = otg::caddie::Strike(C, Form, Power);
 		// (what the lie takes from this club: more from a long one, as OnShot plays it)
 		const otg::LieEffect Fx = otg::LieEffectFor(R->Lie, LieVla(ClubIndex(C.Code)));
 		S.speedMph *= Boost * (bLie ? Fx.speed : 1.0);
+		// (and what the slope the ball sits on does, aimed that way: Sloped lies)
+		if (bStance)
+		{
+			const otg::StanceEffect St = otg::StanceEffectFor(R->StanceAlong(Heading), S.vla, S.backSpin, R->HitterLeftHanded());
+			S.vla += St.vlaDeg;
+			S.hla += St.hlaDeg;
+			S.sideSpin += St.sideSpinRpm;
+			S.backSpin *= St.spin;
+		}
 		if (bLie) { S.backSpin *= Fx.spin; S.sideSpin *= Fx.spin; }
 		otg::ShotOptions Q = O;
 		Q.heading = Heading;
@@ -110,12 +120,18 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	{
 		FCadTry T;
 		T.Club = &C;
-		T.Res = Fly(C, Power, Heading, true, true);
+		T.Res = Fly(C, Power, Heading, true, true, true);
 		T.Risk = 60.0 * (otg::LieEffectFor(R->Lie).speed - otg::LieEffectFor(R->Lie, LieVla(ClubIndex(C.Code))).speed);
 		T.Along = FMath::Sqrt(FMath::Max(0.0, FMath::Square(T.Res.total) - FMath::Square(T.Res.offline)));
-		const otg::Surface At = R->Course.SurfaceAt(T.Res.rest.x, T.Res.rest.z);
-		if (T.Res.result == "water" || At == otg::Surface::Water) { T.bBad = true; T.Bad = TEXT("reaches the water"); }
-		else if (T.Res.result == "oob" || At == otg::Surface::Oob || At == otg::Surface::None) { T.bBad = true; T.Bad = TEXT("runs out of bounds"); }
+		// (off a sloped lie it can start well off the line: the trouble's looked for where it finishes aimed
+		// to allow for that, as the caddie says to, not where it would go aimed straight)
+		otg::ShotResult End = T.Res;
+		const otg::StanceSlope Sl = R->StanceAlong(Heading);
+		if ((Sl.uphillDeg != 0 || Sl.aboveDeg != 0) && T.Along > 1 && FMath::Abs(CadUnits(T.Res.offline)) >= 2)
+			End = Fly(C, Power, Heading - FMath::Atan2(T.Res.offline, T.Along), true, true, true);
+		const otg::Surface At = R->Course.SurfaceAt(End.rest.x, End.rest.z);
+		if (End.result == "water" || At == otg::Surface::Water) { T.bBad = true; T.Bad = TEXT("reaches the water"); }
+		else if (End.result == "oob" || At == otg::Surface::Oob || At == otg::Surface::None) { T.bBad = true; T.Bad = TEXT("runs out of bounds"); }
 		T.bSand = At == otg::Surface::Sand;
 		return T;
 	};
@@ -141,7 +157,8 @@ void FOTGRoundCaddie::Work(const FString& Key)
 		// out of reach: the longest club that stays in play - a par 4 or 5's tee shot down the fairway
 		// (the hole's first aim point, where the aim starts: ResetAim)
 		Advice.Kind = FOTGCaddieAdvice::EKind::Long;
-		if (R->Strokes == 0 && H.Par >= 4 && H.Aims.Num())
+		// (a practice drop is aimed at the pin: that aim point may be behind it)
+		if (R->Strokes == 0 && !R->PracticeSpot && H.Par >= 4 && H.Aims.Num())
 		{
 			const double ToAim = HeadingTo(R->Ball, H.Aims[0].X, H.Aims[0].Z);
 			if (FMath::Abs(FMath::FindDeltaAngleRadians(ToPin, ToAim)) > 0.01)
@@ -185,20 +202,22 @@ void FOTGRoundCaddie::Work(const FString& Key)
 		}
 		if (Second && !Second->bBad && Err(*Second) - Err(*Pick) < 4.0) Advice.Other = Second->Club->Code;
 		// what the shot plays: the stock distance it's worth - the club's stock carry against its carry
-		// from here - and how much of that is the wind, the lie, and the slope and the air
+		// from here - and how much of that is the wind, the lie, the slope it sits on, and the climb and the air
 		const otg::caddie::FClub& C = *Pick->Club;
-		const double Here = Pick->Res.carry, Still = Fly(C, 1.0, ToPin, false, true).carry, Clean = Fly(C, 1.0, ToPin, false, false).carry;
+		const double Here = Pick->Res.carry, Still = Fly(C, 1.0, ToPin, false, true, true).carry,
+			Level = Fly(C, 1.0, ToPin, false, true, false).carry, Clean = Fly(C, 1.0, ToPin, false, false, false).carry;
 		double StockM = 0, StockTotal = 0;
 		{
 			otg::Shot S = otg::caddie::Strike(C, Form);
 			S.speedMph *= Boost;
 			otg::caddie::Stock(S, StockM, StockTotal);
 		}
-		if (Here > 1 && Still > 1 && Clean > 1 && StockM > 1)
+		if (Here > 1 && Still > 1 && Level > 1 && Clean > 1 && StockM > 1)
 		{
 			Advice.PlaysM = PinM * StockM / Here;
 			Advice.WindM = PinM * (StockM / Here - StockM / Still);
-			Advice.LieM = PinM * (StockM / Still - StockM / Clean);
+			Advice.StanceM = PinM * (StockM / Still - StockM / Level);
+			Advice.LieM = PinM * (StockM / Level - StockM / Clean);
 			Advice.GroundM = PinM * (StockM / Clean - 1);
 		}
 	}
@@ -211,6 +230,11 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	// (where to aim: as far the other way as it's expected to finish off the line - the wind, and the player's
 	// own shape. Under 2 in the units shown, straight at it)
 	if (FMath::Abs(CadUnits(Pick->Res.offline)) >= 2) Advice.AimM = -Pick->Res.offline;
+	{
+		const otg::StanceSlope Sl = R->StanceAlong(ToPin);
+		const otg::Shot S = otg::caddie::Strike(*Pick->Club, Form, Advice.Power);
+		Advice.Stance = StanceLine(Sl, otg::StanceEffectFor(Sl, S.vla, S.backSpin, R->HitterLeftHanded()));
+	}
 	Write();
 	UE_LOG(LogOTGRound, Display, TEXT("%s%s%s (%s to the pin, expected carry %s, total %s; %d flights, %.0f ms)"), *Advice.Line1, Advice.Line2.IsEmpty() ? TEXT("") : TEXT("  |  "), *Advice.Line2,
 		*R->Len(PinM), *R->Len(Advice.CarryM), *R->Len(Advice.TotalM), Sims, (FPlatformTime::Seconds() - T0) * 1000);
@@ -232,6 +256,7 @@ void FOTGRoundCaddie::Write()
 		if (!A.Other.IsEmpty()) A.Line1 += FString::Printf(TEXT("  (or %s)"), *otg::history::ClubName(A.Other));
 		Add(TEXT("wind"), A.WindM);
 		Add(SurfaceDisplay(R->Lie).ToLower(), A.LieM);
+		Add(TEXT("sloped lie"), A.StanceM);
 		const double Up = R->Pin().y - R->Ball.y;
 		Add(A.GroundM > 0 && Up > 1 ? TEXT("uphill") : A.GroundM < 0 && Up < -1 ? TEXT("downhill") : TEXT("air"), A.GroundM);
 		break;
@@ -273,6 +298,6 @@ void FOTGRoundCaddie::Report()
 			C.Mph, C.Vla, C.Hla, C.BackSpin, C.SideSpin, *Round->Len(C.CarryM), *Round->Len(C.TotalM));
 	if (!A.bOn) { UE_LOG(LogOTGRound, Display, TEXT("Caddie: no club for this shot")); return; }
 	UE_LOG(LogOTGRound, Display, TEXT("%s  |  %s"), *A.Line1, *A.Line2);
-	UE_LOG(LogOTGRound, Display, TEXT("Caddie detail: pin %.1f m, plays %.1f m (wind %+.1f, lie %+.1f, slope and air %+.1f), expected carry %.1f m, total %.1f m, aim %+.1f m, power %.2f"),
-		A.TargetM, A.PlaysM, A.WindM, A.LieM, A.GroundM, A.CarryM, A.TotalM, A.AimM, A.Power);
+	UE_LOG(LogOTGRound, Display, TEXT("Caddie detail: pin %.1f m, plays %.1f m (wind %+.1f, lie %+.1f, sloped lie %+.1f, climb and air %+.1f), expected carry %.1f m, total %.1f m, aim %+.1f m, power %.2f"),
+		A.TargetM, A.PlaysM, A.WindM, A.LieM, A.StanceM, A.GroundM, A.CarryM, A.TotalM, A.AimM, A.Power);
 }
