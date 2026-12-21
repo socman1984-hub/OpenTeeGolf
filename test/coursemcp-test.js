@@ -292,6 +292,64 @@ mcp.editors.one(ID, { set: st.sets[0].id, change: 1, do: 'remove' });
 assert.deepEqual([real().userTrees.length, real().tallGrass.length], [treesThen - 1, grassThen - 1]);
 assert.ok(!real().userTrees.some((t) => t.x === -150 && t.z === 60));
 
+// ---- rocks: a boulder, a pile, a wall line; none inside a building; each taken out by itself
+r = await tool('edit_course', { course: ID, note: 'rocks', changes: [
+  { type: 'add_rocks', rocks: 'single', x: -260, z: 120, rock_size_m: 2 },
+  { type: 'add_rocks', rocks: 'pile', x: 40, z: -165, radius_m: 4, count: 12, rock_look: 'river' },
+  { type: 'add_rocks', rocks: 'line', points: [[-100, 300], [-80, 300], [-80, 310]], rows: 2, rock_size_m: 0.6 },
+  { type: 'add_rocks', rocks: 'line', points: [[190, -100], [210, -100]], rock_size_m: 0.5 },
+  { type: 'add_rocks', rocks: 'pile', x: 900, z: 0 },
+  { type: 'add_rocks', rocks: 'wall', x: 0, z: 0 },
+] });
+assert.match(r.text, /4 made, 2 left out/);
+assert.match(r.text, /a 2 m boulder at \(-260, 120\)/);
+assert.match(r.text, /a pile of 12 stones 8 m across \(river\)/);
+assert.match(r.text, /line of \d+ stones 30 m long/);
+assert.match(r.text, /left out \(in a building/, 'the stones inside the building are left out');
+let rk = real().rocks;
+assert.equal(rk.length, 4);
+assert.deepEqual(rk[0], { pts: [[-260, 120, 2]] });
+assert.equal(rk[1].pts.length, 12);
+assert.equal(rk[1].look, 'river');
+assert.ok(rk[1].pts.every(([x, z, sz]) => Math.hypot(x - 40, z + 165) <= 4 && sz >= 0.3 && sz <= 4));
+assert.ok(rk[2].pts.length > 60, 'two rows along 30 m');
+assert.ok(rk[3].pts.every(([x]) => x < 192 || x > 208), 'none inside the building');
+const rset = mcp.editors.state(ID).sets[0];
+assert.deepEqual(rset.changes.map((c) => c.type), ['add_rocks', 'add_rocks', 'add_rocks', 'add_rocks']);
+assert.equal(rset.changes[2].r > 10, true, 'a line is marked round its middle');
+mcp.editors.one(ID, { set: rset.id, change: 1, do: 'remove' });
+assert.equal(real().rocks.length, 3);
+assert.ok(!real().rocks.some((g) => g.look === 'river'));
+assert.deepEqual(JSON.parse((await tool('get_course', { course: ID })).text).rocks_added.map((g) => g.stones)[0], 1);
+// (suggested first: the line waits, then is laid as asked)
+await tool('edit_course', { course: ID, note: 'rocks later', mode: 'suggest', changes: [{ type: 'add_rocks', rocks: 'line', points: [[-300, -100], [-290, -100]] }] });
+const wait = mcp.editors.state(ID).pending.at(-1);
+assert.deepEqual(wait.change.points, [[-300, -100], [-290, -100]]);
+mcp.editors.decide(ID, [{ id: wait.id, do: 'apply' }]);
+assert.equal(real().rocks.length, 4);
+
+// ---- the wish list, for the editors to show and copy
+await tool('log_cannot_build', { course: ID, items: [{ what: 'Stacked stone retaining wall', where: 'behind the 7th green', why: 'rocks are separate stones' }] });
+let wl = mcp.editors.state(ID).wishlist;
+assert.ok(wl.count >= 1);
+assert.match(wl.parts[0], /Stacked stone retaining wall/);
+assert.match(wl.parts[0], /^\*\*OpenTeeGolf photo wish list: Test Links/);
+assert.deepEqual(mcp.editors.clearWishlist(ID), { ok: true });
+assert.equal(mcp.editors.state(ID).wishlist.count, 0);
+
+// ---- change sets put away from the list: the course untouched
+const courseBefore = fs.readFileSync(`${base}.real.json`, 'utf8');
+let sts = mcp.editors.state(ID).sets;
+assert.deepEqual(mcp.editors.archive(ID, { id: sts[0].id }), { ok: true, archived: 1 });
+assert.ok(mcp.editors.state(ID).sets[0].archived);
+mcp.editors.archive(ID, { id: sts[0].id, on: false });
+assert.ok(!mcp.editors.state(ID).sets[0].archived, 'back in the list');
+const nUndone = sts.filter((q) => q.undone).length;
+assert.deepEqual(mcp.editors.archive(ID, { id: 'undone', on: true }), { ok: true, archived: nUndone });
+assert.ok(mcp.editors.state(ID).sets.every((q) => !!q.archived === !!q.undone));
+assert.throws(() => mcp.editors.archive(ID, { id: 'nope' }), /No such change set/);
+assert.equal(fs.readFileSync(`${base}.real.json`, 'utf8'), courseBefore, 'the course is untouched');
+
 // ---- over stdio
 const child = spawn(process.execPath, [path.join(ROOT, 'mcp-stdio.js')], { env: { ...process.env, OTG_COURSES_DIR: dir }, stdio: ['pipe', 'pipe', 'inherit'] });
 let outText = '';

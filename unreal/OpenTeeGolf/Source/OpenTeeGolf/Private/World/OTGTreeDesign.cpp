@@ -234,6 +234,7 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 			O->TryGetBoolField(TEXT("removed"), E.bRemoved);
 			Num(O, TEXT("size"), E.Size, FOTGRockEdit::SizeLo, FOTGRockEdit::SizeHi);
 			if (O->TryGetStringField(TEXT("model"), E.Model) && !RockModels().Contains(E.Model)) E.Model.Empty();
+			O->TryGetBoolField(TEXT("source"), E.bSource);
 			D.Rocks.Add(E);
 		}
 	if (J->TryGetArrayField(TEXT("bushEdits"), List))
@@ -333,6 +334,7 @@ bool FOTGTreeDesign::Save(const FString& Dir) const
 			if (E.bRemoved) O->SetBoolField(TEXT("removed"), true);
 			O->SetNumberField(TEXT("size"), E.Size);
 			if (!E.Model.IsEmpty()) O->SetStringField(TEXT("model"), E.Model);
+			if (E.bSource) O->SetBoolField(TEXT("source"), true);
 			List.Add(MakeShared<FJsonValueObject>(O));
 		}
 		J->SetArrayField(TEXT("rockEdits"), List);

@@ -490,7 +490,7 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		const FLinearColor Made(1.f, 0.37f, 0.82f, 1.f), Gone(1.f, 0.35f, 0.28f, 1.f), Waits(1.f, 0.82f, 0.29f, 1.f);
 		for (const SOTGCourseEditor::FAssistSet& Set : Ed->AssistSets)
 		{
-			if (!Set.Undone.IsEmpty()) continue;
+			if (!Set.Undone.IsEmpty() || !Set.Archived.IsEmpty()) continue;   // (archived: put away, unmarked too)
 			for (int32 k = 0; k < Set.Changes.Num(); k++)
 			{
 				const SOTGCourseEditor::FAssistItem& It = Set.Changes[k];

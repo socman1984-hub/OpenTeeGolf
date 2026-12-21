@@ -66,9 +66,9 @@ photo you found.
 | `view_course_area` | A north-up picture of a hole or any part: the aerial photo, or what the simulator has built there |
 | `list_reference_photos`, `view_reference_photo` | The photos of the real course kept for it |
 | `find_reference_photos`, `add_reference_photo`, `place_reference_photo` | Bring photos in from Wikimedia Commons, the course's website or any web address, and say where one was taken |
-| `edit_course` | Trees and stands of trees (species, size, height), trees taken out, tall grass painted or cleared, what a building is, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
+| `edit_course` | Trees and stands of trees (species, size, height), trees taken out, tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), what a building is, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
 | `list_changes`, `undo_changes` | Every `edit_course` call is a change set, kept with each of its changes; any can be taken back, with those after it |
-| `log_cannot_build`, `get_wish_list` | What photos show that the game can't build yet, written out to paste into the OpenTeeGolf Discord |
+| `log_cannot_build`, `get_wish_list` | What photos show that the game can't build yet, written out to paste into the OpenTeeGolf Discord. In the game it's on the course editor's AI assistant tab, Wish list for the developers, with Copy for Discord |
 | `put_course_in_game`, `game_export_status` | Write the course out for the Unreal game (over the address only, not the stdio program) |
 
 It cannot reshape the ground or move greens, bunkers, fairways and tees. That is the course
@@ -89,8 +89,13 @@ the web editor's side panel, the **AI assistant** tab in the game's.
 * **Keep** or **Remove** under each change (in the game's course editor): Remove takes that one
   change out of the course and leaves the rest; Keep marks it as looked at. **Keep all** keeps the
   rest of a set at once.
+* **Rocks** the assistant lays go in the game when you press Save in the course editor (the game
+  lays them as separate stones, the same as rocks added in a round with R).
 * **Take back** puts the course back as it was before a change set. Change sets made after it go
   back too, since they were made on top of it.
+* **Archive** puts a change set away from the list (and off the map), to keep it tidy; the
+  course is not changed. **Archive the N taken back** does it for every set taken back, and
+  **Show archived** brings them up again, each with Unarchive.
 
 ## Approve each change first
 

@@ -66,6 +66,12 @@ public:
 	struct FFound { FVector2D P; float R = 3, H = 10; FString Kind; uint8 Design = 0; };
 	TArray<FFound> Found;
 	FOTGTreeDesign Design;           // (the course's trees_design.json, in the game's folder)
+	// (the level's corner, course metres: the design's rocks stand at X - LevelX0, LevelZ1 - Z)
+	double LevelX0 = 0, LevelZ1 = 0;
+	bool bLevelKnown = false;
+	// The rocks the player's AI assistant laid (Src.Rocks) put in the game's design as added rocks,
+	// those put there before replaced: on Save (SOTGCourseEditorAssistant.cpp). How many now
+	int32 PutRocksInGame();
 	FString GameDir;
 	void DesignUndo(int32 FoundI);   // (the designer's change to this tree taken back, and saved)
 	// The course's forests (Design.Forests) and grass biomes (biomes.json), both in the game's folder
@@ -182,11 +188,16 @@ public:
 	// assistant tab and marked on the map while that tab is open - and the changes waiting for the
 	// player's yes ("Ask me before each change")
 	struct FAssistItem { FString Id, Type, Text, Why; bool bAt = false; FVector2D P = FVector2D::ZeroVector; double R = 4; TArray<FVector2D> Pts; bool bKept = false, bRemoved = false; };
-	struct FAssistSet { FString Id, By, Note, At, Undone; int32 Made = 0; TArray<FAssistItem> Changes; TArray<FString> Look; bool bLookKept = false, bLookRemoved = false; };
+	struct FAssistSet { FString Id, By, Note, At, Undone; int32 Made = 0; TArray<FAssistItem> Changes; TArray<FString> Look; bool bLookKept = false, bLookRemoved = false; FString Archived; };
 	TArray<FAssistSet> AssistSets;         // (newest first)
 	TArray<FAssistItem> AssistPending;
-	bool bAssistApprove = false, bAssistMarks = true;
+	bool bAssistApprove = false, bAssistMarks = true, bAssistShowArchived = false;
 	FString AssistPicked;                  // (the change shown: a waiting one's id, or <set id>:<index>)
+	// (the wish list: what the game can't build yet, as the helper writes it out for the Discord - one
+	// part a message, under Discord's 2000 characters - and what its last Copy said)
+	int32 WishCount = 0;
+	TArray<FString> WishParts;
+	FString WishNote;
 	FString AssistCopied;                  // (what the last Copy button on the tab put on the clipboard: said under the buttons)
 	static constexpr int32 AssistTab = 8;
 	// (the assistant changed the saved course after it was read here: Save would write over that)
@@ -211,6 +222,8 @@ private:
 	// all not yet decided, keep only); bKeep keeps it, else it's taken out of the saved course
 	static constexpr int32 AssistLook = -1, AssistAll = -2;
 	void AssistOne(const FString& SetId, int32 Index, bool bKeep);
+	// A change set put away from the list (or back): the course is untouched. SetId "undone": every set taken back
+	void AssistArchive(const FString& SetId, bool bOn);
 	void AssistShow(const FAssistItem& I, const FString& Key);
 	void AssistPulse();
 	void ReloadSource(const FString& Say);

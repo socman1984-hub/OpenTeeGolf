@@ -133,6 +133,7 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 			So->TryGetStringField(TEXT("note"), S.Note);
 			So->TryGetStringField(TEXT("at"), S.At);
 			So->TryGetStringField(TEXT("undone"), S.Undone);
+			So->TryGetStringField(TEXT("archived"), S.Archived);
 			So->TryGetNumberField(TEXT("made"), S.Made);
 			FString When;
 			S.bLookKept = So->TryGetStringField(TEXT("lookKept"), When);
@@ -150,6 +151,14 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 			Stamp += S.Id + (S.Undone.IsEmpty() ? TEXT("+") : TEXT("-")) + (Out ? FString::Printf(TEXT("%d "), Out) : FString(TEXT(" ")));
 			AssistSets.Add(MoveTemp(S));
 		}
+	WishCount = 0;
+	WishParts.Reset();
+	const TSharedPtr<FJsonObject>* Wl = nullptr;
+	if (O->TryGetObjectField(TEXT("wishlist"), Wl))
+	{
+		(*Wl)->TryGetNumberField(TEXT("count"), WishCount);
+		(*Wl)->TryGetStringArrayField(TEXT("parts"), WishParts);
+	}
 	if (O->TryGetArrayField(TEXT("pending"), L))
 		for (const TSharedPtr<FJsonValue>& V : *L)
 			if (V.IsValid() && V->Type == EJson::Object)
@@ -158,7 +167,7 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 				Sig += AssistPending.Last().Id + TEXT(" ");
 			}
 	// (-editortestassistopen: the newest change set's list open, to see its changes)
-	if (AssistSets.Num() && !AssistOpen.Num() && FParse::Param(FCommandLine::Get(), TEXT("editortestassistopen"))) AssistOpen.Add(AssistSets[0].Id);
+	if (AssistSets.Num() && !AssistOpen.Num() && AssistSets[0].Archived.IsEmpty() && FParse::Param(FCommandLine::Get(), TEXT("editortestassistopen"))) AssistOpen.Add(AssistSets[0].Id);
 	AssistStamp = Stamp;
 	Sig += TEXT("| ") + Stamp;
 	if (!bAssistKnown)
@@ -343,6 +352,34 @@ void SOTGCourseEditor::AssistOne(const FString& SetId, int32 Index, bool bKeep)
 	});
 }
 
+int32 SOTGCourseEditor::PutRocksInGame()
+{
+	if (!bLevelKnown || GameDir.IsEmpty()) return 0;
+	const int32 Was = Design.Rocks.FilterByPredicate([](const FOTGRockEdit& E) { return E.bSource; }).Num();
+	if (!Was && !Src.Rocks.Num()) return 0;
+	Design.Rocks.RemoveAll([](const FOTGRockEdit& E) { return E.bSource; });
+	for (const FOTGCourseSource::FRock& R : Src.Rocks)
+	{
+		FOTGRockEdit& E = Design.Rocks.AddDefaulted_GetRef();
+		E.X = R.P.X - LevelX0; E.Z = LevelZ1 - R.P.Y;
+		E.bAdded = true; E.bSource = true;
+		E.Size = FMath::Clamp(R.Size, FOTGRockEdit::SizeLo, FOTGRockEdit::SizeHi);
+		E.Model = FOTGTreeDesign::RockModels().Contains(R.Look) ? R.Look : FString();
+	}
+	if (!Design.Save(GameDir)) { UE_LOG(LogTemp, Warning, TEXT("Couldn't save the assistant's rocks for the game")); return 0; }
+	UE_LOG(LogTemp, Display, TEXT("Course editor: %d rocks your assistant laid put in the game (was %d)"), Src.Rocks.Num(), Was);
+	return Src.Rocks.Num();
+}
+
+void SOTGCourseEditor::AssistArchive(const FString& SetId, bool bOn)
+{
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("id"), SetId);
+	Body->SetBoolField(TEXT("on"), bOn);
+	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
+	AssistPost(TEXT("archive"), Body, [Weak](TSharedPtr<FJsonObject>) { if (TSharedPtr<SOTGCourseEditor> S = Weak.Pin()) S->AssistRefresh(); });
+}
+
 void SOTGCourseEditor::AssistShow(const FAssistItem& I, const FString& Key)
 {
 	AssistPicked = Key;
@@ -488,25 +525,42 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 
 	// ---- what it changed, a change set at a time, newest first
 	TSharedRef<SVerticalBox> C = SNew(SVerticalBox);
-	if (!AssistSets.Num()) C->AddSlot().AutoHeight()[Note(bAssistKnown ? TEXT("Your assistant hasn't changed this course yet.") : TEXT("Asking the course helper..."))];
+	int32 NArchived = 0, NUndoneShown = 0;
 	for (const FAssistSet& S : AssistSets)
 	{
+		NArchived += S.Archived.IsEmpty() ? 0 : 1;
+		NUndoneShown += (!S.Undone.IsEmpty() && S.Archived.IsEmpty()) ? 1 : 0;
+	}
+	if (!AssistSets.Num()) C->AddSlot().AutoHeight()[Note(bAssistKnown ? TEXT("Your assistant hasn't changed this course yet.") : TEXT("Asking the course helper..."))];
+	else if (NArchived == AssistSets.Num() && !bAssistShowArchived) C->AddSlot().AutoHeight()[Note(TEXT("Every change set is archived."))];
+	// (the sets taken back put away at once: they change nothing any more)
+	if (NUndoneShown > 1)
+		C->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 4)[Button(FString::Printf(TEXT("Archive the %d taken back"), NUndoneShown), [this]() { AssistArchive(TEXT("undone"), true); }, 11)];
+	for (const FAssistSet& S : AssistSets)
+	{
+		const bool bArchived = !S.Archived.IsEmpty();
+		if (bArchived && !bAssistShowArchived) continue;
 		const bool bOpen = AssistOpen.Contains(S.Id), bUndone = !S.Undone.IsEmpty();
 		const FString SetId = S.Id;
 		const int32 NList = S.Changes.Num() + S.Look.Num();
+		// (its buttons in a column beside the note: the panel is narrow)
+		TSharedRef<SVerticalBox> Btns = SNew(SVerticalBox);
+		auto AddBtn = [&Btns](TSharedRef<SWidget> B) { Btns->AddSlot().AutoHeight().HAlign(HAlign_Fill).Padding(0, 0, 0, 4)[B]; };
+		AddBtn(Button(bOpen ? TEXT("Hide") : TEXT("List"), [this, SetId]() {
+			if (AssistOpen.Contains(SetId)) AssistOpen.Remove(SetId); else AssistOpen.Add(SetId);
+			Changed(); }, 11, bOpen));
 		TSharedRef<SHorizontalBox> Head = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[Wrap(S.Note.IsEmpty() ? FString(TEXT("No note")) : S.Note, 12, bUndone ? FSlateColor(Soft) : FSlateColor(Ink), true, 250.f)]
-				+ SVerticalBox::Slot().AutoHeight()[Wrap(FString::Printf(TEXT("%d change%s, %s, %s%s"), S.Made, S.Made == 1 ? TEXT("") : TEXT("s"), *S.By, *AssistWhen(S.At), bUndone ? TEXT(" - taken back") : TEXT("")), 11, FSlateColor(Soft), false, 250.f)]
+				+ SVerticalBox::Slot().AutoHeight()[Wrap(S.Note.IsEmpty() ? FString(TEXT("No note")) : S.Note, 12, bUndone || bArchived ? FSlateColor(Soft) : FSlateColor(Ink), true, 250.f)]
+				+ SVerticalBox::Slot().AutoHeight()[Wrap(FString::Printf(TEXT("%d change%s, %s, %s%s%s"), S.Made, S.Made == 1 ? TEXT("") : TEXT("s"), *S.By, *AssistWhen(S.At), bUndone ? TEXT(" - taken back") : TEXT(""), bArchived ? TEXT(" - archived") : TEXT("")), 11, FSlateColor(Soft), false, 250.f)]
 			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(bOpen ? TEXT("Hide") : TEXT("List"), [this, SetId]() {
-				if (AssistOpen.Contains(SetId)) AssistOpen.Remove(SetId); else AssistOpen.Add(SetId);
-				Changed(); }, 11, bOpen)];
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[SNew(SBox).MinDesiredWidth(84)[Btns]];
 		int32 Open = (S.Look.Num() && !S.bLookKept && !S.bLookRemoved) ? 1 : 0;
 		for (const FAssistItem& I : S.Changes) Open += (!I.bKept && !I.bRemoved) ? 1 : 0;
-		if (!bUndone) Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Take back"), [this, SetId]() { AssistUndo(SetId); }, 11)];
+		if (!bUndone) AddBtn(Button(TEXT("Take back"), [this, SetId]() { AssistUndo(SetId); }, 11));
+		AddBtn(Button(bArchived ? TEXT("Unarchive") : TEXT("Archive"), [this, SetId, bArchived]() { AssistArchive(SetId, !bArchived); }, 11));
 		C->AddSlot().AutoHeight().Padding(0, 4)[Head];
 		if (!bUndone && bOpen && Open > 1)
 			C->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(10, 0, 0, 4)[Button(FString::Printf(TEXT("Keep all %d left"), Open), [this, SetId]() { AssistOne(SetId, AssistAll, true); }, 11)];
@@ -525,7 +579,47 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 		if (S.Changes.Num() > Shown) C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[Note(FString::Printf(TEXT("... and %d more, all marked on the map."), S.Changes.Num() - Shown))];
 		if (!NList) C->AddSlot().AutoHeight().Padding(10, 2, 0, 2)[Note(TEXT("Made before the game kept each change: nothing to list."))];
 	}
+	if (NArchived)
+		C->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 6, 0, 0)[Button(bAssistShowArchived ? TEXT("Hide archived") : FString::Printf(TEXT("Show archived (%d)"), NArchived), [this]() { bAssistShowArchived = !bAssistShowArchived; Changed(); }, 11, bAssistShowArchived)];
 	Out->AddSlot().AutoHeight()[Section(TEXT("What it changed"), C)];
+
+	// ---- the wish list: what the assistant saw that the game can't build yet, to paste in the Discord
+	{
+		TSharedRef<SVerticalBox> Wv = SNew(SVerticalBox);
+		if (!WishCount)
+			Wv->AddSlot().AutoHeight()[Note(TEXT("Nothing yet. When your assistant sees something in a photo the game can't build (a stone bridge, a windmill), it's listed here to paste in the OpenTeeGolf Discord."))];
+		else
+		{
+			Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Things your assistant saw that the game can't build yet. Copy it and paste it in the OpenTeeGolf Discord, so the developers know what to add."))];
+			// (as it will read there, less Discord's ** for bold)
+			for (int32 n = 0; n < WishParts.Num(); n++)
+			{
+				FString Shown = WishParts[n].Replace(TEXT("**"), TEXT(""));
+				if (Shown.Len() > 1600) Shown = Shown.Left(1600) + TEXT("...");
+				Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Box(Wrap(Shown, 11, FSlateColor(Ink), false, 380.f), FMargin(8, 6), Solid)];
+			}
+			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+			for (int32 n = 0; n < WishParts.Num(); n++)
+			{
+				const FString Part = WishParts[n];
+				const FString Label = WishParts.Num() == 1 ? FString(TEXT("Copy for Discord")) : FString::Printf(TEXT("Copy part %d of %d"), n + 1, WishParts.Num());
+				const int32 Of = WishParts.Num(), N = n + 1;
+				Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(Label, [this, Part, N, Of]() {
+					FPlatformApplicationMisc::ClipboardCopy(*Part);
+					WishNote = Of == 1 ? TEXT("Copied. Paste it in the OpenTeeGolf Discord (the Join the Discord button, top right).")
+						: FString::Printf(TEXT("Copied part %d of %d. Paste it in the Discord as its own message, then copy the next."), N, Of);
+					Changed();
+				}, 11, true)];
+			}
+			Row->AddSlot().AutoWidth()[Button(TEXT("Clear the list"), [this]() {
+				ShowDialog(TEXT("Clear the wish list?"), TEXT("Once you've posted it: the list starts again empty. Your assistant adds to it as it finds more."), {},
+					{ { TEXT("Clear it"), [this]() { WishNote.Reset(); AssistPost(TEXT("wishlist"), MakeShared<FJsonObject>(), [this](TSharedPtr<FJsonObject>) { AssistRefresh(); }); } }, { TEXT("Cancel"), nullptr } });
+			}, 11)];
+			Wv->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 2, 0, 0)[Row];
+			if (!WishNote.IsEmpty()) Wv->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Wrap(WishNote, 12, FSlateColor(FLinearColor(0.40f, 0.86f, 0.48f, 1.f)), true, 380.f)];
+		}
+		Out->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Section(WishCount ? FString::Printf(TEXT("Wish list for the developers (%d)"), WishCount) : FString(TEXT("Wish list for the developers")), Wv)];
+	}
 	if (!bConnectFirst) Out->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Section(TEXT("Connect your assistant"), K)];
 	return Out;
 }

@@ -232,6 +232,7 @@ void SOTGCourseEditor::LoadExtras()
 		Biomes = FOTGCourseBiomes::Load(Dir);
 		if (UOTGCourseData* D = C->LoadCourse(Id))
 		{
+			LevelX0 = D->HeightX0; LevelZ1 = D->HeightZ1; bLevelKnown = D->HeightSamples > 0;
 			for (const FOTGTreeShape& T : D->Trees)
 			{
 				FFound F;
@@ -398,6 +399,7 @@ void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked)
 		if (Code != 200) { Self->Status = FString::Printf(TEXT("Save failed (%d): %s"), Code, *Body.Left(200)); Self->Changed(); return; }
 		Self->Saved = *Sent;
 		Self->bDirty = Self->ChangeList().Num() > 0;   // (changed again while it saved)
+		Self->PutRocksInGame();
 		Self->Status = FString::Printf(TEXT("Saved %s"), *FDateTime::Now().ToString(TEXT("%H:%M:%S")));
 		// (every save goes in the game at once - only the parts it changed, OTGQuickUpdate - so the next
 		// round on the course has it, and the full export after it for what that can't do; closing waits
@@ -729,6 +731,8 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 		}
 		else if (TestStep == 1) {
 			// (-editortestcopy: what the AI assistant tab's Copy buttons put on the clipboard, in the log)
+			// (-editortestrocks: the assistant's rocks put in the game's design as Save does, nothing else saved)
+			if (FParse::Param(FCommandLine::Get(), TEXT("editortestrocks"))) UE_LOG(LogTemp, Display, TEXT("editortest: rocks put in the game: %d (level corner %.1f, %.1f)"), PutRocksInGame(), LevelX0, LevelZ1);
 			if (FParse::Param(FCommandLine::Get(), TEXT("editortestcopy")))
 				for (int32 W = 0; W < 3; W++) UE_LOG(LogTemp, Display, TEXT("editortest: copy %d: %s"), W, Helper() ? *Helper()->AssistantSetupText(W, Src.Name) : TEXT("(no helper)"));
 			Shot(TEXT("editor_open")); TestStep = 2; TestAt = FPlatformTime::Seconds() + 2; }

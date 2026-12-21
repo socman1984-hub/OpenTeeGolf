@@ -692,14 +692,14 @@ async function runUpdate(id, log) {
   let keepShapes = null;
   try {
     const old = JSON.parse(fs.readFileSync(realFile(f), 'utf8'));
-    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, cartpath: old.features?.cartpath, parking: old.features?.parking };
+    keep = { userTrees: old.userTrees, treeAreas: old.treeAreas, tallGrass: old.tallGrass, removedTrees: old.removedTrees, buildingTypes: old.buildingTypes, removedRoads: old.removedRoads, rocks: old.rocks, cartpath: old.features?.cartpath, parking: old.features?.parking };
     keepShapes = Object.fromEntries(['green', 'fairway', 'tee', 'bunker'].map((k) => [k, (old.features?.[k] || []).filter((x) => !x.hole && (x.src === 'user' || (x.src && x.ok)))]));
   } catch { /* none */ }
   return withForeground(() => withFreshOsm(async () => {
     const r = await buildCourse({ osmType: b.osmType, osmId: b.osmId, group: b.group ?? null, name: cd.CourseName, location: cd.Location || '', id, keep: keepShapes, area: b.area || null, farKm: b.farKm || null }, log);
-    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.cartpath || keep.parking) {
+    if (keep.userTrees?.length || keep.treeAreas?.length || keep.tallGrass?.length || keep.removedTrees?.length || Object.keys(keep.buildingTypes || {}).length || keep.removedRoads?.length || keep.rocks?.length || keep.cartpath || keep.parking) {
       const rfNew = realFile(r.dataFile), nr = JSON.parse(fs.readFileSync(rfNew, 'utf8'));
-      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [] });
+      Object.assign(nr, { userTrees: keep.userTrees || [], treeAreas: keep.treeAreas || [], tallGrass: keep.tallGrass || [], removedTrees: keep.removedTrees || [], buildingTypes: keep.buildingTypes || {}, removedRoads: keep.removedRoads || [], ...(keep.rocks?.length ? { rocks: keep.rocks } : {}) });
       // (and the cart paths and car parks drawn or moved in the course editor)
       if (keep.cartpath || keep.parking) nr.features = { ...nr.features, ...(keep.cartpath ? { cartpath: keep.cartpath } : {}), ...(keep.parking ? { parking: keep.parking } : {}) };
       fs.writeFileSync(rfNew, JSON.stringify(nr));
@@ -851,7 +851,7 @@ const httpServer = http.createServer(async (req, res) => {
   const p = decodeURIComponent(url.pathname);
   try {
     if (p === '/mcp') return await serveMcp(courseMcp, req, res, readBody);
-    const am = p.match(/^\/api\/courses\/([\w-]+)\/assistant(?:\/(undo|approve|decide|one))?$/);
+    const am = p.match(/^\/api\/courses\/([\w-]+)\/assistant(?:\/(undo|approve|decide|one|archive|wishlist))?$/);
     if (am) {
       // What the player's AI assistant did to the course, for the course editors (lib/coursemcp.js):
       //   GET  assistant           { approve, sets: [{ id, at, by, note, changes, undone? }], pending }
@@ -860,6 +860,8 @@ const httpServer = http.createServer(async (req, res) => {
       //   POST assistant/decide    { answers: [{ id, do: 'apply' | 'skip' }] } for those waiting
       //   POST assistant/one       { set, change: index | 'look', do: 'keep' | 'remove' }: one change made
       //                            (change 'all', do 'keep': every change of the set not yet decided)
+      //   POST assistant/archive   { id, on }: a set put away from the list, or back (id 'undone': those taken back)
+      //   DELETE (or POST) assistant/wishlist  the wish list emptied (GET assistant has it: { count, parts })
       try {
         const ed = courseMcp.editors, b = req.method === 'POST' ? await readBody(req, 1e6) : {};
         if (!am[2] && req.method === 'GET') return json(res, ed.state(am[1]));
@@ -867,6 +869,8 @@ const httpServer = http.createServer(async (req, res) => {
         if (am[2] === 'approve' && req.method === 'POST') return json(res, ed.approve(am[1], b.on));
         if (am[2] === 'decide' && req.method === 'POST') return json(res, ed.decide(am[1], b.answers));
         if (am[2] === 'one' && req.method === 'POST') return json(res, ed.one(am[1], b));
+        if (am[2] === 'archive' && req.method === 'POST') return json(res, ed.archive(am[1], b));
+        if (am[2] === 'wishlist' && (req.method === 'DELETE' || req.method === 'POST')) return json(res, ed.clearWishlist(am[1]));
         return notFound(res);
       } catch (err) { return json(res, { error: err.message }, 400); }
     }

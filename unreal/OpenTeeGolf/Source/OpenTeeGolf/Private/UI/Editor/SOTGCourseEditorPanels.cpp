@@ -77,7 +77,9 @@ void SOTGCourseEditor::Rebuild()
 	if (!bPicked)
 		Add(Note(TEXT("Click something on the map to pick it: a shape, a tree, a building, a road. Delete takes it out. Shift-drag a box round found trees. The mouse wheel zooms; drag (or right-drag) moves the map.")));
 	// (built again after every click: the same tab stays scrolled where it was, not back at its top)
-	const float Was = SideScroll.IsValid() && SideScrollTab == Tab ? SideScroll->GetScrollOffset() : 0.f;
+	float Was = SideScroll.IsValid() && SideScrollTab == Tab ? SideScroll->GetScrollOffset() : 0.f;
+	// (-editortestscroll=N: the side panel scrolled N down, for a test's screenshot of what's further down)
+	if (float At = 0; FParse::Value(FCommandLine::Get(), TEXT("editortestscroll="), At) && SideScrollTab != Tab) Was = At;
 	TSharedRef<SScrollBox> Scroll = SNew(SScrollBox) + SScrollBox::Slot()[V];
 	Scroll->SetScrollOffset(Was);
 	SideScroll = Scroll;

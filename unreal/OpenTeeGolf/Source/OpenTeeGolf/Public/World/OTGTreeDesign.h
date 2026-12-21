@@ -47,6 +47,7 @@ struct FOTGRockEdit
 	bool bAdded = false, bRemoved = false;
 	float Size = 1.f;               // x its size (an added rock: metres across)
 	FString Model;                  // (its look instead: RockModels; empty: as the course's rocks are)
+	bool bSource = false;           // (laid by the player's AI assistant: copied from the course's source on the course editor's Save)
 	static constexpr float SizeLo = 0.3f, SizeHi = 4.f;
 };
 

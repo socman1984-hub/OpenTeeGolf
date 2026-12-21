@@ -112,6 +112,11 @@ public:
 	TArray<FOTGSourceTree> UserTrees;
 	TArray<FVector2D> RemovedTrees;
 	TArray<FOTGGrassStroke> TallGrass;
+	// The rocks the player's AI assistant laid (real.json's rocks: lib/coursemcp.js placeRocks), each
+	// stone: where (course metres), its size across and look (FOTGTreeDesign::RockModels; empty: the
+	// course's). Read only here: the editor's Save copies them into the game (trees_design.json)
+	struct FRock { FVector2D P = FVector2D::ZeroVector; float Size = 1.f; FString Look; };
+	TArray<FRock> Rocks;
 	TMap<FString, FString> BuildingTypes;         // "x,z" -> type, or "removed": taken out of the game
 	TSet<FString> RemovedRoads;                   // the public roads taken out (public/js/roads.js roadKey)
 	// The cart paths and car parks: the course's own once saved from the editor (real.json's

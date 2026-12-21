@@ -329,6 +329,26 @@ bool FOTGCourseSource::Load(const FString& InId, const TSharedPtr<FJsonObject>& 
 			UserTrees.Add(Tr);
 		}
 	if (Real.IsValid() && Real->TryGetArrayField(TEXT("removedTrees"), Arr)) RemovedTrees = ReadPairs(Arr);
+	// (the assistant's rocks: groups of [x, z, size across], with a look)
+	if (Real.IsValid() && Real->TryGetArrayField(TEXT("rocks"), Arr))
+		for (const TSharedPtr<FJsonValue>& V : *Arr)
+		{
+			const TSharedPtr<FJsonObject> G = V.IsValid() && V->Type == EJson::Object ? V->AsObject() : nullptr;
+			const TArray<TSharedPtr<FJsonValue>>* Pts = nullptr;
+			if (!G.IsValid() || !G->TryGetArrayField(TEXT("pts"), Pts)) continue;
+			FString Look;
+			G->TryGetStringField(TEXT("look"), Look);
+			for (const TSharedPtr<FJsonValue>& Q : *Pts)
+			{
+				const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+				if (!Q.IsValid() || !Q->TryGetArray(A) || A->Num() < 3) continue;
+				FRock R;
+				R.P = FVector2D((*A)[0]->AsNumber(), (*A)[1]->AsNumber());
+				R.Size = float((*A)[2]->AsNumber());
+				R.Look = Look;
+				if (FMath::IsFinite(R.P.X) && FMath::IsFinite(R.P.Y) && R.Size > 0) Rocks.Add(MoveTemp(R));
+			}
+		}
 	const TArray<TSharedPtr<FJsonValue>>* Hazards = nullptr;
 	if (Course->TryGetArrayField(TEXT("Hazards"), Hazards))
 		for (const TSharedPtr<FJsonValue>& V : *Hazards)
