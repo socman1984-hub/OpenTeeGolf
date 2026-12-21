@@ -402,7 +402,15 @@ async function loadMine() {
     box.appendChild(el);
   }
 }
-loadMine().then(() => {
+// From the Unreal game's "Your own terrain" button (#own-terrain): opened and brought into view, once
+// the list above it has its height
+const showOwnTerrain = () => {
+  if (location.hash !== '#own-terrain') return;
+  $('own-terrain').open = true;
+  $('own-terrain').scrollIntoView({ block: 'center' });
+};
+window.addEventListener('hashchange', showOwnTerrain);
+loadMine().finally(showOwnTerrain).then(() => {
   // From the main menu's "Update map" link
   const id = new URLSearchParams(location.search).get('update');
   if (id) api('/api/courses').then(({ courses }) => { const c = courses.find((x) => x.id === id); if (c) updateCourse(c); });

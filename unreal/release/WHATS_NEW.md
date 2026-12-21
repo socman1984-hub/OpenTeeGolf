@@ -11,6 +11,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 - Handicap from your rounds: the Players page shows the handicap your rounds in History work out to, with a button to play off it.
 - Course conditions: the ground can play firm or soft. With live weather, rain in the last couple of days leaves it soft (the ball stops sooner) and a dry week leaves it firm (more bounce and run, quicker greens). Settings > Course conditions, and the round's menu, can set it soft, normal or firm every time. The wind box says when the ground is firm or soft, the caddie knows, and online everyone plays the host's ground.
 - Highlights: the round's menu and the replays list (H) have a Highlights button that plays the round's five best shots one after another, chosen by strokes gained, hole-outs, long putts, the longest drive and approaches left close. Past rounds on the course have it too.
+- A Your own terrain button on the Course builder page: it opens the page where your own GeoTIFF heights (.tif) are added, which the game had no way to open before.
 
 ## 0.44.1 - 18 December 2026
 - Fixed: an update could stop over and over with "The update didn't download" and need Try again pressed many times. A dropped connection on one of the big files now picks up again by itself from where it stopped, and the message only comes up if the connection keeps failing.

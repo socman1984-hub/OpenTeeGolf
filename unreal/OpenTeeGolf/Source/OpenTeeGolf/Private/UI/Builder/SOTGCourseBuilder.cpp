@@ -150,6 +150,22 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 							}, 12)]
 						], FMargin(12, 8), Solid)
 				]
+				// the player's own heights (GeoTIFF): added on the helper's builder page, opened in the
+				// browser at its Your own terrain part; the game's builds and updates use them too
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+				[
+					Box(SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[Text(TEXT("Your own lidar heights (.tif) for a course"), 13, Soft)]
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Your own terrain"), [this]() {
+								UOTGHelperSubsystem* H = Helper();
+								if (H && H->GetPort() > 0) FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://127.0.0.1:%d/builder.html#own-terrain"), H->GetPort()), nullptr, nullptr);
+								else Status = TEXT("The course helper isn't running yet: try again in a moment");
+							}, 12)]
+						], FMargin(12, 8), Solid)
+				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
 				[
 					Box(SNew(SVerticalBox)
