@@ -4,6 +4,9 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.45.1 - 21 December 2026
+- Fixed: the X key both started the swing meter and opened the round's Camera tab. The Camera tab is on M now, and X is the swing meter's alone. Either can be changed on the Keys page.
+
 ## 0.45.0 - 21 December 2026
 - Sloped lies: a ball on a slope plays as if you stood on it. Uphill launches higher and downhill lower; with the ball above your feet it goes left and hooks, below them it goes right and fades (the other way round left-handed), and more so with a lofted club. The line under your lie says what to expect, and the caddie allows for it in the club and the aim. On by default: turn it off with Sloped lies in Settings or the round's menu (it's always on online).
 - Online without setting up your router: when you host, the game asks your router to let the other players in by itself (UPnP), and the Online page shows a game code, seven letters and digits, to give them in place of the address. They type it where the address went. If the router can't do it (UPnP turned off, or an internet provider that shares one address between homes), the page says so and forwarding the port by hand works as before.
@@ -19,7 +22,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 - Scenery for each course's region (parkland, alpine, warm, desert, links or Pacific coast): its turf, planting, rocks and haze, and ponds and creeks planted to match. Under the trees, a forest floor of leaves or needles, roots and young trees; mist that settles in the dips at a morning tee time, dew on the grass, and cloud shadows drifting across the course.
 - Turf: four more grasses in the Grass tab (bentgrass, Bermuda, ryegrass and fine fescue), mowing passes and wear shared by the ground and the blades, and old divots and repaired pitch marks. Bunkers get their proper depth and a finish to suit the course, and buildings walls, roofs and windows to suit their use and region, streaked and darkened in the rain.
 - Shots leave their mark: a divot from an iron, a pitch mark on the green, a splash of sand from a bunker. The ball has dimples and a shadow under it, tee markers and benches fit the region, and ducks, drifting leaves and distant mowers liven up the course.
-- Flight camera: as the ball comes down the camera moves so the ball and the pin are both in the picture. Settings > Camera and the round's new Camera tab (X) set how far behind and how high it follows, which side, how fast and whether it shows the pin, and can replay the last shot with them.
+- Flight camera: as the ball comes down the camera moves so the ball and the pin are both in the picture. Settings > Camera and the round's new Camera tab (M) set how far behind and how high it follows, which side, how fast and whether it shows the pin, and can replay the last shot with them.
 - Picture brightness in Settings > Display and the round's menu (Darker to Brightest), for projectors and bright rooms, and grass no longer turns near black under a grey sky. The grass designer's colors now work on courses colored from the aerial photo.
 - Canadian courses are built on Canada's own 1 m lidar, and courses near the border use it first.
 - Streams keep to their channels instead of spreading over the banks and onto greens, each tee box goes to the hole it belongs to, mapped bridges are kept, and no tree grows inside a building.
