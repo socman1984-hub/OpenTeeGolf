@@ -9,6 +9,7 @@ import { BUILDING_TYPES, classifyBuildings, footprintInfo, buildingTest, keptBui
 import { PLANTS, PLANT_GROUPS, plantsHere, coursePlants } from './plants-data.js';
 import { initPhotoRefs } from './photo-refs.js';
 import { initAssistantPanel } from './assistant-panel.js';
+import { initHistoryPanel } from './history-panel.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -68,7 +69,7 @@ let hover = null;
 const undoStack = [];
 let dirty = false;
 let editable = true;
-let photoRefs = null, assistant = null;   // (the "Photos of the real course" panel: photo-refs.js)
+let photoRefs = null, assistant = null, versions = null;   // (the "Photos of the real course" panel: photo-refs.js)
 
 const canvas = $('map');
 const ctx = canvas.getContext('2d');
@@ -572,6 +573,7 @@ async function save() {
   courseData = out;
   setDirty(false);
   setStatus(`Saved ${new Date().toLocaleTimeString()}`);
+  versions?.saved();
 }
 
 function setStatus(t) { $('status').textContent = t; }
@@ -703,6 +705,7 @@ function draw() {
   // Photos of the real course and what Claude suggests from them (while that panel is open)
   photoRefs?.drawOverlay(ctx, view.scale);
   assistant?.drawOverlay(ctx, view.scale);
+  versions?.drawOverlay(ctx, view.scale);
   // Scale bar
   const m = [10, 25, 50, 100, 200, 500].find((v) => v * view.scale > 70) || 1000;
   ctx.fillStyle = '#fff'; ctx.fillRect(16, H() - 22, m * view.scale, 3);
@@ -1374,6 +1377,12 @@ assistant = initAssistantPanel({
   reload: (said) => { if (said) sessionStorage.setItem('otg-editor-said', said); setDirty(false); location.reload(); },
 });
 
+// The course's earlier versions (public/js/history-panel.js, lib/history.js)
+versions = initHistoryPanel({
+  courseId, toScreen, draw, setStatus, fit, isDirty: () => dirty,
+  reload: (said) => { sessionStorage.setItem('otg-editor-said', said); sessionStorage.setItem('otg-editor-panel', 'versions'); setDirty(false); location.reload(); },
+});
+
 function deleteShape() {
   if (sel.shape < 0) return;
   change();
@@ -1812,9 +1821,11 @@ $('fit-hole').onclick = fitHole;
 $('fit-all').onclick = fitAll;
 
 load().then(() => {
-  // (loaded again after the AI assistant's changes were applied or taken back: said, its panel open)
-  const said = sessionStorage.getItem('otg-editor-said');
-  if (said) { sessionStorage.removeItem('otg-editor-said'); for (const d of document.querySelectorAll('.side details')) d.open = d.id === 'assist'; setStatus(`${said}. The course was loaded again.`); }
+  // (loaded again after the AI assistant's changes were applied or taken back, or an earlier version
+  // was gone back to: said, its panel open)
+  const said = sessionStorage.getItem('otg-editor-said'), panel = sessionStorage.getItem('otg-editor-panel') || 'assist';
+  sessionStorage.removeItem('otg-editor-panel');
+  if (said) { sessionStorage.removeItem('otg-editor-said'); for (const d of document.querySelectorAll('.side details')) d.open = d.id === panel; setStatus(`${said}. The course was loaded again.`); }
   // (the first shrub that grows here, in the plants' preview)
   plantPicked = [...plantsHere(region)].find((id) => PLANTS[id].group === 'shrub' && id !== 'hedge') || 'boxwood'; renderPlants();
   previewPlant(plantPicked).catch((err) => console.warn('Plant preview failed', err));

@@ -7,6 +7,7 @@
 // (POST /mcp there). OTG_COURSES_DIR says where the courses are, as it does for the helper.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -16,9 +17,13 @@ console.log = console.info = console.warn = (...a) => console.error(...a);
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const { createCourseMcp } = await import('./lib/coursemcp.js');
+const { createHistory } = await import('./lib/history.js');
 let version = '';
 try { version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { /* unknown */ }
-const mcp = createCourseMcp({ coursesDir: process.env.OTG_COURSES_DIR || path.join(ROOT, 'courses'), version, log: (m) => console.error(`[mcp] ${m}`) });
+const coursesDir = process.env.OTG_COURSES_DIR || path.join(ROOT, 'courses'), log = (m) => console.error(`[mcp] ${m}`);
+// (the game's courses folder, as server.js has it: its designers' files are part of a course's versions)
+const gameDir = process.env.OTG_GAME_COURSES || path.join(process.env.USERPROFILE || os.homedir(), 'Documents', 'OpenTeeGolf', 'Courses');
+const mcp = createCourseMcp({ coursesDir, version, history: createHistory({ coursesDir, gameDir, log }), log });
 
 const session = {};
 const send = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);

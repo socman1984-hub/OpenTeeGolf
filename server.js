@@ -35,6 +35,7 @@ import { ensureRoads } from './lib/roads.js';
 import { ensurePhoto, photoMeta, photoStale, savePhoto } from './lib/coursephoto.js';
 import { refsState, refFile, addPhoto, updatePhoto, removePhoto, markSuggestions, findPhotos, lookAtPhotos, wishlistText, clearWishlist, holeList, builtThings } from './lib/photoref.js';
 import { createCourseMcp, serveMcp } from './lib/coursemcp.js';
+import { createHistory } from './lib/history.js';
 import { ensureCanopy } from './lib/canopy.js';
 import { ensureFarLand, farHalfFor } from './lib/farland.js';
 import { listProjects, readProject, createProject, saveProject, deleteProject, alignment, photoFile, finishLost, tidyLost } from './lib/lostcourse.js';
@@ -675,6 +676,11 @@ function ownLots(real) {
 // Elevation and tree heights aren't from OpenStreetMap and are kept; the aerial photo is kept unless
 // another source now has a clearly clearer one. (The endpoint, and the game's queue: lib/queue.js)
 async function runUpdate(id, log) {
+  courseHistory.before(id);
+  updating.add(id);
+  try { const r = await updateCourse(id, log); courseHistory.after(id, { kind: 'update' }); return r; } finally { updating.delete(id); }
+}
+async function updateCourse(id, log) {
   const f = courseFile(id);
   const cd = f && readCourseData(f);
   const b = cd?.GolfSimBuilder;
@@ -840,10 +846,14 @@ async function runBuild(b, log) {
   return { courseId: id, needsReview: r.needsReview, guessed: r.guessed, traced: r.traced, toReview: r.toReview };
 }
 
+// Each course's earlier versions, one kept with every save (lib/history.js)
+const courseHistory = createHistory({ coursesDir: BUILT_DIR, gameDir: GAME_COURSES, log: (m) => console.log(`[history] ${m}`) });
+const updating = new Set();   // (courses being built again from the map: not put back meanwhile)
+
 // The courses as tools for the player's own AI assistant (lib/coursemcp.js): POST /mcp
 const courseMcp = createCourseMcp({
   coursesDir: BUILT_DIR, version: VERSION, log: (m) => console.log(`[mcp] ${m}`),
-  exportToGame: (id) => startExport(id, HTTP_PORT), exportState: jobState,
+  exportToGame: (id) => startExport(id, HTTP_PORT), exportState: jobState, history: courseHistory,
 });
 
 const httpServer = http.createServer(async (req, res) => {
@@ -1569,6 +1579,7 @@ const httpServer = http.createServer(async (req, res) => {
       if (!f || !isEditable(f)) return json(res, { error: 'Only courses made with the builder can be edited' }, 403);
       const b = await readBody(req, 5e7);
       if (!b.course?.Holes) return json(res, { error: 'Missing course data' }, 400);
+      courseHistory.before(m[1]);
       fs.writeFileSync(f, JSON.stringify(b.course, null, 1));
       const rf = realFile(f);
       if (b.features && fs.existsSync(rf)) {
@@ -1610,7 +1621,31 @@ const httpServer = http.createServer(async (req, res) => {
         real.edited = new Date().toISOString();
         fs.writeFileSync(rf, JSON.stringify(real));
       }
+      courseHistory.after(m[1], { kind: 'save' });
       return json(res, { ok: true });
+    }
+    if ((m = p.match(/^\/api\/courses\/([\w-]+)\/history(?:\/(compare|check|restore|delete))?$/))) {
+      // The course's earlier versions, for the course editors (lib/history.js):
+      //   GET  history               { versions, bytes, all }
+      //   GET  history/compare       ?a=<version>&b=<version | now>: what changed from a to b
+      //   POST history/check         the course kept as it is, if no version has it (as an editor opens it)
+      //   POST history/restore       { id }: put back as it was then (as it is now is kept first)
+      //   POST history/delete        { ids } or { older: true }: deleted for good, the course untouched
+      const [, id, what] = m, post = req.method === 'POST';
+      try {
+        const b = post ? await readBody(req, 1e6) : {};
+        if (!what && !post) return json(res, courseHistory.list(id));
+        if (what === 'compare' && !post) return json(res, courseHistory.compare(id, url.searchParams.get('a') || '', url.searchParams.get('b') || 'now'));
+        if (what === 'check' && post) { if (!updating.has(id)) courseHistory.before(id); return json(res, { ok: true }); }
+        if (what === 'restore' && post) {
+          if (updating.has(id)) return json(res, { error: 'The course is being updated from the map: try again when that is done' }, 409);
+          const r = courseHistory.restore(id, String(b.id || ''));
+          summaries.delete(courseFile(id));
+          return json(res, r);
+        }
+        if (what === 'delete' && post) return json(res, courseHistory.remove(id, { ids: b.ids, older: b.older === true }));
+        return notFound(res);
+      } catch (err) { return json(res, { error: err.message }, 400); }
     }
     if ((m = p.match(/^\/api\/courses\/([\w-]+)$/)) && req.method === 'DELETE') {
       const f = courseFile(m[1]);

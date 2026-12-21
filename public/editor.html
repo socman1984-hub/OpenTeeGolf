@@ -151,6 +151,23 @@
         <div id="a-sets"></div>
       </details>
 
+      <details id="versions">
+        <summary>Earlier versions</summary>
+        <div class="muted small">Every save keeps the course as it is then, so you can go back to an earlier version or see what's different. Only the parts a save changed are stored, so each takes very little space.</div>
+        <div id="v-say" class="muted small"></div>
+        <div id="v-size" class="small v-size"></div>
+        <button id="v-all" class="hidden">Delete all the earlier versions…</button>
+        <div id="v-compare" class="hidden">
+          <h4>Compare</h4>
+          <label class="v-pick">From <select id="v-from"></select></label>
+          <label class="v-pick">To <select id="v-to"></select></label>
+          <div class="btn-row"><button id="v-go" class="primary">Compare</button><label class="check"><input id="v-mark" type="checkbox" checked> Mark on the map</label></div>
+          <div id="v-found"></div>
+        </div>
+        <h4>Versions</h4>
+        <div id="v-list"></div>
+      </details>
+
       <details id="refs" class="hidden">
         <summary>Photos of the real course</summary>
         <div class="muted small">Give Claude photos of the real course and it suggests what would make this one look more like it: trees and their heights and kinds, tall grass, what a building is. Nothing changes until you apply a suggestion.</div>

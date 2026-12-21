@@ -501,6 +501,24 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 		}
 		for (const SOTGCourseEditor::FAssistItem& Wait : Ed->AssistPending) Mark(Wait, Waits, true, Ed->AssistPicked == Wait.Id);
 	}
+	// what's different between the two versions compared, while the Versions tab is open: green what was
+	// added, red what was taken out, yellow what changed - dashed as it was, solid as it is
+	if (Ed->CurrentTab() == SOTGCourseEditor::HistoryTab && Ed->bHistMarks && !Ed->bPhotoOnly)
+		for (int32 g = 0; g < Ed->HistGroups.Num(); g++)
+			for (int32 k = 0; k < Ed->HistGroups[g].Items.Num(); k++)
+			{
+				const SOTGCourseEditor::FHistItem& It = Ed->HistGroups[g].Items[k];
+				if (!It.bAt) continue;
+				const FLinearColor HistC = SOTGCourseEditor::HistColour(It.What);
+				const float LineW = Ed->HistPicked == FString::Printf(TEXT("%d:%d"), g, k) ? 4.f : 2.25f;
+				if (It.Was.Num() >= 2) { if (It.bLine) PolyLine(Out, L + 3, G, It.Was, HistC * FLinearColor(1, 1, 1, 0.45f), LineW, false); else Dashed(Out, L + 3, G, It.Was, HistC, LineW); }
+				if (It.bFrom) PolyLine(Out, L + 3, G, { It.From, It.P }, HistC, LineW, false);
+				if (It.Pts.Num() >= 2) { PolyLine(Out, L + 3, G, It.Pts, HistC, LineW, !It.bLine); continue; }
+				TArray<FVector2D> Ring;
+				const double RingR = FMath::Max(It.R + 3.0 / Scale, 6.0 / Scale);
+				for (int32 q = 0; q < 24; q++) Ring.Add(It.P + FVector2D(FMath::Cos(q * PI / 12), FMath::Sin(q * PI / 12)) * RingR);
+				PolyLine(Out, L + 3, G, Ring, HistC, LineW, true);
+			}
 	// the scale
 	const double M = FMath::Pow(10.0, FMath::FloorToDouble(FMath::LogX(10.0, 120.0 / Scale)));
 	const double Bar = (120.0 / Scale >= 5 * M ? 5 * M : 120.0 / Scale >= 2 * M ? 2 * M : M);

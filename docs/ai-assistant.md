@@ -115,6 +115,8 @@ changes first, then loads the course again.
 * **Taking changes back.** Take back in the course editor, or ask the assistant to undo or to list
   the change sets. What a course held before each of the last 20 change sets is kept in
   `<course>.sat/mcp/`, with the list of change sets and what is waiting (`changes.json`).
+* **Earlier versions.** The course editor's Versions tab lists the assistant's changes beside your own
+  saves. Go back to any of them, and what the assistant list shows as kept or taken back follows.
 * **Photos from the web** are downloaded to this computer for the assistant to look at, and the
   assistant's app sends what it looks at to its maker. They are not put in the course.
 * **A whole course is a lot of pictures.** On a smaller plan the assistant may reach its limit

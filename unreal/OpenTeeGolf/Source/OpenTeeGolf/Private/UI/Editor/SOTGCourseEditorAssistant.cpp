@@ -244,14 +244,15 @@ void SOTGCourseEditor::AssistPost(const FString& What, const TSharedRef<FJsonObj
 // The saved source read again, after the assistant's changes were applied or taken back (or made
 // while the editor was open): what's in the game (Applied) stays as it was, so the next Save puts
 // the difference in the game
-void SOTGCourseEditor::ReloadSource(const FString& Say)
+// (Then: once it's read)
+void SOTGCourseEditor::ReloadSource(const FString& Say, TFunction<void()> Then)
 {
 	UOTGHelperSubsystem* H = Helper();
 	if (!H || !bLoaded) return;
 	Status = TEXT("Loading the course again...");
 	Changed();
 	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
-	H->LoadSource(Id, [Weak, Say](TSharedPtr<FJsonObject> Course, TSharedPtr<FJsonObject> Real, const FString& Error) {
+	H->LoadSource(Id, [Weak, Say, Then](TSharedPtr<FJsonObject> Course, TSharedPtr<FJsonObject> Real, const FString& Error) {
 		TSharedPtr<SOTGCourseEditor> Self = Weak.Pin();
 		if (!Self.IsValid()) return;
 		FOTGCourseSource New;
@@ -276,10 +277,11 @@ void SOTGCourseEditor::ReloadSource(const FString& Say)
 		Self->FindShape = INDEX_NONE;
 		Self->HoleI = FMath::Clamp(Self->HoleI, 0, FMath::Max(0, Self->Src.Holes.Num() - 1));
 		Self->bAssistToGame = true;
+		Self->bHistKnown = false;
 		Self->Status = Say;
 		Self->Changed();
-		Self->AssistRefresh([Weak]() {
-			if (TSharedPtr<SOTGCourseEditor> S2 = Weak.Pin()) { S2->AssistLoaded = S2->AssistStamp; S2->Changed(); }
+		Self->AssistRefresh([Weak, Then]() {
+			if (TSharedPtr<SOTGCourseEditor> S2 = Weak.Pin()) { S2->AssistLoaded = S2->AssistStamp; S2->Changed(); if (Then) Then(); }
 		});
 	});
 }

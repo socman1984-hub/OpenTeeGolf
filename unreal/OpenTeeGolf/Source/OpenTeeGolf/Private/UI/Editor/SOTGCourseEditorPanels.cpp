@@ -52,10 +52,10 @@ void SOTGCourseEditor::Rebuild()
 	if (!Side.IsValid()) return;
 	if (!bLoaded) { Side->SetContent(SNullWidget::NullWidget); return; }
 	// the tabs: one section at a time, no scrolling past the others
-	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings, roads"), TEXT("AI assistant") };
+	static const TCHAR* Names[] = { TEXT("Hole"), TEXT("Shapes"), TEXT("Trees"), TEXT("Tall grass"), TEXT("Course"), TEXT("Grass"), TEXT("Plants"), TEXT("Buildings, roads"), TEXT("AI assistant"), TEXT("Versions") };
 	TSharedRef<SWrapBox> Tabs = SNew(SWrapBox).UseAllottedSize(true);
 	for (int32 t = 0; t < UE_ARRAY_COUNT(Names); t++)
-		Tabs->AddSlot().Padding(0, 0, 4, 4)[Button(Names[t], [this, t]() { Tab = t; Changed(); }, 13, Tab == t)];
+		Tabs->AddSlot().Padding(0, 0, 4, 4)[Button(Names[t], [this, t]() { Tab = t; if (t == HistoryTab) bHistKnown = false; Changed(); }, 13, Tab == t)];
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	auto Add = [&](TSharedRef<SWidget> W) { V->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[W]; };
 	// (what's picked on the map, over the tab: only while something is)
@@ -72,6 +72,7 @@ void SOTGCourseEditor::Rebuild()
 	case 5: Add(TurfPanel()); break;
 	case 6: Add(PlantPanel()); break;
 	case AssistTab: Add(AssistantPanel()); break;
+	case HistoryTab: Add(HistoryPanel()); break;
 	default: Add(BuildingPanel()); break;
 	}
 	if (!bPicked)

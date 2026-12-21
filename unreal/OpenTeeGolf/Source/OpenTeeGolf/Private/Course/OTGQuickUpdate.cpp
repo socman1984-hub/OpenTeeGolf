@@ -86,38 +86,32 @@ namespace
 	// One kind's outlines (the cut-outs taken away): inside, and the signed distance to the nearest edge
 	struct FKind
 	{
-		TArray<const FOTGSourceShape*> Out, In;
-		void Add(const FOTGSourceShape& S) { (S.bInner ? In : Out).Add(&S); }
+		struct FOne { const FOTGSourceShape* S; FBox2D B; };   // (each with its box: asked for every cell of the ground)
+		TArray<FOne> Out, In;
+		void Add(const FOTGSourceShape& S) { (S.bInner ? In : Out).Add({ &S, BoxOf(S.Pts) }); }
+		static bool Off(const FBox2D& B, double X, double Z, double Reach) { return X < B.Min.X - Reach || X > B.Max.X + Reach || Z < B.Min.Y - Reach || Z > B.Max.Y + Reach; }
 		bool Inside(double X, double Z) const
 		{
 			bool bIn = false;
-			for (const FOTGSourceShape* S : Out) if (InPoly(S->Pts, X, Z)) { bIn = true; break; }
+			for (const FOne& O : Out) if (!Off(O.B, X, Z, 0) && InPoly(O.S->Pts, X, Z)) { bIn = true; break; }
 			if (!bIn) return false;
-			for (const FOTGSourceShape* S : In) if (InPoly(S->Pts, X, Z)) return false;
+			for (const FOne& O : In) if (!Off(O.B, X, Z, 0) && InPoly(O.S->Pts, X, Z)) return false;
 			return true;
 		}
 		// (metres, + inside; only the edges within Reach looked at, else +-Reach)
 		double Signed(double X, double Z, double Reach) const
 		{
 			double D = Reach;
-			for (const TArray<const FOTGSourceShape*>* L : { &Out, &In })
-				for (const FOTGSourceShape* S : *L)
-				{
-					const FBox2D B = BoxOf(S->Pts).ExpandBy(Reach);
-					if (X < B.Min.X || X > B.Max.X || Z < B.Min.Y || Z > B.Max.Y) continue;
-					D = FMath::Min(D, EdgeDist(S->Pts, X, Z));
-				}
+			for (const TArray<FOne>* L : { &Out, &In })
+				for (const FOne& O : *L)
+					if (!Off(O.B, X, Z, Reach)) D = FMath::Min(D, EdgeDist(O.S->Pts, X, Z));
 			return Inside(X, Z) ? D : -D;
 		}
 		double OutsideDist(double X, double Z, double Reach) const   // (to the outer edges only: fringe, first cut)
 		{
 			double D = Reach;
-			for (const FOTGSourceShape* S : Out)
-			{
-				const FBox2D B = BoxOf(S->Pts).ExpandBy(Reach);
-				if (X < B.Min.X || X > B.Max.X || Z < B.Min.Y || Z > B.Max.Y) continue;
-				D = FMath::Min(D, EdgeDist(S->Pts, X, Z));
-			}
+			for (const FOne& O : Out)
+				if (!Off(O.B, X, Z, Reach)) D = FMath::Min(D, EdgeDist(O.S->Pts, X, Z));
 			return D;
 		}
 	};
@@ -355,6 +349,10 @@ otg::FQuickResult otg::QuickUpdate(const FString& Dir, const FOTGCourseSource& B
 				for (const FBox2D& S : Whole)
 					if (Drawn.Intersect(S) && !(S.Min.X >= B.Min.X && S.Min.Y >= B.Min.Y && S.Max.X <= B.Max.X && S.Max.Y <= B.Max.Y)) { B += S; bGrew = true; }
 			}
+		// (many grow to the same one, or into another: each piece of ground drawn once)
+		for (int32 i = Changed.Num() - 1; i >= 0; i--)
+			for (int32 k = 0; k < Changed.Num(); k++)
+				if (k != i && Changed[k].Min.X <= Changed[i].Min.X && Changed[k].Min.Y <= Changed[i].Min.Y && Changed[k].Max.X >= Changed[i].Max.X && Changed[k].Max.Y >= Changed[i].Max.Y) { Changed.RemoveAt(i); break; }
 	}
 	Reached(0.05f, TEXT("The play surfaces"));
 	// ---- the play surfaces, round what changed (course.js surfaceAt, for the map's shapes)

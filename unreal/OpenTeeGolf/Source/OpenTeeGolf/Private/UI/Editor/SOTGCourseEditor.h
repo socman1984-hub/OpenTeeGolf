@@ -10,7 +10,8 @@
 //  - SOTGCourseEditor: the page - the canvas, the panels, undo, saving
 //
 // Its files: SOTGCourseEditor.cpp (opening and saving), SOTGCourseEditorTools.cpp (changes, undo, the
-// tools), SOTGCourseEditorPanels.cpp (the panels), SOTGEditCanvas.cpp (the map).
+// tools), SOTGCourseEditorPanels.cpp (the panels), SOTGCourseEditorHistory.cpp (the Versions tab),
+// SOTGEditCanvas.cpp (the map).
 
 #pragma once
 
@@ -200,6 +201,19 @@ public:
 	FString WishNote;
 	FString AssistCopied;                  // (what the last Copy button on the tab put on the clipboard: said under the buttons)
 	static constexpr int32 AssistTab = 8;
+	// ---- the course's earlier versions (SOTGCourseEditorHistory.cpp; the helper's lib/history.js): one kept
+	// with every save, listed on the Versions tab with the space it takes; two compared, the differences
+	// marked on the map while that tab is open; the course put back as it was in one; and deleted
+	struct FHistVersion { FString Id, At, Kind, By, Note; TArray<FString> Did; double Bytes = 0; bool bCurrent = false, bMoved = false; };
+	// (What: added, removed or changed; Was: a changed shape as it was; From: where a tee or pin was)
+	struct FHistItem { FString What, Text; bool bAt = false, bLine = false, bFrom = false; FVector2D P = FVector2D::ZeroVector, From = FVector2D::ZeroVector; double R = 4; TArray<FVector2D> Pts, Was; };
+	struct FHistGroup { FString Title, Text; int32 Count = 0; TArray<FHistItem> Items; };
+	TArray<FHistVersion> HistVersions;     // (newest first)
+	TArray<FHistGroup> HistGroups;         // (what the last Compare found)
+	bool bHistMarks = true;
+	FString HistPicked;                    // (the difference shown: <group>:<item>)
+	static FLinearColor HistColour(const FString& What);
+	static constexpr int32 HistoryTab = 9;
 	// (the assistant changed the saved course after it was read here: Save would write over that)
 	bool AssistStale() const { return bAssistKnown && AssistStamp != AssistLoaded; }
 
@@ -226,7 +240,27 @@ private:
 	void AssistArchive(const FString& SetId, bool bOn);
 	void AssistShow(const FAssistItem& I, const FString& Key);
 	void AssistPulse();
-	void ReloadSource(const FString& Say);
+	void ReloadSource(const FString& Say, TFunction<void()> Then = nullptr);
+	void LoadDesigns();   // (the game's trees for the course, and what its designers saved for it)
+	TSharedRef<SWidget> HistoryPanel();
+	void HistCall(const FString& Verb, const FString& Path, const TSharedPtr<class FJsonObject>& Body, TFunction<void(TSharedPtr<class FJsonObject>)> Then);
+	void HistRefresh();
+	void HistClear();
+	void HistCompare(const FString& A, const FString& B);
+	void HistShow(const FHistItem& I, const FString& Key);
+	bool HistCanGoBack();
+	void HistRestore(const FString& Which);
+	void HistDoRestore(const FString& Which, const FString& When);
+	void HistDelete(const FString& Which, bool bAsked = false);   // (asked twice; Which empty: all but the course now)
+	void HistDoDelete(const FString& Which);
+	bool bHistKnown = false, bHistLoaded = false, bHistBusy = false, bHistAll = false;   // (Known: asked for since it last changed)
+	double HistBytes = 0, HistAllBytes = 0;
+	int32 HistCourses = 0;
+	FString HistA, HistB = TEXT("now"), HistSaid, HistError;   // (the two to compare; what was found; what went wrong)
+	TSet<FString> HistOpen;                // (the groups of differences opened to their lists)
+	bool HistTestStep();
+	int32 HistTest = 0;
+	double HistTestAt = 0;
 	// (the assistant's change sets the game has, noted in its folder: what it did with the editor shut
 	// is in the saved source but not in the game till the course is rebuilt for it)
 	void AssistInGame();

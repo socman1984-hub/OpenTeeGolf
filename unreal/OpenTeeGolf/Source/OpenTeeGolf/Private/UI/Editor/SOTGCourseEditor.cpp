@@ -159,6 +159,8 @@ void SOTGCourseEditor::Loaded()
 	}
 	MakeShade();
 	LoadExtras();
+	// (the course as it is kept as a version, if none has it: what the designers did in a round since)
+	if (UOTGHelperSubsystem* H = Helper()) H->Request(TEXT("POST"), FString::Printf(TEXT("/api/courses/%s/history/check"), *Id), TEXT("{}"), [](int32, TSharedPtr<FJsonValue>, const FString&) {});
 	FitHole();
 	// (opened from Start the round: the first of them shown - the least sure, as the list has them)
 	if (bReviewFirst && ReviewCount(false))
@@ -206,6 +208,45 @@ void SOTGCourseEditor::MakeShade()
 	ShadeX0 = B.Min.X; ShadeZ1 = B.Max.Y; ShadeW = B.GetSize().X; ShadeH = B.GetSize().Y;
 }
 
+// What the game has planted on the course, and what its designers did to it (in the course's game
+// folder): taken out trees crossed, added ones there too. Read again when a version is put back
+void SOTGCourseEditor::LoadDesigns()
+{
+	UGameInstance* G = GI();
+	UOTGCourseSubsystem* C = G ? G->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
+	if (!C || GameDir.IsEmpty()) return;
+	const FString Dir = GameDir;
+	Found.Reset();
+	Design = FOTGTreeDesign::Load(Dir);
+	Biomes = FOTGCourseBiomes::Load(Dir);
+	if (UOTGCourseData* D = C->LoadCourse(Id))
+	{
+		LevelX0 = D->HeightX0; LevelZ1 = D->HeightZ1; bLevelKnown = D->HeightSamples > 0;
+		for (const FOTGTreeShape& T : D->Trees)
+		{
+			FFound F;
+			F.P = FVector2D(T.X, T.Z);
+			F.R = T.bCone ? T.C : T.B;
+			F.Kind = T.Kind;
+			const FOTGTreeEdit* E = Design.TreeEditAt(T.X, T.Z);
+			if (E && !E->Kind.IsEmpty()) F.Kind = E->Kind;
+			F.Design = E && E->bRemoved ? 1 : Design.Copies(T.Kind, T.X, T.Z) == 0 ? 2 : 0;
+			Found.Add(F);
+		}
+		for (const FOTGTreeEdit& E : Design.Trees)
+		{
+			if (!E.bAdded || E.bRemoved) continue;
+			const FOTGTreeShape S = UOTGCourseData::AddedShape(E);
+			FFound F;
+			F.P = FVector2D(E.X, E.Z);
+			F.R = S.bCone ? S.C : S.B;
+			F.Kind = E.Kind;
+			F.Design = 3;
+			Found.Add(F);
+		}
+	}
+}
+
 void SOTGCourseEditor::LoadExtras()
 {
 	// the course as the game has it (exported): its aerial photo, and the trees it plants
@@ -226,36 +267,8 @@ void SOTGCourseEditor::LoadExtras()
 				ReloadPhoto();
 			}
 		}
-		// (and what the game's tree designer did to them: taken out ones crossed, added ones there too)
 		GameDir = Dir;
-		Design = FOTGTreeDesign::Load(Dir);
-		Biomes = FOTGCourseBiomes::Load(Dir);
-		if (UOTGCourseData* D = C->LoadCourse(Id))
-		{
-			LevelX0 = D->HeightX0; LevelZ1 = D->HeightZ1; bLevelKnown = D->HeightSamples > 0;
-			for (const FOTGTreeShape& T : D->Trees)
-			{
-				FFound F;
-				F.P = FVector2D(T.X, T.Z);
-				F.R = T.bCone ? T.C : T.B;
-				F.Kind = T.Kind;
-				const FOTGTreeEdit* E = Design.TreeEditAt(T.X, T.Z);
-				if (E && !E->Kind.IsEmpty()) F.Kind = E->Kind;
-				F.Design = E && E->bRemoved ? 1 : Design.Copies(T.Kind, T.X, T.Z) == 0 ? 2 : 0;
-				Found.Add(F);
-			}
-			for (const FOTGTreeEdit& E : Design.Trees)
-			{
-				if (!E.bAdded || E.bRemoved) continue;
-				const FOTGTreeShape S = UOTGCourseData::AddedShape(E);
-				FFound F;
-				F.P = FVector2D(E.X, E.Z);
-				F.R = S.bCone ? S.C : S.B;
-				F.Kind = E.Kind;
-				F.Design = 3;
-				Found.Add(F);
-			}
-		}
+		LoadDesigns();
 	}
 	// the tall grass the game found in the aerial photo ({ minX, maxZ, res, w, h, runs: [start, length, ...] }), amber
 	if (UOTGHelperSubsystem* H = Helper())
@@ -398,6 +411,7 @@ void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked)
 		if (!Self.IsValid()) return;
 		if (Code != 200) { Self->Status = FString::Printf(TEXT("Save failed (%d): %s"), Code, *Body.Left(200)); Self->Changed(); return; }
 		Self->Saved = *Sent;
+		Self->bHistKnown = false;
 		Self->bDirty = Self->ChangeList().Num() > 0;   // (changed again while it saved)
 		Self->PutRocksInGame();
 		Self->Status = FString::Printf(TEXT("Saved %s"), *FDateTime::Now().ToString(TEXT("%H:%M:%S")));
@@ -517,9 +531,16 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			}
 		}
 	AssistPulse();
+	if (bLoaded && Tab == HistoryTab && !bHistKnown && !bHistBusy && !bQuicking) HistRefresh();
 	if (PanelKey != PanelBuilt) Rebuild();
 	// (the test)
 	FString T;
+	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id && FParse::Param(FCommandLine::Get(), TEXT("editortesthistory")))
+	{
+		if (HistTestAt == 0) HistTestAt = FPlatformTime::Seconds() + 5;
+		HistTestStep();
+		return EActiveTimerReturnType::Continue;
+	}
 	if (bLoaded && FParse::Value(FCommandLine::Get(), TEXT("editortest="), T) && T == Id && FCString::Strifind(FCommandLine::Get(), TEXT("-editortestlasso=")))
 	{
 		if (FindTestAt == 0) FindTestAt = FPlatformTime::Seconds() + 4;

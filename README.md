@@ -97,7 +97,8 @@ no shots come, send `port921-log.txt` instead: everything the connector sent the
 * A driving range, nine holes of putt-putt, local and online multiplayer, several game formats,
   round history with stats and replays, and a virtual caddie.
 * A course editor and an in-round course designer to change holes, shapes, grass, trees and the
-  ground itself.
+  ground itself. Every save keeps the version before it, a few KB each: compare them on the map, or
+  go back to one.
 * Your own AI assistant (Claude Code, Claude Desktop, Codex) can look at a course beside photos of
   the real one and fix its trees, grass, buildings and water: see
   [docs/ai-assistant.md](docs/ai-assistant.md).
