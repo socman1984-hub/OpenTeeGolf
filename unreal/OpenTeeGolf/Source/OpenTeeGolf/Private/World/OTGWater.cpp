@@ -22,6 +22,8 @@
 // -oldwater: the game's own water everywhere, as before.
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGShoreline.h"
+#include "World/OTGScenery.h"
 #include "Glb/OTGGlb.h"
 
 #include "Course/OTGCourseData.h"
@@ -66,7 +68,13 @@ namespace
 	TAutoConsoleVariable<float> CVarWaterBright(TEXT("OTG.Water.Bright"), 30.f,TEXT("How much light the ponds' and creeks' water scatters back (x; read as the course is built)"));
 
 	// (a pond's colour: BuildStillPond - olive-brown)
-	FLinearColor PondScatter() { const float K = FMath::Max(0.f, CVarWaterBright.GetValueOnGameThread()); return FLinearColor(0.0045f * K, 0.006f * K, 0.003f * K, 1.0f); }
+	FLinearColor PondScatter(const FOTGShoreline* Shore)
+	{
+		FLinearColor C = Shore ? Shore->Scatter : FLinearColor(.0045f,.006f,.003f);
+		C *= FMath::Max(0.f, CVarWaterBright.GetValueOnGameThread());
+		C.A = 1;
+		return C;
+	}
 
 	// (a river's footprint, its widest half-width round it: WaterTopAt's quick test)
 	FBox2D RiverBox(const ATidewrightRiver* R)
@@ -84,12 +92,8 @@ namespace
 
 	struct FBody { bool bLake = false; TArray<FVector> Pts; TArray<double> W; };
 
-	bool AlpineBanks(const UOTGCourseData& Data)
-	{
-		return !otg::prefs::Cartoon() && !FParse::Param(FCommandLine::Get(),TEXT("oldriverbanks"))
-			&& !FParse::Param(FCommandLine::Get(),TEXT("oldwater"))
-			&& (Data.CourseId.Contains(TEXT("Banff_Springs")) || Data.CourseName.Contains(TEXT("Banff Springs")));
-	}
+	TAutoConsoleVariable<int32> CVarBankRegion(TEXT("OTG.Water.Region"), 0,
+		TEXT("Shoreline at course load: 0 auto, 1 parkland, 2 wetland, 3 mountain, 4 coastal, 5 resort"));
 
 	// The short, flat creek can sit above both banks. Fit its surface to
 	// the lower rim, keeping a continuous pool over the centre of the bed.
@@ -186,6 +190,58 @@ namespace
 	}
 }
 
+void FOTGCourseWater::PlanShoreline()
+{
+	Shore.Reset();
+	if (otg::prefs::Cartoon() || FParse::Param(FCommandLine::Get(),TEXT("oldriverbanks"))
+		|| FParse::Param(FCommandLine::Get(),TEXT("oldwater"))) return;
+	const auto& Data = *Course->Data;
+	const auto& Survey = Course->Scenery;
+	using E = FOTGShoreline::ERegion;
+	Shore = MakeShared<FOTGShoreline>();
+	auto& S = *Shore;
+	S.bDesigned = Course->WaterDesign().HasGround();
+	const int32 Pick = CVarBankRegion.GetValueOnGameThread();
+	// Some Florida courses export a distant sea, even for inland ponds.
+	const bool Florida = Data.Latitude >= 24.4 && Data.Latitude <= 31.1 && Data.Longitude >= -87.7 && Data.Longitude <= -79.9;
+	if (Pick >= 1 && Pick <= 5) S.Region = E(Pick);
+	else if (Survey ? Survey->IsAlpine() : Data.AltitudeM > 1000.) S.Region = E::Mountain;
+	else if (Florida) S.Region = E::Wetland;
+	else if ((Survey && (Survey->IsLinks() || Survey->IsPacific())) || FPaths::FileExists(FPaths::Combine(Data.ExportDir,TEXT("sea.glb")))) S.Region = E::Coastal;
+	else if (Data.CourseName.Contains(TEXT("Resort")) || (Survey && Survey->IsDry())) S.Region = E::Resort;
+	else if (Survey && Survey->IsWarm()) S.Region = E::Wetland;
+
+	if (S.Mountain())
+	{
+		S.Name = TEXT("mountain"); S.Bed = TEXT("gravel");
+		S.Scatter = FLinearColor(.0022f,.0052f,.0049f);
+		S.Absorption = FLinearColor(1.37f,.72f,.78f);
+		S.Stone = 1.f; S.Tall = .42f; S.Branches = .047f;
+	}
+	else if (S.Wetland())
+	{
+		S.Name = TEXT("wetland"); S.Edge = TEXT("sand"); S.Bed = TEXT("mud");
+		S.Scatter = FLinearColor(.0033f,.0048f,.0027f);
+		S.Absorption = FLinearColor(1.94f,1.32f,2.4f);
+		S.Stone = .09f; S.Growth = 1.18f; S.Tall = .67f; S.Branches = .012f; S.BankWidth = .72f;
+	}
+	else if (S.Coastal())
+	{
+		S.Name = TEXT("coastal"); S.Edge = TEXT("sand"); S.Bed = TEXT("sand");
+		S.Scatter = FLinearColor(.0034f,.0062f,.0052f);
+		S.Absorption = FLinearColor(1.5f,.86f,1.03f);
+		S.Stone = .65f; S.Growth = .83f; S.Tall = .08f; S.Branches = .062f; S.BankWidth = 1.17f;
+	}
+	else if (S.Resort())
+	{
+		S.Name = TEXT("resort"); S.Edge = TEXT("grass"); S.Bed = TEXT("gravel");
+		S.Scatter = FLinearColor(.0031f,.0056f,.0045f);
+		S.Absorption = FLinearColor(1.32f,.82f,1.14f);
+		S.Stone = .55f; S.Growth = .21f; S.Tall = .04f; S.Branches = 0.f; S.BankWidth = .35f;
+	}
+	UE_LOG(LogOTGWater, Display, TEXT("Shoreline: %s, %s banks and bed"), S.Name, S.bDesigned ? TEXT("designer") : TEXT("regional"));
+}
+
 // The creeks, before the ground is drawn: each piece of a river (cut where it runs through a pond) laid
 // out so its water always ends against ground or other water. The river's water fades out over its
 // first and last 3 m; a short creek between two ponds (Majestic hole 1's is 10 m) showed its dug bed
@@ -198,8 +254,10 @@ namespace
 // And the ground under each creek is dug to a bed below its water, its banks eased to at most about
 // 30 degrees over 5 m either side (the export's channel walls stood up to 2 m sheer). Only the
 // ground's drawing: the ball plays on the course's own heights. -oldcreeks: as the export has them
+
 void FOTGCourseWater::PlanCreeks()
 {
+	PlanShoreline();
 	bCreeksPlanned = true;
 	Creeks.Reset();
 	TArray<FBody> Bodies = ReadBodies(Course->Data->ExportDir);
@@ -464,7 +522,7 @@ void FOTGCourseWater::PlanCreeks()
 	};
 	// the ground dug to follow them
 	constexpr double BankCm = 500.0, BankSlope = 0.55;   // (the banks eased over 5 m, to about 30 degrees)
-	const bool bAlpine = AlpineBanks(*Course->Data);
+	const bool bDetail = Shore.IsValid();
 	struct FBankSample { int32 Index; double Weight, Lip; uint16 Height; };
 	TArray<FBankSample> BankSamples;
 	int32 Dug = 0;
@@ -476,7 +534,7 @@ void FOTGCourseWater::PlanCreeks()
 		FBox2D B(ForceInit);
 		double MaxHalf = 0;
 		for (int32 i = 0; i < C.Pts.Num(); i++) { B += FVector2D(C.Pts[i]); MaxHalf = FMath::Max(MaxHalf, C.W[i] * 0.5); }
-		const bool bRoundBank = bAlpine && MaxHalf < 600. && !C.bLink;
+		const bool bRoundBank = bDetail && MaxHalf < 600. && !C.bLink;
 		int32 X0, Y0, X1, Y1;
 		Box(B.ExpandBy(MaxHalf + BankCm + Step), X0, Y0, X1, Y1);
 		for (int32 y = Y0; y <= Y1; y++)
@@ -580,7 +638,7 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 	// (on a course with a sea, Tidewright's shoreline serves every Tidewright water: its lakes still
 	// ponds - whenever the sea is Tidewright's, with or without the pack)
 	const bool bTidewrightShore = bSeaCourse;
-	const bool bAlpine = AlpineBanks(*Course->Data);
+	TArray<TPair<ATidewrightRiver*, bool>> Channels;
 	for (const FBody& B : Bodies)
 	{
 		if (B.bLake)
@@ -597,6 +655,7 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			const bool bShaped = PondLevels.IsValidIndex(NLakeSeen);
 			if (bShaped) Level = FMath::Max(Level, PondLevels[NLakeSeen]);
 			const TArray<FVector2D>* Round = PondOutlines.IsValidIndex(NLakeSeen) ? &PondOutlines[NLakeSeen] : nullptr;
+			const int32 Pond = NLakeSeen;
 			const int32 Rank = EwsRank.IsValidIndex(NLakeSeen) ? EwsRank[NLakeSeen] : MAX_int32;
 			NLakeSeen++;
 			if (!bShaped)
@@ -619,7 +678,7 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 					if (Box.IsInside(FVector2D(X, Y)) && FMath::Abs(WaterPos[v].Y * 100.0 - Level) < 20) OutGone[v] = true;
 				}
 			};
-			if (Round && BuildEwsPond(*Round, Level, Rank)) { NEws++; Under(); continue; }
+			if (Round && BuildEwsPond(*Round, Level, Rank)) { NEws++; PondWaters.Emplace(Pond, EwsLakes.Last().Get()); Under(); continue; }
 			bool bSafe = true;
 			for (double Y = Box.Min.Y; Y <= Box.Max.Y && bSafe; Y += 100)
 				for (double X = Box.Min.X; X <= Box.Max.X; X += 100)
@@ -630,7 +689,7 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			// cartoon one has no such cut, so the whole disc showed: a sea at the pond's level over all
 			// the land lower than it)
 			if (otg::prefs::Cartoon()) bSafe = false;
-			if (!bSafe) { if (BuildStillPond(B.Pts, Level, Round)) NSkipped++; continue; }
+			if (!bSafe) { if (BuildStillPond(B.Pts, Level, Round)) { NSkipped++; PondWaters.Emplace(Pond, Rivers.Last().Get()); } continue; }
 			FActorSpawnParameters SP;
 			SP.bDeferConstruction = true;
 			const FVector2D C = Box.GetCenter();
@@ -646,9 +705,10 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			bShared = true;
 			W->FinishSpawning(FTransform(O + FVector(C.X, C.Y, Level + LiftCm)));
 			W->ApplyPreset(Glass, 0.f);
-			W->Look.ScatterColor = PondScatter();   // (as a still pond's: BuildStillPond)
-			W->Look.Absorption = PondAbsorption;
+			W->Look.ScatterColor = PondScatter(Shore.Get());
+			W->Look.Absorption = Shore ? Shore->Absorption : PondAbsorption;
 			Lakes.Add(W);
+			PondWaters.Emplace(Pond, W);
 			NLakes++;
 			Under();
 		}
@@ -676,8 +736,16 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			R->River.Absorption = FLinearColor(1.4f, 0.9f, 1.7f, 1.0f);
 			// Keep pond links and small drainage channels calm. On the wide
 			// alpine channels let the bed show through the shallow margins.
-			const bool bRiver = bAlpine && W.ContainsByPredicate([](double Width) { return Width>=1200.; });
-			if (bAlpine && !bRiver)
+			const bool bWide = W.ContainsByPredicate([](double Width) { return Width>=1200.; });
+			const bool bRiver = Shore && Shore->Mountain() && bWide;
+			if (Shore)
+			{
+				R->River.ScatterColor = PondScatter(Shore.Get());
+				R->River.Absorption = Shore->Absorption * .88f;
+				R->River.Absorption.A = 1.f;
+				R->River.FlowSpeed = Shore->Wetland() || Shore->Resort() ? .39f : .76f;
+			}
+			if (Shore && !bWide)
 			{
 				FitCreek(Course->Ground,Course->Data->MetresPerSample*100.,Pts,W);
 				R->SegmentLength=.5f;
@@ -706,8 +774,8 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			R->RebuildRiver();
 			TArray<FRiverRock> Breakers;
 			// Small channels get banks too, with their existing calm water.
-			if (bAlpine) BuildRiverbanks(R,Breakers);
-			RiverAroundRocks(R,Breakers,bRiver);
+			if (Shore) Channels.Emplace(R,bRiver);
+			else RiverAroundRocks(R,Breakers,false);
 			Rivers.Add(R);
 			RiverBoxes.Add(RiverBox(R));
 			NRivers++;
@@ -723,8 +791,57 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 			}
 		}
 	}
+	ApplyPondTypes(false);
+	if (Shore) BuildShorelines(Channels);
 	UE_LOG(LogOTGWater, Display, TEXT("Tidewright: %d lakes, %d still ponds (ground under their level in a rectangle round them: drawn along their own outline), %d rivers; %d ponds Easy Waterscape's"), NLakes, NSkipped, NRivers, NEws);
 	return true;
+}
+
+FOTGCourseWater::EPond FOTGCourseWater::PondKind(int32 Pond) const
+{
+	const FOTGWaterDesign& D = Course->WaterDesign();
+	FString Type = D.Type;
+	bool bOwnGround = false;
+	for (const FOTGPondLook& L : D.Ponds)
+		if (Course->PondAt(L.X, L.Z) == Pond) { Type = L.Type; bOwnGround = L.Edge != D.Edge || L.Bottom != D.Bottom; break; }
+	if (Type == TEXT("swamp")) return EPond::Swamp;
+	// (a pond with an edge or bottom of its own: its banks left to the designer)
+	return Type == TEXT("clean") || bOwnGround ? EPond::Bare : EPond::Natural;
+}
+
+void FOTGCourseWater::ApplyPondTypes(bool bPlant)
+{
+	TArray<EPond> Now;
+	for (int32 k = 0; k < PondOutlines.Num(); k++) Now.Add(PondKind(k));
+	if (bPlant && Now == PondKinds) return;
+	const TArray<EPond> Was = MoveTemp(PondKinds);
+	PondKinds = MoveTemp(Now);
+	const FOTGShoreline Swamp = FOTGShoreline::Swamp();
+	int32 Swamps = 0;
+	for (const TPair<int32, TWeakObjectPtr<AActor>>& W : PondWaters)
+	{
+		if (!W.Value.IsValid() || !PondKinds.IsValidIndex(W.Key)) continue;
+		const bool bSwamp = PondKinds[W.Key] == EPond::Swamp;
+		Swamps += bSwamp;
+		// (one that isn't a swamp and wasn't: as it was made)
+		if (!bSwamp && !(Was.IsValidIndex(W.Key) && Was[W.Key] == EPond::Swamp)) continue;
+		const FOTGShoreline* Look = bSwamp ? &Swamp : Shore.Get();
+		const FLinearColor Absorb = Look ? Look->Absorption : PondAbsorption;
+		if (ATidewrightRiver* R = Cast<ATidewrightRiver>(W.Value.Get()))
+		{
+			R->River.ScatterColor = PondScatter(Look);
+			R->River.Absorption = Absorb;
+			R->River.RippleStrength = bSwamp ? 0.25f : 0.6f;   // (its other: BuildStillPond's)
+		}
+		else if (ATidewrightWater* L = Cast<ATidewrightWater>(W.Value.Get()))
+		{
+			L->Look.ScatterColor = PondScatter(Look);
+			L->Look.Absorption = Absorb;
+		}
+		else TintEwsPond(W.Value.Get(), Look);
+	}
+	if (Swamps || bPlant) UE_LOG(LogOTGWater, Display, TEXT("Ponds: %d of %d swamps"), Swamps, PondWaters.Num());
+	if (bPlant && Shore) BuildShorelines({}, true);
 }
 
 // A pond's water as a sheet: a metre a square over the whole rounded outline (Round, cm in the level's
@@ -817,8 +934,8 @@ bool FOTGCourseWater::BuildStillPond(const TArray<FVector>& Poly, double Level, 
 	// (a golf pond's water: olive-brown, dark within a metre or so - the plugin's clear blue-green
 	// showed the whole bed down to the middle, a swimming pool. Blue goes first, so what light comes
 	// back is green-brown)
-	R->River.ScatterColor = PondScatter();
-	R->River.Absorption = PondAbsorption;
+	R->River.ScatterColor = PondScatter(Shore.Get());
+	R->River.Absorption = Shore ? Shore->Absorption : PondAbsorption;
 	R->SegmentLength = 1.0f;
 	R->FinishSpawning(FTransform(O3 + Pts[0] + FVector(0, 0, LiftCm)));
 	USplineComponent* S = R->GetSpline();
@@ -1055,18 +1172,18 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 	// the shoreline first (the ocean finds it when it ticks): the grid's area
 	FActorSpawnParameters SP;
 	SP.bDeferConstruction = true;
-	ATidewrightShoreline* Shore = Course->GetWorld()->SpawnActor<ATidewrightShoreline>(ATidewrightShoreline::StaticClass(), FTransform(Centre), SP);
-	if (Shore)
+	ATidewrightShoreline* OceanShore = Course->GetWorld()->SpawnActor<ATidewrightShoreline>(ATidewrightShoreline::StaticClass(), FTransform(Centre), SP);
+	if (OceanShore)
 	{
-		Shore->bRebuildOnBeginPlay = false;
+		OceanShore->bRebuildOnBeginPlay = false;
 		// (the surf's foam: a faint, narrow band - the foam that moves is the surf's; a stronger band at the
 		// water's edge stood still, a white line along the coast)
-		Shore->Shore.ShoreFoamAmount = 0.15f;
-		Shore->Shore.ShoreFoamDepth = 0.1f;
+		OceanShore->Shore.ShoreFoamAmount = 0.15f;
+		OceanShore->Shore.ShoreFoamDepth = 0.1f;
 		// (no run-up, a lower surf: the water rising over the shore drew it over the grass)
-		Shore->Shore.RunUpHeight = 0.f;
-		Shore->Shore.SurfHeight = 0.35f;
-		Shore->GetArea()->SetBoxExtent(FVector(Half.X, Half.Y, 5000.0));
+		OceanShore->Shore.RunUpHeight = 0.f;
+		OceanShore->Shore.SurfHeight = 0.35f;
+		OceanShore->GetArea()->SetBoxExtent(FVector(Half.X, Half.Y, 5000.0));
 		const int32 Size = G.Size;
 		const TArray<double>& Gs = G.Gs;
 		const TArray<float>& FromSea = G.FromSea;
@@ -1085,7 +1202,7 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 		AddBeach(G, Level);
 		// (its scan's fields aren't public: set as a saved scan would be)
 		UClass* K = ATidewrightShoreline::StaticClass();
-		auto Field = [&](const TCHAR* Name) { FProperty* P = K->FindPropertyByName(Name); return P ? P->ContainerPtrToValuePtr<void>(Shore) : nullptr; };
+		auto Field = [&](const TCHAR* Name) { FProperty* P = K->FindPropertyByName(Name); return P ? P->ContainerPtrToValuePtr<void>(OceanShore) : nullptr; };
 		void* PH = Field(TEXT("TerrainHeights")); void* PS = Field(TEXT("ScanSize")); void* PC = Field(TEXT("ScanCentre")); void* PE = Field(TEXT("ScanHalfSize"));
 		if (PH && PS && PC && PE)
 		{
@@ -1095,7 +1212,7 @@ bool FOTGCourseWater::BuildTidewrightSea(const otg::FGlbMesh& Mesh, const FBox& 
 			*static_cast<FVector2D*>(PE) = Half;
 		}
 		else UE_LOG(LogOTGWater, Warning, TEXT("Sea: the shoreline's scan fields have changed - no surf"));
-		Shore->FinishSpawning(FTransform(Centre));
+		OceanShore->FinishSpawning(FTransform(Centre));
 	}
 
 	ATidewrightWater* W = Course->GetWorld()->SpawnActor<ATidewrightWater>(ATidewrightWater::StaticClass(), FTransform(Centre), SP);

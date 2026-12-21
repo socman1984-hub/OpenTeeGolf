@@ -271,9 +271,13 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 4) R->WaterDesigner()->PlantAt(A[0], FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]), A.Num() > 4 ? FCString::Atod(*A[4]) : 2.0);
 		}));
-	FAutoConsoleCommandWithWorldAndArgs WaterLookCmd(TEXT("OTG.Water.Look"), TEXT("OTG.Water.Look edge|bottom <key>: (testing) the water's edge (mud, grass, sand, stones) or the pond bottom (silt, mud, gravel, sand)"),
+	FAutoConsoleCommandWithWorldAndArgs WaterLookCmd(TEXT("OTG.Water.Look"), TEXT("OTG.Water.Look edge|bottom|type <key>: (testing) the water's edge (mud, grass, sand, stones), the pond bottom (silt, mud, gravel, sand) or the ponds' type (natural, clean, swamp)"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 2) R->WaterDesigner()->SetLook(A[0], A[1]);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs WaterPickCmd(TEXT("OTG.Water.Pick"), TEXT("OTG.Water.Pick <x> <z> [add]: (testing) the pond at a point picked, for a look of its own"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && R->WaterDesigner() && A.Num() >= 2) R->WaterDesigner()->PickAt(FVector2D(FCString::Atod(*A[0]), FCString::Atod(*A[1])), A.Num() > 2);
 		}));
 	FAutoConsoleCommandWithWorldAndArgs WaterUndoCmd(TEXT("OTG.Water.Undo"), TEXT("OTG.Water.Undo [redo]: (testing) the water tab's last change undone, or done again"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {

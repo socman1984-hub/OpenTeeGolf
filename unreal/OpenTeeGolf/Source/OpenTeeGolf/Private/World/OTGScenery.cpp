@@ -12,7 +12,7 @@ TSharedPtr<FOTGScenery> FOTGScenery::Survey(AOTGRuntimeCourse& C,const otg::FPic
 	auto S=MakeShared<FOTGScenery>(C);
 	S->Land=C.LandCm*.01;
 	S->Seed=FCrc::StrCrc32(*D->CourseId);
-	double Dry=0.,Wet=0.,Samples=0.;
+	double Dry=0.,Wet=0.,Living=0.,Samples=0.;
 	if (Photo.Channels==4 && Photo.W>0 && Photo.H>0 && Photo.Pixels.Num()==int64(Photo.W)*Photo.H*4)
 	{
 		S->Grid=FMath::Clamp(FMath::CeilToInt(S->Land/4.),16,1024);
@@ -29,21 +29,24 @@ TSharedPtr<FOTGScenery> FOTGScenery::Survey(AOTGRuntimeCourse& C,const otg::FPic
 				Leaf+=Green*(1.-.68*FMath::SmoothStep(80.,168.,G));
 				if (R>112 && R>G*1.06 && G>B*1.12) ++Dry;
 				if (B>R+14 && G>R && R<115) ++Wet;
+				Living+=Green;
 				++Samples;
 			}
 			S->Vegetation[J*S->Grid+I]=uint8(Leaf*63.75);
 		}
 	}
-	const double Lat=FMath::Abs(D->Latitude);
-	const bool Located=Lat>0. || D->Longitude!=0.;
 	const double Density=D->Trees.Num()/FMath::Max(1.,(D->MaxX-D->MinX)*(D->MaxZ-D->MinZ)*.0001);
-	if (Dry>.22*Samples && Density<45.) S->Region=ERegion::Dry;
-	else if (D->AltitudeM>1000. || (D->HeightRange>450. && Lat>40.)) S->Region=ERegion::Alpine;
-	else if (Located && Lat<33. && D->AltitudeM<600.) S->Region=ERegion::Warm;
-	else if (Density<16. && D->AltitudeM<150. && (Wet>.09*Samples || Lat>=50.)) S->Region=ERegion::Links;
-	const TCHAR* Names[]={TEXT("temperate"),TEXT("alpine"),TEXT("warm"),TEXT("dry"),TEXT("links")};
-	UE_LOG(LogTemp,Display,TEXT("Scenery: %s, %.1f trees/ha, %.0f m elevation, %d photo cells, %d footprints"),
-		Names[int32(S->Region)],Density,D->AltitudeM,S->Vegetation.Num(),D->Solids.Num());
+	const double N=FMath::Max(1.,Samples);
+	const otg::region::FEvidence Site{D->Latitude,D->Longitude,D->AltitudeM,D->HeightRange,Density,
+		Dry/N,Wet/N,Living/N,FPaths::FileExists(FPaths::Combine(D->ExportDir,TEXT("sea.glb"))),
+		D->CourseName.Contains(TEXT("Links")),D->CourseName.Contains(TEXT("Desert"))};
+	S->Region=Site.Classify();
+	FString Preview;
+	if (FParse::Value(FCommandLine::Get(),TEXT("otgregion="),Preview))
+		for (auto Kind : {ERegion::Temperate,ERegion::Alpine,ERegion::Warm,ERegion::Dry,ERegion::Links,ERegion::Pacific})
+			if (Preview.Equals(otg::region::Profile(Kind).Name,ESearchCase::IgnoreCase)) S->Region=Kind;
+	UE_LOG(LogTemp,Display,TEXT("Scenery: %s, %.1f trees/ha, %.0f m elevation, %.0f m relief, sea %d, green %.2f, tan %.2f, blue %.2f, %d photo cells, %d footprints"),
+		S->Profile().Name,Density,D->AltitudeM,D->HeightRange,Site.Sea,Site.Green,Site.Tan,Site.Blue,S->Vegetation.Num(),D->Solids.Num());
 	return S;
 }
 

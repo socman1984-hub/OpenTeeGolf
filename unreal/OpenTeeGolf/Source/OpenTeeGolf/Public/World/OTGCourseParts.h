@@ -163,7 +163,19 @@ struct FOTGCourseWater
 	void BuildSea();
 	void RedrawPondMasks();
 	struct FRiverRock { double Along, Across, R; }; // river space in cm
-	void BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock>& Breakers);
+	TSharedPtr<struct FOTGShoreline> Shore;
+	void PlanShoreline();
+	void BuildShorelines(const TArray<TPair<ATidewrightRiver*, bool>>& Channels, bool bPondsOnly = false);
+	// The ponds' types (the Water tab's: natural, clean, swamp): each pond's water coloured for its own, and
+	// - bPlant, a type changed while the course stands - the ponds' banks planted again
+	enum class EPond : uint8 { Bare, Natural, Swamp };   // (Bare: nothing scattered round it)
+	EPond PondKind(int32 Pond) const;
+	void ApplyPondTypes(bool bPlant);
+	static void TintEwsPond(AActor* Pond, const struct FOTGShoreline* Look);
+	TArray<TPair<int32, TWeakObjectPtr<AActor>>> PondWaters;   // (each pond, by its place in PondOutlines, and its water)
+	TArray<EPond> PondKinds;                                   // (as last applied)
+	TArray<TWeakObjectPtr<UActorComponent>> PondBanks;         // (what's scattered round the ponds: planted again when a type changes)
+	int32 ShoreChannels = 0;                                   // (the streams BuildShorelines walked before the ponds)
 	void RiverAroundRocks(ATidewrightRiver* River, TArray<FRiverRock>& Obstacles, bool bWhitewater);
 	// The creeks as drawn (OTGWater.cpp PlanCreeks): each piece of a river between the ponds it runs
 	// through - its centre line (cm, the level's frame; z its water level, falling downstream) and width

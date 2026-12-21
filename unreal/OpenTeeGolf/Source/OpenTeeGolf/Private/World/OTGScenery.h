@@ -1,6 +1,7 @@
 // Shared runtime scenery. Horizontal coordinates are export metres (east, south).
 #pragma once
 #include "CoreMinimal.h"
+#include "World/OTGRegionalEnvironment.h"
 
 class AOTGRuntimeCourse;
 class AOTGRound;
@@ -16,10 +17,16 @@ struct FOTGScenery
 	void Build();
 	void Replant();
 	void Tick(float Dt);
+	bool IsDry() const { return Region == ERegion::Dry; }
+	bool IsLinks() const { return Region == ERegion::Links; }
+	bool IsAlpine() const { return Region == ERegion::Alpine; }
+	bool IsWarm() const { return Region == ERegion::Warm; }
+	bool IsPacific() const { return Region == ERegion::Pacific; }
+	const otg::region::FProfile& Profile() const { return otg::region::Profile(Region); }
 
 private:
 	AOTGRuntimeCourse& Course;
-	enum class ERegion { Temperate, Alpine, Warm, Dry, Links };
+	using ERegion=otg::region::ERegion;
 	ERegion Region=ERegion::Temperate;
 	int32 Seed=0;
 	double Land=0.;

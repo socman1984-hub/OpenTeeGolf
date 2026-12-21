@@ -30,6 +30,27 @@ const TArray<FString>& FOTGWaterDesign::BottomKeys()
 	return K;
 }
 
+const TArray<FString>& FOTGWaterDesign::TypeKeys()
+{
+	static const TArray<FString> K = { TEXT("natural"), TEXT("clean"), TEXT("swamp") };
+	return K;
+}
+
+FString FOTGWaterDesign::TypeLabel(const FString& K)
+{
+	if (K == TEXT("clean")) return TEXT("Clean pond, nothing growing round it");
+	if (K == TEXT("swamp")) return TEXT("Swamp or marsh");
+	return TEXT("Natural pond (the game's own)");
+}
+
+bool FOTGWaterDesign::HasGround() const
+{
+	FOTGWaterDesign D = *this;
+	D.Type = FOTGWaterDesign().Type;
+	D.Ponds.RemoveAll([this](const FOTGPondLook& L) { return L.Edge == Edge && L.Bottom == Bottom; });
+	return D != FOTGWaterDesign();
+}
+
 FString FOTGWaterDesign::EdgeLabel(const FString& K)
 {
 	if (K == TEXT("grass")) return TEXT("Grass to the water");
@@ -102,6 +123,7 @@ FOTGWaterDesign FOTGWaterDesign::Load(const FString& Dir)
 	FString S;
 	if (J->TryGetStringField(TEXT("edge"), S) && EdgeKeys().Contains(S)) Out.Edge = S;
 	if (J->TryGetStringField(TEXT("bottom"), S) && BottomKeys().Contains(S)) Out.Bottom = S;
+	if (J->TryGetStringField(TEXT("type"), S) && TypeKeys().Contains(S)) Out.Type = S;
 	const TArray<TSharedPtr<FJsonValue>>* Plants = nullptr;
 	if (J->TryGetArrayField(TEXT("plants"), Plants))
 		for (const TSharedPtr<FJsonValue>& V : *Plants)
@@ -123,6 +145,8 @@ FOTGWaterDesign FOTGWaterDesign::Load(const FString& Dir)
 			FOTGPondLook P;
 			P.X = float((*A)[0]->AsNumber()); P.Z = float((*A)[1]->AsNumber());
 			P.Edge = (*A)[2]->AsString(); P.Bottom = (*A)[3]->AsString();
+			// (a file from before there were types: the course's)
+			P.Type = A->Num() > 4 && TypeKeys().Contains((*A)[4]->AsString()) ? (*A)[4]->AsString() : Out.Type;
 			if (EdgeKeys().Contains(P.Edge) && BottomKeys().Contains(P.Bottom)) Out.Ponds.Add(P);
 		}
 	return Out;
@@ -134,8 +158,8 @@ bool FOTGWaterDesign::Save(const FString& Dir) const
 	const FString Path = PathIn(Dir);
 	if (*this == FOTGWaterDesign()) return !IFileManager::Get().FileExists(*Path) || IFileManager::Get().Delete(*Path);
 	FString S = TEXT("{\n  \"version\": 1,\n");
-	S += TEXT("  \"about\": \"The water as the course designer's Water tab has it: the edge's and the pond bottom's look, each plant - kind, x, z (course metres), yaw (degrees), scale - and the ponds looking otherwise - x, z (a point in the pond), edge, bottom\",\n");
-	S += FString::Printf(TEXT("  \"edge\": \"%s\",\n  \"bottom\": \"%s\",\n  \"plants\": ["), *Edge, *Bottom);
+	S += TEXT("  \"about\": \"The water as the course designer's Water tab has it: the edge's and the pond bottom's look, the ponds' type (natural, clean, swamp), each plant - kind, x, z (course metres), yaw (degrees), scale - and the ponds looking otherwise - x, z (a point in the pond), edge, bottom, type\",\n");
+	S += FString::Printf(TEXT("  \"edge\": \"%s\",\n  \"bottom\": \"%s\",\n  \"type\": \"%s\",\n  \"plants\": ["), *Edge, *Bottom, *Type);
 	for (int32 k = 0; k < Plants.Num(); k++)
 	{
 		const FOTGWaterPlant& P = Plants[k];
@@ -143,7 +167,7 @@ bool FOTGWaterDesign::Save(const FString& Dir) const
 	}
 	S += Plants.Num() ? TEXT("\n  ],\n  \"ponds\": [") : TEXT("],\n  \"ponds\": [");
 	for (int32 k = 0; k < Ponds.Num(); k++)
-		S += FString::Printf(TEXT("%s\n    [%.2f,%.2f,\"%s\",\"%s\"]"), k ? TEXT(",") : TEXT(""), Ponds[k].X, Ponds[k].Z, *Ponds[k].Edge, *Ponds[k].Bottom);
+		S += FString::Printf(TEXT("%s\n    [%.2f,%.2f,\"%s\",\"%s\",\"%s\"]"), k ? TEXT(",") : TEXT(""), Ponds[k].X, Ponds[k].Z, *Ponds[k].Edge, *Ponds[k].Bottom, *Ponds[k].Type);
 	S += Ponds.Num() ? TEXT("\n  ]\n}\n") : TEXT("]\n}\n");
 	return FFileHelper::SaveStringToFile(S, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }

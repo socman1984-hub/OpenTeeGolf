@@ -6,6 +6,7 @@
 // the props' material (two-sided, colours per vertex in the UVs, as MeshFromGlb's bColoursInUVs).
 
 #include "World/OTGCourseShared.h"
+#include "World/OTGShoreline.h"
 #include "World/OTGWaterDesign.h"
 #include "Physics/OTGBallPhysics.h"
 #include "Components/SplineComponent.h"
@@ -284,20 +285,156 @@ namespace
 		return B;
 	}
 
+	// Duckweed: a raft of tiny floating leaves, 3 m or so across, ragged - a mottled skin where it's
+	// thick, breaking up into flecks at its edge (flat: the water shows between the flecks)
+	FBuild Duckweed(int32 Variant)
+	{
+		FBuild B;
+		FRandomStream R(Variant * 6151 + 29);
+		const FLinearColor Leaf[] = { {.016f,.032f,.0050f}, {.021f,.037f,.0058f}, {.011f,.023f,.0040f}, {.028f,.032f,.0070f} };
+		const float Turn = R.FRandRange(0.f, 40.f);
+		auto Thick = [&](float X, float Y)   // (1 the raft's middle, 0 open water)
+		{
+			const float D = FMath::Sqrt(X * X * 0.8f + Y * Y * 1.25f) / 165.f;
+			return 1.18f - D + 0.55f * FMath::PerlinNoise2D(FVector2D(X / 62.f + Turn, Y / 62.f)) + 0.28f * FMath::PerlinNoise2D(FVector2D(X / 21.f, Y / 21.f + Turn));
+		};
+		for (int32 k = 0; k < 1500; k++)
+		{
+			const float X = R.FRandRange(-190.f, 190.f), Y = R.FRandRange(-160.f, 160.f), T = Thick(X, Y);
+			if (T < 0.32f || (T < 0.62f && R.FRand() > (T - 0.32f) * 3.f)) continue;
+			// (a patch of leaves together: big in the thick of it, a few leaves at the edge)
+			const float Rad = T > 0.62f ? R.FRandRange(6.f, 13.f) : R.FRandRange(1.6f, 4.5f);
+			const FLinearColor C = Leaf[R.RandRange(0, 3)] * R.FRandRange(0.75f, 1.2f);
+			const float Z = R.FRandRange(0.f, 0.7f), A0 = R.FRandRange(0.f, 2 * PI);
+			const int32 Mid = B.Add(FVector3f(X, Y, Z), FVector3f(0, 0, 1), C);
+			int32 First = -1, Prev = -1;
+			for (int32 s = 0; s < 6; s++)
+			{
+				const float A = A0 + 2 * PI * s / 6, Q = Rad * R.FRandRange(0.65f, 1.15f);
+				const int32 V = B.Add(FVector3f(X + FMath::Cos(A) * Q, Y + FMath::Sin(A) * Q, Z), FVector3f(FMath::Cos(A) * 0.08f, FMath::Sin(A) * 0.08f, 1), C * 0.86f);
+				if (Prev >= 0) B.Tri(Mid, V, Prev); else First = V;
+				Prev = V;
+			}
+			B.Tri(Mid, First, Prev);
+		}
+		return B;
+	}
+
+	// A swamp's scum: dark flecks of silt, pollen and rotting leaves afloat over the whole of it, about half
+	// of the water covered. (From a golfer's eye water is nearly all reflection, whatever is in it: with murk
+	// alone a swamp was as clean and blue as any pond. This breaks the mirror, as it does on a real one)
+	FBuild Scum(int32 Variant)
+	{
+		FBuild B;
+		FRandomStream R(Variant * 4409 + 67);
+		const FLinearColor Dirt[] = { {.0125f,.0112f,.0042f}, {.0165f,.0135f,.0052f}, {.0095f,.0105f,.0036f} };
+		constexpr float Half = 135.f;   // (a little over the cells it's laid in: BuildShorelines)
+		for (int32 k = 0; k < 215; k++)
+		{
+			const float X = R.FRandRange(-Half, Half), Y = R.FRandRange(-Half, Half), Z = R.FRandRange(0.f, 0.4f);
+			const float A = R.FRandRange(0.f, 2 * PI), L = R.FRandRange(5.f, 17.f), W = L * R.FRandRange(0.45f, 0.95f);
+			const FVector3f D(FMath::Cos(A), FMath::Sin(A), 0), S(-D.Y, D.X, 0), C(X, Y, Z), Up(0, 0, 1);
+			const FLinearColor Col = Dirt[R.RandRange(0, 2)] * R.FRandRange(0.75f, 1.25f);
+			const int32 a = B.Add(C + D * L, Up, Col), b = B.Add(C + S * W + D * L * R.FRandRange(-0.4f, 0.4f), Up, Col);
+			const int32 c = B.Add(C - D * L * 0.9f, Up, Col), d = B.Add(C - S * W + D * L * R.FRandRange(-0.4f, 0.4f), Up, Col);
+			B.Tri(a, c, b); B.Tri(a, d, c);   // (facing up)
+		}
+		return B;
+	}
+
+	// A dead tree standing in the water: a bare grey trunk, flared at its foot, snapped off at the top, a
+	// few broken limbs (Variant 2: only a stump)
+	FBuild Snag(int32 Variant)
+	{
+		FBuild B;
+		FRandomStream R(Variant * 9973 + 101);
+		const FLinearColor Bark(.021f, .017f, .013f), Pale(.047f, .041f, .033f), Wet(.011f, .009f, .006f);
+		auto Limb = [&](const FVector3f& From, const FVector3f& To, float R0, float R1, float Bend, bool bFoot)
+		{
+			const int32 Rings = bFoot ? 16 : 6, Sides = bFoot ? 13 : 6;
+			const FVector3f Axis = (To - From).GetSafeNormal();
+			const FVector3f U = (FMath::Abs(Axis.Z) > 0.9f ? FVector3f(1, 0, 0) : FVector3f(0, 0, 1)) ^ Axis;
+			const FVector3f X = U.GetSafeNormal(), Y = Axis ^ X;
+			const int32 Start = B.P.Num();
+			TArray<float> Ridge;   // (the bark's furrows, running up it)
+			for (int32 s = 0; s < Sides; s++) Ridge.Add(R.FRandRange(-1.f, 1.f));
+			for (int32 r = 0; r <= Rings; r++)
+			{
+				const float T = float(r) / Rings;
+				const FVector3f C = From + (To - From) * T + X * (Bend * FMath::Sin(T * PI)) + Y * (Bend * 0.6f * FMath::Sin(T * 2 * PI));
+				float Rad = FMath::Lerp(R0, R1, FMath::Pow(T, 0.8f));
+				if (bFoot) Rad += R0 * 0.85f * FMath::Square(FMath::Max(0.f, 1.f - T * 3.2f));
+				for (int32 s = 0; s < Sides; s++)
+				{
+					const float A = 2 * PI * s / Sides;
+					const FVector3f N = X * FMath::Cos(A) + Y * FMath::Sin(A);
+					const float Fold = 1.f + 0.13f * Ridge[s] * (bFoot ? 1.f + 1.6f * FMath::Max(0.f, 1.f - T * 3.f) : 1.f) + R.FRandRange(-0.07f, 0.07f);
+					// (the top's rim broken off at different heights)
+					const FVector3f Split = r == Rings ? Axis * R.FRandRange(-R1 * 0.7f, R1 * 0.9f) : FVector3f::ZeroVector;
+					FLinearColor Col = Mix(Bark, Pale, FMath::Clamp(T * 0.8f + R.FRandRange(-0.25f, 0.3f), 0.f, 1.f)) * (0.85f + 0.42f * Ridge[s]) * R.FRandRange(0.7f, 1.25f);
+					// (dark and wet to half a metre over the water)
+					if (bFoot) Col = Mix(Wet, Col, FMath::SmoothStep(110.f, 190.f, C.Z));
+					B.Add(C + N * Rad * Fold + Split, N, Col);
+				}
+			}
+			for (int32 r = 0; r < Rings; r++)
+				for (int32 s = 0; s < Sides; s++)
+				{
+					const int32 a = Start + r * Sides + s, b = Start + r * Sides + (s + 1) % Sides;
+					B.Tri(a, a + Sides, b); B.Tri(b, a + Sides, b + Sides);   // (wound to face out)
+				}
+			const int32 Top = B.Add(To - Axis * R1 * 0.8f, Axis, Pale * 0.6f);
+			for (int32 s = 0; s < Sides; s++) B.Tri(Top, Start + Rings * Sides + (s + 1) % Sides, Start + Rings * Sides + s);
+		};
+		// (its foot at 0, on the bed; the water up to a metre over it)
+		const float H = Variant == 2 ? 215.f : R.FRandRange(400.f, 620.f), Rad = Variant == 2 ? 23.f : R.FRandRange(13.f, 17.f);
+		const FVector3f Top(R.FRandRange(-0.09f, 0.09f) * H, R.FRandRange(-0.09f, 0.09f) * H, H);
+		Limb(FVector3f(0, 0, 0), Top, Rad, Variant == 2 ? Rad * 0.86f : Rad * 0.36f, Variant == 2 ? 2.f : 17.f, true);
+		if (Variant != 2)
+			for (int32 k = 0; k < 5 + Variant; k++)
+			{
+				const float T = 0.42f + 0.5f * (k + R.FRand() * 0.7f) / (5 + Variant), A = k * 2.4f + R.FRandRange(-0.5f, 0.5f), L = R.FRandRange(45.f, 165.f) * (1.15f - T * 0.5f);
+				const FVector3f From = Top * T, D(FMath::Cos(A), FMath::Sin(A), R.FRandRange(0.15f, 0.75f));
+				Limb(From, From + D * L, Rad * 0.34f, Rad * 0.09f, R.FRandRange(-9.f, 9.f), false);
+				if (L > 95.f)
+				{
+					const FVector3f Fork = From + D * L * 0.6f;
+					Limb(Fork, Fork + FVector3f(FMath::Cos(A + 0.9f), FMath::Sin(A + 0.9f), 0.55f) * L * 0.45f, Rad * 0.15f, Rad * 0.05f, 3.f, false);
+				}
+			}
+		return B;
+	}
+
 	constexpr int32 Variants = 3;   // (meshes a kind: the instances' parts, kind * Variants + variant)
 	int32 VariantOf(const FOTGWaterPlant& P) { return int32(uint32(FMath::FloorToInt32(P.X * 7.3f) * 73856093 ^ FMath::FloorToInt32(P.Z * 7.3f) * 19349663) % Variants); }
 }
 
-// Draw the exposed edge of a flowing river. All samples use course-local
+// Dress the waterline of ponds and rivers. All samples use course-local
 // centimetres until instancing. Never edit the lie map or collision heights.
-void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock>& Breakers)
+void FOTGCourseWater::BuildShorelines(const TArray<TPair<ATidewrightRiver*, bool>>& Channels, bool bPondsOnly)
 {
-	USplineComponent* S=River->GetSpline();
-	const double Length=S->GetSplineLength();
-	// Tidewright fades out the first and last three metres. Leave both
-	// mouths clear even on the short creek running into the pond.
-	if (Length<800.) return;
-	const bool bShort=Length<7500.;
+	const double T0=FPlatformTime::Seconds();
+	// (the ponds alone again, a pond's type changed: what was round them gone first)
+	for (const auto& Old : PondBanks)
+		if (UActorComponent* C=Old.Get()) { Course->Parts.Remove(C); C->DestroyComponent(); }
+	PondBanks.Reset();
+	if (!bPondsOnly) ShoreChannels=Channels.Num();
+	if (!Shore || (Channels.IsEmpty() && PondOutlines.IsEmpty())) return;
+	const FOTGShoreline& Regional=*Shore;
+	const FOTGShoreline SwampStyle=FOTGShoreline::Swamp();
+	// Keep a clear strip around existing retaining walls and hand-placed plants.
+	TSet<FIntPoint> Reserved;
+	auto GridCell=[](FVector2D P){ return FIntPoint(FMath::FloorToInt(P.X/100.),FMath::FloorToInt(P.Y/100.)); };
+	auto Reserve=[&](FVector2D P)
+	{
+		const FIntPoint At=GridCell(P);
+		for (int32 Y=-2; Y<=2; ++Y)
+			for (int32 X=-2; X<=2; ++X) Reserved.Add(At+FIntPoint(X,Y));
+	};
+	for (const auto& Wall : Walls)
+		for (const FVector& P : Wall.Pts) Reserve(FVector2D(P));
+	for (const auto& Plant : Course->WaterDesign().Plants)
+		Reserve(FVector2D(Plant.X-Course->Data->HeightX0,Course->Data->HeightZ1-Plant.Z)*100.);
 	const auto& Data=*Course->Data;
 	const FVector Origin=Data.LevelOrigin;
 	const auto& Ground=Course->Ground;
@@ -305,10 +442,10 @@ void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock
 	const otg::FPicture* Clear[]={
 		Course->MaskPixels.Find(TEXT("path")),Course->MaskPixels.Find(TEXT("road")),
 		Course->MaskPixels.Find(TEXT("green")),Course->MaskPixels.Find(TEXT("fairway")),
-		Course->MaskPixels.Find(TEXT("bunker")),Course->MaskPixels.Find(TEXT("tee"))};
+		Course->MaskPixels.Find(TEXT("fringe")),Course->MaskPixels.Find(TEXT("bunker")),Course->MaskPixels.Find(TEXT("tee"))};
 	auto Natural = [&](FVector2D P)
 	{
-		if (P.X<300 || P.Y<300 || P.X>Land-300 || P.Y>Land-300 || !Ground.GroundDrawnAt(P.X,P.Y)) return false;
+		if (Reserved.Contains(GridCell(P)) || P.X<300 || P.Y<300 || P.X>Land-300 || P.Y>Land-300 || !Ground.GroundDrawnAt(P.X,P.Y)) return false;
 		const auto Lie=otg::Surface(Data.SurfaceCodeAt(Data.HeightX0+P.X*.01,Data.HeightZ1-P.Y*.01));
 		if (Lie!=otg::Surface::Water && Lie!=otg::Surface::None && Lie!=otg::Surface::Oob &&
 			Lie!=otg::Surface::Native && Lie!=otg::Surface::DeepRough && Lie!=otg::Surface::Rough) return false;
@@ -350,47 +487,195 @@ void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock
 			}
 	};
 
-	TArray<UStaticMesh*> Rocks,Sedges,Reeds;
+	// The plants in a style's colours: the region's, and a swamp's when the course has one
+	struct FPlants { TArray<UStaticMesh*> Sedges,Reeds,Cattails,Pads,Weed,Film,Snags; UStaticMesh* LogMesh=nullptr; };
+	TArray<UStaticMesh*> Rocks;
 	for (int32 I=0; I<6; ++I)
 		if (auto* Mesh=Find<UStaticMesh>(FString::Printf(TEXT("SM_Boulder_%d"),I))) Rocks.Add(Mesh);
-	UStaticMesh* LogMesh=nullptr;
-	if (auto* Material=Load<UMaterialInterface>(TEXT("M_Prop_bridge")))
+	auto Grow = [&](const FOTGShoreline& Style)
 	{
+		FPlants Out;
+		auto& Sedges=Out.Sedges; auto& Reeds=Out.Reeds; auto& Cattails=Out.Cattails; auto& Pads=Out.Pads;
+		auto* Material=Load<UMaterialInterface>(TEXT("M_Prop_bridge"));
+		if (!Material) return Out;
 		for (int32 I=0; I<3; ++I)
 		{
-			Sedges.Add(MakeMesh(Course,Sedge(I),Material));
+			FBuild Clump=Sedge(I);
+			const FLinearColor Tint=Style.Coastal() ? FLinearColor(.88f,.79f,.57f) :
+				Style.Mountain() ? FLinearColor(1.f,1.f,1.f) : FLinearColor(.38f,.56f,.36f);
+			for (FLinearColor& C : Clump.C) C*=Tint;
+			Sedges.Add(MakeMesh(Course,Clump,Material));
+			if (!Style.Coastal() && !Style.Mountain() && !Style.Resort())
+			{
+				FBuild Cat=CattailClump(I);
+				for (FLinearColor& C : Cat.C) C*=FLinearColor(.21f,.29f,.18f);
+				Cattails.Add(MakeMesh(Course,Cat,Material));
+				FBuild Leaves=LilyCluster(I);
+				for (FLinearColor& C : Leaves.C)
+					if (C.G>C.R) C*=FLinearColor(.115f,.17f,.20f);
+				Pads.Add(MakeMesh(Course,Leaves,Material));
+			}
 			FBuild Rush=ReedClump(I);
-			for (FLinearColor& C : Rush.C) C*=.46f;
+			for (FLinearColor& C : Rush.C) C*=Style.Mountain() ? .46f : .19f;
 			Reeds.Add(MakeMesh(Course,Rush,Material));
 		}
-		if (!bShort) LogMesh=MakeMesh(Course,Driftwood(),Material);
-	}
-	FRandomStream Rand(70519+FMath::RoundToInt(Length));
-	FRandomStream Fringe(69861+FMath::RoundToInt(Length));
-	auto Pick = [&](const TArray<UStaticMesh*>& Pool) { return Pool[Rand.RandRange(0,Pool.Num()-1)]; };
-	TMap<UStaticMesh*,TArray<FTransform>> Groups;
-	int32 Stones=0, Plants=0, Logs=0;
-	// Walk outward from the channel through the true water level. A bend
-	// in the spline can put the nominal edge several metres up the bank.
-	const double End=bShort ? 300. : 600.;
-	const double Spacing=bShort ? 69. : FMath::Max(130.,Length/2400.);
-	for (double D=End; D<Length-End; D+=Spacing*Rand.FRandRange(.52f,1.49f))
-	{
-		const FVector Centre=S->GetLocationAtDistanceAlongSpline(D,ESplineCoordinateSpace::World)-Origin;
-		const FVector2D Along=FVector2D(S->GetDirectionAtDistanceAlongSpline(D,ESplineCoordinateSpace::World)).GetSafeNormal();
-		const double Half=50.*River->River.Width*S->GetScaleAtDistanceAlongSpline(D).Y;
-		if (Half<95. || Along.IsNearlyZero()) continue;
-		// Scale both the reach of each patch and its individual stones.
-		// Short runs also need smaller openings to show more than one patch.
-		const bool Creek=bShort || Half<430.;
-		const double BankScale=Creek ? FMath::Clamp(Half/590.,.4,.76) : 1.;
-		const double PlantScale=FMath::Sqrt(BankScale);
-		for (double Side : {-1.,1.})
+		if (Style.Branches>0)
 		{
+			FBuild Wood=Driftwood();
+			for (FLinearColor& C : Wood.C) C*=Style.Coastal() ? .48f : .16f;
+			Out.LogMesh=MakeMesh(Course,Wood,Material);
+		}
+		if (Style.bSwamp)
+			for (int32 I=0; I<3; ++I)
+			{
+				Out.Weed.Add(MakeMesh(Course,Duckweed(I),Material));
+				Out.Film.Add(MakeMesh(Course,Scum(I),Material));
+				Out.Snags.Add(MakeMesh(Course,Snag(I),Material));
+			}
+		return Out;
+	};
+	const FPlants RegionPlants=Grow(Regional);
+	const FPlants SwampPlants=PondKinds.Contains(EPond::Swamp) ? Grow(SwampStyle) : FPlants();
+	// One set of meshes and one instance batch per variant for the whole course.
+	// (the streams' and the ponds' apart: the ponds' are made again when a pond's type changes)
+	TMap<UStaticMesh*,TArray<FTransform>> Grouped[2];
+	int32 Stones=0, Plants=0, Logs=0, Lilies=0, RiverSites=0, PondSites=0, Mats=0, DeadTrees=0;
+	struct FSection { FVector Centre; FVector2D Along; double Half, D, Side; };
+	TArray<FSection> Sections;
+	for (int32 Body=bPondsOnly ? ShoreChannels : 0; Body<ShoreChannels+PondOutlines.Num(); ++Body)
+	{
+		Sections.Reset();
+		const int32 Pond=Body-ShoreChannels;
+		const bool Lake=Pond>=0;
+		const EPond Kind=PondKinds.IsValidIndex(Pond) ? PondKinds[Pond] : EPond::Natural;
+		const bool bSwamp=Lake && Kind==EPond::Swamp;
+		const FOTGShoreline& Style=bSwamp ? SwampStyle : Regional;
+		const FPlants& Set=bSwamp ? SwampPlants : RegionPlants;
+		const auto& Sedges=Set.Sedges; const auto& Reeds=Set.Reeds; const auto& Cattails=Set.Cattails; const auto& Pads=Set.Pads;
+		UStaticMesh* LogMesh=Set.LogMesh;
+		auto& Groups=Grouped[Lake ? 1 : 0];
+		bool bShort=false;
+		TArray<FRiverRock> Breakers;
+		FRandomStream Rand(70519+Body*7919);
+		if (Lake)
+		{
+			const auto& Outline=PondOutlines[Pond];
+			if (Outline.Num()<3 || !PondLevels.IsValidIndex(Pond) || Kind==EPond::Bare) continue;
+			// Walk the rounded shoreline by arc length. Windings vary across exports.
+			double Area=0, Length=0;
+			for (int32 I=0; I<Outline.Num(); ++I)
+			{
+				const auto& B=Outline[(I+1)%Outline.Num()];
+				Area+=Outline[I]^B;
+				Length+=FVector2D::Distance(Outline[I],B);
+			}
+			if (Length<1200.) continue;
+			// A swamp's open water: duckweed in drifts, thickest in the coves and along the banks, and
+			// dead trees and stumps standing in the shallower parts.
+			if (bSwamp && !Set.Weed.IsEmpty())
+			{
+				const FBox2D Box(Outline);
+				const double Cell=FMath::Max(235.,FMath::Sqrt(FMath::Abs(Area)*.5/2200.));
+				auto ToEdge=[&](FVector2D P, bool& bIn)
+				{
+					double Best=1e18;
+					bIn=false;
+					for (int32 I=0,J=Outline.Num()-1; I<Outline.Num(); J=I++)
+					{
+						const FVector2D A=Outline[I],B=Outline[J],AB=B-A;
+						if ((A.Y>P.Y)!=(B.Y>P.Y) && P.X<(B.X-A.X)*(P.Y-A.Y)/(B.Y-A.Y)+A.X) bIn=!bIn;
+						const double T=FMath::Clamp(((P-A)|AB)/FMath::Max(AB.SizeSquared(),1e-6),0.,1.);
+						Best=FMath::Min(Best,FVector2D::DistSquared(P,A+AB*T));
+					}
+					return FMath::Sqrt(Best);
+				};
+				const double Top=PondLevels[Pond]+WaterLiftCm;
+				FRandomStream Drift(90173+Pond*3571);
+				TArray<FVector2D> Standing;
+				const int32 MostSnags=FMath::Clamp(FMath::RoundToInt(FMath::Abs(Area)*.5/1e4/260.),2,16);
+				for (double Y=Box.Min.Y; Y<Box.Max.Y; Y+=Cell)
+					for (double X=Box.Min.X; X<Box.Max.X; X+=Cell)
+					{
+						const FVector2D P(X+Drift.FRandRange(.1f,.9f)*Cell,Y+Drift.FRandRange(.1f,.9f)*Cell);
+						const float Chance=Drift.FRand(), Turn=Drift.FRand()*360.f, Size=Drift.FRandRange(.75f,1.25f);
+						const int32 Which=Drift.RandRange(0,2);
+						bool bIn=false;
+						const double D=ToEdge(P,bIn);
+						if (!bIn || Reserved.Contains(GridCell(P))) continue;
+						const double Depth=Top-Ground.GroundAt(P.X,P.Y);
+						const float Field=FMath::PerlinNoise2D(P/1650.+FVector2D(3,Pond))+.45f*FMath::PerlinNoise2D(P/510.);
+						const float Cover=FMath::SmoothStep(-.30f,.24f,Field+.42f*float(FMath::Exp(-D/420.)));
+						if (Depth>1.) Groups.FindOrAdd(Set.Film[Which]).Emplace(FRotator(0,Turn,0),
+							Origin+FVector(X+Cell*.5,Y+Cell*.5,Top+1.4),FVector(Cell/235.,Cell/235.,1.));
+						if (D>60. && Depth>4. && Chance<Cover*.92f)
+						{
+							Groups.FindOrAdd(Set.Weed[Which]).Emplace(FRotator(0,Turn,0),Origin+FVector(P,Top+2.+Drift.FRand()*.8),
+								FVector(Size*Cell/235.,Size*Cell/235.,1.));
+							++Mats;
+						}
+						if (Standing.Num()<MostSnags && D>260. && Depth>12. && Depth<150. && Chance>.93f)
+						{
+							bool bFree=true;
+							for (const FVector2D& Q : Standing) bFree&=FVector2D::Distance(P,Q)>550.;
+							if (!bFree) continue;
+							Standing.Add(P);
+							// (its foot a metre under the water, whatever the bed: its wet band at the waterline)
+							Groups.FindOrAdd(Set.Snags[Which]).Emplace(FRotator(Drift.FRandRange(-10.f,10.f),Turn,Drift.FRandRange(-10.f,10.f)),
+								Origin+FVector(P,Top-100.),FVector(Drift.FRandRange(.8f,1.2f),Drift.FRandRange(.8f,1.2f),1.));
+							++DeadTrees;
+						}
+					}
+			}
+			const double Side=Area>0 ? -1. : 1.;
+			const double Spacing=FMath::Max(135.,Length/1700.);
+			double Next=Rand.FRand()*Spacing;
+			for (int32 I=0; I<Outline.Num(); ++I)
+			{
+				const FVector2D A=Outline[I], Delta=Outline[(I+1)%Outline.Num()]-A;
+				const double Len=Delta.Size();
+				if (Len<.01) continue;
+				const FVector2D Along=Delta/Len, Out=FVector2D(-Along.Y,Along.X)*Side;
+				for (; Next<Len; Next+=Spacing*Rand.FRandRange(.66f,1.39f))
+				{
+					const FVector2D Start=A+Along*Next-Out*175.;
+					Sections.Add({FVector(Start,PondLevels[Pond]+WaterLiftCm),Along,350.,0.,Side});
+				}
+				Next-=Len;
+			}
+		}
+		else
+		{
+			ATidewrightRiver* River=Channels[Body].Key;
+			USplineComponent* S=River->GetSpline();
+			const double Length=S->GetSplineLength();
+			Rand.Initialize(70519+FMath::RoundToInt(Length));
+			bShort=Length<7500.;
+			// Keep the fading mouths clear. Still ponds have their own outline.
+			const double End=bShort ? 300. : 600.;
+			const double Spacing=bShort ? 69. : FMath::Max(130.,Length/2400.);
+			for (double D=End; D<Length-End; D+=Spacing*Rand.FRandRange(.52f,1.49f))
+			{
+				const FVector Centre=S->GetLocationAtDistanceAlongSpline(D,ESplineCoordinateSpace::World)-Origin;
+				const FVector2D Along=FVector2D(S->GetDirectionAtDistanceAlongSpline(D,ESplineCoordinateSpace::World)).GetSafeNormal();
+				const double Half=50.*River->River.Width*S->GetScaleAtDistanceAlongSpline(D).Y;
+				if (Half<95. || Along.IsNearlyZero()) continue;
+				for (double Side : {-1.,1.}) Sections.Add({Centre,Along,Half,D,Side});
+			}
+		}
+		FRandomStream Fringe(Rand.GetInitialSeed()+1327);
+		auto Pick = [&](const TArray<UStaticMesh*>& Pool) { return Pool[Rand.RandRange(0,Pool.Num()-1)]; };
+		for (const FSection& Section : Sections)
+		{
+			const auto& Centre=Section.Centre;
+			const auto& Along=Section.Along;
+			const double Half=Section.Half, Side=Section.Side;
+			const bool Creek=!Lake && (bShort || Half<430.);
+			const double BankScale=Lake ? .67 : Creek ? FMath::Clamp(Half/590.,.4,.76) : 1.;
+			const double PlantScale=FMath::Sqrt(BankScale);
 			const FVector2D Out=FVector2D(-Along.Y,Along.X)*Side;
 			auto XY = [&](double Radius) { return FVector2D(Centre)+Out*Radius; };
 			auto Z = [&](FVector2D P) { return Ground.GroundAt(P.X,P.Y); };
-			double Wet=Half*(Creek ? .24 : .48), Dry=Half;
+			double Wet=Lake ? 0. : Half*(Creek ? .24 : .48), Dry=Half;
 			if (Z(XY(Wet))>Centre.Z-6. || Z(XY(Dry))<Centre.Z+1.) continue;
 			for (int32 I=0; I<9; ++I)
 			{
@@ -404,21 +689,39 @@ void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock
 			if (Grade<-.05 || Grade>1.45) continue;
 			// Broad runs of exposed bank, sheltered grass and open water.
 			// Use independent fields so an opening need not be filled by rocks.
+			if (Lake) ++PondSites; else ++RiverSites;
 			const FVector2D Patch=Creek ? Edge*2.8 : Edge;
 			const float Bank=FMath::PerlinNoise2D(Patch/2760.)+.48f*FMath::PerlinNoise2D(Patch/733.);
 			const float Growth=FMath::PerlinNoise2D(Patch/1530.+FVector2D(27,11))
 				+.52f*FMath::PerlinNoise2D(Patch/452.);
-			const float Stone=FMath::SmoothStep(-.04f,.42f,Bank+.23f*float(Grade));
-			const float Grass=FMath::SmoothStep(-.13f,.36f,Growth)*(1.f-.76f*Stone);
+			const float Stone=Style.Stone*FMath::SmoothStep(-.04f,.42f,Bank+.23f*float(Grade));
+			const float Grass=Style.Growth*FMath::SmoothStep(-.13f,.36f,Growth)*(1.f-.76f*Stone);
 			const float Steep=FMath::SmoothStep(.31f,.64f,float(Grade));
-			DampBank(Edge,Out,Centre.Z,BankScale*(135.+240.*Stone+90.*Grass+135.*Steep));
+			if (!Lake && !Style.bDesigned) DampBank(Edge,Out,Centre.Z,BankScale*Style.BankWidth*(135.+240.*Stone+90.*Grass+135.*Steep));
 
 			// Graded deposits with small, half-buried cobbles around an
 			// occasional larger stone. Every rock has its own terrain sample.
-			if (Rocks.Num() && Rand.FRand()<.055f+.74f*Stone)
+			if (Lake && Style.Resort() && Rocks.Num() && Bank>-.08f)
 			{
-				const bool Shoal=!Creek && Wet>850. && Rand.FRand()<.10f;
-				const bool Boulder=Shoal || Rand.FRand()<.38f*Stone;
+				// Short runs of fitted stone edging, interrupted by stretches of turf.
+				for (int32 I=-1; I<=1; ++I)
+				{
+					const FVector2D P=Edge+Out*8.+Along*(I*42.);
+					const double H=Z(P);
+					if (FMath::Abs(H-Centre.Z)>28. || !Natural(P)) continue;
+					auto* Mesh=Pick(Rocks);
+					const FBox Box=Mesh->GetBoundingBox();
+					const FVector Size(Rand.FRandRange(41.f,49.f),Rand.FRandRange(31.f,42.f),Rand.FRandRange(24.f,31.f));
+					const FVector Scale=Size/Box.GetSize().ComponentMax(FVector(1.));
+					const FVector Root=Origin+FVector(P,H-Size.Z*.41-Box.Min.Z*Scale.Z);
+					Groups.FindOrAdd(Mesh).Emplace(FVector(Along,0).Rotation(),Root,Scale);
+					++Stones;
+				}
+			}
+			else if (Rocks.Num() && Rand.FRand()<.055f+.74f*Stone)
+			{
+				const bool Shoal=Style.Mountain() && !Lake && !Creek && Wet>850. && Rand.FRand()<.10f;
+				const bool Boulder=Shoal || (Style.Mountain() && Rand.FRand()<.38f*Stone);
 				const double Radius=Wet-(Shoal ? Rand.FRandRange(195.f,548.f) : BankScale*Rand.FRandRange(-94.f,112.f));
 				const int32 Count=Rand.RandRange(4,15);
 				const double Spread=BankScale*Rand.FRandRange(69.f,230.f);
@@ -434,7 +737,7 @@ void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock
 					if (!Natural(P)) continue;
 					const double Height=Z(P), Depth=Centre.Z-Height;
 					if (Depth>115. || Depth< -112.) continue;
-					const double Size=BankScale*(Large ? (Shoal ? Rand.FRandRange(136.f,231.f) : Rand.FRandRange(78.f,166.f)) :
+					const double Size=BankScale*(Style.Mountain() || Style.Coastal() ? 1. : .68)*(Large ? (Shoal ? Rand.FRandRange(136.f,231.f) : Rand.FRandRange(78.f,166.f)) :
 						Rand.FRandRange(15.f,79.f)*(1.-.63*T));
 					auto* Mesh=Pick(Rocks);
 					const FBox Box=Mesh->GetBoundingBox();
@@ -449,7 +752,7 @@ void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock
 					const FVector Root=Origin+FVector(P,Height-Sink-Box.Min.Z*Stretch.Z);
 					Groups.FindOrAdd(Mesh).Emplace(Rot,Root,Stretch);
 					if (!Creek && Large && Depth>9. && H-Sink>Depth+8. && Size>100. && X<Wet-62.)
-						Breakers.Add({D+Y,Side*X,Size*.39});
+						Breakers.Add({Section.D+Y,Side*X,Size*.39});
 					++Stones;
 				}
 			}
@@ -457,7 +760,7 @@ void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock
 			// thinning and shortening at the edges of each stand.
 			if (Sedges.Num() && Rand.FRand()<Grass*.94f)
 			{
-				const double CentreOut=Rand.FRandRange(15.f,212.f);
+				const double CentreOut=Style.Mountain() ? Rand.FRandRange(15.f,212.f) : Rand.FRandRange(-38.f,137.f);
 				const int32 Count=Rand.RandRange(7,21);
 				for (int32 K=0; K<Count; ++K)
 				{
@@ -466,18 +769,36 @@ void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock
 						+Along*(T*Rand.FRandRange(-268.f,268.f))*BankScale;
 					const double H=Z(P);
 					if (H<Centre.Z-17. || H>Centre.Z+198. || !Natural(P)) continue;
-					const bool Tall=Grade<.49 && H<Centre.Z+17. && Rand.FRand()<.42f;
-					const double Size=(Tall ? Rand.FRandRange(.37f,.65f) : Rand.FRandRange(.77f,1.73f))*(1.-.46*T)*PlantScale;
+					const bool Tall=Grade<.49 && H<Centre.Z+17. && Rand.FRand()<Style.Tall;
+					const bool Cat=Tall && !Cattails.IsEmpty() && Rand.FRand()<.38f;
+					const double Size=(Style.Resort() ? .48 : 1.)*(Tall ? Rand.FRandRange(.37f,.65f) : Rand.FRandRange(.77f,1.73f))*(1.-.46*T)*PlantScale;
 					const FVector Root=Origin+FVector(P,H-FMath::Max(7.,12.*Size));
-					Groups.FindOrAdd(Pick(Tall ? Reeds : Sedges)).Emplace(FRotator(0,Rand.FRand()*360.,0),
+					Groups.FindOrAdd(Pick(Cat ? Cattails : Tall ? Reeds : Sedges)).Emplace(FRotator(0,Rand.FRand()*360.,0),
 						Root,FVector(Size,Size,Size*Rand.FRandRange(.78f,1.13f)));
+					++Plants;
+				}
+			}
+			// A swamp's cattails and reeds wade out from the bank in beds, several metres where it's shallow.
+			if (bSwamp && !Cattails.IsEmpty() && Rand.FRand()<.95f*FMath::SmoothStep(-.42f,.06f,Growth))
+			{
+				const int32 Count=Rand.RandRange(3,8);
+				const bool Cat=FMath::PerlinNoise2D(Edge/930.+FVector2D(61,5))>-.05f;
+				for (int32 K=0; K<Count; ++K)
+				{
+					const double In=520.*FMath::Square(Rand.FRand())-30.;
+					const FVector2D P=Edge-Out*In+Along*Rand.FRandRange(-120.f,120.f);
+					const double H=Z(P);
+					if (Centre.Z-H>85. || H>Centre.Z+45. || !Natural(P)) continue;
+					const double Size=Rand.FRandRange(.62f,1.02f)+.0032*FMath::Max(0.,Centre.Z-H);
+					Groups.FindOrAdd(Pick(Cat==(Rand.FRand()<.85f) ? Cattails : Reeds)).Emplace(FRotator(0,Rand.FRand()*360.,0),
+						Origin+FVector(P,H-8.),FVector(Size*1.15,Size*1.15,Size));
 					++Plants;
 				}
 			}
 			// Short tufts above the wet band interrupt the smooth cut slope.
 			// Keep this scatter independent of the channel and its breakers.
 			const float Cover=FMath::SmoothStep(-.26f,.35f,FMath::PerlinNoise2D(Patch/630.+FVector2D(7,41))+.12f*Steep);
-			if (Sedges.Num() && Fringe.FRand()<(.15f+.65f*Steep)*Cover)
+			if (Sedges.Num() && Fringe.FRand()<Style.Growth*(.15f+.65f*Steep)*Cover)
 			{
 				const double CentreOut=Fringe.FRandRange(85.f,260.f);
 				const int32 Count=Fringe.RandRange(12,26);
@@ -495,27 +816,52 @@ void FOTGCourseWater::BuildRiverbanks(ATidewrightRiver* River, TArray<FRiverRock
 					++Plants;
 				}
 			}
-			if (Creek || Stone>.75f) continue;
-			if (LogMesh && Rand.FRand()<.047f)
+			// Pads collect in quiet, shallow coves. Check the full cluster so
+			// it cannot straddle a point of land or grow across a channel.
+			if (Lake && !Pads.IsEmpty() && Grade<.39 && Growth>.045f && Rand.FRand()<(Style.Wetland() ? .34f : .075f))
 			{
+				const int32 Count=Rand.RandRange(1,Style.Wetland() ? 5 : 2);
+				for (int32 I=0; I<Count; ++I)
+				{
+					const FVector2D P=Edge-Out*Rand.FRandRange(105.f,330.f)+Along*Rand.FRandRange(-142.f,142.f);
+					const double Depth=Centre.Z-Z(P);
+					if (Depth<15. || Depth>126. || !Natural(P) || Z(P+Out*70.)>Centre.Z-5. ||
+						Z(P+Along*70.)>Centre.Z-5. || Z(P-Along*70.)>Centre.Z-5.) continue;
+					Groups.FindOrAdd(Pick(Pads)).Emplace(FRotator(0,Rand.FRand()*360.,0),
+						Origin+FVector(P,Centre.Z+2.8),FVector(Rand.FRandRange(.42f,.76f)));
+					++Lilies;
+				}
+			}
+			if (LogMesh && Stone<.75f && Rand.FRand()<Style.Branches)
+			{
+				const double Scale=Lake || Creek ? Rand.FRandRange(.37f,.71f) : Rand.FRandRange(.65f,1.f);
 				const FVector2D Axis=Along.GetRotated(Rand.FRandRange(-24.f,24.f));
-				const FVector2D P=Edge+Out*Rand.FRandRange(-15.f,82.f),A=P-Axis*155.,C=P+Axis*155.;
+				const FVector2D P=Edge+Out*Rand.FRandRange(5.f,69.f),A=P-Axis*(155.*Scale),C=P+Axis*(155.*Scale);
 				const double H=(Z(A)+Z(C))*.5;
-				if (!Natural(A) || !Natural(C) || FMath::Abs(Z(P)-H)>13.) continue;
-				Groups.FindOrAdd(LogMesh).Emplace(FVector(C-A,Z(C)-Z(A)).Rotation(),Origin+FVector(P,H+4.),FVector(1.));
+				if (!Natural(P) || !Natural(A) || !Natural(C) || FMath::Abs(Z(P)-H)>9.*Scale || H<Centre.Z-4.) continue;
+				Groups.FindOrAdd(LogMesh).Emplace(FVector(C-A,Z(C)-Z(A)).Rotation(),Origin+FVector(P,H+4.*Scale),FVector(Scale));
 				++Logs;
 			}
 		}
+		if (!Lake) RiverAroundRocks(Channels[Body].Key,Breakers,Channels[Body].Value);
 	}
-	for (auto& Group : Groups)
+	const auto Flat=[&](UStaticMesh* M) { return RegionPlants.Pads.Contains(M) || SwampPlants.Pads.Contains(M) || SwampPlants.Weed.Contains(M) || SwampPlants.Film.Contains(M); };
+	for (int32 Ponds=0; Ponds<2; ++Ponds)
+	for (auto& Group : Grouped[Ponds])
 	{
-		const bool Fine=Sedges.Contains(Group.Key) || Reeds.Contains(Group.Key) || Group.Key==LogMesh;
-		auto* Component=Course->Instances(Group.Key,Group.Value,Fine ? 14000 : 31000,Fine ? 21000 : 46000);
+		const bool Fine=!Rocks.Contains(Group.Key) && !SwampPlants.Snags.Contains(Group.Key);
+		auto* Component=Course->Instances(Group.Key,Group.Value,
+			// (a swamp's skin seen from as far as the water is: gone at 200 m, it turned to a blue pond)
+			SwampPlants.Weed.Contains(Group.Key) || SwampPlants.Film.Contains(Group.Key) ? 45000 : Fine ? 14000 : 31000,
+			SwampPlants.Weed.Contains(Group.Key) || SwampPlants.Film.Contains(Group.Key) ? 60000 : Fine ? 21000 : 46000);
+		if (!Component) continue;
+		if (Ponds) PondBanks.Add(Component);
 		Component->SetEvaluateWorldPositionOffset(false);
 		if (Fine) Component->SetVisibleInRayTracing(false);
+		if (Flat(Group.Key)) { Component->SetCastShadow(false); Component->bAffectDistanceFieldLighting=false; }
 	}
-	UE_LOG(LogOTGWaterPlants,Display,TEXT("Riverbank: %d stones, %d grass and reed clumps, %d branches, %d breakers (%.1f m channel)"),
-		Stones,Plants,Logs,Breakers.Num(),Length*.01);
+	UE_LOG(LogOTGWaterPlants,Display,TEXT("Shoreline: %d channel and %d pond sites, %d stones, %d clumps, %d branches, %d lily clusters, %d duckweed rafts, %d dead trees (%.2f s)"),
+		RiverSites,PondSites,Stones,Plants,Logs,Lilies,Mats,DeadTrees,FPlatformTime::Seconds()-T0);
 }
 
 void AOTGRuntimeCourse::ApplyWaterLook(UMaterialInstanceDynamic* M) const
@@ -552,7 +898,12 @@ void AOTGRuntimeCourse::DrawWaterLook()
 	P.W = P.H = Size; P.Channels = 4;
 	P.Pixels.SetNumUninitialized(Size * Size * 4);
 	uint8 Px[4];
-	FOTGWaterDesign::LookPixel(WaterLook.Edge, WaterLook.Bottom, Px);
+	// (a swamp's bottom is mud, unless another's been picked)
+	auto Bed = [](const FString& Type, const FString& Bottom) { return Type == TEXT("swamp") && Bottom == TEXT("silt") ? FString(TEXT("mud")) : Bottom; };
+	if (Water.Shore && !Water.Shore->bDesigned && WaterLook.Edge==TEXT("mud") && WaterLook.Bottom==TEXT("silt") && WaterLook.Type!=TEXT("swamp"))
+		FOTGWaterDesign::LookPixel(Water.Shore->Edge, Water.Shore->Bed, Px);
+	else
+		FOTGWaterDesign::LookPixel(WaterLook.Edge, Bed(WaterLook.Type, WaterLook.Bottom), Px);
 	for (int32 i = 0; i < Size * Size; i++) FMemory::Memcpy(&P.Pixels[i * 4], Px, 4);
 	const double Cm = LandCm / Size;
 	TSet<int32> Done;
@@ -561,7 +912,9 @@ void AOTGRuntimeCourse::DrawWaterLook()
 		const int32 k = PondAt(L.X, L.Z);
 		if (k < 0 || Done.Contains(k)) continue;
 		Done.Add(k);
-		FOTGWaterDesign::LookPixel(L.Edge, L.Bottom, Px);
+		// (only its type its own, and not a swamp's: the ground the course's other ponds have)
+		if (L.Edge == WaterLook.Edge && L.Bottom == WaterLook.Bottom && L.Type != TEXT("swamp") && WaterLook.Type != TEXT("swamp")) continue;
+		FOTGWaterDesign::LookPixel(L.Edge, Bed(L.Type, L.Bottom), Px);
 		const TArray<FVector2D>& R = Water.PondOutlines[k];
 		const FBox2D Box = FBox2D(R).ExpandBy(ReachCm);
 		const int32 I0 = FMath::Max(0, FMath::FloorToInt32(Box.Min.X / Cm)), I1 = FMath::Min(Size - 1, FMath::CeilToInt32(Box.Max.X / Cm));
@@ -639,9 +992,9 @@ void AOTGRuntimeCourse::MarkPonds(const TArray<int32>& Ponds)
 
 void AOTGRuntimeCourse::SetWaterDesign(const FOTGWaterDesign& D)
 {
-	const bool bLook = D.Edge != WaterLook.Edge || D.Bottom != WaterLook.Bottom || D.Ponds != WaterLook.Ponds, bPlants = D.Plants != WaterLook.Plants;
+	const bool bLook = D.Edge != WaterLook.Edge || D.Bottom != WaterLook.Bottom || D.Type != WaterLook.Type || D.Ponds != WaterLook.Ponds, bPlants = D.Plants != WaterLook.Plants;
 	WaterLook = D;
-	if (bLook) DrawWaterLook();
+	if (bLook) { DrawWaterLook(); Water.ApplyPondTypes(true); }
 	if (bPlants) BuildWaterPlants();
 }
 

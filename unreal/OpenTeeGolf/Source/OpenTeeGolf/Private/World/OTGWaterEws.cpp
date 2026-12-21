@@ -23,11 +23,13 @@
 // -tidewright: Tidewright's sea and lakes, as before. Simple (cartoon) graphics: Tidewright's too.
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGShoreline.h"
 #include "World/OTGScenery.h"
 
 #include "Course/OTGCourseData.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "EngineUtils.h"
 #include "Glb/OTGGlb.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -191,6 +193,63 @@ namespace
 					if (MI->GetVectorParameterValue(P, V)) UE_LOG(LogOTGEws, Display, TEXT("  vector %s = %s"), *P.Name.ToString(), *V.ToString());
 				}
 			}
+	}
+
+	// (testing: a parameter of every pond's material set as it stands - finding what drives what)
+	FAutoConsoleCommandWithWorldAndArgs EwsParamCmd(TEXT("OTG.Ews.Param"), TEXT("OTG.Ews.Param <name as -ewsdump has it, spaces and all> <value | r,g,b>: (testing) a parameter of the ponds' materials"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& A, UWorld* World) {
+			if (!World || !EwsClass() || A.Num() < 2) return;
+			const FName Name(*FString::Join(TArrayView<const FString>(A).LeftChop(1), TEXT(" ")));
+			TArray<FString> V;
+			A.Last().ParseIntoArray(V, TEXT(","));
+			for (TActorIterator<AActor> It(World, EwsClass()); It; ++It)
+			{
+				TInlineComponentArray<UPrimitiveComponent*> Prims(*It);
+				for (UPrimitiveComponent* C : Prims)
+					for (int32 i = 0; i < C->GetNumMaterials(); i++)
+						if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(C->GetMaterial(i)))
+						{
+							if (V.Num() == 3) M->SetVectorParameterValue(Name, FLinearColor(FCString::Atof(*V[0]), FCString::Atof(*V[1]), FCString::Atof(*V[2])));
+							else M->SetScalarParameterValue(Name, FCString::Atof(*A.Last()));
+						}
+			}
+		}));
+
+	// (a swamp's thick with it: brown from the ground too, where another pond shows only the sky)
+	float Sediment(const FOTGShoreline* Look) { return Look && Look->bSwamp ? 24.f : 6.67f; }
+
+	// A pond's water in a shoreline's colours (null: the ponds' own), in the actor's variables - which its
+	// materials are made from. OutAbsorb: how far each colour carries; returns how murky it is
+	double PondColours(AActor* W, const FOTGShoreline* Look, FLinearColor* OutAbsorb = nullptr)
+	{
+		// EWS exposes separate lighting terms for the same sediment colour.
+		auto Tint = [W](const TCHAR* Key, FLinearColor C)
+		{
+			SetText(W, Key, *FString::Printf(TEXT("(R=%.6f,G=%.6f,B=%.6f,A=1.0)"), C.R, C.G, C.B));
+		};
+		Tint(TEXT("ColorMain"), Look ? Look->Scatter*4.45f : FLinearColor(.020f,.026f,.012f));
+		Tint(TEXT("ColorFacingSun"), Look ? Look->Scatter*6.6f : FLinearColor(.030f,.040f,.016f));
+		Tint(TEXT("ColorDeep"), Look ? Look->Scatter*.64f : FLinearColor(.003f,.004f,.002f));
+		Tint(TEXT("ScatteringColor"), Look ? Look->Scatter*Sediment(Look) : FLinearColor(.030f,.040f,.020f));
+		// EWS divides intensity by the square of each channel's travel distance.
+		const FString AbsorbColor=CVarEwsPondAbsorbColor.GetValueOnGameThread();
+		FLinearColor Carries(.8f,1.f,.6f);
+		if (Look && (Look->bSwamp || AbsorbColor==TEXT("0.8,1.0,0.6")))
+		{
+			const auto& Coeff=Look->Absorption;
+			Carries=FLinearColor(FMath::Sqrt(Coeff.G/Coeff.R),1.f,FMath::Sqrt(Coeff.G/Coeff.B));
+		}
+		else
+		{
+			TArray<FString> Rgb;
+			AbsorbColor.ParseIntoArray(Rgb, TEXT(","));
+			if (Rgb.Num() == 3) Carries=FLinearColor(FCString::Atof(*Rgb[0]),FCString::Atof(*Rgb[1]),FCString::Atof(*Rgb[2]));
+		}
+		Tint(TEXT("AbsorptionColor"), Carries);
+		const double Murk = CVarEwsPondAbsorb.GetValueOnGameThread() * (Look ? Look->Absorption.G/1.05f : 1.f);
+		SetNum(W, TEXT("AbsorptionIntensity"), Murk);
+		if (OutAbsorb) *OutAbsorb = Carries;
+		return Murk;
 	}
 
 	// One Easy Waterscape actor, its variables set before its construction script runs
@@ -459,20 +518,7 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 		for (const TCHAR* K : { TEXT("FoamIntensity"), TEXT("CoastFoamIntensity"), TEXT("CoastwaveFoamIntensity"), TEXT("Coastwave Amount"),
 			TEXT("CoastlineWavesStrength"), TEXT("CrestFoamTextureStrength"), TEXT("Caustics Intensity") })
 			SetNum(W, K, 0.0);
-		// (olive-brown, as Tidewright's ponds: PondScatter in OTGWater.cpp - not the sea's blue)
-		SetText(W, TEXT("ColorMain"), TEXT("(R=0.020,G=0.026,B=0.012,A=1.0)"));
-		SetText(W, TEXT("ColorFacingSun"), TEXT("(R=0.030,G=0.040,B=0.016,A=1.0)"));
-		SetText(W, TEXT("ColorDeep"), TEXT("(R=0.003,G=0.004,B=0.002,A=1.0)"));
-		SetText(W, TEXT("ScatteringColor"), TEXT("(R=0.030,G=0.040,B=0.020,A=1.0)"));
-		// (and the bed fading out with depth, gradually: a pond's murk - the pack's sea is nearly clear,
-		// 0.2 / 33,108,300 squared - blue taken first, then red, so the deep water's olive)
-		{
-			TArray<FString> Rgb;
-			CVarEwsPondAbsorbColor.GetValueOnGameThread().ParseIntoArray(Rgb, TEXT(","));
-			if (Rgb.Num() == 3)
-				SetText(W, TEXT("AbsorptionColor"), *FString::Printf(TEXT("(R=%s,G=%s,B=%s,A=1.0)"), *Rgb[0].TrimStartAndEnd(), *Rgb[1].TrimStartAndEnd(), *Rgb[2].TrimStartAndEnd()));
-		}
-		SetNum(W, TEXT("AbsorptionIntensity"), CVarEwsPondAbsorb.GetValueOnGameThread());
+		PondColours(W, Shore.Get());
 	});
 	if (!A) return false;
 	EwsLakes.Add(A);
@@ -517,6 +563,43 @@ bool FOTGCourseWater::BuildEwsPond(const TArray<FVector2D>& Round, double Level,
 	EwsLakeOutlines.Add(MoveTemp(World));
 	UE_LOG(LogOTGEws, Display, TEXT("Easy Waterscape pond %d at %s: %.0f x %.0f m, %d triangles%s"), Index + 1, *At.ToString(), Box.GetSize().X / 100.0, Box.GetSize().Y / 100.0, Tri.Num() / 3, Index == 0 ? TEXT(" (its waves the others')") : TEXT(""));
 	return true;
+}
+
+// A pond that's there already in another shoreline's colours (a swamp's, or back: ApplyPondTypes): its
+// variables, and the materials it has now - and again a little later, as it makes its materials again as it
+// starts. A swamp's water lies still too: the breeze's ripples over it nearly gone (its waves are the
+// ponds' shared ones), and a dull skin rather than a mirror
+void FOTGCourseWater::TintEwsPond(AActor* Pond, const FOTGShoreline* Look)
+{
+	if (!Pond) return;
+	FLinearColor Carries;
+	const float Murk = float(PondColours(Pond, Look, &Carries));
+	const FLinearColor Silt = Look ? Look->Scatter*Sediment(Look) : FLinearColor(.030f,.040f,.020f);
+	const bool bSwamp = Look && Look->bSwamp;
+	auto Apply = [=](AActor* W)
+	{
+		if (!W) return;
+		TInlineComponentArray<UPrimitiveComponent*> Prims(W);
+		for (UPrimitiveComponent* C : Prims)
+			for (int32 i = 0; i < C->GetNumMaterials(); i++)
+				if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(C->GetMaterial(i)))
+				{
+					M->SetScalarParameterValue(TEXT("SingleLayerWater - Absorption Intensity-(BP)"), Murk);
+					M->SetVectorParameterValue(TEXT("Water - Absorption-(BP)"), Carries);
+					M->SetVectorParameterValue(TEXT("Water - Scattering Color-(BP)"), Silt);
+					M->SetScalarParameterValue(TEXT("WindRippleNormalIntensity-(BP)"), bSwamp ? .35f : 1.f);
+					M->SetScalarParameterValue(TEXT("SeaRoughness-(BP)"), bSwamp ? .3f : .1f);
+				}
+	};
+	Apply(Pond);
+	// (each time as the pond is then: another type picked in between isn't undone)
+	static TMap<TWeakObjectPtr<AActor>, int32> Turn;
+	const int32 Mine = ++Turn.FindOrAdd(Pond);
+	for (const float T : { 1.2f, 5.2f })
+	{
+		FTimerHandle H;
+		Pond->GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(Pond, [Pond, Apply, Mine]() { if (Turn.FindRef(Pond) == Mine) Apply(Pond); }), T, false);
+	}
 }
 
 // All ponds share the first simulation. Keep the short fetch and bank height.

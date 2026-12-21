@@ -29,9 +29,10 @@ public:
 	void Undo();
 	void Redo();
 	// (testing - OTG.Water.*: the brush held at a point for some seconds - its tool by key: lilypads,
-	// cattails, reeds, remove; size m across; the edge's or the bottom's look; saved)
+	// cattails, reeds, remove; size m across; the edge's or the bottom's look, or the ponds' type; a pond picked; saved)
 	void PlantAt(const FString& Tool, double X, double Z, double SizeM, double Seconds);
 	void SetLook(const FString& Which, const FString& Key);
+	void PickAt(const FVector2D& XZ, bool bShift);
 	bool Save(FString* Where = nullptr);
 
 private:
@@ -60,7 +61,6 @@ private:
 	bool bPicking = false, bPickHeld = false;
 	TArray<int32> Picked;
 	TArray<FVector2D> PickedAt;
-	void PickAt(const FVector2D& XZ, bool bShift);
 	// (the look of a pond - its own, or the course's - and of the picked ones, when they share one)
-	void LookOf(int32 Pond, FString& Edge, FString& Bottom) const;
+	FOTGPondLook LookOf(int32 Pond) const;
 };

@@ -2,6 +2,8 @@
 // ponds' masks drawn again round the water as built. (The Tidewright water itself: OTGWater.cpp.)
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGShoreline.h"
+#include "Physics/OTGBallPhysics.h"
 
 #include "Course/OTGCourseData.h"
 #include "Glb/OTGGlb.h"
@@ -151,7 +153,7 @@ void FOTGCourseWater::BuildSea()
 void FOTGCourseWater::RedrawPondMasks()
 {
 	otg::FPicture* P = Course->MaskPixels.Find(TEXT("water"));
-	if (!P || !P->W || !Course->GroundMat || (!PondOutlines.Num() && !Joins.Num()) || FParse::Param(FCommandLine::Get(), TEXT("oldpondmask"))) return;
+	if (!P || !P->W || !Course->GroundMat || (PondOutlines.IsEmpty() && Joins.IsEmpty() && (!Shore || Rivers.IsEmpty())) || FParse::Param(FCommandLine::Get(), TEXT("oldpondmask"))) return;
 	const int32 W = P->W, H = P->H;
 	const double Px = Course->LandCm / W, Py = Course->LandCm / H, Reach = 300.0;
 	int32 Changed = 0;
@@ -173,6 +175,7 @@ void FOTGCourseWater::RedrawPondMasks()
 			}
 	};
 	PaintRough(Course->Ground.FillCells);
+	bool bReclaimed = false;
 	for (int32 k = 0; k < PondOutlines.Num(); k++)
 	{
 		const TArray<FVector2D>& R = PondOutlines[k];
@@ -202,8 +205,32 @@ void FOTGCourseWater::RedrawPondMasks()
 				// (not within a metre of the outline: LiftPondBanks made that one even slope through the water,
 				// and cut to nothing there - right at the waterline - the field's edge followed the mask's
 				// half-metre pixels, the bed and the wet bank meeting in steps all along the shore)
-				if (!bIn && D > 100.0 && Course->Ground.GroundAt(Q.X, Q.Y) > Level + 4.0) { P->Pixels[j * W + i] = 0; Changed++; continue; }
-				const double S = (bIn ? 1.0 : -1.0) * D / 600.0;
+				double Distance = D;
+				if (!bIn && Shore && !Shore->bDesigned)
+				{
+					// Rounding a corner exposes some of the old pond footprint.
+					// Supply turf under the wet blend so the dark aerial water
+					// doesn't show through a hole in the export's rough mask.
+					const int32 Idx = j * W + i;
+					if (Ro && Ro->W == W && Ro->H == H && Ro->Pixels[Idx] < 150 && P->Pixels[Idx] > 89)
+					{
+						const auto& Data = *Course->Data;
+						const auto Lie = otg::Surface(Data.SurfaceCodeAt(Data.HeightX0 + Q.X*.01, Data.HeightZ1 - Q.Y*.01));
+						if (Lie == otg::Surface::Water || Lie == otg::Surface::None || Lie == otg::Surface::Rough)
+						{
+							Ro->Pixels[Idx] = 150;
+							bReclaimed = true;
+						}
+					}
+					// Keep the zero crossing fixed. Vary only the dry falloff.
+					const double Width = FMath::Clamp(Shore->BankWidth * (.95 + .57 * FMath::PerlinNoise2D(Q/550.)
+						+ .23 * FMath::PerlinNoise2D(Q/185.)), .4, 1.7);
+					Distance *= FMath::Lerp(1., 1./Width, FMath::SmoothStep(8., 45., D));
+					if (D > 60. && Course->Ground.GroundAt(Q.X,Q.Y) > Level + 4.)
+						Distance = FMath::Lerp(Distance, 300., FMath::SmoothStep(65., 155., D));
+				}
+				else if (!bIn && D > 100.0 && Course->Ground.GroundAt(Q.X, Q.Y) > Level + 4.0) Distance = 300.;
+				const double S = (bIn ? 1.0 : -1.0) * Distance / 600.0;
 				P->Pixels[j * W + i] = uint8(FMath::Clamp(0.5 + S, 0.0, 1.0) * 255.0 + 0.5);
 				Changed++;
 			}
@@ -272,7 +299,7 @@ void FOTGCourseWater::RedrawPondMasks()
 		Course->Textures.Add(TEXT("Mask_water"), T);
 		Course->GroundMat->SetTextureParameterValue(TEXT("Mask_water"), T);
 	}
-	if (Course->Ground.BermCells.Num() || Course->Ground.FillCells.Num() || LinkPx)
+	if (Course->Ground.BermCells.Num() || Course->Ground.FillCells.Num() || LinkPx || bReclaimed)
 		for (const TPair<const TCHAR*, otg::FPicture*> KV : { TPair<const TCHAR*, otg::FPicture*>(TEXT("Mask_stream"), St), TPair<const TCHAR*, otg::FPicture*>(TEXT("Mask_rough"), Ro) })
 			if (KV.Value && KV.Value->W)
 				if (UTexture2D* T = otg::MakeTexture(*KV.Value, otg::ETexKind::Mask, Course))

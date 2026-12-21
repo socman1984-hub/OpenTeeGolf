@@ -227,22 +227,53 @@ Add `--cut green` to the grass command to bake just the putting surface.
 The generators need NumPy and Pillow, plus Numba for grass. Run `unreal/make_assets.ps1`
 to import the maps and rebuild the runtime material.
 
-## Banff riverbanks
+## Pond and creek shorelines
 
-On Banff channels that reach 12 m wide, Tidewright uses cooler scattering and
-gentler surface ripples. `BuildRiverbanks` finds the ground crossing on each
-side of the spline. Separate spatial fields cluster stones and sedges,
-leaving some reaches open. Each stone samples its own ground height.
-Reeds favour shallow shelves. Shorter grasses break up steep slopes.
-The default mud bank feathers farther into the turf around stones and
-on steep banks using the existing water mask, below its bed blend
-threshold. Maintained turf and paths are excluded. The instances have no
-collision. Ball physics, lie data and packed surface masks stay intact.
+At course load, `PlanShoreline` uses the scenery survey, elevation, location,
+sea export and course name to choose a style. Set `OTG.Water.Region` before
+loading the course to override the estimate. The default is 0 for automatic.
+
+| Value | Setting | Shoreline |
+| --- | --- | --- |
+| 1 | Parkland | Mud, silt, reeds, cattails and fallen branches |
+| 2 | Wetland | Darker water, sandy margins, lily pads and dense shallows |
+| 3 | Mountain | Clearer water over gravel, cobbles and larger boulders |
+| 4 | Coastal | Sand, pale grasses, stones and driftwood |
+| 5 | Resort | Short grass, gravel and stretches of fitted stone |
+
+Tidewright and Easy Waterscape ponds use the same regional colour and
+absorption settings. The ocean keeps its own settings. A saved
+`water_design.json` takes precedence for the bank and bed. Automatic
+planting skips ponds with an edge or bottom of their own and leaves space
+for placed plants and retaining walls.
+
+The course designer's Water tab sets each pond's type, or every pond's
+(`type` in `water_design.json`, and the fifth value of each pond there):
+
+| Type | Pond |
+| --- | --- |
+| `natural` | The regional planting above (the default) |
+| `clean` | Nothing scattered round it |
+| `swamp` | `FOTGShoreline::Swamp`: silty water under a broken film of scum, duckweed, beds of cattails and reeds, lily pads and dead trees, over a mud bottom |
+
+`ApplyPondTypes` colours the water and `BuildShorelines(.., true)` plants the
+ponds again when a type changes, without a reload. Streams keep the regional
+style. Simple graphics has its own flat water and no planting, so a swamp
+looks like any other pond there. From eye level water is nearly all
+reflection: the floating film, not the water's colour, makes a swamp read
+as dirty. `OTG.Ews.Param` sets any Easy Waterscape material parameter live.
+
+`BuildShorelines` walks rounded pond outlines and both sides of river
+splines, searching for the ground crossing at water level. Separate spatial
+fields cluster stones and sedges and leave open stretches. Reeds favour
+shallow shelves. The dry part of the water mask varies along the bank.
+The instances have no collision and avoid maintained turf and paths.
+Ball physics, lie data and exported surface masks stay intact.
 
 Short channels (8 to 75 m) also get banks. They use more closely spaced
 samples with a 3 m margin at each end for the water fade. On short or
-narrow reaches, smaller clusters follow the local channel width. Driftwood
-and midstream boulders are left out so the channel stays open.
+narrow reaches, smaller clusters follow the local channel width.
+Midstream boulders only appear in wide mountain rivers.
 
 On creeks under 12 m wide, `PlanCreeks` smooths a narrow strip of rendered
 terrain along the bank. A 5×5 filter softens the steps left where the bed
@@ -259,7 +290,7 @@ by up to 25 cm and tapers its ends into the rounded bed.
 Exposed stones deflect the current. The water mesh has extra columns across
 wide channels to localize the ripples and foam near those stones. The material
 uses its existing rapids input. Other rivers keep the original eleven columns.
-Use `-oldriverbanks` to compare the previous Banff river appearance.
+Use `-oldriverbanks` to disable regional water and shoreline detail.
 
 ## Mapped buildings
 
