@@ -246,7 +246,7 @@ private:
 	void HistCall(const FString& Verb, const FString& Path, const TSharedPtr<class FJsonObject>& Body, TFunction<void(TSharedPtr<class FJsonObject>)> Then);
 	void HistRefresh();
 	void HistClear();
-	void HistCompare(const FString& A, const FString& B);
+	void HistCompare(const FString& A, const FString& B, const FString& Under = FString());   // (Under: the version whose button it was, what is found shown under it)
 	void HistShow(const FHistItem& I, const FString& Key);
 	bool HistCanGoBack();
 	void HistRestore(const FString& Which);
@@ -257,6 +257,7 @@ private:
 	double HistBytes = 0, HistAllBytes = 0;
 	int32 HistCourses = 0;
 	FString HistA, HistB = TEXT("now"), HistSaid, HistError;   // (the two to compare; what was found; what went wrong)
+	FString HistUnder;                     // (the version what was found is shown under; empty: in the Compare box)
 	TSet<FString> HistOpen;                // (the groups of differences opened to their lists)
 	bool HistTestStep();
 	int32 HistTest = 0;

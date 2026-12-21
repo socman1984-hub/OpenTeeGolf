@@ -131,7 +131,7 @@ label.button { display: inline-block; color: var(--text); background: rgba(255,2
 .side label.v-pick { flex-direction: row; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
 .v-pick > select { flex: 1; min-width: 0; }
 .v-key { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0; }
-.v-key .dot, #v-found .dot { display: inline-block; box-shadow: none; }
+.v-key .dot, #v-found .dot, .v-found .dot { display: inline-block; box-shadow: none; }
 .v-key .dot { margin-right: 5px; }
 .v-top { display: flex; justify-content: space-between; gap: 8px; }
 .v-did { margin: 3px 0; padding-left: 18px; }

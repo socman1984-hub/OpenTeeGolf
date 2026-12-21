@@ -150,13 +150,15 @@ void SOTGCourseEditor::HistClear()
 	HistOpen.Reset();
 	HistPicked.Reset();
 	HistSaid.Reset();
+	HistUnder.Reset();
 }
 
-void SOTGCourseEditor::HistCompare(const FString& A, const FString& B)
+void SOTGCourseEditor::HistCompare(const FString& A, const FString& B, const FString& Under)
 {
 	if (A.IsEmpty() || bHistBusy) return;
 	HistA = A; HistB = B;
 	HistClear();
+	HistUnder = Under;
 	HistError.Reset();
 	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
 	HistCall(TEXT("GET"), FString::Printf(TEXT("/compare?a=%s&b=%s"), *A, *B), nullptr, [Weak](TSharedPtr<FJsonObject> O) {
@@ -336,22 +338,8 @@ TSharedRef<SWidget> SOTGCourseEditor::HistoryPanel()
 	if (Older > 0) V->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 10, 0, 0)[Button(TEXT("Delete all the earlier versions…"), [this]() { HistDelete(FString()); }, 12)];
 	Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Earlier versions"), V)];
 
-	// ---- two compared
-	if (Total > 1)
-	{
-		TSharedRef<SVerticalBox> C = SNew(SVerticalBox);
-		TArray<FString> From, To = { TEXT("now") };
-		for (const FHistVersion& Q : HistVersions) { From.Add(Q.Id); To.Add(Q.Id); }
-		const TArray<FHistVersion> Copy = HistVersions;
-		auto Name = [Copy](const FString& K) {
-			if (K == TEXT("now")) return FString(TEXT("The course now"));
-			const FHistVersion* Q = Copy.FindByPredicate([&](const FHistVersion& X) { return X.Id == K; });
-			return Q ? HistWhen(Q->At) + TEXT("  ") + (Q->bCurrent ? FString(TEXT("(now)")) : HistWhat(*Q)) : FString();
-		};
-		C->AddSlot().AutoHeight()[Row(TEXT("From"), Dropdown(From, HistA, Name, [this](const FString& K) { if (K == HistA) return; HistA = K; HistClear(); Changed(); }), 60)];
-		C->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Row(TEXT("To"), Dropdown(To, HistB, Name, [this](const FString& K) { if (K == HistB) return; HistB = K; HistClear(); Changed(); }), 60)];
-		C->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 8, 0, 0)[Button(TEXT("Compare"), [this]() { HistCompare(HistA, HistB); }, 12, true)];
-		if (HistB == TEXT("now") && bDirty) C->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Note(TEXT("The course as last saved: your changes since aren't in it yet."))];
+	// (what a comparison found: in the Compare box, or under the version whose button it was)
+	auto Results = [&](const TSharedRef<SVerticalBox>& C) {
 		if (!HistSaid.IsEmpty()) C->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[HistText(HistSaid, 13, FSlateColor(Ink), true)];
 		if (HistGroups.Num())
 		{
@@ -387,6 +375,25 @@ TSharedRef<SWidget> SOTGCourseEditor::HistoryPanel()
 			}
 			if (G.Count > HistRows) C->AddSlot().AutoHeight().Padding(36, 3, 0, 0)[Note(FString::Printf(TEXT("… and %d more, marked on the map"), G.Count - HistRows))];
 		}
+	};
+
+	// ---- two compared
+	if (Total > 1)
+	{
+		TSharedRef<SVerticalBox> C = SNew(SVerticalBox);
+		TArray<FString> From, To = { TEXT("now") };
+		for (const FHistVersion& Q : HistVersions) { From.Add(Q.Id); To.Add(Q.Id); }
+		const TArray<FHistVersion> Copy = HistVersions;
+		auto Name = [Copy](const FString& K) {
+			if (K == TEXT("now")) return FString(TEXT("The course now"));
+			const FHistVersion* Q = Copy.FindByPredicate([&](const FHistVersion& X) { return X.Id == K; });
+			return Q ? HistWhen(Q->At) + TEXT("  ") + (Q->bCurrent ? FString(TEXT("(now)")) : HistWhat(*Q)) : FString();
+		};
+		C->AddSlot().AutoHeight()[Row(TEXT("From"), Dropdown(From, HistA, Name, [this](const FString& K) { if (K == HistA) return; HistA = K; HistClear(); Changed(); }), 60)];
+		C->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Row(TEXT("To"), Dropdown(To, HistB, Name, [this](const FString& K) { if (K == HistB) return; HistB = K; HistClear(); Changed(); }), 60)];
+		C->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 8, 0, 0)[Button(TEXT("Compare"), [this]() { HistCompare(HistA, HistB); }, 12, true)];
+		if (HistB == TEXT("now") && bDirty) C->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Note(TEXT("The course as last saved: your changes since aren't in it yet."))];
+		if (HistUnder.IsEmpty()) Results(C);
 		Out->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Section(TEXT("Compare"), C)];
 	}
 
@@ -412,14 +419,21 @@ TSharedRef<SWidget> SOTGCourseEditor::HistoryPanel()
 		if (Q.bMoved) B->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Note(TEXT("The course has been built again round another point on the map since, so this one can't be used."))];
 		if (!Q.bCurrent)
 		{
+			const bool bHere = HistUnder == Which && !HistSaid.IsEmpty();
 			TSharedRef<SHorizontalBox> Do = SNew(SHorizontalBox);
 			if (!Q.bMoved)
 			{
-				Do->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Compare with now"), [this, Which]() { HistCompare(Which, TEXT("now")); if (SideScroll.IsValid()) SideScroll->SetScrollOffset(0.f); }, 11)];
+				Do->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(bHere ? TEXT("Hide") : TEXT("Compare with now"), [this, Which, bHere]() { if (bHere) { HistClear(); Changed(); } else HistCompare(Which, TEXT("now"), Which); }, 11, bHere)];
 				Do->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Go back to this"), [this, Which]() { HistRestore(Which); }, 11)];
 			}
 			Do->AddSlot().AutoWidth()[Button(TEXT("Delete…"), [this, Which]() { HistDelete(Which); }, 11)];
 			B->AddSlot().AutoHeight().Padding(0, 5, 0, 0)[Do];
+			if (bHere)
+			{
+				TSharedRef<SVerticalBox> F = SNew(SVerticalBox);
+				Results(F);
+				B->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[F];
+			}
 		}
 		L->AddSlot().AutoHeight().Padding(0, i ? 12 : 0, 0, 0)[B];
 	}
@@ -461,7 +475,7 @@ bool SOTGCourseEditor::HistTestStep()
 		break;
 	case 2: if (bGo) { Say(TEXT("saved")); bHistKnown = false; Changed(); } break;
 	case 3: Say(TEXT("listed")); Shot(TEXT("editor_history")); break;
-	case 4: if (HistVersions.Num() > 1) HistCompare(HistVersions.Last().Id, TEXT("now")); break;
+	case 4: if (HistVersions.Num() > 1) { if (SideScroll.IsValid()) SideScroll->ScrollToEnd(); HistCompare(HistVersions.Last().Id, TEXT("now"), HistVersions.Last().Id); } break;
 	case 5:
 		UE_LOG(LogTemp, Display, TEXT("editortest: history: compared: %s"), *HistSaid);
 		for (int32 g = 0; g < HistGroups.Num(); g++) UE_LOG(LogTemp, Display, TEXT("editortest: history:   %s: %s"), *HistGroups[g].Title, *HistGroups[g].Text);

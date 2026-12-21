@@ -26,7 +26,7 @@ export function initHistoryPanel(ed) {
     if (!r.ok) throw new Error(b.error || `The helper said ${r.status}`);
     return b;
   };
-  let state = null, from = '', to = 'now', found = null, picked = null, all = false, busy = false;
+  let state = null, from = '', to = 'now', found = null, picked = null, all = false, busy = false, under = '';
   const open = new Set();
   const isOpen = () => $('versions').open;
 
@@ -52,7 +52,7 @@ export function initHistoryPanel(ed) {
     const opt = (v, sel) => `<option value="${v.id}"${v.id === sel ? ' selected' : ''}>${esc(when(v.at))} · ${esc(v.current ? 'now' : what(v))}</option>`;
     $('v-from').innerHTML = vs.map((v) => opt(v, from)).join('');
     $('v-to').innerHTML = `<option value="now"${to === 'now' ? ' selected' : ''}>The course now</option>${vs.map((v) => opt(v, to)).join('')}`;
-    $('v-found').innerHTML = !found ? '' : `
+    const results = !found ? '' : `
       <h4>${found.n ? plural(found.n, 'difference') : 'No differences between them.'}</h4>
       ${!found.n ? '' : `<div class="v-key muted small">${[['added', 'Added'], ['changed', 'Changed (dashed: as it was)'], ['removed', 'Taken out']].map(([k, t]) => `<span><span class="dot" style="background:${COLOUR[k]}"></span>${t}</span>`).join('')}</div>`}
       ${found.groups.map((g, i) => `
@@ -60,6 +60,7 @@ export function initHistoryPanel(ed) {
         ${!open.has(g.title) ? '' : `<ul class="ref-list">${g.items.slice(0, ROWS).map((o, k) => `
           <li data-item="${i}:${k}" class="${picked === `${i}:${k}` ? 'picked' : ''}"><span class="dot" style="background:${COLOUR[o.what]}"></span><div>${esc(o.text)}${Number.isFinite(o.x) ? '<div class="btn-row"><button>Show</button></div>' : ''}</div></li>`).join('')}
           ${g.n > ROWS ? `<li class="muted small">… and ${g.n - ROWS} more, marked on the map</li>` : ''}</ul>`}`).join('')}`;
+    $('v-found').innerHTML = under ? '' : results;
     const list = all ? vs : vs.slice(0, SHOWN);
     $('v-list').innerHTML = !vs.length ? '<div class="muted small">None yet: the next save keeps the first.</div>' : `${list.map((v) => `
       <div class="a-set" data-version="${v.id}">
@@ -68,7 +69,8 @@ export function initHistoryPanel(ed) {
         ${v.kind === 'assistant' && v.note ? `<div class="muted small">${esc(v.note)}</div>` : ''}
         ${v.did.length ? `<ul class="v-did small">${v.did.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}${v.did.length > 3 ? `<li class="muted">and ${v.did.length - 3} more</li>` : ''}</ul>` : ''}
         ${v.moved ? '<div class="muted small">The course has been built again round another point on the map since, so this one can\'t be used.</div>' : ''}
-        ${v.current ? '' : `<div class="btn-row">${v.moved ? '' : '<button data-do="compare">Compare with now</button><button data-do="back">Go back to this</button>'}<button data-do="delete">Delete…</button></div>`}
+        ${v.current ? '' : `<div class="btn-row">${v.moved ? '' : `<button data-do="compare">${found && under === v.id ? 'Hide' : 'Compare with now'}</button><button data-do="back">Go back to this</button>`}<button data-do="delete">Delete…</button></div>`}
+        ${found && under === v.id ? `<div class="v-found">${results}</div>` : ''}
       </div>`).join('')}
       ${list.length < vs.length ? `<button id="v-more">Show all ${vs.length}</button>` : ''}
       <div class="muted small">The size beside each is what deleting it alone frees. What it shares with other versions stays while one of them needs it.</div>`;
@@ -82,8 +84,9 @@ export function initHistoryPanel(ed) {
     try { await f(); } catch (err) { ed.setStatus(err.message); $('v-say').textContent = err.message; }
     busy = false;
   }
-  const clear = () => { found = null; picked = null; open.clear(); };
-  const compare = () => run(async () => { clear(); $('v-say').textContent = ''; found = await api(`/compare?a=${from}&b=${to}`); render(); });
+  const clear = () => { found = null; picked = null; under = ''; open.clear(); };
+  // (at: the version whose button it was, what is found shown under it; none: in the Compare box)
+  const compare = (at = '') => run(async () => { clear(); under = at; $('v-say').textContent = ''; found = await api(`/compare?a=${from}&b=${to}`); render(); });
 
   function goBack(v) {
     if (ed.isDirty()) { ed.setStatus('Save your own changes first (they\'re kept as a version too): going back changes the saved course.'); return; }
@@ -105,17 +108,17 @@ export function initHistoryPanel(ed) {
 
   $('v-from').onchange = (e) => { from = e.target.value; clear(); render(); };
   $('v-to').onchange = (e) => { to = e.target.value; clear(); render(); };
-  $('v-go').onclick = compare;
+  $('v-go').onclick = () => compare();
   $('v-mark').onchange = () => ed.draw();
   $('v-all').onclick = () => remove(state.versions.filter((v) => !v.current));
   $('v-list').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-do]'), v = b && state.versions.find((x) => x.id === b.closest('[data-version]').dataset.version);
     if (!v) return;
-    if (b.dataset.do === 'compare') { from = v.id; to = 'now'; compare().then(() => $('v-compare').scrollIntoView({ block: 'start' })); }
+    if (b.dataset.do === 'compare') { if (found && under === v.id) { clear(); render(); } else { from = v.id; to = 'now'; compare(v.id); } }
     if (b.dataset.do === 'back') goBack(v);
     if (b.dataset.do === 'delete') remove([v]);
   });
-  $('v-found').addEventListener('click', (e) => {
+  $('versions').addEventListener('click', (e) => {
     const f = e.target.closest('[data-fold]'), li = e.target.closest('li[data-item]');
     if (f) { const t = f.dataset.fold; if (!open.delete(t)) open.add(t); render(); return; }
     if (!li) return;
