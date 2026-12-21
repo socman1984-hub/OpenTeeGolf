@@ -170,6 +170,15 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 	if (AssistSets.Num() && !AssistOpen.Num() && AssistSets[0].Archived.IsEmpty() && FParse::Param(FCommandLine::Get(), TEXT("editortestassistopen"))) AssistOpen.Add(AssistSets[0].Id);
 	AssistStamp = Stamp;
 	Sig += TEXT("| ") + Stamp;
+	// (and what changes the list but not the course: a change kept, a set archived, the wish list -
+	// else the tab isn't drawn again after Keep, Archive or Clear the list)
+	for (const FAssistSet& S : AssistSets)
+	{
+		int32 Kept = S.bLookKept ? 1 : 0;
+		for (const FAssistItem& I : S.Changes) Kept += I.bKept ? 1 : 0;
+		if (Kept || !S.Archived.IsEmpty()) Sig += FString::Printf(TEXT(" %s:k%d%s"), *S.Id, Kept, S.Archived.IsEmpty() ? TEXT("") : TEXT("a"));
+	}
+	Sig += FString::Printf(TEXT(" | wish %d %u"), WishCount, GetTypeHash(FString::Join(WishParts, TEXT(""))));
 	if (!bAssistKnown)
 	{
 		// (the first answer since the course was opened: what the source read then holds - and whether
@@ -177,6 +186,9 @@ void SOTGCourseEditor::AssistRead(const TSharedPtr<FJsonObject>& O)
 		// shut is in none of the game's files until the course is rebuilt for the game)
 		bAssistKnown = true;
 		AssistLoaded = Stamp;
+		// (-editortestclearwish: Clear the list pressed as the tab first hears from the helper, its dialog skipped)
+		if (FParse::Param(FCommandLine::Get(), TEXT("editortestclearwish")))
+			AssistPost(TEXT("wishlist"), MakeShared<FJsonObject>(), [this](TSharedPtr<FJsonObject>) { UE_LOG(LogTemp, Display, TEXT("editortest: wish list cleared")); AssistRefresh(); });
 		const FString F = AssistSeenFile();
 		FString Seen;
 		if (!F.IsEmpty()) FFileHelper::LoadFileToString(Seen, *F);
