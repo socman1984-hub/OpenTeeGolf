@@ -637,8 +637,9 @@ Everything the golf needs runs inside the game, in C++.
     textures are set (`update_material_instance`): that was the grey-white trees.
 - Wind in the trees and grass: the game writes the hole's wind (way, m/s with gusts) into
   `/Game/OpenTeeGolf/Game/MPC_Wind` every frame. The trees lean, sway and flutter branch by
-  branch (`LEAF_SWAY`, `wind_offset`); the grass bends in waves running downwind
-  (`GRASS_BEND`, `GRASS_WAVE_CM`). Fully bent at `WIND_FULL_MPS`. A tree's sway is sized by its
+  branch (`LEAF_SWAY`, `wind_offset`). A shared wave moves downwind at about 6 m/s
+  through the runtime bark, leaves and grass materials. Each plant also sways
+  independently (`GRASS_BEND`, `GRASS_WAVE_CM`). Fully bent at `WIND_FULL_MPS`. A tree's sway is sized by its
   height in the world (`world_height`: its model's height with the instance's scale).
   - The pines (the procedural-vegetation Baltic pines) don't move. Their static meshes have no
     wind, and their master material puts its own per-vertex offset into its attribute bundle.

@@ -23,6 +23,7 @@
 // when it keeps summer time. -meridian on the command line: Meridian instead.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGLighting.h"
 #include "App/OTGPrefs.h"
 
 #include "Components/DirectionalLightComponent.h"
@@ -203,9 +204,9 @@ bool FOTGRoundScene::EnsureUds()
 	const float BaseKm = AOTGRuntimeCourse::MountainCloudBaseKm(W);
 	if (!otg::prefs::Cartoon())
 	{
-		SetNum(S,TEXT("CloudShadowsSoftness"),.34);
-		SetNum(S,TEXT("CloudShadowsIntensityWhenSunny"),.54);
-		SetNum(S,TEXT("CloudShadowsIntensityWhenOvercast"),.73);
+		SetNum(S,TEXT("CloudShadowsSoftness"),.23);
+		SetNum(S,TEXT("CloudShadowsIntensityWhenSunny"),.76);
+		SetNum(S,TEXT("CloudShadowsIntensityWhenOvercast"),.64);
 	}
 	if (BaseKm > GetNum(S,TEXT("BottomAltitude")))
 	{
@@ -235,7 +236,7 @@ bool FOTGRoundScene::EnsureUds()
 
 	// (the haze is UDS's fog: the level's hidden)
 	if (UExponentialHeightFogComponent* LF = LevelFog.Get()) LF->SetVisibility(false);
-	// (the sun's shadows as the level's sun had them: what they cost, and the grass's contact shadows)
+	// Match the level sun's shadow distances and use the same contact policy.
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
 		Sun->bUseRayTracedDistanceFieldShadows = bLevelDfShadows;
@@ -245,8 +246,7 @@ bool FOTGRoundScene::EnsureUds()
 			Sun->OcclusionMaskDarkness=.83f;
 			Sun->OcclusionDepthRange=420000.f;
 		}
-		Sun->ContactShadowLength = 0.04f;
-		Sun->ContactShadowLengthInWS = false;
+		otg::lighting::ContactShadows(Sun);
 		if (LevelShadowDist > 0) Sun->DynamicShadowDistanceMovableLight = LevelShadowDist;
 		if (LevelDfDist > 0) Sun->DistanceFieldShadowDistance = LevelDfDist;
 		if (LevelCascades >= 0) Sun->DynamicShadowCascades = LevelCascades;
@@ -334,13 +334,15 @@ void FOTGRoundScene::ApplyUds()
 	}
 	SetNum(S, TEXT("CloudDirection"), ToYaw);
 	const double Drift=GetNum(S->GetClass()->GetDefaultObject(),TEXT("CloudSpeed"));
-	if (Drift>0.) SetNum(S,TEXT("CloudSpeed"),Drift*FMath::Clamp(.29+.12*Mps,.29,1.8));
+	// Keep the deck moving even in still air at ground level.
+	if (Drift>0.) SetNum(S,TEXT("CloudSpeed"),Drift*FMath::Clamp(1.24+.17*Mps,1.24,3.));
 
 	// ---- the light: the look's strengths on the level's (UDS dims its sun under cloud itself)
 	SetNum(S, TEXT("SunLightIntensity"), OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * CVarUdsSun.GetValueOnGameThread());
 	// (more of it under cloud: UDS's overcast sky light is dim and blue, and under a storm the turf
 	// went navy - the sun's gone, and the light that's left needs to show the grass green)
-	SetNum(S, TEXT("SkyLightIntensity"), OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * CVarUdsSky.GetValueOnGameThread() * FMath::Lerp(1.f, CVarUdsCloudSky.GetValueOnGameThread(), Over));
+	const float Fill = otg::lighting::Photographic() ? 1.15f : 1.f;
+	SetNum(S, TEXT("SkyLightIntensity"), OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * CVarUdsSky.GetValueOnGameThread() * FMath::Lerp(Fill, CVarUdsCloudSky.GetValueOnGameThread(), Over));
 	if (LookVolume) LookVolume->Settings.WhiteTemp = Cv(TEXT("OTG.Look.Temp"), 6900.f) + CVarUdsCloudWarm.GetValueOnGameThread() * Over;
 	const bool bDst = GetBool(S, TEXT("DaylightSavingsTime"));
 	Call(S, TEXT("Update Static Variables"));
@@ -359,6 +361,7 @@ void FOTGRoundScene::ApplyUds()
 	}
 	if (UDirectionalLightComponent* Sun = UdsSun(S))
 	{
+		Daylight = Sun;
 		Sun->SetShadowSlopeBias(Cv(TEXT("OTG.Look.SlopeBias"), 2.f));
 		Sun->SetLightSourceAngle(FMath::Lerp(Cv(TEXT("OTG.Look.SunSoft"),1.45f)+.32f*float(LowSun),4.5f,Dim));
 		SkyNow = -1.f;

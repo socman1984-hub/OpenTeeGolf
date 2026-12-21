@@ -3,7 +3,9 @@
 // the sun, the clouds and the fog (OTG.Weather.*); the wind for each hole.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGLighting.h"
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGScenery.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
 
@@ -80,14 +82,30 @@ static TAutoConsoleVariable<float> CVarWxSoft(TEXT("OTG.Weather.Soft"), 20.f, TE
 
 // ------------------------------------------------------------------ the look
 
-// (every look and weather setting, the hole and the time of day, hashed: changed, the look's applied again)
+static TAutoConsoleVariable<int32> CVarPhotographic(TEXT("OTG.Look.Photographic"), 1, TEXT("Photographic daylight grade, softer highlights and natural sky fill (0 for the previous grade)"));
+
+bool otg::lighting::Photographic()
+{
+	return !otg::prefs::Cartoon() && CVarPhotographic.GetValueOnGameThread()!=0;
+}
+
+void otg::lighting::ContactShadows(UDirectionalLightComponent* Sun)
+{
+	// Even short screen-space traces self-occlude the rolling ground in
+	// elevated views. Keep the sun's shadow maps and cloud shade instead.
+	if (!Sun || Sun->ContactShadowLength == 0.f) return;
+	Sun->ContactShadowLength = 0.f;
+	Sun->MarkRenderStateDirty();
+}
+
+// Reapply the look when the weather, grade, hole or clock changes.
 uint32 FOTGRoundScene::LookStampNow() const
 {
-	uint32 Stamp = 0;
+	uint32 Stamp = GetTypeHash(CVarPhotographic.GetValueOnGameThread());
 	for (const auto* V : { &CVarLookExposure, &CVarLookSaturation, &CVarLookContrast, &CVarLookTemp, &CVarLookSun, &CVarLookSunWarm, &CVarLookSunPitch, &CVarLookSunSide, &CVarLookHaze, &CVarLookFog, &CVarLookVignette, &CVarLookTreeLift, &CVarLookShadows, &CVarLookSky, &CVarLookSunSoft, &CVarLookSlopeBias, &CVarWxCover, &CVarWxDensity, &CVarWxGrey, &CVarWxSun, &CVarWxSoft, &CVarWxMaskAt, &CVarWxRainDark, &CVarWxCloudFill, &CVarWxSunOwn })
 		Stamp = HashCombine(Stamp, GetTypeHash(V->GetValueOnGameThread()));
 	// (and the ground mist's: OTGMist.cpp)
-	static const IConsoleVariable* const MistCv[] = { IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Amount")), IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Quality")) };
+	static const IConsoleVariable* const MistCv[] = { IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Amount")), IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Mist.Quality")), IConsoleManager::Get().FindConsoleVariable(TEXT("OTG.Look.Dew")) };
 	for (const IConsoleVariable* V : MistCv) if (V) Stamp = HashCombine(Stamp, GetTypeHash(V->GetFloat()));
 	Stamp = HashCombine(Stamp, GetTypeHash(otg::prefs::Brightness()));
 	return HashCombine(HashCombine(HashCombine(Stamp, GetTypeHash(CVarWxOwnClouds.GetValueOnGameThread())), GetTypeHash(Round->HoleIndex)), GetTypeHash(Round->SunHour));
@@ -117,17 +135,32 @@ void FOTGRoundScene::ApplyLook()
 				LookVolume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Outline));
 	}
 	FPostProcessSettings& P = LookVolume->Settings;
+	const bool Photo = otg::lighting::Photographic();
 	P.bOverride_AutoExposureBias = true;
 	P.AutoExposureBias = CVarLookExposure.GetValueOnGameThread() + otg::prefs::Brightness();
 	const float Sat = CVarLookSaturation.GetValueOnGameThread(), Con = CVarLookContrast.GetValueOnGameThread();
 	P.bOverride_ColorSaturation = true;
-	P.ColorSaturation = FVector4(Sat, Sat, Sat, 1);
+	P.ColorSaturation = FVector4(Sat, Sat, Sat, Photo ? .90f : 1.f);
 	P.bOverride_ColorContrast = true;
-	P.ColorContrast = FVector4(Con, Con, Con, 1);
+	P.ColorContrast = FVector4(Con, Con, Con, Photo ? .935f : 1.f);
 	P.bOverride_WhiteTemp = true;
 	P.WhiteTemp = CVarLookTemp.GetValueOnGameThread();
 	P.bOverride_VignetteIntensity = true;
-	P.VignetteIntensity = CVarLookVignette.GetValueOnGameThread();
+	P.VignetteIntensity = CVarLookVignette.GetValueOnGameThread() * (Photo ? .64f : 1.f);
+	// Compress bright leaf and grass tips while preserving cloud detail.
+	P.bOverride_ColorSaturationHighlights = Photo;
+	P.ColorSaturationHighlights = FVector4(1,1,1,.88);
+	P.bOverride_ColorGainHighlights = Photo;
+	P.ColorGainHighlights = FVector4(.94,.935,.925,1.);
+	P.bOverride_ColorContrastHighlights = Photo;
+	P.ColorContrastHighlights = FVector4(1.,1.,1.,.945);
+	P.bOverride_ColorGammaShadows = Photo;
+	P.ColorGammaShadows = FVector4(1.028,1.036,1.042,1.);
+	// Tint only the sky contribution that reaches occluded surfaces.
+	P.bOverride_LumenSkylightLeakingTint = Photo;
+	P.LumenSkylightLeakingTint = FLinearColor(.94f,1.f,.855f);
+	P.bOverride_LumenFullSkylightLeakingDistance = Photo;
+	P.LumenFullSkylightLeakingDistance = 420.f;
 	// (lighter trees: their crowns' insides get some of the sky's light, and the darkest tones lift)
 	P.bOverride_LumenSkylightLeaking = true;
 	P.LumenSkylightLeaking = CVarLookTreeLift.GetValueOnGameThread();
@@ -145,6 +178,7 @@ void FOTGRoundScene::ApplyLook()
 		UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent());
 		if (!L) continue;
 		if (OrigSun < 0) { OrigSun = L->Intensity; OrigSunRot = It->GetActorRotation(); OrigSunColour = L->GetLightColor(); }
+		otg::lighting::ContactShadows(L);
 		L->SetIntensity(OrigSun * CVarLookSun.GetValueOnGameThread() * SunDay);
 		// (smooth shadow edges on the hills: the ground is a mesh on a 1 m grid, and a low sun along
 		// it shadows its facets in a comb of teeth - a slightly softer sun and more slope bias)
@@ -337,7 +371,9 @@ void FOTGRoundScene::ApplyWeatherToScene()
 		UExponentialHeightFogComponent* F = It->GetComponent();
 		if (!F) continue;
 		if (BaseFogDensity < 0) BaseFogDensity = F->FogDensity;
-		F->SetFogDensity(FMath::Lerp(BaseFogDensity, 0.25f, float(Round->Weather.Haze())));
+		const auto* Site=FOTGScenery::For(CourseOf(Round->GetWorld()));
+		const float Humidity=Site ? Site->Profile().Haze : 1.f;
+		F->SetFogDensity(FMath::Lerp(BaseFogDensity*Humidity, 0.25f, float(Round->Weather.Haze())));
 		break;
 	}
 	// an overcast sky: grey rather than blue - more haze (white), the blue taken out of what the sky
@@ -352,8 +388,9 @@ void FOTGRoundScene::ApplyWeatherToScene()
 		if (It->GetWorld() != Round->GetWorld()) continue;
 		if (BaseRayleigh < 0) { BaseRayleigh = It->RayleighScatteringScale; BaseMie = It->MieScatteringScale; }
 		if (BaseSkyLum.R < 0) BaseSkyLum = It->SkyLuminanceFactor;
-		It->SetRayleighScatteringScale(BaseRayleigh * FMath::Lerp(1.f, 0.6f, Over));
-		It->SetMieScatteringScale(BaseMie * FMath::Lerp(1.f, 10.f, Over));
+		const auto* Site=FOTGScenery::For(CourseOf(Round->GetWorld()));
+		It->SetRayleighScatteringScale(BaseRayleigh * FMath::Lerp(Site && Site->IsAlpine() ? 1.09f : 1.f, 0.6f, Over));
+		It->SetMieScatteringScale(BaseMie * FMath::Lerp(Site ? Site->Profile().Haze : 1.f, 10.f, Over));
 		// (a blue sky's light is mostly blue: less of the blue, and of the green, leaves it grey)
 		It->SetSkyLuminanceFactor(BaseSkyLum * FMath::Lerp(FLinearColor::White, FLinearColor(0.95f, 0.72f, 0.42f), Grey));
 		break;
@@ -380,7 +417,7 @@ void FOTGRoundScene::ApplyWeatherToScene()
 		{
 			L->bCastCloudShadows = true;
 			L->CloudShadowOnSurfaceStrength = 0.85f;
-			L->CloudShadowExtent = 30.f;   // (km round the camera)
+			L->CloudShadowExtent = 8.f;
 			L->MarkRenderStateDirty();
 		}
 		break;
@@ -393,6 +430,7 @@ void FOTGRoundScene::ApplyWeatherToScene()
 		const float Gloom = float(FMath::Clamp((Round->Weather.RainMm - 0.05) / 7.0, 0.0, 1.0));
 		LookVolume->Settings.AutoExposureBias = CVarLookExposure.GetValueOnGameThread() + otg::prefs::Brightness() - (Round->Weather.RainMm > 0.05 ? 0.3f + 0.9f * Gloom : 0.f) - 0.25f * Over;
 	}
+	ApplyMist();
 }
 
 // The steady wind on this hole, in course space (FromDeg: where it blows from, as the aim's heading)

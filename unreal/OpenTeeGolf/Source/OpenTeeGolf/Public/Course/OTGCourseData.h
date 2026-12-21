@@ -135,6 +135,8 @@ public:
 	UPROPERTY() double HeightBase = 0;
 	UPROPERTY() double HeightRange = 1;
 	UPROPERTY() TArray<uint16> Heights;
+	// The runtime course can be rebuilt from the same loaded data.
+	bool bBunkersShaped = false;
 	// The surfaces (otg::Surface codes), every SurfaceRes metres from SurfaceMinX, SurfaceMaxZ
 	UPROPERTY() int32 SurfaceW = 0;
 	UPROPERTY() int32 SurfaceH = 0;

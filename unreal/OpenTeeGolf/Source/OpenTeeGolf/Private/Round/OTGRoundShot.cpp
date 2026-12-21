@@ -4,6 +4,7 @@
 #include "App/OTGPrefs.h"
 #include "Round/OTGRound.h"
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGScenery.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
 #include "App/OTGNetSubsystem.h"
@@ -206,6 +207,16 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	AnimT = 0;
 	bCarryShown = false;
 	Camera.ShotFrom = World(Ball);
+	bLandedMark=false;
+	if (!bMini && !bRange) FOTGScenery::Shot(CourseOf(GetWorld()),*this,false);
+	if (Lie == otg::Surface::Sand && Res.points.size() > 1)
+	{
+		if (AOTGRuntimeCourse* RC = CourseOf(GetWorld()))
+		{
+			const auto& P = Res.points[1];
+			RC->SetSandStrike(Camera.ShotFrom, World(otg::V3{ P.x, P.y, P.z }) - Camera.ShotFrom);
+		}
+	}
 	Camera.ResetFlight();
 	ClearTracer();
 	AimMesh->SetVisibility(false);

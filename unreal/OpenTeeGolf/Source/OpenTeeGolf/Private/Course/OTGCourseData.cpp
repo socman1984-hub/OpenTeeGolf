@@ -109,6 +109,7 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 		HeightSamples = W;
 		Heights.SetNumUninitialized(W * H);
 		FMemory::Memcpy(Heights.GetData(), Raw.GetData(), Heights.Num() * sizeof(uint16));
+		bBunkersShaped = false;
 	}
 	// the surfaces
 	const TSharedPtr<FJsonObject> Sf = Play->GetObjectField(TEXT("surfaces"));

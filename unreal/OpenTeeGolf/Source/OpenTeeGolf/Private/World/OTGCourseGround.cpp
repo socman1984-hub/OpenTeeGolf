@@ -40,6 +40,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
+#include "World/OTGScenery.h"
 
 // The ground: the heightmap in tiles, each a mesh with four levels of detail (every sample, every
 // 2nd, 4th, 8th), its edges hung with a skirt so tiles at different detail meet without a gap
@@ -64,6 +65,11 @@ void FOTGCourseGround::PrepareGround()
 	if (!Base) { UE_LOG(LogOTGRuntimeCourse, Error, TEXT("No M_CourseGround_Runtime in the game's content (unreal/make_assets.ps1)")); return; }
 	Course->GroundMat = UMaterialInstanceDynamic::Create(Base, Course);
 	Course->SetPictures(Course->GroundMat);
+	if (const auto* Site=FOTGScenery::For(Course))
+	{
+		Course->GroundMat->SetVectorParameterValue(TEXT("RegionalSoil"),Site->Profile().Soil);
+		Course->GroundMat->SetVectorParameterValue(TEXT("ExposureMix"),FLinearColor(Site->IsDry(),Site->IsLinks(),Site->IsPacific()));
+	}
 	if (!otg::prefs::Cartoon()) Course->Turf.ApplyBunkerTexture();
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Ground: mowing %s on the fairways, %s on the greens"), *Course->Data->MowFairway, *Course->Data->MowGreen);
 	// (the fairways' and greens' colour, as the grass designer saved it)
@@ -72,7 +78,20 @@ void FOTGCourseGround::PrepareGround()
 	for (const FString& S : FOTGCourseTurf::TurfSlots())
 		if (!Looks.Contains(S))
 		{
-			const FOTGTurfLook L = FOTGCourseTurf::DefaultTurfLook(S);
+			FOTGTurfLook L = FOTGCourseTurf::DefaultTurfLook(S);
+			// Retain the close-cut normal map and work a local species
+			// into its existing patch noise. Never replace a saved slot.
+			if (Course->Scenery && !L.Texture.IsEmpty() && S!=TEXT("cut1"))
+			{
+				const auto& Local=Course->Scenery->Profile();
+				const bool Wild=S==TEXT("rough") || S==TEXT("native");
+				const FString Species=TEXT("OTG_")+FString(Wild ? Local.RoughSpecies : Local.Fairway);
+				if (FOTGCourseTurf::TurfPreview(Species))
+				{
+					L.Mix.Add(Species);
+					L.Share.Add(Wild ? .54f : S==TEXT("green") ? .18f:.35f);
+				}
+			}
 			if (!L.IsOwn()) Looks.Add(S, L);
 		}
 	for (const auto& P : Looks) Course->Turf.SetTurfLook(P.Key, P.Value);
@@ -879,6 +898,8 @@ void FOTGCourseGround::BuildGroundTiles(int32 From, int32 To)
 		return FVector((Z(i - 1, j) - Z(i + 1, j)) / (2 * Step), (Z(i, j - 1) - Z(i, j + 1)) / (2 * Step), 1.0).GetSafeNormal();
 	};
 	const int32 Quads = TileQuads, Count = TileCount;
+	const otg::FPicture* Sand = Course->MaskPixels.Find(TEXT("bunker"));
+	if (Sand && (Sand->W <= 0 || Sand->H <= 0 || Sand->Channels != 1 || Sand->Pixels.Num() < Sand->W * Sand->H)) Sand = nullptr;
 	for (int32 Idx = From; Idx < To; Idx++)
 		{
 			const int32 tx = Idx % Count, ty = Idx / Count;
@@ -925,6 +946,35 @@ void FOTGCourseGround::BuildGroundTiles(int32 From, int32 To)
 					{
 						if (Course->Pools.CutAt(L, Is[a], Js[b])) continue;   // (a pool's deck over it: OTGPools.cpp)
 						const FVertexInstanceID A = Inst[b * NI + a], B = Inst[b * NI + a + 1], C = Inst[(b + 1) * NI + a], D = Inst[(b + 1) * NI + a + 1];
+						// Across a twisted bank two flat triangles can miss the ball's
+						// bilinear surface by several cm. Refine only those near sand.
+						if (L == 0 && Sand)
+						{
+							const int32 I = Is[a], J = Js[b];
+							const int32 X = int32((I + 0.5) * Sand->W / (N - 1)), Y = int32((J + 0.5) * Sand->H / (N - 1));
+							if (Sand->Pixels[Y * Sand->W + X] >= 64)
+							{
+								const double H0 = Z(I, J), H1 = Z(I+1, J), H2 = Z(I, J+1), H3 = Z(I+1, J+1);
+								const double Twist = FMath::Abs(H0 + H3 - H1 - H2);
+								if (Twist > 2.)
+								{
+									const int32 Div = Twist > 8. ? 4 : 2;
+									FVertexInstanceID Grid[5][5];
+									for (int32 v = 0; v <= Div; v++)
+										for (int32 u = 0; u <= Div; u++)
+										{
+											const double U = double(u) / Div, V = double(v) / Div;
+											const double Ht = FMath::BiLerp(H0, H1, H2, H3, U, V);
+											const FVector3f Up = FMath::BiLerp(Nrm[A], Nrm[B], Nrm[C], Nrm[D], float(U), float(V));
+											Grid[v][u] = AddVertex(FVector((I+U)*Step, (J+V)*Step, Ht), FVector(Up).GetSafeNormal());
+											if (!u || !v) continue;
+											MD.CreateTriangle(G, { Grid[v-1][u-1], Grid[v][u-1], Grid[v-1][u] });
+											MD.CreateTriangle(G, { Grid[v-1][u], Grid[v][u-1], Grid[v][u] });
+										}
+									continue;
+								}
+							}
+						}
 						// (facing up: X east, Y south)
 						MD.CreateTriangle(G, { A, C, B });
 						MD.CreateTriangle(G, { B, C, D });
@@ -986,6 +1036,13 @@ double FOTGCourseGround::GroundAt(double X, double Y) const
 	const double fu = U - i, fv = V - j;
 	auto H = [&](int32 a, int32 b) { return double(Hs[b * N + a]); };
 	return FMath::Lerp(FMath::Lerp(H(i, j), H(i + 1, j), fu), FMath::Lerp(H(i, j + 1), H(i + 1, j + 1), fu), fv) * ZScale;
+}
+
+void AOTGRuntimeCourse::SetSandStrike(const FVector& Centre, const FVector& Direction)
+{
+	if (!GroundMat || otg::prefs::Cartoon()) return;
+	const FVector Dir = Direction.GetSafeNormal2D();
+	GroundMat->SetVectorParameterValue(TEXT("SandStrike"), FLinearColor(Centre.X * .01, Centre.Y * .01, Dir.X, Dir.Y));
 }
 
 // Only the active pin opens the ground. The collision heightfield stays intact

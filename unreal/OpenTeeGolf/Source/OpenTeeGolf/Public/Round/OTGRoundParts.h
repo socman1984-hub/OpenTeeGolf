@@ -201,6 +201,14 @@ struct FOTGRoundScene
 	int32 LevelCascades = -1;
 	// (what both skies do around the sky itself: the level's haze, the rain's tint, the exposure, the mist)
 	void ApplySkyAround(double Mm, double RainHaze, float Storm, float Dim, float Over);
+	void UpdatePassingClouds(float Dt);
+	TWeakObjectPtr<class UDirectionalLightComponent> Daylight;
+	TObjectPtr<UMaterialInstanceDynamic> PassingCloud;
+	TObjectPtr<class UMaterialInterface> SkyFunction;
+	FVector2D CloudOffset = FVector2D::ZeroVector;
+	FVector2D CloudVelocity = FVector2D::ZeroVector;
+	float SkyFade = 0.f, SkyDisabled = 1.f;
+	bool bCloudTried = false;
 
 	// Ultra Dynamic Sky (a Fab pack, sold separately - not in the repository): used in place of Meridian
 	// when it's in Content/UltraDynamicSky, driven by its Blueprint variables' names (OTGSkyUds.cpp)
@@ -220,6 +228,7 @@ struct FOTGRoundScene
 	TWeakObjectPtr<AMistwrightVolume> MistVol;
 	int32 MistHole = -1;            // (the hole its ground was laid for)
 	const void* MistData = nullptr; // (and the course)
+	bool bMistPools = false;        // concentrate clear morning mist in depressions
 };
 
 // Changing weather ("changing": showers come and go; live: fetched again every 15 minutes) - from one
@@ -257,6 +266,7 @@ struct FOTGRoundRain
 	float SplashCarry = 0;
 	int32 SplashVerts = 0;
 	float Wet = -1.f;   // (0 dry .. 1 soaked: rises in rain, dries slowly; -1 until the round's weather is set)
+	float Dew = 0.f;    // optical only, independent of rain and the ball's rolling resistance
 };
 
 // Rings on the water: a ball into water - a splash, then rings spreading over the surface; and rain

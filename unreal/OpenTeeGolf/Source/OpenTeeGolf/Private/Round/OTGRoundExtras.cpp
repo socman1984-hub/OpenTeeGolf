@@ -54,6 +54,7 @@ void FOTGRoundScene::ReleaseWeatherSound()
 // every 343 m to the strike, louder the nearer it was
 void FOTGRoundScene::UpdateStorm(float Dt)
 {
+	UpdatePassingClouds(Dt);
 	// (under Ultra Dynamic Sky the rain, wind and thunder are heard from its weather: OTGSkyUds.cpp)
 	if (Uds)
 	{
@@ -310,15 +311,30 @@ void FOTGRoundRain::UpdateWet(float Dt)
 	const float Target = float(FMath::Clamp(Round->Weather.RainMm / 3.0, 0.0, 1.0)) * (Round->Weather.RainMm > 0.05 ? 1.f : 0.f);
 	if (Wet < 0) Wet = Target;
 	else if (Target > Wet) Wet = FMath::Min(Target, Wet + Dt / 60.f);
-	else Wet = FMath::Max(Target, Wet - Dt / 300.f);
+	else if (Wet > Target)
+	{
+		// The free water evaporates first. Shaded, humid conditions leave a
+		// longer tail of damp turf. Only the visual wetness changes.
+		const auto& Wx=Round->Weather;
+		double Elev=42.,Az=0.;
+		if (Round->SunHour>=0.) Round->SunAt(Round->SunHour,Elev,Az);
+		const double Sun=FMath::SmoothStep(0.,50.,Elev)*(1.-.84*Wx.Cloud);
+		const double DryAir=FMath::Clamp(1.-Wx.Humidity,0.,1.);
+		const double Heat=FMath::SmoothStep(2.,32.,Wx.TempC);
+		const double Rate=.22+.68*Sun+.39*DryAir+.3*Heat+.025*FMath::Min(22.,Wx.WindMph);
+		Wet=FMath::Max(Target,Wet-float(Dt*Rate*(.36+.88*Wet)/300.));
+	}
 	if (!Round->WeatherMPC) Round->WeatherMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Game/OpenTeeGolf/Game/MPC_Weather.MPC_Weather"));
 	if (Round->WeatherMPC)
 	{
 		const float WetLook = Wet * FMath::Max(0.f, CVarWxWetLook.GetValueOnGameThread());
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Wet"), WetLook);
+		const float Beads = Dew * (1.f - Wet);
+		if (Round->WeatherMPC->GetScalarParameterByName(TEXT("Dew")))
+			UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Dew"), Beads);
 		// (Greensward's grass, the rough: as wet - season, dryness and snow as it grows)
 		if (!Round->GsMPC) Round->GsMPC = LoadObject<UMaterialParameterCollection>(nullptr, TEXT("/Greensward/Materials/MPC_Greensward.MPC_Greensward"));
-		if (Round->GsMPC) UKismetMaterialLibrary::SetVectorParameterValue(Round, Round->GsMPC, TEXT("Environment"), FLinearColor(0.f, 0.f, 0.f, WetLook));
+		if (Round->GsMPC) UKismetMaterialLibrary::SetVectorParameterValue(Round, Round->GsMPC, TEXT("Environment"), FLinearColor(0.f, 0.f, 0.f, WetLook + .16f*Beads));
 		UKismetMaterialLibrary::SetScalarParameterValue(Round, Round->WeatherMPC, TEXT("Rain"), Round->Weather.RainMm > 0.05 ? float(FMath::Clamp(0.25 + Round->Weather.RainMm / 6.0, 0.0, 1.0)) : 0.f);
 		// Older material builds only have Wet and Rain.
 		if (Round->WeatherMPC->GetScalarParameterByName(TEXT("Overcast")))

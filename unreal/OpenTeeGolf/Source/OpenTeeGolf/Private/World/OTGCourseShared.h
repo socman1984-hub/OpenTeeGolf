@@ -143,7 +143,7 @@ namespace
 {
 	// A glb in the export's frame (metres: x east, y up, z south) as a mesh in the level's (cm: X
 	// east, Y south, Z up)
-	UStaticMeshComponent* MeshFromGlb(AActor* Owner, const otg::FGlbMesh& G, const FVector& Origin, double LiftCm, bool bColoursInUVs, UMaterialInterface* Mat)
+	UStaticMeshComponent* MeshFromGlb(AActor* Owner, const otg::FGlbMesh& G, const FVector& Origin, double LiftCm, bool bColoursInUVs, UMaterialInterface* Mat, bool bArchitecture=false)
 	{
 		// (a mesh made here, as the ground's tiles are: one level of detail)
 		FMeshDescription MD;
@@ -154,7 +154,7 @@ namespace
 		auto Tan = Attr.GetVertexInstanceTangents();
 		auto Sign = Attr.GetVertexInstanceBinormalSigns();
 		auto UV = Attr.GetVertexInstanceUVs();
-		UV.SetNumChannels(2);
+		UV.SetNumChannels(bArchitecture ? 3:2);
 		auto Slot = Attr.GetPolygonGroupMaterialSlotNames();
 		const FPolygonGroupID Grp = MD.CreatePolygonGroup();
 		Slot[Grp] = TEXT("Main");
@@ -179,7 +179,8 @@ namespace
 			{
 				// (the prop materials read a vertex's colour from its UVs: red and green, then blue)
 				UV.Set(VI, 0, FVector2f(G.Colors[i].R, G.Colors[i].G));
-				UV.Set(VI, 1, FVector2f(G.Colors[i].B, 0));
+				UV.Set(VI, 1, FVector2f(G.Colors[i].B, bArchitecture ? G.Colors[i].A:0.f));
+				if (bArchitecture) UV.Set(VI,2,G.UVs[i]);
 			}
 			else if (G.UVs.IsValidIndex(i)) UV.Set(VI, 0, G.UVs[i]);
 			Inst[i] = VI;

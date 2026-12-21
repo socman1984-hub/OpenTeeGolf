@@ -18,6 +18,7 @@
 // -meridian on the command line keeps Meridian.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGLighting.h"
 
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -36,6 +37,7 @@
 #include "MeridianSkyActor.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/PackageName.h"
 #include "Course/OTGCourseData.h"
 #include "World/OTGRuntimeCourse.h"
 #include "WeatherSound/OTGWeatherSound.h"
@@ -165,9 +167,11 @@ bool FOTGRoundScene::EnsureSky()
 	if (UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(Sky, TEXT("SunLight")))
 	{
 		Sun->bCastShadowsOnAtmosphere = false;
-		// (the clouds' shadows 30 km round the camera, as ours were - not 150)
-		Sun->CloudShadowExtent = 30.f;
-		Sun->CloudShadowOnSurfaceStrength = CloudBaseKm > 0.f ? .64f : .73f;
+		Daylight = Sun;
+		// Concentrate the shadow map on the course, widening it for mountain vistas.
+		Sun->bCastCloudShadows = !bCartoon;
+		Sun->CloudShadowExtent = CloudBaseKm > 0.f ? 14.f : 7.f;
+		Sun->CloudShadowOnSurfaceStrength = CloudBaseKm > 0.f ? .72f : .84f;
 		if (CloudBaseKm>0.f && !bCartoon)
 		{
 			Sun->bEnableLightShaftOcclusion=true;
@@ -176,10 +180,8 @@ bool FOTGRoundScene::EnsureSky()
 		}
 		Sun->CloudShadowMapResolutionScale = 0.5f;   // (soft shadows anyway: a quarter of the cost)
 		Sun->bUseRayTracedDistanceFieldShadows = bDfShadows;
-		// (contact shadows: the grass's blades shading each other and the ground at their roots - it casts
-		// no shadow maps. A share of the screen: short, close up; OTGGrass.cpp)
-		Sun->ContactShadowLength = 0.04f;
-		Sun->ContactShadowLengthInWS = false;
+		// A short trace fills the gap between the blade roots and the shadow maps.
+		otg::lighting::ContactShadows(Sun);
 		if (ShadowDist > 0) Sun->DynamicShadowDistanceMovableLight = ShadowDist;
 		if (DfDist > 0) Sun->DistanceFieldShadowDistance = DfDist;
 		if (Cascades >= 0) Sun->DynamicShadowCascades = Cascades;
@@ -266,7 +268,8 @@ void FOTGRoundScene::ApplySky()
 	S.Snow = 0.f;
 	double Mps = 0, FromDeg = 0;
 	Round->HoleWind(Mps, FromDeg);
-	S.WindSpeed = float(FMath::Max(Mps, 0.5));
+	// A calm tee can still have wind aloft. Only the cloud layer gets this drift.
+	S.WindSpeed = float(FMath::Max(Mps, 2.8));
 	S.LightningRate = Mm >= 5.0 ? 4.f : 0.f;   // (a storm's: one every 6 to 22 s, as ours were)
 	// (where it blows to, in the level: X east, Y south)
 	const double F = FMath::DegreesToRadians(FromDeg);
@@ -277,6 +280,7 @@ void FOTGRoundScene::ApplySky()
 	Sky->SunIntensity = OrigSun * Cv(TEXT("OTG.Look.Sun"), 1.35f) * FMath::Lerp(1.f, Cv(TEXT("OTG.Weather.SunOwn"), 0.4f), Dim);
 	Sky->SkyLightIntensity = OrigSky * Cv(TEXT("OTG.Look.Sky"), 1.3f) * FMath::Lerp(1.f, 0.85f, Over) * (otg::prefs::Cartoon() ? 2.5f : 1.f);   // (the Simple (cartoon) quality: no Lumen - the sky light is all the shade has)
 	Sky->FogDensityRange.X = OrigFog * Cv(TEXT("OTG.Look.Fog"), 0.5f) * CVarSkyFog.GetValueOnGameThread();
+	if (otg::lighting::Photographic()) Sky->SkyLightIntensity *= FMath::Lerp(1.15f, 1.f, Over);
 	Sky->CloudySkyLightBoost = CVarSkyBoost.GetValueOnGameThread();
 	if (UDirectionalLightComponent* Sun = Part<UDirectionalLightComponent>(Sky, TEXT("SunLight")))
 	{
@@ -293,6 +297,10 @@ void FOTGRoundScene::ApplySky()
 
 void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, float Dim, float Over)
 {
+	double WindMps = 0., From = 0.;
+	Round->HoleWind(WindMps, From);
+	const double Bearing = FMath::DegreesToRadians(From);
+	CloudVelocity = FVector2D(-FMath::Sin(Bearing), FMath::Cos(Bearing)) * FMath::Clamp(3.6 + WindMps*1.1, 3.6, 18.);
 	// Use solar elevation at this course. Preserve the player's white
 	// balance and the weather's own overcast compensation on every update.
 	double Elev=45.,Az=0.;
@@ -305,9 +313,12 @@ void FOTGRoundScene::ApplySkyAround(double Mm, double RainHaze, float Storm, flo
 		const float Base=Cv(TEXT("OTG.Look.Temp"),6900.f);
 		Grade.WhiteTemp=(Uds ? Grade.WhiteTemp : Base)+Low*(Morning ? 170.f:410.f);
 		const float Lift=Cv(TEXT("OTG.Look.Shadows"),1.f);
-		Grade.ColorGainShadows=FVector4(Lift*1.015f,Lift*1.026f,Lift*(1.038f+.036f*Low),1.f);
+		const bool Photo=otg::lighting::Photographic();
+		Grade.ColorGainShadows=Photo
+			? FVector4(Lift*1.035f,Lift*1.06f,Lift*(1.074f+.024f*Low),1.f)
+			: FVector4(Lift*1.015f,Lift*1.026f,Lift*(1.038f+.036f*Low),1.f);
 		const float Contrast=Cv(TEXT("OTG.Look.Contrast"),1.1f)+.018f*(1.f-Dim);
-		Grade.ColorContrast=FVector4(Contrast,Contrast,Contrast,1.f);
+		Grade.ColorContrast=FVector4(Contrast,Contrast,Contrast,Photo ? .925f : 1.f);
 	}
 	// (Ultra Dynamic Sky: the haze is its fog, and it sets its own exposure for cloud and rain - the
 	// look's grade stays, without our darkening for the weather on top. A grey sky is far brighter than
@@ -348,8 +359,59 @@ void AOTGRound::OnSkyBolt(FVector Location, float DistanceMeters)
 	if (Scene.WxSound) Scene.WxSound->Thunder(DistanceMeters / 343.f, FMath::Clamp(1.6f / Km, 0.15f, 1.f));
 }
 
+static TAutoConsoleVariable<float> CVarPassingShade(TEXT("OTG.Weather.PassingShade"), .46f,
+	TEXT("Maximum sunlight reduction under broken cloud (0 for native sky shadows only)"));
+
+// A low, broken layer moves with the same bearing as the main cloud deck.
+// Modulate direct light only, so glints, shade and indirect sky fill stay coherent.
+void FOTGRoundScene::UpdatePassingClouds(float Dt)
+{
+	UDirectionalLightComponent* Sun = Daylight.Get();
+	if (!Sun || otg::prefs::Cartoon()) return;
+	const double Cover = Round->Weather.RainMm > .05 ? 1. : Round->Weather.Cloud;
+	const float Strength = FMath::Clamp(CVarPassingShade.GetValueOnGameThread(), 0.f, .8f) *
+		float(FMath::SmoothStep(.12,.44,Cover) * (1. - FMath::SmoothStep(.64,.91,Cover)));
+	if (Strength < .001f)
+	{
+		if (PassingCloud && Sun->LightFunctionMaterial == PassingCloud)
+		{
+			Sun->SetLightFunctionMaterial(SkyFunction.Get());
+			Sun->SetLightFunctionFadeDistance(SkyFade);
+			Sun->SetLightFunctionDisabledBrightness(SkyDisabled);
+			SkyFunction = nullptr;
+		}
+		return;
+	}
+	if (!bCloudTried)
+	{
+		bCloudTried = true;
+		const TCHAR* Path = TEXT("/Game/OpenTeeGolf/Game/Runtime/M_PassingCloud");
+		if (FPackageName::DoesPackageExist(Path))
+			if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *(FString(Path) + TEXT(".M_PassingCloud"))))
+				PassingCloud = UMaterialInstanceDynamic::Create(M, Round);
+		UE_LOG(LogOTGSky, Display, TEXT("Broken cloud shadows: %s"), PassingCloud ? TEXT("projected") : TEXT("sky only"));
+	}
+	if (!PassingCloud) return;
+	if (Sun->LightFunctionMaterial != PassingCloud)
+	{
+		SkyFunction = Sun->LightFunctionMaterial;
+		SkyFade = Sun->LightFunctionFadeDistance;
+		SkyDisabled = Sun->DisabledBrightness;
+		Sun->SetLightFunctionFadeDistance(240000.f);
+		Sun->SetLightFunctionDisabledBrightness(1.f);
+		Sun->SetLightFunctionMaterial(PassingCloud.Get());
+	}
+	CloudOffset += CloudVelocity * Dt;
+	const FVector ToSun = -Sun->GetForwardVector();
+	const double Z = FMath::Max(.19, ToSun.Z);
+	PassingCloud->SetVectorParameterValue(TEXT("CloudDrift"), FLinearColor(CloudOffset.X, CloudOffset.Y, Strength));
+	PassingCloud->SetVectorParameterValue(TEXT("SunPlane"), FLinearColor(ToSun.X/Z, ToSun.Y/Z, .72-.43*Cover));
+}
+
 void FOTGRoundScene::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	Collector.AddReferencedObject(PassingCloud);
+	Collector.AddReferencedObject(SkyFunction);
 	Collector.AddReferencedObject(CloudMat);
 	Collector.AddReferencedObject(OwnCloudMat);
 	Collector.AddReferencedObject(LookVolume);

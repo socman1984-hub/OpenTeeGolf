@@ -210,6 +210,8 @@ public:
 	static float MountainCloudBaseKm(UWorld* World);
 	double DrawnGroundCmAt(double X, double Z) const;   // (the drawn ground's height, cm over the course's base, at course metres)
 	bool SetCupOpening(const FVector& Centre, double RadiusCm);
+	// Visual mark left by the last bunker shot on this hole. Zero direction clears it.
+	void SetSandStrike(const FVector& Centre, const FVector& Direction);
 	double CupSurfaceZ(const FVector& World) const;
 	// (where a line from the camera, the level's cm, first meets the ground: course metres x z and the level's cm)
 	bool GroundAlong(const FVector& Origin, const FVector& Dir, FVector2D& OutXZ, FVector& OutWorld) const;

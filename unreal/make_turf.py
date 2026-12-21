@@ -245,6 +245,29 @@ def keep_rule(kind, cfg):
     return "native" if "native" in cfg["masks"] else "rough"
 
 
+def contact_uniforms(mat):
+    """Shared world-space contact points in centimetres, local to the playing world."""
+    # UE limits a material to two collections. Keep all existing wind
+    # parameter IDs and reuse the same collection for turf motion.
+    collection = wind_collection()
+    params = list(collection.get_editor_property("vector_parameters"))
+    names = {str(p.get_editor_property("parameter_name")) for p in params}
+    missing = [n for n in ("Footprint", "TornTurf", "CutAxis") if n not in names]
+    if missing:
+        for key in missing:
+            p = unreal.CollectionVectorParameter()
+            p.set_editor_property("parameter_name", key)
+            p.set_editor_property("default_value", unreal.LinearColor(0, 0, -1000000, 0))
+            params.append(p)
+        collection.set_editor_property("vector_parameters", params)
+        unreal.EditorAssetLibrary.save_loaded_asset(collection)
+    for i, key in enumerate(("Footprint", "TornTurf", "CutAxis")):
+        node = mel.create_material_expression(mat, unreal.MaterialExpressionCollectionParameter, -1600, 3600+i*150)
+        node.set_editor_property("collection", collection)
+        node.set_editor_property("parameter_name", key)
+        yield key, node, ""
+
+
 def cut_material(kind, land_size_cm):
     """The blades' material: opaque, two-sided foliage (lit through from behind). The blades not in
     their cut folded under the ground, the rest leaning in the wind (MPC_Wind) and with the mower,
@@ -391,15 +414,16 @@ def cut_material(kind, land_size_cm):
     ins = [("K", keep, ""), ("LZ", lz, ""), ("Fade", fade, ""), ("Wind", wind, "")]
     code = "float3 o = Wind;\n"
     if mow is not None:
-        # (the band this blade stands in, as build_course.py mow_shade has it: the blades lean away
-        # from you along a light band, toward you along a dark one)
-        width = MOW_WIDTH_M[1 if cfg["mow"] == "green" else 0] * 100.0
-        code += ("float2 d = normalize(Mow.rg * 2 - 1 + float2(1e-4, 0));\n"
-                 "float2 p = float2(-d.y, d.x);\n"
-                 "float tri = abs(frac(dot(WP.xy, p) / %.1f) * 2 - 1);\n"
-                 "float pm = smoothstep(0.42, 0.58, tri) * 2 - 1;\n"
-                 "o.xy -= d * pm * LZ * LZ * %.5f;\n") % (width, cfg.get("mow_lean", 0.3) / hmax)
-        ins += [("Mow", mow, "RGB"), ("WP", wp, "")]
+        on_green = cfg["mow"] == "green"
+        by_name = {n.lower(): node for n, node, _ in samples}
+        zero = const(0.0)
+        is_green = const(float(on_green))
+        code += "float2 P = R*.01;\n" + mower_pass()
+        code += "o.xy -= axis * lay * saturate(Strength) * LZ * LZ * %.5f;\n" % (cfg.get("mow_lean", 0.3) / hmax)
+        ins += [("Mow", mow, "RGB"), ("R", rt_xy, ""), ("IsGreen", is_green, ""),
+                ("Strength", scalar("MowGreen" if on_green else "MowFairway", 1, -1600, 1960), "")]
+        for key, pin in (("fairway", "Fair"), ("tee", "Tee"), ("green", "Green")):
+            ins.append((pin, by_name[key], "R") if key in by_name else (pin, zero, ""))
     if patchy:
         # (leaning together a few metres at a time, one way in this patch, another in the next - the
         # field's value two full turns of direction - and taller or shorter together)
@@ -410,6 +434,36 @@ def cut_material(kind, land_size_cm):
                  "o.xy += float2(cos(pl_t), sin(pl_t)) * (0.4 + 0.6 * pl_b) * LZ * LZ * %.5f;\n"
                  "o.z += LZ * %.4f * (pl_c * 2 - 1);\n") % (PATCH_LEAN / hmax, PATCH_HEIGHT)
         ins += [("R", root_xy, "")]
+        # The mower misses tufts right at the sand cut. Keep their roots on
+        # the same mask, with an uneven silhouette over the exposed soil.
+        ins += [s for s in samples if s[0] == "Bunker"]
+        code += """
+float rim = smoothstep(.445,.493,Bunker);
+float clump = smoothstep(.28,.75,pl_b);
+o.z += rim * (.19+.41*clump) * LZ * (1-Fade);
+o.xy += rim * clump * float2(cos(pl_t),sin(pl_t)) * .23 * LZ * (1-Fade);
+"""
+    if kind != "rough_far":
+        ins += list(contact_uniforms(mat)) + [("BladePos", wp, "")]
+        code += """
+// Bend about the root. A rolling ball parts the tips before reaching
+// them. The undisturbed wind and mowing lean return behind the ball.
+float3 toBall = BladePos.xyz - Footprint.xyz;
+float rr = dot(toBall.xy,toBall.xy);
+if (rr < 25 && abs(toBall.z)<12) {
+    float h = max(0,LZ);
+    float bend = (1-smoothstep(2.,23.,rr))*smoothstep(0.,.64,h);
+    o.xy += toBall.xy * rsqrt(max(.05,rr)) * min(2.38,h*.78)*bend;
+    o.z -= h*.53*bend;
+}
+float3 toCut = BladePos.xyz - TornTurf.xyz;
+if (dot(toCut,toCut)<625) {
+    float2 r = float2(dot(toCut.xy,CutAxis.xy),dot(toCut.xy,float2(-CutAxis.y,CutAxis.x)));
+    r /= max(float2(.1,.1),CutAxis.zz*float2(1.,.39));
+    float cut = 1-smoothstep(.26,.66,dot(r,r));
+    o.z -= cut*(max(0,LZ)+.35);
+}
+"""
     code += "o *= K;\no.z -= (1 - K) * (LZ + 3) + LZ * Fade;\nreturn o;"
     wpo = custom(code, unreal.CustomMaterialOutputType.CMOT_FLOAT3, ins, -1100, 1200)
     mel.connect_material_property(wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
@@ -455,12 +509,18 @@ def cut_material(kind, land_size_cm):
                op(unreal.MaterialExpressionMax, op(unreal.MaterialExpressionDivide, lum, const(0.3, -1700, 700), -1550, 600), const(lo_hi[0], -1550, 700), -1400, 600),
                const(lo_hi[1], -1400, 700), -1250, 600)
     col = op(unreal.MaterialExpressionMultiply, col, shade, -900, 400)
+    roughness = const(cfg.get("rough", 0.58 if cfg.get("cut") else 0.65), -500, 820)
     if mow is not None:
-        try:
-            f = mow_shade(mat, mow, const(1.0 if cfg["mow"] == "green" else 0.0, -1500, 2900))
-            col = op(unreal.MaterialExpressionMultiply, col, f, -800, 450)
-        except Exception:
-            warn("Turf %s: no mowing stripes (%s)" % (kind, traceback.format_exc().splitlines()[-1]))
+        # Pixel masks use world XY. Root transforms belong to the vertex stage.
+        fields = {k: param_sample(mat, "Mask_" + k, uv, -1900, 2700+i*150, S.SAMPLERTYPE_LINEAR_GRAYSCALE)
+                  for i, k in enumerate(("fairway", "tee", "green"))}
+        tee = custom("return smoothstep(.48,.52,T);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                     [("T", fields["tee"], "R")], -1500, 2900)
+        finish = mown_finish(mat, custom, mow, fields, is_green, tee, const(1.0))
+        col = custom("return C*F.rgb;", unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                     [("C", col, ""), ("F", finish, "")], -800, 450)
+        roughness = custom("return saturate(R+F.a);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                           [("R", roughness, ""), ("F", finish, "")], -370, 820)
     # the designer's colours: the kind's own (Tint), and for the mown cuts the fairway's or the
     # green's look (TurfTint, as the ground under them takes it: AOTGRuntimeCourse::SetTurfLook)
     for i, pname in enumerate(("Tint", "TurfTint")):
@@ -493,11 +553,14 @@ def cut_material(kind, land_size_cm):
         mel.connect_material_property(ao, "", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     except Exception:
         pass
-    mel.connect_material_property(const(cfg.get("rough", 0.58 if cfg.get("cut") else 0.65), -500, 820), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(roughness, "", unreal.MaterialProperty.MP_ROUGHNESS)
     # (the mown cuts' short, flat-lying blades: hardly any - Unreal's specular climbs to a mirror at a
     # low angle unless it's under about 0.25, and seen along the ground they glared with the sky, a
     # pale band whatever their colour)
-    mel.connect_material_property(const(cfg.get("spec", MOWN_SPEC if cfg.get("cut") else 0.4), -500, 880), "", unreal.MaterialProperty.MP_SPECULAR)
+    spec = const(cfg.get("spec", MOWN_SPEC if cfg.get("cut") else 0.4), -500, 880)
+    if mow is not None:
+        spec = dew_specular(mat, custom, spec, const(1.0))
+    mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.recompile_material(mat)
     unreal.EditorAssetLibrary.save_loaded_asset(mat)
     return mat
@@ -567,6 +630,10 @@ def make_cut_turf():
                 "patch_cm": far["patch_cm"] * 2, "density": far["density"] / 12.0, "draw_m": (330.0, 400.0), "scale": (1.1, 1.45),
                 "clumps": 0, "segs": 2})
     TURF_GRASS["rough_far"] = far
+    if os.environ.get("OTG_ONLY") in ("turf", "living"):
+        for kind in ("fairway", "green", "rough", "rough_clump", "rough_far"):
+            cut_material(kind, meta["sizeMetres"] * 100.0)
+        return
     # (the rough's patch again with its blades thinner, each its own mesh with the rough's material:
     # OTGCourseGrass.cpp picks one by the designer's Blade width and how far the patches are spread)
     for f in ROUGH_WIDTHS:

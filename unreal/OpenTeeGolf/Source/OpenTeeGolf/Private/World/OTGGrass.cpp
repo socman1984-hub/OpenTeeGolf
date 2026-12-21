@@ -256,6 +256,12 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	if (P <= 0) return 0.f;
 	// (a grass biome's kind: only in its own biome's areas - OTGBiomes.h)
 	if (K.Biome >= 0 && BiomeSize > 0 && BiomeAt(X, Y) != K.Biome) return 0.f;
+	// Native cover only. Preserve authored regions, tiled mats and added plants.
+	if (WildDensity!=1.f && K.Biome<0 && !K.bAdded && !K.IsGreensward() && K.Masks.Contains(TEXT("native")))
+	{
+		const float Patch=float(Noise(X*.01,Y*.01,16.,331));
+		P *= FMath::Min(1.f,WildDensity*(.48f+1.04f*Patch));
+	}
 	P *= FMath::Clamp((0.45f - Mask(TEXT("water"), X, Y)) * 10.f, 0.f, 1.f);
 	P *= FMath::Clamp((0.85f - Mask(TEXT("path"), X, Y)) * 2.f, 0.f, 1.f);
 	P *= FMath::Clamp((0.85f - Mask(TEXT("road"), X, Y)) * 2.f, 0.f, 1.f);   // (roads and car parks: layer_road.png)
@@ -314,6 +320,10 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// (the course's outlines share an edge) its clumps rooted on the outline itself, and a metre-wide
 	// clump spread over the tee box. The Megascans plants, which no material cuts at the outline, further
 	const float Edge = MownEdge(K);
+	// Break up the tall rough as it enters canopy shade. Dense root
+	// patches expose the woodland material, while the first cut stays intact.
+	static const FString Canopy(TEXT("TreeShade"));
+	P *= 1.f - FMath::SmoothStep(.18f,.81f,Mask(Canopy,X,Y));
 	// (our own rough: every clump up to that edge, none past it - easing out over half a metre, randomly kept,
 	// they thinned to a scatter of tufts along the fairways)
 	const bool bOwnRough = K.Masks.Contains(TEXT("rough")) && !K.Fab.Num();
@@ -474,6 +484,8 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 				// (left to grow: taller here, lower there over a few metres, and each clump leaning its own way)
 				const float Vigor = FMath::SmoothStep(0.2f, 0.8f, float(Noise(X / 100.0, Y / 100.0, 7.0, 501)));
 				Sc *= K.Fab.Num() ? FMath::Lerp(0.8f, 1.2f, Vigor) : FMath::Lerp(0.55f, 1.35f, Vigor);   // (the Megascans clumps vary in size already)
+				if (WindLean>0.f && !bTiled && K.Biome<0 && !K.bAdded)
+					Tilt=FQuat(FVector::RightVector,FMath::DegreesToRadians(WindLean*(.5f+.5f*Vigor))) * Tilt;
 				const FVector Lean = FVector(R.FRandRange(-1, 1), R.FRandRange(-1, 1), 0).GetSafeNormal();
 				Tilt = FQuat(Lean ^ FVector::UpVector, FMath::DegreesToRadians(R.FRandRange(0.f, 10.f))) * Tilt;
 			}
@@ -518,9 +530,8 @@ void otg::FGrass::Update(const FVector& Camera)
 					if (UMaterialInterface* const* To = Swaps.Find(SM[m].MaterialInterface)) ISM->SetMaterial(m, *To);
 			}
 			ISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			// (no shadow maps from the grass - its blades in them cost more than anything - but contact
-			// shadows: a short screen-space trace along the sun, so each blade shades the ones and the
-			// ground just behind it, at a fraction of the cost. The sun's ContactShadowLength: OTGSky.cpp)
+			// Keep blades out of shadow maps. Only taller plants can cast
+			// contact shadows for lights that use them. Daylight leaves them off.
 			// Not the mown cuts (fairway, tee, green, collar): their blades are a centimetre or two, with
 			// little to shade, and at a low sun their square tiles came out lit or shaded tile by tile -
 			// a checkerboard across a tee. And no grass in the distance-field scene (shadows and Lumen

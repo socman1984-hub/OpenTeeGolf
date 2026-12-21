@@ -2,6 +2,7 @@
 // boulders.json as the tree design has them, and picked and marked for the tree designer.
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGTreeHabitat.h"
 #include "App/OTGPrefs.h"
 
 #include "Course/OTGCourseData.h"
@@ -173,9 +174,17 @@ void FOTGCourseTrees::BuildTrees()
 		const FVector Foot = Course->Data->LevelOrigin + FVector(X, Y, Zc - 10);
 		const int32 Instance = G.Xfs.Num();
 		G.Xfs.Add(FTransform(FRotator(0, Yaw, 0), Foot, FVector(S)));
-		const FLinearColor T = E ? E->LeafTint() : FLinearColor(0, 0, 0, 0);
+		// Designer colours override the natural variation. RGB is a delta
+		// from white and the fourth custom channel stays reserved for fading.
+		FLinearColor T = E && E->HasColour() ? E->LeafTint() : Course->Scenery
+			? otg::wood::FSite(FVector2D(X,Y),M.Height*S,Kind).LeafShift() : FLinearColor(0,0,0,0);
+		if (Course->Scenery && (!E || !E->HasColour()))
+		{
+			T=(T+FLinearColor::White)*Course->Scenery->Profile().Leaf-FLinearColor::White;
+			T.A=0;
+		}
 		G.Tints.Add(T);
-		G.bTinted |= E && E->HasColour();
+		G.bTinted |= Course->Scenery.IsValid() || (E && E->HasColour());
 		FOTGCourseTrees::FDrawn& D = DrawnTrees.AddDefaulted_GetRef();
 		Stands.Add(FVector3f(float(X), float(Y), float(M.Height * S)));
 		D.Base = Foot; D.H = M.Height * S; D.R = FMath::Max(150.0, D.H * 0.22); D.Kind = Kind; D.bAdded = E && E->bAdded; D.Mesh = M.Mesh; D.Instance = Instance;
@@ -337,7 +346,13 @@ void FOTGCourseTrees::BuildBoulders()
 	{
 		// (the Simple (cartoon) quality: each a flat grey - OTGCourseToon.cpp)
 		if (otg::prefs::Cartoon()) { if (UHierarchicalInstancedStaticMeshComponent* C = ToonShapes(P.Key, P.Value, ToonRockColours(P.Value), BoulderCull[0], BoulderCull[1])) RockComps.Add(C); }
-		else RockComps.Add(Course->Instances(P.Key, P.Value, BoulderCull[0], BoulderCull[1]));
+		else
+		{
+			auto* Group=Course->Instances(P.Key, P.Value, BoulderCull[0], BoulderCull[1]);
+			if (Course->Scenery && Meshes.Contains(P.Key) && P.Key->GetMaterial(0))
+				Group->SetMaterial(0,Course->Scenery->RegionalStone(P.Key->GetMaterial(0)));
+			RockComps.Add(Group);
+		}
 		RockCount += P.Value.Num();
 	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Boulders: %d"), RockCount);

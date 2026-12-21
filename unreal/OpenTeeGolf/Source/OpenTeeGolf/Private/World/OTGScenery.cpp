@@ -1,6 +1,7 @@
 #include "World/OTGScenery.h"
 #include "World/OTGCourseShared.h"
 #include "World/OTGSceneryMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Round/OTGRange.h"
 #include "Physics/OTGBallPhysics.h"
 
@@ -50,6 +51,34 @@ TSharedPtr<FOTGScenery> FOTGScenery::Survey(AOTGRuntimeCourse& C,const otg::FPic
 	return S;
 }
 
+const FOTGScenery* FOTGScenery::For(const AOTGRuntimeCourse* Owner)
+{
+	return Owner ? Owner->Scenery.Get() : nullptr;
+}
+
+UMaterialInterface* FOTGScenery::RegionalStone(UMaterialInterface* Base) const
+{
+	if (!Base) return nullptr;
+	auto* M=UMaterialInstanceDynamic::Create(Base,&Course);
+	M->SetVectorParameterValue(TEXT("RegionalStone"),Profile().Rock);
+	return M;
+}
+
+FLinearColor FOTGScenery::GrassTint(const FString& Surface) const
+{
+	if (Surface.IsEmpty()) return FLinearColor::White;
+	const auto Look=Course.Turf.TurfLook(Surface);
+	if (Look.Hue!=0.f || Look.Sat!=1.f || Look.Bright!=1.f) return FLinearColor::White;
+	const bool Wild=Surface==TEXT("native");
+	const bool Rough=Surface==TEXT("rough") || Surface==TEXT("cut1");
+	const auto* D=Course.Data.Get();
+	if ((Rough || Wild) ? D->bPhotoRough : Surface==TEXT("green") ? D->bPhotoGreen : D->bPhotoFairway)
+		return FLinearColor::White;
+	if (Wild) return Profile().Native;
+	if (Rough) return Profile().Rough;
+	return FMath::Lerp(FLinearColor::White,Profile().Cut,Surface==TEXT("green") ? .46f:1.f);
+}
+
 double FOTGScenery::Mask(const TCHAR* Name,V2 P) const
 {
 	const otg::FPicture* M=Course.MaskPixels.Find(Name);
@@ -72,7 +101,7 @@ bool FOTGScenery::NearTree(V2 P,double Radius) const
 	return false;
 }
 
-bool FOTGScenery::Free(V2 P,double Radius,bool Woodland) const
+bool FOTGScenery::Free(V2 P,double Radius,bool Woodland,bool AtTrunk) const
 {
 	if (P.X<4. || P.Y<4. || P.X>Land-4. || P.Y>Land-4. || !Course.Ground.GroundDrawnAt(P.X*100.,P.Y*100.)) return false;
 	const auto& D=*Course.Data;
@@ -81,19 +110,20 @@ bool FOTGScenery::Free(V2 P,double Radius,bool Woodland) const
 	const double Limit=FMath::Max(10.,118.-42.*Radius);
 	for (const TCHAR* M : {TEXT("road"),TEXT("path"),TEXT("water"),TEXT("stream"),TEXT("green"),TEXT("fairway"),TEXT("tee"),TEXT("bunker"),TEXT("fringe")})
 		if (Mask(M,P)>Limit) return false;
-	if (Course.Props.UnderHouse(P) || Course.Pools.PavedAt(P.X*100.,P.Y*100.) || NearTree(P,Radius+.3)) return false;
+	if (Course.Props.UnderHouse(P) || Course.Pools.PavedAt(P.X*100.,P.Y*100.) || (!AtTrunk && NearTree(P,Radius+.3))) return false;
 	if (Fixtures.ContainsByPredicate([&](const auto& F){return (P-F.Key).SizeSquared()<FMath::Square(Radius+F.Value);})) return false;
 	for (const V2 Dir : {V2(1,0),V2(0,1)})
 		if (FMath::Abs(Height(P+Dir*Radius)-Height(P-Dir*Radius))>Radius*(Woodland ? .9 : .24)) return false;
 	return true;
 }
 
-UStaticMeshComponent* FOTGScenery::Model(const otg::FGlbMesh& G)
+UStaticMeshComponent* FOTGScenery::Model(const otg::FGlbMesh& G,bool RootBark)
 {
 	if (G.Indices.IsEmpty()) return nullptr;
-	auto* Material=Load<UMaterialInterface>(TEXT("M_Prop_bridge"));
+	auto* Bark=RootBark ? Load<UMaterialInterface>(TEXT("M_RootBark")) : nullptr;
+	auto* Material=Bark ? Bark : Load<UMaterialInterface>(TEXT("M_Prop_bridge"));
 	if (!Material) return nullptr;
-	auto* C=MeshFromGlb(&Course,G,FVector::ZeroVector,0,true,Material);
+	auto* C=MeshFromGlb(&Course,G,FVector::ZeroVector,0,!Bark,Material);
 	Course.Parts.Add(C);
 	return C;
 }
@@ -108,6 +138,11 @@ void FOTGScenery::Plant(UStaticMesh* Mesh,const TArray<FTransform>& Places,int32
 			for (int32 I=0;I<(*Original)->GetNumMaterials();++I) C->SetMaterial(I,(*Original)->GetMaterial(I));
 	}
 	else C->SetCastShadow(Range>=65);
+	if (!Trees && Range<65)
+	{
+		C->SetVisibleInRayTracing(false);
+		C->bAffectDistanceFieldLighting=false;
+	}
 	Plants.Add(C);
 }
 
@@ -124,6 +159,7 @@ void FOTGScenery::Replant()
 		Trunks.Add(Cell(P),P);
 	}
 	Forest();
+	RegionalPlanting();
 	for (int32 I=0;I<Hares.Num();++I)
 		if (auto* Hare=Hares[I].Body.Get())
 		{
@@ -141,5 +177,6 @@ void FOTGScenery::Build()
 	}
 	Amenities();
 	Forest();
+	RegionalPlanting();
 	Wildlife();
 }

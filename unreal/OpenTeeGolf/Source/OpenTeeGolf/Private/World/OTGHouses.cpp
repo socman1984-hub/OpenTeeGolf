@@ -25,6 +25,7 @@
 #include "World/OTGRuntimeCourse.h"
 #include "Course/OTGCourseData.h"
 #include "World/OTGArchitecture.h"
+#include "World/OTGScenery.h"
 #include "World/OTGClubhouse.h"
 
 #include "HearthlineHouse.h"
@@ -519,6 +520,11 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 	const auto& Data=*Course->Data;
 	const bool Banff=Data.CourseId.Contains(TEXT("Banff_Springs")) || Data.CourseName.Contains(TEXT("Banff Springs"));
 	const int32 Homes=HouseFeet.Num();
+	const auto* Climate=FOTGScenery::For(Course);
+	const bool Alpine=Climate && Climate->IsAlpine();
+	const bool Coastal=Climate && (Climate->IsPacific() || Climate->IsLinks());
+	const bool Sunny=Climate && (Climate->IsDry() || Climate->IsWarm());
+	int32 Pavilions=0,Gables=0,FlatRoofs=0;
 	// Hearthline houses are already fitted. Reserve their full oriented
 	// envelope as well as the mapped footprint when placing plants.
 	if (BuildingYards)
@@ -562,6 +568,7 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 		{
 			B.Grounds=BuildingYards.Get();
 			otg::architecture::Clubhouse(B,NW+FVector2D(19,18),Site);
+			++Pavilions;
 			UE_LOG(LogOTGHouses, Display, TEXT("Banff clubhouse: fitted to %.1f x %.1f m"),Size.X,Size.Y);
 		}
 		else
@@ -581,6 +588,37 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 			const bool Shed=Solid.Kind==TEXT("shed") || (F.Area<32 && !Residence && FMath::IsNearlyEqual(Solid.Height,6.5f));
 			const double Height=FMath::Clamp(double(Solid.Height),2.8,Shed ? 3.15 : 60.);
 			const int32 Floors=FMath::Clamp(FMath::RoundToInt(Height/3.35),1,16);
+			using otg::architecture::EFinish;
+			using otg::architecture::ERoof;
+			const FString Use=TagType(Solid.Kind);
+			B.bPavilion=Use==TEXT("clubhouse") || (BuildingYards && BuildingYards->ClubhouseCentre &&
+				BuildingYards->ClubhouseCentre->Equals(F.Centroid,.1));
+			B.bUtility=!B.bPavilion && (Shed || Use==TEXT("shed") || Use==TEXT("garage") || F.Area<34.);
+			const bool Civic=Use==TEXT("commercial") && !Residence && !B.bPavilion;
+			const bool Historic=Banff && F.Area>1100.;
+			if (!Historic)
+			{
+				const float Variant=B.Seed.FRand();
+				const bool LowRoof=!B.bPavilion && !B.bUtility && !Alpine &&
+					(Civic || (F.Area>900. && Variant<.54f) || (Sunny && Variant<.27f));
+				B.Shape=LowRoof ? ERoof::Flat :
+					(B.bUtility || (Alpine && !Residence) || (!B.bPavilion && Variant>.57f)) ? ERoof::Gable:ERoof::Hip;
+				B.Cladding=B.bUtility ? EFinish::Batten : Sunny ? EFinish::Plaster : Alpine ? EFinish::Stone :
+					(Coastal || B.bPavilion || Warm>.68f) ? EFinish::Lap : Warm>.24f ? EFinish::Brick : EFinish::Stone;
+				B.Covering=B.bUtility || Alpine || Coastal ? EFinish::Seam : Sunny ? EFinish::Tile:EFinish::Slate;
+				if (B.Cladding==EFinish::Brick) B.Stone=FLinearColor(.217f,.082f,.047f);
+				if (B.Cladding==EFinish::Plaster) B.Stone=FLinearColor(.49f,.396f,.284f);
+				if (B.Cladding==EFinish::Batten) B.Stone=FLinearColor(.112f,.121f,.086f);
+				if (B.Cladding==EFinish::Lap) B.Stone=FMath::Lerp(FLinearColor(.091f,.131f,.134f),FLinearColor(.225f,.226f,.188f),Warm);
+				B.Roof=B.Covering==EFinish::Tile ? FLinearColor(.202f,.069f,.032f) :
+					Alpine ? FLinearColor(.023f,.05f,.042f) : FLinearColor(.032f,.04f,.046f);
+				B.Stone*=B.Seed.FRandRange(.87f,1.13f);
+				B.Roof*=B.Seed.FRandRange(.76f,1.13f);
+				B.Limestone=Alpine ? FLinearColor(.202f,.119f,.061f) : FLinearColor(.515f,.48f,.409f);
+			}
+			Pavilions+=B.bPavilion;
+			Gables+=B.Shape==ERoof::Gable;
+			FlatRoofs+=B.Shape==ERoof::Flat;
 			// On the Banff hillside some long multi-wing buildings span more
 			// than one grade. Give each arm a separate floor and ridge level.
 			if (Banff && F.Area>3500 && F.Area<3900 && FMath::Abs(Size.Y-121)<4)
@@ -618,7 +656,8 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 					const double X=Box.X1-Box.X0,Y=Box.Y1-Box.Y0;
 					const FVector2D Axis=(X>Y ? R.U : R.V)*(.5*FMath::Max(X,Y));
 					const double Width=FMath::Min(X,Y);
-					const double Rise=FMath::Clamp(Width*(B.bGrand ? .34 : .22),1.,B.bGrand ? 7.8 : 4.5);
+					const double Pitch=B.bGrand ? .34 : B.bUtility ? .185 : Alpine ? .31 : Sunny ? .16 : .22;
+					const double Rise=FMath::Clamp(Width*Pitch,.78,B.bGrand ? 7.8 : 4.5);
 					const int32 Levels=FMath::Max(1,Floors+(B.bGrand && Width>10 ? 1 : 0)-(K++>0 ? 1 : 0));
 					B.Wing(C-Axis,C+Axis,Width,Levels,Rise,Height*Levels/Floors);
 				}
@@ -631,6 +670,7 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 	}
 	UE_LOG(LogOTGHouses,Display,TEXT("Architecture: %d mapped buildings, Banff hotels: %d, %d triangles"),
 		HouseFeet.Num()-Homes,Lodges,Mesh.Indices.Num()/3);
+	UE_LOG(LogOTGHouses,Display,TEXT("Building details: %d clubhouses, %d gabled, %d flat"),Pavilions,Gables,FlatRoofs);
 }
 
 void FOTGCourseProps::BuildHouses()
@@ -692,7 +732,16 @@ void FOTGCourseProps::BuildHouses()
 		}
 		if (Best >= 0) Feet[Best].Type = TEXT("clubhouse");
 	}
-	for (FFoot& F : Feet) if (F.Type.IsEmpty()) F.Type = F.Area < 20 ? TEXT("shed") : TEXT("house");
+	for (FFoot& F : Feet)
+	{
+		if (F.Type.IsEmpty()) F.Type = F.Area < 20 ? TEXT("shed") : TEXT("house");
+		if (F.Type==TEXT("clubhouse") && BuildingYards)
+			BuildingYards->ClubhouseCentre=FVector2D(F.Centroid.X-Course->Data->HeightX0,Course->Data->HeightZ1-F.Centroid.Y);
+	}
+	const auto* Region=FOTGScenery::For(Course);
+	const bool Maritime=Region && (Region->IsLinks() || Region->IsPacific());
+	const bool Snow=Region && Region->IsAlpine();
+	const bool Sunbelt=Region && (Region->IsDry() || Region->IsWarm());
 
 	// where the course is, to turn the houses' backs to it
 	TArray<FVector2D> CoursePts;
@@ -806,10 +855,11 @@ void FOTGCourseProps::BuildHouses()
 		// Separate stream so adding a finish can't change a house's shape.
 		FRandomStream FinishRng(Seed ^ 0x5b9163);
 		const float Pick = FinishRng.FRand();
-		const bool bMetal = Style == EHearthlineStyle::Farmhouse ? Pick < 0.72f : Pick < 0.1f;
-		const bool bTile = (Style == EHearthlineStyle::Cottage || Style == EHearthlineStyle::Ranch) && Pick > 0.63f;
+		const bool bMetal = Style == EHearthlineStyle::Farmhouse ? Pick < 0.72f : Pick < (Snow ? .61f : Maritime ? .30f:.1f);
+		const bool bTile = !Snow && (Sunbelt ? Pick>.52f :
+			(Style==EHearthlineStyle::Cottage || Style==EHearthlineStyle::Ranch) && Pick>.63f);
 		const int32 Pitched = bMetal ? StandingSeam : bTile ? Terracotta : Shingle;
-		const bool bCedar = (Style == EHearthlineStyle::CapeCod || Style == EHearthlineStyle::Craftsman) && FinishRng.FRand() < 0.45f;
+		const bool bCedar = (Style == EHearthlineStyle::CapeCod || Style == EHearthlineStyle::Craftsman) && FinishRng.FRand() < (Maritime || Snow ? .78f:.45f);
 		const bool bLimestone = FinishRng.FRand() < 0.55f;
 		const float OffsetU = FinishRng.FRandRange(0.f, 2.f);
 		const FVector2f Offset(OffsetU, FinishRng.FRandRange(0.f, 2.f));
@@ -867,7 +917,16 @@ void FOTGCourseProps::BuildHouses()
 			// pitch stood a gable 10 m and more tall - a pyramid over the Pebble Beach houses)
 			V.Pitch = FMath::Min(V.Pitch, float(FMath::RadiansToDegrees(FMath::Atan(450.0 / (FMath::Min(V.Width, V.Depth) * 0.5)))));
 		}
-		Lo -= 45.; // Carry the foundation below the lowest sampled corner.
+		// A dip midway along a porch can sit below all four corners.
+		// Sample its perimeter before setting the height of the foundation.
+		for (int32 J=1;J<8;++J)
+			for (double Side : {-1.,1.})
+			{
+				const double Along=J*.25-1.;
+				for (const auto& P : {R.C+Ax*Side+Ay*Along,R.C+Ay*Side+Ax*Along})
+					Lo=FMath::Min(Lo,BuildingGroundAt(LocalCm(P)*.01)*100.);
+			}
+		Lo -= 45.;
 		House->FoundationHeight = FMath::Clamp(float(House->FoundationHeight + (Hi - Lo)), 0.f, 345.f);
 		House->bLot = false;
 		House->bFence = false;
@@ -976,7 +1035,15 @@ void FOTGCourseProps::BuildHouses()
 				Cell.N.Add(FVector3f(Xf.TransformVectorNoScale(N)));
 				const FVector2f Tex = Ue[k] >= 0 && Uo->IsElement(Ue[k]) ? Uo->GetElement(Ue[k]) : FVector2f::ZeroVector;
 				Cell.UV.Add(Slot >= Shingle ? Tex + Offset : Tex);
-				Cell.C.Add(Override[Slot] ? Tints[Slot] : (Ce[k] >= 0 && Co->IsElement(Ce[k]) ? Co->GetElement(Ce[k]) : FVector4f::One()));
+				FVector4f Tone=Override[Slot] ? Tints[Slot] : (Ce[k] >= 0 && Co->IsElement(Ce[k]) ? Co->GetElement(Ce[k]) : FVector4f::One());
+				if (Original!=HearthlineSlot::Glass && P[k].Z<House->FoundationHeight+90.)
+				{
+					// Darken the lowest courses where splashback and shade
+					// retain moisture. Do not tint the entire wall panel.
+					const float Damp=float(1.-FMath::SmoothStep(0.,double(House->FoundationHeight)+36.,P[k].Z));
+					Tone.X*=1.f-Damp*.39f; Tone.Y*=1.f-Damp*.36f; Tone.Z*=1.f-Damp*.42f;
+				}
+				Cell.C.Add(Tone);
 			}
 			Cell.Mat.Add(Slot);
 		}

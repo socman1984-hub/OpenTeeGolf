@@ -7,6 +7,7 @@
 #include "Course/OTGCourseData.h"
 #include "Glb/OTGGlb.h"
 #include "World/OTGGrass.h"
+#include "World/OTGScenery.h"
 #include "World/OTGBiomes.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -246,6 +247,8 @@ void FOTGCourseTurf::BuildGrass()
 	const TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> Have = GrassMeshes(Kinds);
 	Grass = MakeShared<otg::FGrass>();
 	Grass->Init(Course, Course->Data, Course->MaskPixels, Course->LandCm, Kinds, Have);
+	if (const auto* Site=Course->Scenery.Get())
+		Grass->SetClimate(Site->Profile().WildDensity,Site->IsLinks() ? 13.f : Site->IsPacific() ? 7.f : 0.f);
 	Grass->SetCoast(Coast);
 	Grass->SetDrawnHeights(Course->Ground.GroundHeights);   // (on the ground as it's drawn: OTGGrass.h)
 	Grass->SetPaved(Course->Pools.Quads2, Course->Pools.QuadsN, 2 * Course->Data->MetresPerSample * 100.0);   // (none on the pools' decks)
@@ -491,9 +494,13 @@ void FOTGCourseTurf::TintGround()
 {
 	if (!Course->GroundMat) return;
 	const FLinearColor TurfGreen(0.06f, 0.09f, 0.022f);
+	auto Local=[this](const FString& Slot)
+	{
+		return Course->Scenery ? Course->Scenery->GrassTint(Slot) : FLinearColor::White;
+	};
 	for (const TCHAR* S : { TEXT("fairway"), TEXT("green") })
 	{
-		Course->GroundMat->SetVectorParameterValue(*(FString(TEXT("TurfTint_")) + S), otg::Palette::Factor(S));
+		Course->GroundMat->SetVectorParameterValue(*(FString(TEXT("TurfTint_")) + S), otg::Palette::Factor(S)*Local(S));
 		Course->GroundMat->SetVectorParameterValue(*(FString(TEXT("TurfLook_")) + S), TurfLookTint(S));
 	}
 	FLinearColor RoughLook = FLinearColor::White;
@@ -505,7 +512,7 @@ void FOTGCourseTurf::TintGround()
 	if (Grass.IsValid() && otg::FGrass::FirstCutM(Grass->Kinds()) > 0)
 		if (const otg::FGrassKind* R = Grass->Kinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("rough"); }))
 			bCutAll = R->bOn && R->bUnder && CVarRoughUnder.GetValueOnGameThread() >= 1.f && CVarRoughUnderFar.GetValueOnGameThread() >= 1.f;
-	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_rough"), otg::Palette::Factor(TEXT("rough")));
+	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_rough"), otg::Palette::Factor(TEXT("rough"))*Local(TEXT("rough")));
 	Course->GroundMat->SetVectorParameterValue(TEXT("TurfLook_rough"), RoughLook * (bCutAll ? PhotoCutGround() : FLinearColor::White));
 	FLinearColor CutLook = FLinearColor::White;
 	if (Grass.IsValid())
@@ -516,7 +523,7 @@ void FOTGCourseTurf::TintGround()
 	// photo's colours too, which are nothing like the blades')
 	{
 		const otg::FGrassKind* R = Grass.IsValid() ? Grass->Kinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("rough"); }) : nullptr;
-		const FLinearColor Blade = otg::Palette::Of(TEXT("rough")) * RoughLook * FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f);
+		const FLinearColor Blade = otg::Palette::Of(TEXT("rough")) * Local(TEXT("rough")) * RoughLook * FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f);
 		const float Lum = Blade.R * 0.2126f + Blade.G * 0.7152f + Blade.B * 0.0722f;
 		const FLinearColor Under = FMath::Lerp(Blade, FLinearColor(Lum, Lum, Lum), CVarRoughUnderGrey.GetValueOnGameThread()) * CVarRoughUnderLight.GetValueOnGameThread();
 		Course->GroundMat->SetVectorParameterValue(TEXT("RoughUnderColour"), FLinearColor(Under.R, Under.G, Under.B, 1.f));
@@ -524,8 +531,8 @@ void FOTGCourseTurf::TintGround()
 		Course->GroundMat->SetScalarParameterValue(TEXT("RoughUnderFar"), CVarRoughUnderFar.GetValueOnGameThread());
 		Course->GroundMat->SetScalarParameterValue(TEXT("RoughVary"), FMath::Max(0.f, CVarRoughVary.GetValueOnGameThread()));
 	}
-	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_fringe"), otg::Palette::Factor(TEXT("fringe")));
-	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_native"), otg::Palette::Factor(TEXT("native")));
+	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_fringe"), otg::Palette::Factor(TEXT("fringe"))*Local(TEXT("fringe")));
+	Course->GroundMat->SetVectorParameterValue(TEXT("TurfTint_native"), otg::Palette::Factor(TEXT("native"))*Local(TEXT("native")));
 	// (the bunkers' sand: darker and warmer than made - golf sims that read as real keep it a mid tan, near
 	// white it glared beside the turf and its grain was lost)
 	{
@@ -542,6 +549,10 @@ void FOTGCourseTurf::TintGround()
 void FOTGCourseTurf::TintGrass()
 {
 	TintGround();
+	auto Local=[this](const FString& Slot,const otg::FGrassKind& Kind)
+	{
+		return Course->Scenery && Kind.Biome<0 && !Kind.bAdded ? Course->Scenery->GrassTint(Slot) : FLinearColor::White;
+	};
 	if (!Grass.IsValid()) return;
 	const FLinearColor TurfGreen(0.06f, 0.09f, 0.022f);
 	// (the first cut's width, which the rough leaves to it - 0 when it's off: the rough to the fairway)
@@ -556,7 +567,7 @@ void FOTGCourseTurf::TintGrass()
 				{
 					// (the golf turf pack's tufts: their root and tip scaled so their mean is the palette's colour for
 					// their surface, turned as the designer turned the kind)
-					const FLinearColor P = otg::Palette::Of(T.GtSurface);
+					const FLinearColor P = otg::Palette::Of(T.GtSurface)*Local(T.GtSurface,K);
 					const FLinearColor Mean = (T.Base + T.BaseThrough) * 0.5f;
 					const FLinearColor F = FLinearColor(P.R / FMath::Max(Mean.R, 0.002f), P.G / FMath::Max(Mean.G, 0.002f), P.B / FMath::Max(Mean.B, 0.002f), 1.f) * K.TintFor(P);
 					M->SetVectorParameterValue(TEXT("Root Color"), T.Base * F);
@@ -569,7 +580,7 @@ void FOTGCourseTurf::TintGrass()
 					// light as our blades would - its dense blades shade each other - turned as the designer
 					// turned the kind)
 					const FString S = otg::Palette::SurfaceOf(K.BaseName());
-					const FLinearColor Tn = K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * CVarPalMat.GetValueOnGameThread() * MatLit(S));
+					const FLinearColor Tn = K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Local(S,K) * CVarPalMat.GetValueOnGameThread() * MatLit(S));
 					M->SetVectorParameterValue(TEXT("RootColour"), T.Base * Tn);
 					M->SetVectorParameterValue(TEXT("TipColour"), T.BaseThrough * Tn);
 					// (and its dry blades - a tenth of the deep rough's mats, Dry10 - a straw of the tips' own colour
@@ -584,7 +595,7 @@ void FOTGCourseTurf::TintGrass()
 					const float Cut1 = K.Name == TEXT("cut1") ? CVarPalCut1.GetValueOnGameThread() : 1.f;
 					const FLinearColor CutTint = K.Name == TEXT("cut1") ? PhotoCutTint(otg::Palette::Of(TEXT("rough"))) : FLinearColor::White;
 					const FLinearColor Trim = S == TEXT("rough") ? FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f) * BladeLit() : FLinearColor::White;
-					M->SetVectorParameterValue(TEXT("Tint"), K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Cut1 * Trim * CutTint));
+					M->SetVectorParameterValue(TEXT("Tint"), K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Local(S,K) * Cut1 * Trim * CutTint));
 					M->SetScalarParameterValue(TEXT("FirstCutM"), FirstCut);
 					M->SetScalarParameterValue(TEXT("RoughVary"), FMath::Max(0.f, CVarRoughVary.GetValueOnGameThread()));
 					// (the fairways' and greens' blades take the look their ground does: SetTurfLook)
@@ -688,7 +699,9 @@ static bool GolfTurfMaps(const FString& Name, UTexture* Out[3])
 static const TCHAR* OwnCuts[][2] = {
 	{ TEXT("tee"), TEXT("OpenTeeGolf tee box") }, { TEXT("fairway"), TEXT("OpenTeeGolf fairway") },
 	{ TEXT("fringe"), TEXT("OpenTeeGolf fringe") }, { TEXT("green"), TEXT("OpenTeeGolf putting green") },
-	{ TEXT("rough"), TEXT("OpenTeeGolf rough") }, { TEXT("native"), TEXT("OpenTeeGolf deep rough") } };
+	{ TEXT("rough"), TEXT("OpenTeeGolf rough") }, { TEXT("native"), TEXT("OpenTeeGolf deep rough") },
+	{ TEXT("bentgrass"), TEXT("Creeping bentgrass (fine cut)") }, { TEXT("bermuda"), TEXT("Bermudagrass (short cut)") },
+	{ TEXT("ryegrass"), TEXT("Perennial ryegrass (fairway)") }, { TEXT("fescue"), TEXT("Fine fescue (rough)") } };
 
 // Keep colour and relief at the same resolution. Resolve both names before
 // loading either texture, so missing 4K content falls back as a pair.
@@ -801,6 +814,9 @@ float FOTGCourseTurf::SandTileM(const FString& Key)
 	return M;
 }
 
+static TAutoConsoleVariable<int32> CVarBunkerStyle(TEXT("OTG.Bunker.Style"), 0,
+	TEXT("Bunker finish on course load: 0 automatic, 1 parkland, 2 coastal, 3 links, 4 desert"));
+
 void FOTGCourseTurf::ApplyBunkerTexture()
 {
 	UMaterialInstanceDynamic* M = Course->GroundMat;
@@ -827,6 +843,20 @@ void FOTGCourseTurf::ApplyBunkerTexture()
 		M->SetTextureParameterValue(TEXT("Bunker_Normal"), Maps[1]);
 	}
 	M->SetScalarParameterValue(TEXT("Bunker_TileM"), SandTileM(Key) * Size);
+	int32 Style = CVarBunkerStyle.GetValueOnGameThread();
+	if (Style < 1 || Style > 4)
+	{
+		const FString& Name = Course->Data->CourseName;
+		const bool bCoastal = FPaths::FileExists(FPaths::Combine(Course->Data->ExportDir, TEXT("sea.glb")));
+		if (Key.Contains(TEXT("Desert")) || Name.Contains(TEXT("Desert"))) Style = 4;
+		else if (Name.Contains(TEXT("Links"))) Style = 3;
+		else if (Key.IsEmpty() && Course->Scenery && Course->Scenery->IsLinks()) Style = 3;
+		else if (bCoastal || Key.Contains(TEXT("Beach"))) Style = 2;
+		else if (Course->Scenery && Course->Scenery->IsDry()) Style = 4;
+		else if (Course->Scenery && Course->Scenery->IsLinks()) Style = 3;
+		else Style = 1;
+	}
+	M->SetScalarParameterValue(TEXT("BunkerStyle"), float(Style));
 }
 
 // Only used for slots with no saved choice. Keep the turf pack as a fallback
@@ -1011,6 +1041,17 @@ void FOTGCourseTurf::ApplyTurfTexture(const FString& Slot)
 	// A saved colour adjustment can have an empty texture key. The mown
 	// surfaces still use their own cut at the selected resolution.
 	const bool bMapped = bPicked || (Slot != TEXT("rough") && Slot != TEXT("native") && OwnCutMaps(Slot, Maps));
+	// The shader normalizes each map by its mean. Retain a little of the
+	// species colour without overriding the course palette or aerial colour.
+	FLinearColor Leaf = FLinearColor::White;
+	if (bPicked)
+	{
+		if (L->Texture == TEXT("OTG_bentgrass")) Leaf = FLinearColor(.96f, 1.02f, 1.12f);
+		else if (L->Texture == TEXT("OTG_bermuda")) Leaf = FLinearColor(1.09f, 1.f, .91f);
+		else if (L->Texture == TEXT("OTG_ryegrass")) Leaf = FLinearColor(.88f, .94f, 1.04f);
+		else if (L->Texture == TEXT("OTG_fescue")) Leaf = FLinearColor(1.16f, .99f, 1.10f);
+	}
+	M->SetVectorParameterValue(FName(*(TEXT("Leaf_") + Slot)), Leaf);
 	static const TCHAR* Suffix[3] = { TEXT("Colour"), TEXT("Normal"), TEXT("ORM") };
 	for (int32 i = 0; i < 3; i++)
 	{

@@ -10,6 +10,10 @@
 #include "Round/OTGRangeTargets.h"
 #include "Tracer/OTGShotTracerComponent.h"
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGScenery.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Components/DecalComponent.h"
 #include "App/OTGHelperSubsystem.h"
 #include "App/OTGKeys.h"
 #include "Round/OTGMiniGolf.h"
@@ -259,7 +263,40 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		if (C) C->SetMaterial(0, M);
 		return M;
 	};
-	BallMat = Mat(BallMesh, FLinearColor(0.85f, 0.85f, 0.85f));
+	const bool Detailed=!bMini && !otg::prefs::Cartoon();
+	if (Detailed && !bRange && !FParse::Param(FCommandLine::Get(),TEXT("noscenery")))
+	{
+		const TCHAR* ContactPath=TEXT("/Game/OpenTeeGolf/Game/MPC_Wind");
+		if (FPackageName::DoesPackageExist(ContactPath))
+			TurfContact=LoadObject<UMaterialParameterCollection>(nullptr,TEXT("/Game/OpenTeeGolf/Game/MPC_Wind.MPC_Wind"));
+		if (TurfContact && !TurfContact->GetVectorParameterByName(TEXT("Footprint"))) TurfContact=nullptr;
+		if (TurfContact)
+			UKismetMaterialLibrary::SetVectorParameterValue(this,TurfContact,TEXT("TornTurf"),FLinearColor(0,0,-1000000));
+	}
+	auto* Cover=Detailed ? LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/OpenTeeGolf/Game/Runtime/M_GolfBall.M_GolfBall")) : nullptr;
+	auto DressBall=[&](UStaticMeshComponent* C,const FLinearColor& Colour)
+	{
+		if (!Cover) return Mat(C,Colour);
+		auto* M=UMaterialInstanceDynamic::Create(Cover,this);
+		M->SetVectorParameterValue(TEXT("Color"),Colour);
+		C->SetMaterial(0,M);
+		C->SetReceivesDecals(false);
+		return M;
+	};
+	BallMat = DressBall(BallMesh, FLinearColor(0.85f, 0.85f, 0.85f));
+	if (Detailed && !BallContact)
+		if (auto* Shade=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/OpenTeeGolf/Game/Runtime/M_TeeWear.M_TeeWear")))
+		{
+			BallContact=NewObject<UDecalComponent>(this);
+			BallContact->SetupAttachment(RootComponent);
+			BallContact->DecalSize=FVector(1.3,5.5,5.5);
+			BallContact->SetRelativeRotation(FRotator(-90,0,0));
+			BallContact->SetDecalMaterial(Shade);
+			BallContact->SetSortOrder(4);
+			BallContact->SetFadeScreenSize(.001f);
+			BallContact->SetVisibility(false);
+			BallContact->RegisterComponent();
+		}
 	// (the other sides' balls, in their colours)
 	UStaticMesh* SphereMesh = BallMesh->GetStaticMesh();
 	if (!Turns.Game->Single())
@@ -271,7 +308,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			C->SetMobility(EComponentMobility::Movable);
 			C->SetupAttachment(RootComponent);
 			C->RegisterComponent();
-			Mat(C, Turns.Game->Sides[i].Colour);
+			DressBall(C, Turns.Game->Sides[i].Colour);
 			C->SetVisibility(false);
 			Turns.OtherBalls.Add(C);
 		}
@@ -800,7 +837,7 @@ void AOTGRound::PlaceCourseMarks()
 			const FVector Top = World(P) + FVector(0, 0, FlagTopCm);
 			Flag.Others.Add(FVector4(Top.X, Top.Y, Top.Z, FromDeg));
 		}
-		// the tee markers: 2.5 m either side of each tee, half a metre in front of it, 12 cm balls
+		// The tee markers sit 2.5 m either side and half a metre ahead.
 		for (const auto& TT : H.Tees)
 		{
 			const otg::V3 At = OnGround(TT.Value.X, TT.Value.Z);
@@ -814,7 +851,7 @@ void AOTGRound::PlaceCourseMarks()
 			for (const double Sd : { -2.5, 2.5 })
 			{
 				const otg::V3 M = OnGround(At.x + FX * 0.5 - FZ * Sd, At.z + FZ * 0.5 + FX * Sd);
-				Tees.FindOrAdd(TT.Key).Add(FTransform(FQuat::Identity, World(M) + FVector(0, 0, 5), FVector(0.12)));
+				Tees.FindOrAdd(TT.Key).Emplace(FRotator(0,FMath::RadiansToDegrees(Hd)-90.,0),World(M));
 			}
 		}
 	}
@@ -823,7 +860,22 @@ void AOTGRound::PlaceCourseMarks()
 	for (auto& T : Tees)
 	{
 		TObjectPtr<UInstancedStaticMeshComponent>& C = TeeMarks.FindOrAdd(T.Key);
-		if (!C) C = Make(ShapeSphere, TeeColour(T.Key), true);
+		if (!C)
+		{
+			C = Make(ShapeSphere, TeeColour(T.Key), true);
+			if (auto* Mesh=FOTGScenery::TeeMarker(CourseOf(GetWorld()),TeeColour(T.Key)))
+			{
+				C->SetStaticMesh(Mesh);
+				C->SetMaterial(0,Mesh->GetMaterial(0));
+				C->SetReceivesDecals(false);
+			}
+		}
+		if (C->GetStaticMesh()==BallMesh->GetStaticMesh())
+			for (auto& At : T.Value)
+			{
+				At.AddToTranslation(FVector(0,0,5));
+				At.SetScale3D(FVector(.12));
+			}
 		C->AddInstances(T.Value, false, true);
 	}
 }
@@ -850,6 +902,7 @@ void AOTGRound::PlaceHoleMarks()
 
 void AOTGRound::StartHole(int32 Index)
 {
+	if (AOTGRuntimeCourse* RC = CourseOf(GetWorld())) RC->SetSandStrike(FVector::ZeroVector, FVector::ZeroVector);
 	if (Replay.Share != FOTGRoundReplay::EShare::None) Replay.EndShare(FString());
 	Replay.Stop();
 	if (Penalty.bOn) { Penalty.bOn = false; if (Hud) Hud->HideChoice(); }
@@ -1121,6 +1174,11 @@ void AOTGRound::Tick(float Dt)
 		if (Res.hasCarryPoint && AnimT >= Res.carryPoint.t && !bCarryShown)
 		{
 			bCarryShown = true;
+			if (!Replay.bOn && !bLandedMark && !bMini && !bRange)
+			{
+				bLandedMark=true;
+				FOTGScenery::Shot(CourseOf(GetWorld()),*this,true);
+			}
 			HudView.ShowShotData(false);
 		}
 		// the camera: behind the ball as it sets off, then following it
@@ -1403,6 +1461,28 @@ void AOTGRound::Tick(float Dt)
 	const float K = Phase == EPhase::Flying ? FMath::Clamp(CamDist / 2500.f, 1.f, 6.f) : 1.f;
 	BallMesh->SetWorldScale3D(FVector(0.0427 * K));
 	BallMesh->SetWorldLocation(BallWorld(BallShown)); // (sitting on the ground at its new size)
+	if (TurfContact)
+	{
+		const FVector P=World(BallShown);
+		const bool OnTee=TeeMesh && TeeMesh->IsVisible() && FVector::DistSquared2D(P,TeeMesh->GetComponentLocation())<9.;
+		const bool Touching=BallMesh->IsVisible() && !OnTee && (Phase!=EPhase::Flying ||
+			(Res.hasCarryPoint && AnimT>=Res.carryPoint.t && BallShown.y-Course.HeightAt(BallShown.x,BallShown.z)<.045));
+		UKismetMaterialLibrary::SetVectorParameterValue(this,TurfContact,TEXT("Footprint"),
+			Touching ? FLinearColor(P.X,P.Y,P.Z) : FLinearColor(0,0,-1000000));
+	}
+	if (BallContact)
+	{
+		const FVector Foot=World(BallShown);
+		const double Lift=BallMesh->GetComponentLocation().Z-Foot.Z;
+		const bool Grounded=BallMesh->IsVisible() && Phase!=EPhase::Flying && Lift>1.9 && !bMini;
+		BallContact->SetVisibility(Grounded);
+		if (Grounded)
+		{
+			BallContact->SetWorldLocation(Foot);
+			const FLinearColor Shade(1.f,Lift>3. ? .48f:.87f,0.f);
+			if (BallContact->DecalColor!=Shade) BallContact->SetDecalColor(Shade);
+		}
+	}
 	// the launch monitor
 	if (Hud)
 		if (UOTGLaunchMonitorSubsystem* LM = GetGameInstance()->GetSubsystem<UOTGLaunchMonitorSubsystem>())

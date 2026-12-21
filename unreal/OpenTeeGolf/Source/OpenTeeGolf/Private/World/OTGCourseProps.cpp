@@ -196,7 +196,7 @@ void FOTGCourseProps::BuildProps()
 			otg::FGlbMesh Architecture;
 			BuildArchitecture(Architecture,Site);
 			if (Architecture.Indices.Num())
-				Course->Parts.Add(MeshFromGlb(Course,Architecture,Course->Data->LevelOrigin,0,true,Building));
+				Course->Parts.Add(MeshFromGlb(Course,Architecture,Course->Data->LevelOrigin,0,true,Building,true));
 		}
 	const TSharedPtr<FJsonValue> J = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("props.json")));
 	bool bHavePath=false;

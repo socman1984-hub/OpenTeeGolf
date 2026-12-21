@@ -19,6 +19,7 @@ namespace otg::architecture
 		TArray<TPair<FVector2D,FVector2D>> Approaches;
 		struct FDoor { FVector2D At, Out; double Sill; };
 		TArray<FDoor> Doors;
+		TOptional<FVector2D> ClubhouseCentre;
 		FBox2D HotelBounds{ForceInit};
 		// Only the small neighbourhoods of mapped buildings are retained
 		// while the ground loads. One entry per 2 m cell, even in a complex

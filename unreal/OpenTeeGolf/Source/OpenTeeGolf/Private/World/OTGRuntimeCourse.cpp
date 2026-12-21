@@ -86,6 +86,7 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 	Props.BuildProps();
 	Pools.Build();
 	BuildBridges();
+	FarLand.UpdateForestFloor();
 	if (Scenery) Scenery->Build();
 	Turf.BuildGrass();
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%s built in %.1f s"), *D->CourseName, FPlatformTime::Seconds() - T0);
@@ -116,7 +117,7 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 	Steps.Add({ TEXT("Houses"), [this]() { Props.BuildHouses(); } });   // (OTGHouses.cpp: before the props - the export's blocks under them left out there)
 	Steps.Add({ TEXT("Paths and buildings"), [this]() { Props.BuildProps(); Pools.Build(); BuildBridges(); } });
 	// LoadPictures creates the survey in the first queued step.
-	Steps.Add({ TEXT("Course details"), [this]() { if (Scenery) Scenery->Build(); } });
+	Steps.Add({ TEXT("Course details"), [this]() { FarLand.UpdateForestFloor(); if (Scenery) Scenery->Build(); } });
 	Steps.Add({ TEXT("Grass"), [this]() { Turf.BuildGrass(); } });
 	StepsTotal = Steps.Num();
 	if (Progress) Progress(0.f, Steps[0].Key);
@@ -231,10 +232,9 @@ static void SmoothCollars(TMap<FString, otg::FPicture>& Masks, double LandCm, do
 
 // The bunkers with smooth, rounded edges. The export draws each one from the map's outline, a corner every
 // few metres: a straight-sided polygon of sand with pointed corners (Majestic hole 1's, six sides). Each
-// bunker's sand redrawn round: its own pixels blurred by a Gaussian as wide as suits its size (a fifth of
-// its width, up to 3 m - so a small one comes out round, a big one keeps its shape with its corners and
-// sides rounded off), cut where it keeps its area, a gentle wave along the edge so no stretch of it runs
-// straight. Back to the masks' distance field: 0.5 on the edge, 1/6 a metre in or out (a blurred edge is
+// bunker's sand blurred just enough to soften corners while keeping bays and fingers,
+// cut where it keeps its area. Back to the masks' distance field: 0.5 on the edge,
+// 1/6 a metre in or out (a blurred edge is
 // the normal curve across it, so its inverse gives the distance). The ball's sand the same: the surfaces'
 // cells in or out of the new outline (the old outline's sand, now outside it, takes the turf round it).
 // -sharpbunkers: as exported.
@@ -260,15 +260,6 @@ namespace
 	}
 	float Probit(float P) { return UE_SQRT_2 * ErfInv(2.f * FMath::Clamp(P, 1e-6f, 1.f - 1e-6f) - 1.f); }
 
-	// (a smooth wave over the ground, -1 to 1, about Cell metres between its rises)
-	float Wave(double Xm, double Ym, double Cell)
-	{
-		auto Hash = [](int32 X, int32 Y) { uint32 H = uint32(X) * 374761393u + uint32(Y) * 668265263u; H = (H ^ (H >> 13)) * 1274126177u; return float(H ^ (H >> 16)) / 4294967295.f * 2.f - 1.f; };
-		const double U = Xm / Cell, V = Ym / Cell;
-		const int32 I = FMath::FloorToInt32(U), J = FMath::FloorToInt32(V);
-		const float Fu = FMath::SmoothStep(0.f, 1.f, float(U - I)), Fv = FMath::SmoothStep(0.f, 1.f, float(V - J));
-		return FMath::Lerp(FMath::Lerp(Hash(I, J), Hash(I + 1, J), Fu), FMath::Lerp(Hash(I, J + 1), Hash(I + 1, J + 1), Fu), Fv);
-	}
 }
 
 // Straight seams across the surface masks healed. The course editor's quick update (OTGQuickUpdate.cpp)
@@ -351,6 +342,38 @@ static int32 HealSeams(TMap<FString, otg::FPicture>& Masks)
 	return Healed;
 }
 
+namespace
+{
+	// Fit a plane to the turf just outside a bunker. Compare the sand with that
+	// local grade so even on a hillside we only supply the missing hollow.
+	struct FBunkerRim
+	{
+		FVector Sum = FVector::ZeroVector;
+		double XX = 0, XY = 0, YY = 0, XZ = 0, YZ = 0;
+		int32 Count = 0;
+
+		void Add(FVector P)
+		{
+			Sum += P;
+			XX += P.X * P.X; XY += P.X * P.Y; YY += P.Y * P.Y;
+			XZ += P.X * P.Z; YZ += P.Y * P.Z;
+			Count++;
+		}
+
+		bool Fit(FVector& Mean, FVector2D& Grade) const
+		{
+			if (Count < 6) return false;
+			Mean = Sum / Count;
+			const double A = XX - Sum.X * Mean.X, B = XY - Sum.X * Mean.Y, C = YY - Sum.Y * Mean.Y;
+			const double U = XZ - Sum.X * Mean.Z, V = YZ - Sum.Y * Mean.Z;
+			const double Det = A * C - B * B;
+			if (Det < 1.e-4) return false;
+			Grade = FVector2D(C * U - B * V, A * V - B * U) / Det;
+			return Grade.SizeSquared() < 0.35 * 0.35;
+		}
+	};
+}
+
 static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOTGCourseData* D)
 {
 	otg::FPicture* B = Masks.Find(TEXT("bunker"));
@@ -393,11 +416,8 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 					if (Old[n] >= 128 && !Label[n]) { Label[n] = Id; Stack.Add(n); }
 				}
 		}
-		// (how wide a blur: a fifth of its width, 0.6 to 3 m, no wider than its own half-width - a long thin
-		// bunker kept long)
 		const double Across = FMath::Sqrt(O.Area * Mpp * Mpp);
-		O.Sigma = float(FMath::Clamp(0.2 * Across, 0.6, 3.0));
-		O.Sigma = FMath::Min(O.Sigma, FMath::Max(0.6f, O.Inner));
+		O.Sigma = FMath::Clamp(float(0.12 * Across), 0.65f, FMath::Clamp(O.Inner, 0.65f, 1.8f));
 		O.Pad = FMath::CeilToInt32(3.0 * O.Sigma / Mpp) + FMath::CeilToInt32(3.5 / Mpp);
 		O.Box.Min = (O.Box.Min - FIntPoint(O.Pad)).ComponentMax(FIntPoint(0));
 		O.Box.Max = (O.Box.Max + FIntPoint(O.Pad)).ComponentMin(FIntPoint(W - 1, H - 1));
@@ -408,7 +428,6 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 	for (const FOne& O : Ones)
 		for (int32 j = O.Box.Min.Y; j <= O.Box.Max.Y; j++)
 			FMemory::Memzero(&B->Pixels[j * W + O.Box.Min.X], O.Box.Max.X - O.Box.Min.X + 1);
-	constexpr double WaveM = 0.3, WaveCell = 9.0;   // (the edge's wave: 30 cm either way, its rises about 9 m apart)
 	TArray<float> Ind, Tmp, Vals;
 	for (int32 k = 0; k < Ones.Num(); k++)
 	{
@@ -421,7 +440,7 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 			for (int32 i = 0; i < BW; i++)
 			{
 				const int32 q = (O.Box.Min.Y + j) * W + O.Box.Min.X + i;
-				const float V = (Label[q] == Id || Label[q] == 0) ? FMath::Clamp(float(Dist(Old[q]) / Mpp + 0.5), 0.f, 1.f) : 0.f;
+				const float V = (Label[q] == Id || Label[q] <= 0) ? FMath::Clamp(float(Dist(Old[q]) / Mpp + 0.5), 0.f, 1.f) : 0.f;
 				Ind[j * BW + i] = V;
 				Sum += V;
 			}
@@ -460,11 +479,13 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 				const float Bl = Ind[j * BW + i];
 				if (Bl < 1e-5f) continue;
 				const int32 x = O.Box.Min.X + i, y = O.Box.Min.Y + j;
-				// (the distance to the new edge, metres - the wave fading in on a bunker more than a few metres across)
-				float Dm = O.Sigma * (Probit(Bl) - CutP);
-				Dm += float(WaveM * FMath::Min(1.0, O.Sigma / 1.5) * Wave((x + 0.5) * Mpp, (y + 0.5) * Mpp, WaveCell));
+				const float Dm = O.Sigma * (Probit(Bl) - CutP);
 				const uint8 V = uint8(FMath::Clamp(FMath::RoundToInt32((0.5f + Dm / 6.f) * 255.f), 0, 255));
-				uint8& P = B->Pixels[y * W + x];
+				const int32 q = y * W + x;
+				uint8& P = B->Pixels[q];
+				// The nearest bunker owns the rim when two padded boxes overlap.
+				// Negative labels remain exterior for the next blur pass.
+				if (V > P && Label[q] <= 0) Label[q] = -Id;
 				P = FMath::Max(P, V);
 			}
 	}
@@ -540,6 +561,67 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 						Out++;
 					}
 				}
+		}
+		// Both the play course and the tile builder copy this heightfield. Only
+		// change sand samples. Leave the export and designer deltas untouched.
+		const int32 N = D->HeightSamples;
+		const double Step = D->MetresPerSample, Unit = D->HeightRange / 65535.0;
+		if (!D->bBunkersShaped && N >= 3 && D->Heights.Num() == N * N && Step > 0 && Unit > 0)
+		{
+			struct FBed { int32 Index; FVector P; double Weight; };
+			TArray<FBed> Bed;
+			int32 Shaped = 0;
+			for (int32 k = 0; k < Ones.Num(); k++)
+			{
+				const FOne& O = Ones[k];
+				if (O.Inner < 0.9f) continue;
+				FBunkerRim Rim;
+				Bed.Reset();
+				const int32 X0 = FMath::CeilToInt32(O.Box.Min.X * Mpp / Step), X1 = FMath::Min(N - 1, FMath::FloorToInt32(O.Box.Max.X * Mpp / Step));
+				const int32 Y0 = FMath::CeilToInt32(O.Box.Min.Y * Mpp / Step), Y1 = FMath::Min(N - 1, FMath::FloorToInt32(O.Box.Max.Y * Mpp / Step));
+				for (int32 j = Y0; j <= Y1; j++)
+					for (int32 i = X0; i <= X1; i++)
+					{
+						const double X = i * Step, Y = j * Step;
+						const int32 Id = Label[FMath::Min(H - 1, int32(Y / Mpp)) * W + FMath::Min(W - 1, int32(X / Mpp))];
+						if (FMath::Abs(Id) != k + 1) continue;
+						const double Depth = (Sample(B->Pixels, X * 100, Y * 100) - 0.5) * 6;
+						if (Depth < -1.25) continue;
+						const int32 Q = j * N + i;
+						const FVector P(X, Y, (int32(D->Heights[Q]) - D->GroundEdits.Units.FindRef(Q)) * Unit);
+						const uint8 Lie = D->SurfaceCodeAt(D->HeightX0 + X, D->HeightZ1 - Y);
+						if (Depth <= 0 && Turf(Lie)) Rim.Add(P);
+						if (Depth <= 0 || Lie != Sand) continue;
+						// Ease in at the rim as well as the floor. An abrupt drop at
+						// the first sand sample scalloped the lip on the metre grid.
+						Bed.Add({Q, P, FMath::SmoothStep(0., 2.7, Depth)});
+					}
+				FVector Mean;
+				FVector2D Grade;
+				if (Bed.Num() < 3 || !Rim.Fit(Mean, Grade)) continue;
+				double Existing = 0, Weight = 0;
+				for (const FBed& S : Bed)
+				{
+					const FVector V = S.P - Mean;
+					Existing += (V.X * Grade.X + V.Y * Grade.Y - V.Z) * S.Weight;
+					Weight += S.Weight * S.Weight;
+				}
+				if (Weight < 1) continue;
+				const double Target = FMath::Min(0.94, 0.31 * O.Inner);
+				const double Cut = FMath::Clamp(Target - Existing / Weight, 0., Target);
+				for (const FBed& S : Bed)
+				{
+					uint16& Ht = D->Heights[S.Index];
+					const int32 Units = FMath::Min(FMath::RoundToInt32(Cut * S.Weight / Unit), FMath::Min(int32(Ht), int32(Ht) - D->GroundEdits.Units.FindRef(S.Index)));
+					if (Units > 0)
+					{
+						Ht -= Units;
+						Shaped++;
+					}
+				}
+			}
+			D->bBunkersShaped = true;
+			UE_LOG(LogTemp, Display, TEXT("Bunkers: shaped %d sand height samples"), Shaped);
 		}
 	}
 	UE_LOG(LogTemp, Display, TEXT("Bunkers: %d drawn round (the ball's sand: %d cells in, %d out) in %.2f s"), Ones.Num(), In, Out, FPlatformTime::Seconds() - T0);
@@ -911,6 +993,8 @@ void AOTGRuntimeCourse::LoadPictures()
 static TAutoConsoleVariable<float> CVarMowFairway(TEXT("OTG.Mow.Fairway"), 0.6f, TEXT("The fairways' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
 
 static TAutoConsoleVariable<float> CVarMowGreen(TEXT("OTG.Mow.Green"), 1.f, TEXT("The greens' mowing stripes: how strong (1: build_course.py's MOW_CONTRAST; read as a course's ground is made)"));
+static TAutoConsoleVariable<float> CVarMownVary(TEXT("OTG.Grass.MownVary"), 1.f, TEXT("Colour and growth variation on tees, fairways and greens (0 to 2, on course load)"));
+static TAutoConsoleVariable<float> CVarMownWear(TEXT("OTG.Grass.MownWear"), 1.f, TEXT("Wear and repaired marks on tees, fairways and greens (0 to 2, on course load)"));
 
 void AOTGRuntimeCourse::PackMasks(const TCHAR* Changed)
 {
@@ -975,6 +1059,8 @@ void AOTGRuntimeCourse::SetPictures(UMaterialInstanceDynamic* M) const
 	for (const auto& P : Textures) M->SetTextureParameterValue(P.Key, P.Value);
 	M->SetScalarParameterValue(TEXT("LandSizeM"), float(LandCm / 100.0));
 	M->SetScalarParameterValue(TEXT("LandSizeCm"), float(LandCm));
+	M->SetScalarParameterValue(TEXT("MownVary"), FMath::Clamp(CVarMownVary.GetValueOnGameThread(), 0.f, 2.f));
+	M->SetScalarParameterValue(TEXT("MownWear"), FMath::Clamp(CVarMownWear.GetValueOnGameThread(), 0.f, 2.f));
 	// (the mowing stripes, as the course editor has them: none, or stripes - build_course.py mow_shade)
 	if (Data)
 	{

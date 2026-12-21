@@ -190,15 +190,20 @@ back to `M_Boulder` without the earth patches. The mesh has no collision. The dr
 skips the extra trees and ledges. Simple quality skips the additional relief,
 woodland and surface effects.
 
-The forest floor uses the trees that were actually placed. `BuildHillWoods`
-records overlapping crowns in a separate mask with the same spacing as
-`MakeWoods`. `UpdateForestFloor` combines it with off-course stands when
-loading or editing the trees. The lie map protects playable rough because
-the visual rough texture also covers undeveloped land. The material masks
-keep the forest floor away from paths, water, bunkers and maintained grass.
+`UpdateForestFloor` rebuilds the ground cover when loading or editing trees.
+It combines `BuildHillWoods` and `MakeWoods` with the positions, crown sizes
+and species of the rendered trees. The linear `ForestFloor` texture stores
+litter, conifer cover and exposed soil in RGB at roughly 85 cm per texel
+(up to 3072 square). The grass placer uses the red channel as `TreeShade`
+to thin tall grass under crowns. Playable rough keeps a lighter treatment
+around the trunks. The lie map and material masks protect mown surfaces,
+paths, water and bunkers.
+
 The ground reuses its thatch, gravel and soil textures. Close up it adds
 scattered leaves and needles, fading them as they become smaller than a
 pixel. The far land carries only broad soil and moss patches under crowns.
+The runtime `OTG_ONLY=turf` pass in `build_course.py` regenerates the ground,
+grass and tree parent materials together so they share the same wind field.
 
 Low shrub and stone clusters are scenery around the buffered hillside roots.
 They have no collision and never enter the ball or designer lists. Stones
@@ -211,6 +216,90 @@ Set `OTG.FarLand.Detail 0` before opening the course to compare the photos alone
 `1` and reload for the default look. `unreal/make_assets.ps1` generates all three materials.
 For a focused rebuild, run `build_course.py` in Unreal's Python commandlet with
 `OTG_RUNTIME=1` and `OTG_ONLY=farland`. Use `OTG_ONLY=hillrock` for the ledges alone.
+
+## Daylight and morning conditions
+
+The photographic preset is on by default outside Simple mode. It reduces
+highlight saturation and contrast, lifts cool shadows and adds a soft green
+tint to the indirect sky light in shade. Use `OTG.Look.Photographic 0` to
+compare the previous grade and sky fill. The player's brightness still
+applies. Directional lights use a 36 cm contact trace for small shadows
+under foliage and objects.
+
+In broken cloud, `M_PassingCloud` projects a moving pattern through the
+directional light for both Ultra Dynamic Sky and Meridian. This approximates
+lower clouds and follows the wind bearing. It can drift even on a calm hole.
+The pattern is procedural and independent of individual clouds in the sky.
+The sky's own light function returns in clear weather, overcast and rain.
+Set `OTG.Weather.PassingShade 0` to use the native shadows alone.
+The extra drift leaves ball flight and the wind meter alone.
+
+At a morning tee time, `ApplyMist` samples the current hole and compares
+the terrain with a ring roughly 25 m away. Mist reaches higher above dips
+and open water, tapering toward ridges. Rain and fog can still cover the
+whole hole. The Weather panel's ground mist choice controls its density,
+including None. Automatic sun placement uses afternoon conditions.
+
+`OTG.Look.Dew` scales the morning sheen independently of mist. The weather
+collection passes dew to both the mown blades and the ground below them.
+Humidity and still air favour it. Wind, freezing temperatures and high sun
+reduce it. Rain replaces the dew as the turf soaks through. Dew has no
+effect on ball physics. Rebuild the runtime turf and cloud materials with
+`OTG_ONLY=turf` and `OTG_RUNTIME=1` in `build_course.py` when updating a
+local asset library. Older materials ignore the extra collection parameter.
+
+## Mown grass
+
+On detailed quality, the ground and optional mown blades use the same
+world coordinates for growth, wear and mower passes. The final pass
+follows the inside of a fairway or green using the exported distance
+fields. Stripes respond to the camera, sun and cloud cover. Turning
+off stripes in the course editor also stops the alternating blade lean.
+Old divots and repaired pitch marks are fixed visual details. They
+fade with distance and never change the lie, elevation or ball roll.
+
+Set these before loading a course. Both default to 1 and accept 0 to 2.
+
+* `OTG.Grass.MownVary` adjusts the variation in growth and dryness.
+* `OTG.Grass.MownWear` adjusts the strength of wear marks.
+
+The Grass tab offers creeping bentgrass, Bermudagrass, perennial ryegrass
+and fine fescue as additional textures. They use the existing texture and
+mix slots. Existing courses keep their selections. The texture changes
+surface detail, while the optional 3D blades retain the cut's height.
+
+For a material-only rebuild, run `unreal/build_course.py` with Unreal's
+Python commandlet, `OTG_RUNTIME=1` and `OTG_ONLY=turf`. If running a
+temporary copy, set `OTG_SCRIPT_DIR` to the directory containing
+`make_turf.py`. This reuses imported maps and imports missing pairs.
+Use `OTG_ONLY=species` to reimport just the four species after rebaking
+them. Run the full asset build after changing the default source maps.
+
+## Bunkers
+
+`RoundBunkers` smooths the mapped outline while preserving its area.
+The bank starts level with the surrounding slope to keep the lip smooth
+where the edge crosses the height grid.
+The resulting mask sets sand lies. A plane fitted to the surrounding turf
+estimates how much of the bowl is already in the heightmap. Shallow bunkers
+get the missing depth in memory, up to 93 cm at the centre of a wide bunker.
+The ball and ground tiles read the same heights. The closest tiles subdivide
+twisted quads around sand to follow the ball's bilinear height more closely.
+The export and saved ground edits stay on disk as authored. Launch with
+`-sharpbunkers` to use the exported shapes and elevations.
+
+The ground material uses the sand selected in the Grass tab. Lip shading
+follows the sun and cloud cover. The rough grows taller at the cut. Rake definition
+falls off on steep banks, at the turf edge and under scattered footprints.
+The footprints are fixed in course space. The most recent shot from sand
+leaves a visual scuff along the launch direction until the next bunker shot
+or the start of a new hole. Set `OTG.Bunker.Style` before
+loading a course to choose a finish. The default, `0`, uses the course name,
+selected sand, sea mesh and scenery survey. The overrides are `1` parkland,
+`2` coastal, `3` links and `4` desert. The sand palette controls still apply.
+Rebuild the runtime material with `unreal/make_assets.ps1`. For an existing
+asset installation, `OTG_RUNTIME=1` and `OTG_ONLY=turf` in the
+`build_course.py` commandlet rebuild the ground and grass materials.
 
 ## Ground texture resolution
 
@@ -295,8 +384,12 @@ Use `-oldriverbanks` to disable regional water and shoreline detail.
 ## Mapped buildings
 
 `BuildHouses` fits Hearthline residences first. `BuildArchitecture` then
-uses the remaining mapped outlines to make wings with level eaves, hipped
-roofs, windows and stepped stone bases. The Banff Springs landmark has
+uses the remaining mapped outlines to make wings with level eaves and
+stepped bases. Roofs can be hipped, gabled or flat with a parapet.
+The footprint seed, use, scale and course region determine the mix of
+brick, stone, plaster, lap siding and vertical boards. The clubhouse
+estimate from the first and tenth tees and ninth and last greens also
+guides window proportions and covered entrances. The Banff Springs landmark has
 a separate approximate layout, selected by course and footprint dimensions.
 The elevations and architectural details are artistic estimates. The
 original footprint and collision height in the ball simulator stay intact.
@@ -314,8 +407,20 @@ reuses existing textures and leaves the packed ground material alone.
 underneath each point on the surrounding survey. The temporary height
 grid is released once the buildings are placed. The distant settlement
 samples nine points per building and skips sites with excessive relief.
-Rebuild `M_Prop_building` and `M_FarBuildings` with `OTG_RUNTIME=1` and
-`OTG_ONLY=buildings` in `build_course.py`.
+On generated buildings, the fourth colour component carries the
+`EFinish` identifier. `MeshFromGlb` places it in UV1.y, and UV2 holds
+height above grade and distance to the eave, or local pane coordinates
+on glass. This lets rain streaks, splashback and window reveals follow
+the actual geometry. Other props keep their usual two UV channels.
+The dimensions and tag values must match `prop_material` in
+`build_course.py`.
+
+Rebuild the mapped and distant building materials and the house
+exterior and brick parents with `OTG_RUNTIME=1` and `OTG_ONLY=buildings`
+in `build_course.py`. This reuses existing textures. Check the
+`Architecture` and `Building details` log lines. For a reproducible
+clubhouse view on Majestic Springs, use `OTG.Round.Time 15`, then
+`OTG.Round.LookAt 92114 140100 1890 3040 450 -116`.
 
 ### Roads and parking
 
@@ -346,6 +451,13 @@ Pitched roofs use architectural asphalt, standing-seam metal or terracotta. Mode
 flat decks use membrane. Some Cape Cod and Craftsman houses use cedar shakes in
 place of lap siding, and some stone walls and foundations use cut limestone.
 The original plugin materials remain the fallback if the game assets are missing.
+
+The regional survey favours standing seams in the mountains, cedar on
+the coast and tile in warm and desert climates. Perimeter samples help
+seat porch skirts on uneven grades. Foundation courses darken near
+the ground. The game's exterior and brick materials use world-space
+weathering over their existing texture maps and follow the same wetting
+and drying cycle as the course.
 
 Asphalt roofs use one of eight colours from `ShingleColours` in `OTGHouses.cpp`.
 The footprint seed and nearby roofs determine the choice. The generator favours

@@ -2,6 +2,7 @@
 // or rings of hills made up, out to the horizon.
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGTreeHabitat.h"
 
 #include "Async/ParallelFor.h"
 #include "Course/OTGCourseData.h"
@@ -42,6 +43,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
+#include "World/OTGScenery.h"
 #include "World/OTGHotelGrounds.h"
 #include "Round/OTGRange.h"
 #include "Physics/OTGBallPhysics.h"
@@ -78,7 +80,8 @@ struct FOTGForestMix
 	double LimitM = 0; // local terrain height, zero when there's no evidence of a treeline
 	bool bVary = CVarTreeVariation.GetValueOnGameThread() != 0;
 
-	explicit FOTGForestMix(const FOTGCourseTrees& Trees)
+	float RegionalWarmth=0.f;
+	explicit FOTGForestMix(const FOTGCourseTrees& Trees,const FOTGScenery* Site)
 	{
 		if (!bVary)
 		{
@@ -111,6 +114,14 @@ struct FOTGForestMix
 		const int32 Cones = Count[Pine]+Count[Spruce];
 		if (Cones+Count[Broad]) BroadFraction = double(Count[Broad]) / (Cones+Count[Broad]);
 		if (Cones) PineFraction = double(Count[Pine]) / Cones;
+		if (Site)
+		{
+			// Keep real stands dominant. Only shift the mix among available meshes.
+			if (Cones && Count[Broad]) BroadFraction=FMath::Lerp(BroadFraction,double(Site->Profile().Broadleaf),.43);
+			if (Count[Pine] && Count[Spruce])
+				PineFraction=FMath::Lerp(PineFraction,Site->IsAlpine() ? .26 : .79,.37);
+			RegionalWarmth=(Site->Profile().Leaf.R-Site->Profile().Leaf.B)*.48f;
+		}
 		for (auto& Pool : Models)
 		{
 			if (Pool.Num() <= 3) continue;
@@ -149,7 +160,7 @@ struct FOTGForestMix
 		const double Mix = FMath::Clamp(.5 + .76*Grove + .39*Scatter, .001, .999);
 		if (Mix < BroadChance) S.Shape = Broad;
 		else if (FMath::Clamp(.5 - .87*Tone + .44*Scatter, .001, .999) < PineFraction) S.Shape = Pine;
-		S.Warmth = FMath::Clamp(.46f + .58f*Tone + .34f*Scatter +
+		S.Warmth = FMath::Clamp(.46f + RegionalWarmth + .58f*Tone + .34f*Scatter +
 			(S.Shape == Broad ? .21f : S.Shape == Pine ? .13f : -.18f) - .21f*S.Alpine, 0.f, 1.f);
 		S.Size = FMath::Clamp(1.f + .43f*Age + .13f*Scatter, .66f, 1.18f) * (1.f-.53f*S.Alpine);
 		return S;
@@ -1495,6 +1506,7 @@ void FOTGCourseFarLand::BuildHillRock()
 	UMaterialInterface* Stone = Load<UMaterialInterface>(TEXT("M_HillRock"));
 	const bool bHillMaterial = Stone != nullptr;
 	if (!Stone) Stone = Load<UMaterialInterface>(TEXT("M_Boulder"));
+	if (const auto* Site=FOTGScenery::For(Course)) Stone=Site->RegionalStone(Stone);
 	if (!Stone) return;
 
 	// Keep roughly the same geometry budget on unusually mountainous courses.
@@ -1621,25 +1633,74 @@ void FOTGCourseFarLand::BuildHillRock()
 // MakeWoods rebuilds the second layer whenever the designer moves a tree.
 void FOTGCourseFarLand::UpdateForestFloor()
 {
-	if (!Course->GroundMat) return;
-	const otg::FPicture* Hills = Course->MaskPixels.Find(TEXT("HillFloor"));
-	if (!Hills) return;
-	otg::FPicture Floor = *Hills;
-	const UOTGCourseData& Data = *Course->Data;
-	const double CellM = Course->LandCm / (100. * Floor.W);
-	if (const otg::FPicture* Woods = Course->MaskPixels.Find(TEXT("woods")))
-		if (Woods->W == Floor.W && Woods->H == Floor.H && Data.SurfaceRes > 0)
-			for (int32 I = 0; I < Floor.Pixels.Num(); ++I)
-			{
-				if (Woods->Pixels[I] <= Floor.Pixels[I]) continue;
-				// The visual rough layer also covers unmaintained countryside.
-				// Use the actual lie map to keep all playable rough intact.
-				const double X = Data.HeightX0 + (I % Floor.W + .5)*CellM;
-				const double Z = Data.HeightZ1 - (I / Floor.W + .5)*CellM;
-				const otg::Surface Lie = otg::Surface(Data.SurfaceCodeAt(X, Z));
-				if (Lie == otg::Surface::None || Lie == otg::Surface::Oob) Floor.Pixels[I] = Woods->Pixels[I];
-			}
-	if (UTexture2D* Map = otg::MakeTexture(Floor, otg::ETexKind::Mask, Course))
+	if (!Course->GroundMat || Course->LandCm <= 0.) return;
+	const auto* Hills = Course->MaskPixels.Find(TEXT("HillFloor"));
+	const auto* Woods = Course->MaskPixels.Find(TEXT("woods"));
+	const auto& Data = *Course->Data;
+	const bool Local = Course->Scenery.IsValid() && CVarUndergrowth.GetValueOnGameThread() != 0;
+	if (!Hills && !Local) return;
+	// Keep one ground sampler. The linear texture carries duff, needle
+	// cover and exposed soil in RGB. Its red channel also thins the grass.
+	const int32 N = FMath::Clamp(FMath::CeilToInt32(Course->LandCm/85.),32,3072);
+	const double Step = Course->LandCm/N;
+	otg::FPicture Floor, Shade;
+	Floor.W = Floor.H = Shade.W = Shade.H = N;
+	Floor.Channels = 4;
+	Shade.Channels = 1;
+	Floor.Pixels.SetNumZeroed(N*N*4);
+	Shade.Pixels.SetNumZeroed(N*N);
+	auto At = [N](const otg::FPicture* M, int32 X, int32 Y) -> uint8
+	{
+		if (!M || !M->W || !M->H) return 0;
+		return M->Pixels[((2*Y+1)*M->H/(2*N))*M->W + (2*X+1)*M->W/(2*N)];
+	};
+	if (Local)
+		for (const auto& T : Course->Trees.DrawnTrees)
+		{
+			if (T.H < 390. || !T.Mesh) continue;
+			const FVector2D Trunk(T.Base-Data.LevelOrigin);
+			const otg::wood::FSite Site(Trunk,T.H,T.Kind);
+			const double Radius = FMath::Clamp(T.CrownR*.74,140.,590.) * (.57+.43*Site.Maturity);
+			const double Drop = Site.Palm ? .36 : Site.Conifer ? 1. : .83;
+			const FVector2D Centre = Trunk/Step;
+			const int32 Reach = FMath::CeilToInt(Radius*1.25/Step);
+			const int32 X0 = FMath::FloorToInt(Centre.X), Y0 = FMath::FloorToInt(Centre.Y);
+			for (int32 Y=FMath::Max(0,Y0-Reach); Y<=FMath::Min(N-1,Y0+Reach); ++Y)
+				for (int32 X=FMath::Max(0,X0-Reach); X<=FMath::Min(N-1,X0+Reach); ++X)
+				{
+					const FVector2D P(X+.5,Y+.5);
+					const double D = FVector2D::Distance(P,Centre)*Step;
+					if (D > Radius*1.25) continue;
+					const double Broken = D*(1.+.32*FMath::PerlinNoise2D(P*(Step/290.)));
+					const double Soil = 1.-FMath::SmoothStep(22.,78.+83.*Site.Maturity,D);
+					const double Leaf = Drop*(.51+.32*Site.Maturity+.15*Site.Stress)*(1.-FMath::SmoothStep(.17,1.07,Broken/Radius));
+					uint8* Bgra = &Floor.Pixels[(Y*N+X)*4];
+					Bgra[0] = FMath::Max(Bgra[0],uint8(255.*Soil));
+					if (Site.Conifer) Bgra[1] = FMath::Max(Bgra[1],uint8(255.*Leaf));
+					Bgra[2] = FMath::Max(Bgra[2],uint8(255.*FMath::Max(Soil,Leaf)));
+				}
+		}
+	for (int32 I=0; I<N*N; ++I)
+	{
+		uint8* Bgra = &Floor.Pixels[4*I];
+		Bgra[3] = 255;
+		const int32 X = I%N, Y = I/N;
+		const uint8 Hill = At(Hills,X,Y), Stand = At(Woods,X,Y);
+		if (!Hill && !Stand && !Bgra[2]) continue;
+		const double East = (X+.5)*Step*.01, South = (Y+.5)*Step*.01;
+		const auto Lie = otg::Surface(Data.SurfaceCodeAt(Data.HeightX0+East,Data.HeightZ1-South));
+		if (Lie==otg::Surface::None || Lie==otg::Surface::Oob)
+			Bgra[2] = FMath::Max3(Bgra[2],Hill,Stand);
+		else if (Lie==otg::Surface::Native || Lie==otg::Surface::DeepRough)
+			Bgra[2] = FMath::Max(Bgra[2],uint8(Stand*.44));
+		else if (Lie==otg::Surface::Rough)
+			Bgra[2] = uint8(Bgra[2]*.44 + Bgra[0]*.49);
+		else Bgra[0] = Bgra[1] = Bgra[2] = 0;
+		Shade.Pixels[I] = Bgra[2];
+	}
+	if (Course->Turf.Grass.IsValid()) Course->Turf.Grass->SetMask(TEXT("TreeShade"), Shade);
+	Course->MaskPixels.Add(TEXT("TreeShade"),MoveTemp(Shade));
+	if (UTexture2D* Map = otg::MakeTexture(Floor, otg::ETexKind::Data, Course))
 	{
 		Course->Textures.Add(TEXT("ForestFloor"), Map);
 		Course->GroundMat->SetTextureParameterValue(TEXT("ForestFloor"), Map);
@@ -1800,6 +1861,7 @@ void FOTGCourseFarLand::BuildHillWoods(const FOTGForestMix& Forest)
 	// Boulder UVs carry cavity light and variation, which the ledge
 	// material interprets as cavity light and the earth/moss blend.
 	UMaterialInterface* Rock = Load<UMaterialInterface>(TEXT("M_HillRock"));
+	if (const auto* Site=FOTGScenery::For(Course)) Rock=Site->RegionalStone(Rock);
 	for (const auto& Group : Groups)
 	{
 		const bool bStone = Stones.Contains(Group.Key);
@@ -1821,7 +1883,7 @@ void FOTGCourseProps::BuildGrounds(const otg::architecture::FGrounds& Site)
 	const auto& Trees=Course->Trees;
 	const auto& D=*Course->Data;
 	const double Land=Course->LandCm*.01;
-	const FOTGForestMix Forest(Trees);
+	const FOTGForestMix Forest(Trees,FOTGScenery::For(Course));
 	FRandomStream Rand(Hotel ? 81929 : 18891);
 	const auto& Masks=Course->MaskPixels;
 	const otg::FPicture* KeepClear[]={Masks.Find(TEXT("path")),Masks.Find(TEXT("road")),
@@ -2267,7 +2329,7 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 				}
 			return false;
 		};
-		FOTGForestMix Forest(Course->Trees);
+		FOTGForestMix Forest(Course->Trees,FOTGScenery::For(Course));
 		Forest.LimitM = TreeLimit;
 		if (Forest.bVary)
 			M->SetVectorParameterValue(TEXT("ForestMix"), FLinearColor(1.f, Forest.BroadFraction,
@@ -2336,7 +2398,6 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 		}
 		BuildHillRock();
 		BuildHillWoods(Forest);
-		UpdateForestFloor();
 	}
 	// The three photos (fewer: the widest stands in) and their zoom relative to the widest.
 	const int32 NL = Photos.Num();

@@ -365,6 +365,7 @@ private:
 
 	UPROPERTY() TObjectPtr<UOTGCourseData> Data;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> BallMesh;
+	UPROPERTY() TObjectPtr<class UDecalComponent> BallContact;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> AimMesh;      // (where the shot's aimed: holds the spot, not drawn)
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> AimStick;     // (a yardage stick standing there...)
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> AimStickTop;  // (...its coloured top)
@@ -430,6 +431,8 @@ private:
 	FOTGShot LastShot;
 	otg::ShotResult Res;
 	bool bHasRes = false, bCarryShown = false;
+	bool bLandedMark = false;
+	UPROPERTY() TObjectPtr<class UMaterialParameterCollection> TurfContact;
 	double AnimT = 0;
 	// (the flight camera's look, worked out after the camera moves each frame: Tick)
 	bool bFlightLookDue = false;

@@ -65,7 +65,7 @@ namespace otg::scenery
 void FOTGScenery::Wildlife()
 {
 	using namespace otg::scenery;
-	const bool Gull=Region==ERegion::Links || Region==ERegion::Warm;
+	const bool Gull=IsLinks() || IsPacific() || IsWarm();
 	FRandomStream Rand(Seed^113);
 	for (int32 I=0;I<Course.Data->Holes.Num() && Birds.Num()<6;I+=4)
 	{
@@ -92,6 +92,7 @@ void FOTGScenery::Wildlife()
 		Head->SetRelativeLocation({12.3,0,21.8});
 		Hares.Add({Animal,Head});
 	}
+	Activity();
 	Tick(0.f); // Position the birds before the loading screen fades.
 	UE_LOG(LogTemp,Display,TEXT("Wildlife: %d birds, %d hares"),Birds.Num(),Hares.Num());
 }
@@ -136,6 +137,8 @@ void FOTGScenery::Tick(float Dt)
 {
 	Elapsed+=Dt;
 	if (Elapsed>=NextWeather) {Weather(); NextWeather=Elapsed+1.;}
+	AnimateActivity(Dt);
+	if (Elapsed-ChipStart<1. || Dt>=.25f) UpdateChips();
 	for (int32 I=0;I<Hares.Num();++I)
 		if (auto* Head=Hares[I].Head.Get())
 		{

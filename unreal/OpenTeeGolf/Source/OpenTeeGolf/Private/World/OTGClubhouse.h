@@ -21,7 +21,7 @@ namespace otg::architecture
 		auto Point = [&](FVector2D P,double H) { return B.Point(P,Floor+H); };
 		auto Panel = [&](FVector2D A,FVector2D D,double Lo,double Hi,FLinearColor Col)
 		{
-			B.Panel(A,D,Floor+Lo,Floor+Hi,Col);
+			B.Panel(A,D,Floor+Lo,Floor+Hi,Col,Col.B>1.65f*Col.R && Col.R<.033f ? EFinish::Glass:EFinish::Trim);
 		};
 		// Boxes are oriented along U. All heights refer to the terrace level.
 		auto Box = [&](FVector2D P,FVector2D U,double L,double W,double Lo,double Hi,FLinearColor Col)
@@ -72,7 +72,9 @@ namespace otg::architecture
 			auto Ring = [&](double R,double Z,double Next,double Top,FLinearColor Col)
 			{
 				B.Face(Point(At(R,-Corner*R),Z),Point(At(R,Corner*R),Z),
-					Point(At(Next,Corner*Next),Top),Point(At(Next,-Corner*Next),Top),Col);
+					Point(At(Next,Corner*Next),Top),Point(At(Next,-Corner*Next),Top),Col,
+					Col==Cedar ? EFinish::Batten : Col==Glass ? EFinish::Glass : Col==Stone ? EFinish::Stone :
+					Col==Slate ? EFinish::Metal:EFinish::Trim,Floor+Z,Floor+Z,Floor+Top);
 			};
 			auto Roof = [&](double R,double Z,double Next,double Top)
 			{

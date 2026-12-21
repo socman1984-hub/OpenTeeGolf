@@ -142,6 +142,8 @@ namespace otg
 		// land, each a biome's number (0 the course's own tall grass). Kinds with a Biome grow only in
 		// their own; none set: every kind everywhere its surface is
 		void SetBiomeMap(TArray<uint8> Map, int32 Size);
+		// Set at construction, before the placement workers start.
+		void SetClimate(float Density,float Lean) { WildDensity=Density; WindLean=Lean; }
 		// The heights the ground is drawn with (the ponds' banks lifted): the blades stand on them
 		void SetDrawnHeights(const TArray<uint16>& Heights, bool bRegrow = false) { DrawnHeights = Heights; if (bRegrow) Clear(); }   // (bRegrow: grown again on them - the ground reshaped)
 		// The course's bridges (as the bridge designer has them): nothing grows under them, ends and all
@@ -190,6 +192,7 @@ namespace otg
 		UOTGCourseData* Data = nullptr;
 		TMap<FString, FPicture> Pics;
 		double Land = 0;
+		float WildDensity=1.f, WindLean=0.f;
 		void Clear();
 		TArray<FGrassKind> KindList;
 		TArray<int32> KindIndex;                              // (kinds on, that the game has a mesh for)

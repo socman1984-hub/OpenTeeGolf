@@ -3,6 +3,7 @@
 #include "World/OTGRuntimeCourse.h"
 #include "Physics/OTGBallPhysics.h"
 #include "World/OTGCourseShared.h"
+#include "World/OTGScenery.h"
 
 // The ocean renderer continues past the rectangular limit of sea.glb.
 // There the export stops carving the bed and the survey can be within
@@ -146,6 +147,7 @@ bool FOTGCourseWater::BuildCoast(const FSeaGrid& Grid, double Level)
 {
 	UMaterialInterface* Material = Load<UMaterialInterface>(TEXT("M_Coast"));
 	if (!Material) return false;
+	if (const auto* Site=FOTGScenery::For(Course)) Material=Site->RegionalStone(Material);
 
 	const auto& Data = *Course->Data;
 	const double Step = Data.MetresPerSample, SeaM = Level * .01;

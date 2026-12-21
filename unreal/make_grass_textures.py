@@ -30,6 +30,12 @@ CUTS = {
     "native":  (69, 3.4, 3.7, 12, 0.92, 1.24, 0.155, 1.0, (0.129, 0.152, 0.052)),
     # Close reel cut, fine leaves with blunt tips and very little exposed thatch.
     "green":   (3.5, 1.25, 6.2, 4, 0.12, 0.46, 0.003, 0.26, (0.120, 0.207, 0.054)),
+    # Optional species in the course editor. Keep these after the original
+    # cuts so regenerating the defaults uses the same random seeds.
+    "bentgrass": (4.5, 1.1, 6.4, 5, 0.17, 0.51, 0.004, 0.32, (0.107, 0.194, 0.056)),
+    "bermuda":   (9, 1.8, 5.1, 6, 0.52, 0.49, 0.031, 0.52, (0.121, 0.177, 0.035)),
+    "ryegrass":  (15, 2.7, 4.6, 9, 0.48, 1.13, 0.013, 0.68, (0.081, 0.151, 0.043)),
+    "fescue":    (38, 1.25, 3.7, 15, 0.94, 0.82, 0.124, 0.95, (0.136, 0.155, 0.061)),
 }
 
 
@@ -109,12 +115,21 @@ def bake(slot, seed, size=BASE_SIZE):
     lay = field(rng, 14, size)*0.64 + field(rng, 52, size)*0.38
     if slot == "native":
         lay *= 2.0
-    elif slot == "green":
+    elif slot in ("green", "bentgrass"):
         # Rolling combs the tops in one direction. Keep small changes in
         # grain within a pass and let the course shader set stripe width.
         lay *= 0.48
+    elif slot == "bermuda":
+        # Creeping runners give neighbouring leaves a common grain.
+        lay = 0.52*lay + field(rng, 6, size)*0.96
     clumps = field(rng, round(1450/length), size)
     patches = field(rng, 12, size)
+    # The optional species get their broad variation in world space. Baking
+    # it into the 2.5 m tile as well made the lower mips repeat visibly.
+    species = slot in ("bentgrass", "bermuda", "ryegrass", "fescue")
+    if species:
+        patches = patches * .12
+        clumps = clumps * (.48 if slot == "fescue" else .8)
     vigour = 1 + relief*(0.16*clumps + 0.10*patches)
     if slot == "tee":
         # Thin, recovering areas of turf where players stand.
@@ -132,7 +147,7 @@ def bake(slot, seed, size=BASE_SIZE):
     tone = down(light)*np.clip(1 + shade*0.48 + patches*0.035, 0.45, 1.3)
     tone *= 1 + rng.standard_normal(tone.shape, dtype=np.float32)*0.044
     warmth = down(dry_leaf) + clumps*0.034
-    if slot == "green":
+    if slot in ("green", "bentgrass"):
         # The clipped canopy is even in height. Small colonies vary in
         # colour and catch light differently as their leaves turn.
         colonies = field(rng, 64, size)
