@@ -6,7 +6,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 
 ## 0.45.1 - 21 December 2026
 - Fixed: the X key both started the swing meter and opened the round's Camera tab. The Camera tab is on M now, and X is the swing meter's alone. Either can be changed on the Keys page.
-- Spin that doesn't add up: when a launch monitor sends back spin and side spin that don't match the total spin and spin axis it sends with them (rēlā's shots curved too far), the ball now flies by the total and axis.
+- Left out of 0.45.0's notes, spin that doesn't add up: since 0.45.0, when a launch monitor sends back spin and side spin that don't match the total spin and spin axis it sends with them (rēlā's shots curved too far), the ball now flies by the total and axis.
 
 ## 0.45.0 - 21 December 2026
 - Sloped lies: a ball on a slope plays as if you stood on it. Uphill launches higher and downhill lower; with the ball above your feet it goes left and hooks, below them it goes right and fades (the other way round left-handed), and more so with a lofted club. The line under your lie says what to expect, and the caddie allows for it in the club and the aim. On by default: turn it off with Sloped lies in Settings or the round's menu (it's always on online).
