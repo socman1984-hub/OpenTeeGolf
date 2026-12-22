@@ -436,6 +436,11 @@ static FLinearColor MatLit(const FString& Surface)
 static TAutoConsoleVariable<float> CVarNativePlantLight(TEXT("OTG.Grass.NativePlantLight"), 0.6f, TEXT("The deep rough's Megascans plants: their lightness (Base Color, Translucency and Leaf Backside Controls) with the game's colours"));
 static TAutoConsoleVariable<float> CVarNativePlantLightPhoto(TEXT("OTG.Grass.NativePlantLightPhoto"), 1.f, TEXT("The deep rough's Megascans plants: their lightness with the aerial photo's colours, x the photo's deep rough's lightness against the game's"));
 static TAutoConsoleVariable<float> CVarNativePlantSat(TEXT("OTG.Grass.NativePlantSat"), 1.f, TEXT("The deep rough's Megascans plants: how strong their own colour is (Base Color and Translucency Controls' first; under 1 paler, over it browner: their straw seed heads read grey-white lit from behind)"));
+// (the same plants far off, where each clump is its billboard: a flat card, solid where the plant itself is thin
+// blades with the ground between them - in the plant's own straw they read as gold blobs on the green from the
+// air or a raised tee, Banff Springs 1st, 2026-12-21. Only the cards: the plants close by keep their colour)
+static TAutoConsoleVariable<float> CVarFarPlantLight(TEXT("OTG.Grass.FarPlantLight"), 0.45f, TEXT("The deep rough's Megascans plants far off (their billboards): their lightness against the plants close by (a new hole or OTG.Grass.Set)"));
+static TAutoConsoleVariable<float> CVarFarPlantSat(TEXT("OTG.Grass.FarPlantSat"), 1.f, TEXT("The deep rough's Megascans plants far off (their billboards): how strong their colour is against the plants close by"));
 static float NativePlantLight()
 {
 	auto Lum = [](const FLinearColor& C) { return C.R * 0.2126f + C.G * 0.7152f + C.B * 0.0722f; };
@@ -609,8 +614,10 @@ void FOTGCourseTurf::TintGrass()
 				const float Y = K.Bright < 1 ? 1.f - (1.f - K.Bright) * 0.7f : 1.f + (K.Bright - 1.f) * 0.33f;   // (0.65 .. 1.2)
 				// (in the deep rough, as light as its ground: NativePlantLight - their tints change nothing seen, lit
 				// mostly through and from behind; their blades' backs and the light through them brought down too)
-				const float L = K.Masks.Num() && K.Masks[0] == TEXT("native") ? NativePlantLight() : 1.f;
-				const float Xs = K.Masks.Num() && K.Masks[0] == TEXT("native") ? FMath::Max(0.f, CVarNativePlantSat.GetValueOnGameThread()) : 1.f;
+				const bool bNative = K.Masks.Num() && K.Masks[0] == TEXT("native");
+				const bool bCard = bNative && M->Parent && M->Parent->GetName().EndsWith(TEXT("_Billboard"));
+				const float L = (bNative ? NativePlantLight() : 1.f) * (bCard ? FMath::Max(0.f, CVarFarPlantLight.GetValueOnGameThread()) : 1.f);
+				const float Xs = (bNative ? FMath::Max(0.f, CVarNativePlantSat.GetValueOnGameThread()) : 1.f) * (bCard ? FMath::Max(0.f, CVarFarPlantSat.GetValueOnGameThread()) : 1.f);
 				M->SetVectorParameterValue(TEXT("Base Color Controls"), FLinearColor(T.Controls.R * X * Xs, T.Controls.G * Y * L, T.Controls.B, T.Controls.A));
 				M->SetVectorParameterValue(TEXT("Translucency Controls"), FLinearColor(T.ThroughControls.R * Xs, T.ThroughControls.G * Y * L, T.ThroughControls.B, T.ThroughControls.A));
 				M->SetVectorParameterValue(TEXT("Base Color Controls Leaf Backside"), FLinearColor(T.BackControls.R, T.BackControls.G * Y * L, T.BackControls.B, T.BackControls.A));
