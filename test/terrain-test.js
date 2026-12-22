@@ -11,7 +11,7 @@ import { writeArrayBuffer } from 'geotiff';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'otg-terrain-'));
 process.env.OTG_DATA_DIR = dir;
-const { tiffProjection, listTerrainFiles, saveTerrainFile, deleteTerrainFile, ownTerrain, terrainDir } = await import('../lib/terrainfiles.js');
+const { tiffProjection, listTerrainFiles, saveTerrainFile, addTerrainFile, deleteTerrainFile, ownTerrain, terrainDir } = await import('../lib/terrainfiles.js');
 const { fetchElevation } = await import('../lib/realdata.js');
 
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} is not within ${tol} of ${b}`);
@@ -50,6 +50,19 @@ assert.equal(await saveTerrainFile('../My course (2005).tif', Readable.from([tif
 assert.ok(fs.existsSync(path.join(terrainDir(), 'My course (2005).tif')));
 await assert.rejects(saveTerrainFile('heights.exe', Readable.from([tiff(px)])), /GeoTIFF/);
 await assert.rejects(saveTerrainFile('junk.tif', Readable.from([Buffer.from('not a tiff at all')])), /can't be used/);
+assert.deepEqual(fs.readdirSync(terrainDir()), ['My course (2005).tif']);
+
+// one picked on this computer (the game's file window): copied, the original left alone
+const picked = path.join(dir, 'Picked é.tif');
+fs.writeFileSync(picked, tiff(px));
+assert.equal(await addTerrainFile(picked), 'Picked _.tif');
+assert.ok(fs.existsSync(picked));
+assert.equal(await addTerrainFile(path.join(terrainDir(), 'Picked _.tif')), 'Picked _.tif');
+deleteTerrainFile('Picked _.tif');
+await assert.rejects(addTerrainFile(path.join(dir, 'missing.tif')), /can't be opened/);
+await assert.rejects(addTerrainFile('relative.tif'), /GeoTIFF/);
+fs.writeFileSync(path.join(dir, 'bad.tif'), 'not a tiff at all');
+await assert.rejects(addTerrainFile(path.join(dir, 'bad.tif')), /can't be used/);
 assert.deepEqual(fs.readdirSync(terrainDir()), ['My course (2005).tif']);
 
 const [f] = await listTerrainFiles({ lat, lon });

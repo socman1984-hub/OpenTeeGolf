@@ -150,22 +150,8 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 							}, 12)]
 						], FMargin(12, 8), Solid)
 				]
-				// the player's own heights (GeoTIFF): added on the helper's builder page, opened in the
-				// browser at its Your own terrain part; the game's builds and updates use them too
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
-				[
-					Box(SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[Text(TEXT("Your own lidar heights (.tif) for a course"), 13, Soft)]
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Your own terrain"), [this]() {
-								UOTGHelperSubsystem* H = Helper();
-								if (H && H->GetPort() > 0) FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://127.0.0.1:%d/builder.html#own-terrain"), H->GetPort()), nullptr, nullptr);
-								else Status = TEXT("The course helper isn't running yet: try again in a moment");
-							}, 12)]
-						], FMargin(12, 8), Solid)
-				]
+				// the player's own heights (GeoTIFF): SOTGCourseBuilderTerrain.cpp
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[SAssignNew(TerrainBox, SBox)]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
 				[
 					Box(SNew(SVerticalBox)
@@ -212,9 +198,12 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 		if (!H->Available(&Why)) Status = Why;
 	}
 	LoadBuilt();
+	RebuildTerrain();
+	LoadTerrain();
 	Rebuild();
 	RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SOTGCourseBuilder::Pulse));
-	if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), TestQuery, false) && !TestQuery.IsEmpty())
+	if (FParse::Value(FCommandLine::Get(), TEXT("terraintest="), TestTerrain)) { TestStep = 40; TestAt = FPlatformTime::Seconds() + 12; }
+	else if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), TestQuery, false) && !TestQuery.IsEmpty())
 	{
 		TestQuery.ReplaceInline(TEXT("+"), TEXT(" "));
 		bTestBuild = FParse::Param(FCommandLine::Get(), TEXT("buildertestbuild"));
@@ -281,6 +270,18 @@ EActiveTimerReturnType SOTGCourseBuilder::Pulse(double Time, float Dt)
 			TestStep = 9; TestAt = FPlatformTime::Seconds() + 4;
 		}
 		else if (TestStep == 6) TestAt = FPlatformTime::Seconds() + 5;
+		// (-terraintest=<file>, or =ask for the file window: a terrain file added, then taken away)
+		else if (TestStep == 40) { if (TestTerrain == TEXT("ask")) PickTerrain(); else AddTerrain(TestTerrain); TestStep = 41; TestAt = FPlatformTime::Seconds() + 3; }
+		else if (TestStep == 41 && !bTerrainBusy) { UE_LOG(LogTemp, Display, TEXT("terraintest: %s"), *TerrainStatus); TestStep = 42; TestAt = FPlatformTime::Seconds() + 3; }
+		else if (TestStep == 42) { Shot(TEXT("builder_terrain")); TestStep = 43; TestAt = FPlatformTime::Seconds() + 2; }
+		else if (TestStep == 43)
+		{
+			// (only the one this test added)
+			FString Mine = TerrainStatus;
+			if (!bTerrainBad && Mine.RemoveFromStart(TEXT("Added ")) && Mine.Split(TEXT(". The next"), &Mine, nullptr)) RemoveTerrain(Mine);
+			TestStep = 44; TestAt = FPlatformTime::Seconds() + 4;
+		}
+		else if (TestStep == 44 && !bTerrainBusy) { UE_LOG(LogTemp, Display, TEXT("terraintest: %d files left %s"), TerrainFiles.Num(), *TerrainStatus); Shot(TEXT("builder_terrain_after")); TestStep = 9; TestAt = FPlatformTime::Seconds() + 2; }
 		else if (TestStep == 9) { TestStep = 0; Quit(); }
 	}
 	// the queue: its card kept up to date
@@ -439,6 +440,8 @@ void SOTGCourseBuilder::Pick(int32 I, bool bFly)
 	Status.Empty();
 	FOTGMapCourse& M = Courses[I];
 	NameDraft = M.Name;
+	// (whether the player's own terrain reaches it)
+	if (TerrainFiles.Num()) LoadTerrain();
 	if (bFly) Map->FlyTo(M.Lat, M.Lon, 15);
 	// (where it is, when the world list didn't say)
 	if (M.Location.IsEmpty())

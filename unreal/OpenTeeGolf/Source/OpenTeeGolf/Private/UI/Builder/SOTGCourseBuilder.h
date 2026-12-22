@@ -110,6 +110,19 @@ private:
 	void ReadPhotos(const TSharedPtr<FJsonObject>& O);
 	void ChoosePhoto(const FString& Provider);
 	TSharedRef<SWidget> PhotoPicker(const FString& CourseId, bool bInGame);
+	// the player's own GeoTIFF heights, which a build uses where they cover the course: picked, listed
+	// and removed (SOTGCourseBuilderTerrain.cpp). Covers: -1 not known, else whether it reaches the course picked
+	struct FTerrainFile { FString Name, About, Error; int32 Covers = -1; };
+	TArray<FTerrainFile> TerrainFiles;
+	TSharedPtr<SBox> TerrainBox;
+	FString TerrainStatus, TerrainAsk, TestTerrain;   // (TerrainAsk: the one about to be removed, asked about first)
+	bool bTerrainBusy = false, bTerrainBad = false;
+	int32 TerrainSerial = 0;
+	void LoadTerrain();
+	void PickTerrain();
+	void AddTerrain(const FString& File);
+	void RemoveTerrain(const FString& Name);
+	void RebuildTerrain();
 	// (-buildertest=<words>: search, pick the first, a screenshot; -buildertestbuild: build it too,
 	// and quit when it's in the game; -buildertestarea: the box shown, made bigger, and looked at -
 	// testing without the mouse)

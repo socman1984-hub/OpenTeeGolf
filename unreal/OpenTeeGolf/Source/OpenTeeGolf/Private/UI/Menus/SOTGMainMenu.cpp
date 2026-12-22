@@ -301,7 +301,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	AskForCards();
 	// (testing, even in a Shipping build, which has no console: -buildertest opens the Course builder)
 	FString BuilderTest;
-	if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), BuilderTest)) Page = EPage::Build;
+	if (FParse::Value(FCommandLine::Get(), TEXT("buildertest="), BuilderTest) || FParse::Value(FCommandLine::Get(), TEXT("terraintest="), BuilderTest)) Page = EPage::Build;
 	// (-studio=biomes|forests[:<name>]: the studio, open on it)
 	FString StudioArg;
 	if (FParse::Value(FCommandLine::Get(), TEXT("studio="), StudioArg)) { Page = EPage::Studio; bStudioForests = StudioArg.StartsWith(TEXT("forests")); }

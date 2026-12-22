@@ -25,7 +25,7 @@ import { BUILDING_TYPES, REMOVED } from './public/js/buildingtypes.js';
 import { searchCourses, worldCourses, placeName, withFreshOsm, withForeground, UA } from './lib/realdata.js';
 import { VERSION, checkForUpdate, installUpdate, canInstall, cleanUpAfterUpdate } from './lib/updater.js';
 import { checkCourse, buildCourse, BUILT_DIR } from './lib/builder.js';
-import { listTerrainFiles, saveTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
+import { listTerrainFiles, saveTerrainFile, addTerrainFile, deleteTerrainFile, terrainDir } from './lib/terrainfiles.js';
 import { geoFor, ensureSatellite, recheckSatellite, imageryChoices, chooseSatellite } from './lib/imagery.js';
 import { ensureBuildings } from './lib/buildings.js';
 import { ensurePools } from './lib/pools.js';
@@ -1519,6 +1519,12 @@ const httpServer = http.createServer(async (req, res) => {
     if (p === '/api/terrain' && req.method === 'GET') {
       const lat = parseFloat(url.searchParams.get('lat')), lon = parseFloat(url.searchParams.get('lon'));
       return json(res, { dir: terrainDir(), files: await listTerrainFiles({ lat, lon }) });
+    }
+    // (the game's file window: { path } on this computer. Only for the game, and only as JSON, which a
+    // web page elsewhere can't send here)
+    if (p === '/api/terrain' && req.method === 'POST' && HELPER) {
+      if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return json(res, { error: 'JSON only' }, 415);
+      try { return json(res, { name: await addTerrainFile((await readBody(req)).path) }); } catch (err) { return json(res, { error: err.message }, 400); }
     }
     if ((m = p.match(/^\/api\/terrain\/([^/]+)$/)) && (req.method === 'PUT' || req.method === 'DELETE')) {
       let name = '';
