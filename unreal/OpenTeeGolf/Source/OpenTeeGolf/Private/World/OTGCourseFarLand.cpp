@@ -464,6 +464,12 @@ namespace
 		bool bSea;
 		double SeaM;
 		static constexpr double BorderBlendM = 64.;
+		// The mountains' carving (FPeakDetail), the same on these tiles as on the grid: metres to add
+		// at a spot; and the grid's own height there before it (none: nothing's carved)
+		TFunction<double(FVector2D,float*)> Relief;
+		TFunction<double(FVector2D)> Uncarved;
+
+		double Carved(double X, double Z) const { return Real(X,Z) + (Relief ? Relief(FVector2D(X,Z),nullptr) : 0.); }
 
 		int32 Cell(double D) const
 		{
@@ -526,7 +532,7 @@ namespace
 							const double X = FMath::Lerp(double(Lo.X),double(Hi.X),double(a)/NX), Z = FMath::Lerp(double(Lo.Z),double(Hi.Z),double(b)/NZ);
 							bTouch |= Ground.SceneryAt(X*100.,Z*100.);
 							bAll = Covered(X,Z);
-							Low = FMath::Min(Low, Real(X,Z));
+							Low = FMath::Min(Low, Carved(X,Z));
 						}
 					float& H = Sink->Positions[j*Side+i].Y;
 					if (bAll && bTouch && H > Low-6.) { H = float(Low-6.); ++Sunk; }
@@ -553,15 +559,38 @@ namespace
 				const int32 NX = FMath::Max(1, FMath::RoundToInt((X1-X0)/(bBeside ? 4. : 8.)));
 				const int32 NZ = FMath::Max(1, FMath::RoundToInt((Z1-Z0)/(bBeside ? 4. : 8.)));
 				const int32 First = Out.Positions.Num();
+				// (the carving once a point, and a point past each side for the slopes)
+				const double SX = (X1-X0)/NX, SZ = (Z1-Z0)/NZ;
+				TArray<float> Lift, Hollow;
+				if (Relief)
+				{
+					Lift.SetNumZeroed((NX+3)*(NZ+3));
+					Hollow.SetNumZeroed(Lift.Num());
+					ParallelFor(NZ+3, [&](int32 b)
+					{
+						for (int32 a = 0; a < NX+3; ++a)
+							Lift[b*(NX+3)+a] = float(Relief(FVector2D(X0+(a-1)*SX,Z0+(b-1)*SZ),&Hollow[b*(NX+3)+a]));
+					});
+				}
 				auto Add = [&](double X, double Z, double Down)
 				{
 					FVector2f UV(0,1);
 					FLinearColor Colour(0,1,0,1);
-					const double Land = Far(X,Z,&UV,&Colour);
+					double Land = Far(X,Z,&UV,&Colour), Up = 0., Dx = 0., Dz = 0.;
+					if (Relief)
+					{
+						const int32 K = (FMath::RoundToInt((Z-Z0)/SZ)+1)*(NX+3)+FMath::RoundToInt((X-X0)/SX)+1;
+						Up = Lift[K];
+						Dx = (Lift[K+1]-Lift[K-1])/(2.*SX);
+						Dz = (Lift[K+NX+3]-Lift[K-NX-3])/(2.*SZ);
+						Land = Uncarved(FVector2D(X,Z));
+						UV.X = FMath::Max(UV.X,Hollow[K]);
+						Colour.R = FMath::Max(Colour.R,Hollow[K]);
+					}
 					const double Border = FMath::Min(FMath::Min(X,Z),FMath::Min(LandM-X,LandM-Z));
-					const double H = FMath::Lerp(Land, Real(X,Z)-.1, FMath::SmoothStep(0.,BorderBlendM,Border));
+					const double H = FMath::Lerp(Land, Real(X,Z)-.1, FMath::SmoothStep(0.,BorderBlendM,Border)) + Up;
 					const double E = 2.;
-					const FVector3f Nn = FVector3f(float(Real(X-E,Z)-Real(X+E,Z)), float(2.*E), float(Real(X,Z-E)-Real(X,Z+E))).GetSafeNormal();
+					const FVector3f Nn = FVector3f(float(Real(X-E,Z)-Real(X+E,Z)-2.*E*Dx), float(2.*E), float(Real(X,Z-E)-Real(X,Z+E)-2.*E*Dz)).GetSafeNormal();
 					Out.Positions.Add(FVector3f(float(X), float(H-Down), float(Z)));
 					Out.Normals.Add(Nn);
 					Out.UVs.Add(UV);
@@ -601,8 +630,8 @@ namespace
 		{
 			if (!Ground.SceneryAt(P.X*100.,P.Y*100.)) return;
 			const double E = 6.;
-			Root.Y = float(Real(P.X,P.Y)-.1);
-			Grade = FVector2D(Real(P.X+E,P.Y)-Real(P.X-E,P.Y), Real(P.X,P.Y+E)-Real(P.X,P.Y-E))/(2.*E);
+			Root.Y = float(Carved(P.X,P.Y)-.1);
+			Grade = FVector2D(Carved(P.X+E,P.Y)-Carved(P.X-E,P.Y), Carved(P.X,P.Y+E)-Carved(P.X,P.Y-E))/(2.*E);
 			Normal = FVector3f(float(-Grade.X),1.f,float(-Grade.Y)).GetSafeNormal();
 		}
 	};
@@ -791,84 +820,253 @@ namespace
 		return Limit > Data.AltitudeM+375. ? Limit-Data.AltitudeM-Data.HeightBase : 0.;
 	}
 
-	// Refine only the long edges of exposed ridges. Both cells sharing an
-	// edge use the same midpoint, including the boundary with coarse land.
+	// Refine the exposed ridges and carve them. Both cells sharing an edge use
+	// the same points along it, including the boundary with coarse land.
 	struct FPeakDetail
 	{
+		static constexpr int32 Split = 5;   // (parts to a refined cell's side: 20 to 30 m apart)
 		TArray<float> Exposure;
-		TArray<int32> Start;
+		TArray<int32> Start, Count;   // (each refined cell's first index, and how many)
+		// The land before carving, to read smooth heights from
+		TArray<float> Base;
+		int32 Side = 0;
+		FVector2D Centre;
+		double Half = 0.;
 
-		static float Relief(FVector2D P)
+		// Heights between the survey's points on a curve (Catmull-Rom), not on its flat triangles
+		double Smooth(FVector2D P) const
 		{
-			// Fold the noise about its zero contours for narrow rock ribs.
-			// A second, warped set cuts branching channels between them.
-			const float Drift = FMath::PerlinNoise2D(P/342.);
-			const FVector2D Q = P + FVector2D(83.,-57.)*Drift;
-			const float Rib = FMath::Abs(FMath::PerlinNoise2D(Q/184.));
-			const float Cut = FMath::Abs(FMath::PerlinNoise2D(Q/107. + FVector2D(17,39)));
-			return FMath::Clamp(66.f*(.24f-Rib) + 13.f*Drift
-				- 14.f*(1.f-FMath::SmoothStep(.01f,.14f,Cut)) + 3.f, -25.f, 24.f);
+			auto Axis = [&](double D, int32& I, double (&W)[4])
+			{
+				const double U = (1.+FMath::Sign(D)*FMath::Sqrt(FMath::Min(1.,FMath::Abs(D)/Half)))*.5*(Side-1);
+				I = FMath::Clamp(FMath::FloorToInt32(U),1,Side-3);
+				const double T = U-I, T2 = T*T, T3 = T2*T;
+				W[0] = .5*(-T+2.*T2-T3); W[1] = .5*(2.-5.*T2+3.*T3); W[2] = .5*(T+4.*T2-3.*T3); W[3] = .5*(T3-T2);
+			};
+			int32 I, J;
+			double Wx[4], Wz[4];
+			Axis(P.X-Centre.X,I,Wx);
+			Axis(P.Y-Centre.Y,J,Wz);
+			double H = 0.;
+			for (int32 B=0; B<4; ++B)
+				for (int32 A=0; A<4; ++A) H += Wx[A]*Wz[B]*Base[(J+B-1)*Side+I+A-1];
+			return H;
 		}
 
-		void Triangulate(otg::FGlbMesh& G, int32 Side)
+		// The grid's cell at a spot, and how far across it
+		int32 Find(FVector2D P, double& U, double& V) const
 		{
-			const int32 Count = Side*Side;
-			if (!Exposure.IsEmpty()) Start.Init(INDEX_NONE,Count);
-			TMap<FIntPoint,int32> Shared;
-			auto Mid = [&](int32 A, int32 B, float Strength)
+			auto Axis = [&](double D, double& T)
 			{
-				FVector3f P = (G.Positions[A]+G.Positions[B])*.5f;
-				const FVector2f UV = (G.UVs[A]+G.UVs[B])*.5f;
-				P.Y += Strength*Relief(FVector2D(P.X,P.Z));
+				auto At = [&](int32 I) { const double C = 2.*I/(Side-1)-1.; return C*FMath::Abs(C)*Half; };
+				const int32 I = FMath::Clamp(int32((1.+FMath::Sign(D)*FMath::Sqrt(FMath::Abs(D)/Half))*.5*(Side-1)),0,Side-2);
+				T = FMath::Clamp((D-At(I))/(At(I+1)-At(I)),0.,1.);
+				return I;
+			};
+			const int32 I = Axis(P.X-Centre.X,U);
+			return Axis(P.Y-Centre.Y,V)*Side+I;
+		}
+
+		float Strength(FVector2D P) const
+		{
+			double U, V;
+			const int32 A = Find(P,U,V);
+			return float(FMath::Lerp(FMath::Lerp(Exposure[A],Exposure[A+1],U),FMath::Lerp(Exposure[A+Side],Exposure[A+Side+1],U),V));
+		}
+
+		// The land before carving as the grid draws it: its triangles, eased onto the curve
+		double Uncarved(FVector2D P) const
+		{
+			double U, V;
+			const int32 A = Find(P,U,V), B = A+1, C = A+Side, D = C+1;
+			const double Flat = U+V <= 1. ? Base[A]*(1.-U-V)+Base[B]*U+Base[C]*V : Base[D]*(U+V-1.)+Base[B]*(1.-V)+Base[C]*(1.-U);
+			const float W = Strength(P);
+			return W > 0.f ? FMath::Lerp(Flat,Smooth(P),double(W)) : Flat;
+		}
+
+		double Relief(FVector2D P, float* Hollow) const
+		{
+			const float W = Strength(P);
+			if (W <= 0.f) return 0.;
+			float Deep = 0.f;
+			const double Up = W*Carve(P,Deep);
+			if (Hollow) *Hollow = .75f*W*Deep;
+			return Up;
+		}
+
+		// Ribs and gullies running down the slope, as running water cuts them: waves across the
+		// fall line, their crests sharp and their floors round. Each size turns with the sides of
+		// the one before, so small gullies branch into big ones. The metres to add to Smooth;
+		// Hollow is 0 on a crest and 1 on a gully's floor.
+		float Carve(FVector2D P, float& Hollow) const
+		{
+			constexpr double E = 20.;
+			FVector2D Grade((Smooth(P+FVector2D(E,0))-Smooth(P-FVector2D(E,0)))/(2.*E),
+				(Smooth(P+FVector2D(0,E))-Smooth(P-FVector2D(0,E)))/(2.*E));
+			const double Fall = Grade.Size();
+			// Bolder on some faces than others
+			const double Bold = FMath::Clamp(.80+.75*FMath::PerlinNoise2D(P/1350.)+.35*FMath::PerlinNoise2D(P/520.+FVector2D(9,4)),.35,1.25);
+			struct FSize { double Wave, Lift; };
+			constexpr FSize Sizes[] = {{560.,50.},{250.,25.},{115.,10.}};
+			double Up = 0., Deep = 0.;
+			for (int32 K=0; K<3; ++K)
+			{
+				const double Slope = Grade.Size()+1e-4;
+				const FVector2D Across(-Grade.Y/Slope,Grade.X/Slope);
+				const FVector2D Q = P*(.7/Sizes[K].Wave);
+				const FVector2D Cell(FMath::FloorToDouble(Q.X),FMath::FloorToDouble(Q.Y));
+				double C = 0., S = 0., Sum = 0.;
+				for (int32 J=-1; J<=1; ++J)
+					for (int32 I=-1; I<=1; ++I)
+					{
+						const FVector2D N = Cell+FVector2D(I,J);
+						const FVector2D D = Q-N-FVector2D(.5+.8*(Hash01(N.X,N.Y,3.1+K)-.5),.5+.8*(Hash01(N.X,N.Y,8.7+K)-.5));
+						const double W = FMath::Max(0.,FMath::Exp(-2.2*D.SizeSquared())-.011);
+						const double Phase = (D|Across)*UE_DOUBLE_TWO_PI/.7;
+						C += W*FMath::Cos(Phase);
+						S += W*FMath::Sin(Phase);
+						Sum += W;
+					}
+				const double Size = FMath::Sqrt(C*C+S*S)+1e-6;
+				const double Lift = Sizes[K].Lift*Bold*FMath::SmoothStep(.16,.55,Slope)*FMath::Min(1.,2.*Size/FMath::Max(Sum,1e-6));
+				const double Crest = 1.-2.*FMath::Sqrt(FMath::Max(0.,.5*(1.-C/Size)));
+				Up += Lift*(Crest+.2);
+				Deep += Lift*(1.-Crest)*.5;
+				Grade -= Across*(S/Size*Lift*UE_DOUBLE_TWO_PI/Sizes[K].Wave*.8);
+			}
+			// Along the top, where nothing falls either way, teeth and notches break the skyline
+			const double Bend = (Smooth(P+FVector2D(90,0))+Smooth(P-FVector2D(90,0))+Smooth(P+FVector2D(0,90))+Smooth(P-FVector2D(0,90)))*.25-Smooth(P);
+			const double Top = FMath::SmoothStep(6.,26.,-Bend);
+			const double Tooth = .20-FMath::Abs(FMath::PerlinNoise2D(P/210.+FVector2D(31,7)));
+			const double Chip = .17-FMath::Abs(FMath::PerlinNoise2D(P/83.+FVector2D(3,58)));
+			Up += Top*FMath::Clamp(84.*Tooth+38.*Chip,-24.,26.);
+			Hollow = float(FMath::Clamp(Deep/48.,0.,1.)*FMath::SmoothStep(.2,.5,Fall));
+			return float(Up);
+		}
+
+		// (Hidden: a spot under the course's own ground or the tiles drawn from its heights)
+		void Triangulate(otg::FGlbMesh& G, int32 InSide, FVector2D InCentre, double InHalf, TFunctionRef<bool(double,double)> Hidden)
+		{
+			Side = InSide;
+			Centre = InCentre;
+			Half = InHalf;
+			const int32 Points = Side*Side;
+			const bool bRefine = !Exposure.IsEmpty();
+			if (bRefine)
+			{
+				Start.Init(INDEX_NONE,Points);
+				Count.Init(0,Points);
+				Base.SetNumUninitialized(Points);
+				for (int32 K=0; K<Points; ++K) Base[K] = G.Positions[K].Y;
+			}
+			// (how strongly each added point is carved: the surveyed ones' own is Exposure)
+			TArray<float> Added;
+			auto Mix = [&](int32 A, int32 B, float T)
+			{
+				const float W = FMath::Lerp(A<Points ? Exposure[A] : Added[A-Points], B<Points ? Exposure[B] : Added[B-Points], T);
+				const FVector3f P = FMath::Lerp(G.Positions[A],G.Positions[B],T);
+				const FVector2f UV = FMath::Lerp(G.UVs[A],G.UVs[B],T);
 				G.UVs.Add(UV);
 				if (!G.Colors.IsEmpty())
 				{
-					const FLinearColor C = (G.Colors[A]+G.Colors[B])*.5f;
+					const FLinearColor C = FMath::Lerp(G.Colors[A],G.Colors[B],T);
 					G.Colors.Add(C);
 				}
+				Added.Add(W);
 				return G.Positions.Add(P);
+			};
+			auto UnderCover = [&](const FVector3f& Lo, const FVector3f& Hi)
+			{
+				for (float V : {0.f,.5f,1.f})
+					for (float U : {0.f,.5f,1.f})
+						if (!Hidden(FMath::Lerp(Lo.X,Hi.X,U),FMath::Lerp(Lo.Z,Hi.Z,V))) return false;
+				return true;
+			};
+			// The points along an edge, A to B: the first of Split-1 in a row from the lower corner, or none
+			TMap<FIntPoint,int32> Shared;
+			auto Edge = [&](int32 A, int32 B)
+			{
+				if ((Exposure[A]+Exposure[B])*.5f < .10f) return int32(INDEX_NONE);
+				const FVector3f Delta = G.Positions[A]-G.Positions[B];
+				if (FMath::Max(FMath::Abs(Delta.X),FMath::Abs(Delta.Z)) < 42.f) return int32(INDEX_NONE);
+				int32& First = Shared.FindOrAdd(FIntPoint(A,B),INDEX_NONE);
+				if (First == INDEX_NONE)
+				{
+					First = G.Positions.Num();
+					for (int32 K=1; K<Split; ++K) Mix(A,B,float(K)/Split);
+				}
+				return First;
 			};
 			for (int32 j=0; j<Side-1; ++j)
 				for (int32 i=0; i<Side-1; ++i)
 				{
 					const int32 A=j*Side+i, B=A+1, C=A+Side, D=C+1;
-					const int32 Corners[] = {A,C,D,B,A};
-					int32 Ring[8], N=0;
-					if (!Exposure.IsEmpty())
-						for (int32 K=0; K<4; ++K)
-						{
-							const int32 U=Corners[K], V=Corners[K+1];
-							Ring[N++] = U;
-							const float W = (Exposure[U]+Exposure[V])*.5f;
-							if (W < .10f) continue;
-							const FVector3f Delta = G.Positions[U]-G.Positions[V];
-							if (FMath::Max(FMath::Abs(Delta.X),FMath::Abs(Delta.Z)) < 42.f) continue;
-							const FIntPoint Key(FMath::Min(U,V),FMath::Max(U,V));
-							int32& M = Shared.FindOrAdd(Key,INDEX_NONE);
-							if (M == INDEX_NONE) M = Mid(U,V,W);
-							Ring[N++] = M;
-						}
-					if (N <= 4)
+					int32 North=INDEX_NONE, South=INDEX_NONE, West=INDEX_NONE, East=INDEX_NONE;
+					if (bRefine && FMath::Max(FMath::Max(Exposure[A],Exposure[B]),FMath::Max(Exposure[C],Exposure[D])) >= .10f
+						&& !UnderCover(G.Positions[A],G.Positions[D]))
+					{
+						North=Edge(A,B); South=Edge(C,D); West=Edge(A,C); East=Edge(B,D);
+					}
+					const int32 Cut = (North!=INDEX_NONE)+(South!=INDEX_NONE)+(West!=INDEX_NONE)+(East!=INDEX_NONE);
+					if (!Cut)
 					{
 						G.Indices.Append({A,C,B,B,C,D});
 						continue;
 					}
-					// The original B-C diagonal supplies height, snow and shelter.
-					const int32 Centre = Mid(B,C,(Exposure[A]+Exposure[B]+Exposure[C]+Exposure[D])*.25f);
 					Start[A] = G.Indices.Num();
-					for (int32 K=0; K<N; ++K)
-						G.Indices.Append({Centre,Ring[K],Ring[(K+1)%N]});
+					if (Cut == 4)
+					{
+						int32 V[Split+1][Split+1];
+						V[0][0]=A; V[0][Split]=B; V[Split][0]=C; V[Split][Split]=D;
+						for (int32 K=1; K<Split; ++K)
+						{
+							V[0][K]=North+K-1; V[Split][K]=South+K-1; V[K][0]=West+K-1; V[K][Split]=East+K-1;
+						}
+						for (int32 Y=1; Y<Split; ++Y)
+							for (int32 X=1; X<Split; ++X) V[Y][X] = Mix(V[Y][0],V[Y][Split],float(X)/Split);
+						for (int32 Y=0; Y<Split; ++Y)
+							for (int32 X=0; X<Split; ++X)
+							{
+								const int32 a=V[Y][X], b=V[Y][X+1], c=V[Y+1][X], d=V[Y+1][X+1];
+								// (alternate diagonals: no grain across the face)
+								if ((X+Y)&1) G.Indices.Append({a,c,d,a,d,b});
+								else G.Indices.Append({a,c,b,b,c,d});
+							}
+					}
+					else
+					{
+						// The edge of the refined land: a fan from the middle to whatever is round it
+						TArray<int32,TInlineAllocator<4*Split>> Ring;
+						auto Along = [&](int32 From, int32 First, bool bBack)
+						{
+							Ring.Add(From);
+							if (First != INDEX_NONE)
+								for (int32 K=0; K<Split-1; ++K) Ring.Add(First+(bBack ? Split-2-K : K));
+						};
+						Along(A,West,false); Along(C,South,false); Along(D,East,true); Along(B,North,true);
+						const int32 Middle = Mix(B,C,.5f);
+						for (int32 K=0; K<Ring.Num(); ++K)
+							G.Indices.Append({Middle,Ring[K],Ring[(K+1)%Ring.Num()]});
+					}
+					Count[A] = G.Indices.Num()-Start[A];
 				}
-			if (!Exposure.IsEmpty())
+			if (bRefine)
 			{
-				// Apply the same field to survey vertices after interpolation so
-				// midpoints receive a single displacement, never a double dose.
-				for (int32 K=0; K<Count; ++K)
+				ParallelFor(G.Positions.Num(),[&](int32 K)
 				{
-					FVector3f& P=G.Positions[K];
-					if (Exposure[K]>0.f) P.Y += Exposure[K]*Relief(FVector2D(P.X,P.Z));
-				}
-				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Mountain relief: %d extra vertices"), G.Positions.Num()-Count);
+					const float W = K<Points ? Exposure[K] : Added[K-Points];
+					if (W <= 0.f) return;
+					FVector3f& P = G.Positions[K];
+					const FVector2D Q(P.X,P.Z);
+					float Hollow = 0.f;
+					const float Up = Carve(Q,Hollow);
+					P.Y = FMath::Lerp(P.Y,float(Smooth(Q)),W)+W*Up;
+					// Soil, shade and old snow gather in the gullies (UV0.x, or red: SummitSnow)
+					const float Shelter = FMath::Clamp(G.UVs[K].X*(1.f-.5f*W)+W*.75f*Hollow,0.f,1.f);
+					G.UVs[K].X = Shelter;
+					if (!G.Colors.IsEmpty()) G.Colors[K].R = Shelter;
+				});
+				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Mountain relief: %d extra vertices"), Added.Num());
 			}
 		}
 
@@ -877,10 +1075,9 @@ namespace
 		void FitRoot(const otg::FGlbMesh& G, int32 A, FVector3f& Root, FVector2D& Grade) const
 		{
 			if (Start.IsEmpty() || Start[A] == INDEX_NONE) return;
-			const int32 Begin = Start[A];
-			const FVector3f& P = G.Positions[G.Indices[Begin]];
-			for (int32 T=Begin; T<G.Indices.Num() && G.Indices[T]==G.Indices[Begin]; T+=3)
+			for (int32 T=Start[A]; T<Start[A]+Count[A]; T+=3)
 			{
+				const FVector3f& P=G.Positions[G.Indices[T]];
 				const FVector3f U=G.Positions[G.Indices[T+1]]-P, V=G.Positions[G.Indices[T+2]]-P;
 				const FVector3f D=Root-P;
 				const float Det=U.X*V.Z-U.Z*V.X;
@@ -898,7 +1095,8 @@ namespace
 	// either side gets less skylight. A planar slope has zero curvature even on
 	// the export's unevenly spaced grid.
 	void ShapeHills(otg::FGlbMesh& G, const float* H, int32 Side, double LandM, bool bSea, double SeaM,
-		const TArray<FLandLayer>& Photos, FVector2D Centre, FPeakDetail& Peaks)
+		const TArray<FLandLayer>& Photos, FVector2D Centre, FPeakDetail& Peaks,
+		TFunctionRef<double(FVector2D)> FromCourse)
 	{
 		for (int32 j = 1; j < Side - 1; ++j)
 			for (int32 i = 1; i < Side - 1; ++i)
@@ -914,23 +1112,26 @@ namespace
 				const double Outside = FMath::Max(FMath::Abs(P.X - LandM * .5), FMath::Abs(P.Z - LandM * .5)) - LandM * .5;
 				const double Dry = bSea ? FMath::SmoothStep(2.0, 22.0, H[K] - SeaM) : 1.0;
 				G.UVs[K] = FVector2f(Shelter, Dry);
-				if (!Peaks.Exposure.IsEmpty() && Outside>100. && H[K]>240.f && Dry>0.)
+				const double Clear = !Peaks.Exposure.IsEmpty() && H[K]>240.f && Dry>0. ? FromCourse(FVector2D(P.X,P.Z)) : 0.;
+				if (Clear>180.)
 				{
 					const FVector2D Q = FVector2D(P.X,P.Z)-Centre;
 					const double Distance = Q.Size();
 					// A crest can have a level tangent and two steep flanks.
 					const float Crest = FMath::Max(West-East,North-South);
 					const float Grade = FMath::Max(Slope,.95f*Crest);
-					const double W = Dry*FMath::SmoothStep(100.,600.,Outside)
+					const double W = Dry*FMath::SmoothStep(180.,620.,Clear)
 						* FMath::SmoothStep(240.f,710.f,H[K]) * FMath::SmoothStep(.14f,.50f,Grade)
 						* (1.-FMath::SmoothStep(9000.,16500.,Distance));
 					if (W>0.)
 						for (const FLandLayer& Layer : Photos)
 							if (const uint8* C = Layer.At(Q))
 							{
-								const float Bare = FMath::Max(C[0],C[3])/255.f;
+								// (a steep face with no trees is rock: in the mountain's shade it's blue in
+								// the photo, and the cover map has it as water)
+								const float Bare = FMath::Max(FMath::Max(C[0],C[3])/255.f,FMath::SmoothStep(.35f,.70f,Slope));
 								const float Open = 1.f-FMath::SmoothStep(28.f,164.f,float(C[2]));
-								Peaks.Exposure[K] = W*Open*(.24f+.76f*Bare);
+								Peaks.Exposure[K] = W*Open*(.45f+.55f*Bare);
 								break;
 							}
 				}
@@ -2243,11 +2444,33 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 		}
 	FPeakDetail PeakDetail;
 	if (bWoods && CVarPeakDetail.GetValueOnGameThread()) PeakDetail.Exposure.SetNumZeroed(Side*Side);
+	// Metres to the nearest tile of the course's own ground: the mountains are carved clear of it
+	TArray<FBox2D> Kept;
+	{
+		const FOTGCourseGround& Land = Course->Ground;
+		const double Tile = Land.TileQuads*Course->Data->MetresPerSample;
+		for (int32 T = 0; T < Land.TileKeep.Num(); ++T)
+			if (Land.TileKeep[T])
+			{
+				const FVector2D Lo(T%Land.TileCount*Tile, T/Land.TileCount*Tile);
+				Kept.Add(FBox2D(Lo,Lo+FVector2D(Tile,Tile)));
+			}
+	}
+	auto FromCourse = [&](FVector2D P)
+	{
+		double Best = 1e12;
+		for (const FBox2D& B : Kept) Best = FMath::Min(Best,B.ComputeSquaredDistanceToPoint(P));
+		return FMath::Sqrt(Best);
+	};
 	if (bDetail) ShapeHills(G, Hts, Side, Course->LandCm / 100., Course->Water.bSea, Course->Water.SeaLevelM,
-		Photos, FVector2D(Cx, Cz), PeakDetail);
+		Photos, FVector2D(Cx, Cz), PeakDetail, FromCourse);
 	const double TreeLimit = bWoods ? SummitSnow(G, Hts, Photos, FVector2D(Cx, Cz), *Course->Data) : 0.;
 	G.Indices.Reserve(Grid * Grid * 6);
-	PeakDetail.Triangulate(G,Side);
+	PeakDetail.Triangulate(G,Side,FVector2D(Cx,Cz),Half,[&](double X, double Z)
+	{
+		return X >= 0. && Z >= 0. && X*100. < Course->LandCm && Z*100. < Course->LandCm &&
+			(Course->Ground.GroundDrawnAt(X*100.,Z*100.) || Course->Ground.SceneryAt(X*100.,Z*100.));
+	});
 	if (bWoods)
 	{
 		// The sky is in level space. Ignore the artificial rim and distant
@@ -2263,6 +2486,11 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 	// (the left-out tiles the grid can't follow: FSceneryTiles)
 	FSceneryTiles Scenery{G, Grid, Side, Half, FVector2D(Cx,Cz), Course->Ground, Course->LandCm*.01,
 		Course->Ground.TileQuads*Course->Data->MetresPerSample, Course->Water.bSea, Course->Water.SeaLevelM};
+	if (!PeakDetail.Exposure.IsEmpty())
+	{
+		Scenery.Relief = [&PeakDetail](FVector2D P, float* Hollow) { return PeakDetail.Relief(P,Hollow); };
+		Scenery.Uncarved = [&PeakDetail](FVector2D P) { return PeakDetail.Uncarved(P); };
+	}
 	const int32 NumScenery = Scenery.Plan(&G);
 	G.Normals.SetNumZeroed(G.Positions.Num());
 	for (int32 t = 0; t + 2 < G.Indices.Num(); t += 3)

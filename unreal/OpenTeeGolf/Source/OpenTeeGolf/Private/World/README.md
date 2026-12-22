@@ -113,11 +113,17 @@ This estimates snow from the imagery, independent of live weather.
 
 Beyond the course square the base relief varies by up to 9 m, with up to 19 m of
 additional relief on steep, bare slopes. The variation fades out near sea level.
-On detailed courses, `FPeakDetail` adds up to 25 m of smaller ribs and channels
-on exposed mountain terrain. Slope, opposing slopes at a crest and the original
-rock, snow and forest estimates control the strength. The effect fades from 9 to
-16.5 km. Long edges split once with shared midpoints and a fan per affected cell.
-The original grid still locates trees, then `FitRoot` follows the refined triangles.
+On detailed courses, `FPeakDetail` carves exposed mountain terrain: the survey's
+points are 100 to 170 m apart there, which leaves smooth domes. Cells are cut five
+to a side and their heights follow a curve through the survey. `Carve` then adds
+ribs and gullies 560, 250 and 115 m apart that run down the slope, each size
+branching off the one before, and teeth and notches along the tops. Slope and the
+original rock, snow and forest estimates control the strength; a steep face with no
+trees counts as rock. It starts 180 m from the course's own ground tiles and fades
+from 9 to 16.5 km. Shared points along the edges keep neighbouring cells closed.
+The scenery tiles add the same carving (`Relief`), so the two meshes agree where
+they meet. The original grid still locates trees, then `FitRoot` follows the
+refined triangles.
 The survey still drives the broad horizon shadows and snow line. Set
 `OTG.FarLand.Peaks 0` before loading to see the previous mesh.
 
@@ -211,6 +217,14 @@ cull at 95 m and shrubs at 230 m. Use `OTG.FarLand.Undergrowth 0` before
 loading to compare without the floor or clusters. `OTG_RUNTIME=1` with
 `OTG_ONLY=forest` rebuilds the runtime ground and far land materials from
 existing textures.
+
+Rock in a mountain's own shade is blue in the satellite photo, the colour of
+water. `M_FarLand` only takes level ground for water, and removes the blue
+cast from slopes (`unshaded` in `far_land_material`). On steep ground its
+detail is projected from the sides rather than from above, which stretched it
+down the cliffs. `T_rock_color` adds stone at 263 m and 59 m, with tilted beds
+and downhill gullies over it. The photo sets how pale the rock is and where
+plants grow. It is not drawn directly on slopes.
 
 Set `OTG.FarLand.Detail 0` before opening the course to compare the photos alone. Set it to
 `1` and reload for the default look. `unreal/make_assets.ps1` generates all three materials.
