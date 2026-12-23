@@ -87,6 +87,7 @@ namespace
 		double Area = 0, H = 0;
 		FVector2D Centroid = FVector2D::ZeroVector;
 		FString Type;
+		int32 Solid = INDEX_NONE;   // (which of the course's buildings)
 	};
 
 	void Info(FFoot& F)
@@ -535,8 +536,14 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 			BuildingYards->Wings.Add({R.C,R.U,R.HalfU,R.HalfV});
 		}
 	int32 Lodges=0;
-	for (const FOTGSolid& Solid : Data.Solids)
+	// (the homes too far from play for a Hearthline house last, the nearest first: there's a most to the
+	// triangles here, and the clubhouse and the rest come before them)
+	TArray<int32> Order;
+	for (int32 I=0; I<Data.Solids.Num(); ++I) Order.Add(I);
+	if (FarHomes.Num()) Order.StableSort([this](int32 A, int32 B) { return FarHomes.FindRef(A)<FarHomes.FindRef(B); });
+	for (const int32 At : Order)
 	{
+		const FOTGSolid& Solid=Data.Solids[At];
 		if (Solid.Height<MinHeightM || Solid.Footprint.Num()<3) continue;
 		FFoot F;
 		for (FVector2D P : Solid.Footprint)
@@ -674,9 +681,15 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 	UE_LOG(LogOTGHouses,Display,TEXT("Building details: %d clubhouses, %d gabled, %d flat"),Pavilions,Gables,FlatRoofs);
 }
 
+// A course in the middle of a big estate (PGA National: 3,000 homes, 34 million triangles) took minutes
+// and gigabytes on houses hundreds of metres from any hole. The nearest to play are Hearthline's, the
+// rest stay the export's own buildings.
+static TAutoConsoleVariable<int32> CVarHousesMost(TEXT("OTG.Houses.Most"), 800, TEXT("The most detailed houses a course has, the nearest to its holes; the rest stay simple (on course load)"));
+
 void FOTGCourseProps::BuildHouses()
 {
 	HouseFeet.Reset();
+	FarHomes.Reset();
 	if (FParse::Param(FCommandLine::Get(), TEXT("oldhouses")) || !Course->Data || !Course->Data->Solids.Num()) return;
 	MakeHouses(nullptr);
 }
@@ -702,6 +715,7 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 	else for (const FOTGSolid& S : Course->Data->Solids)
 	{
 		FFoot F;
+		F.Solid = int32(&S - Course->Data->Solids.GetData());
 		F.Pts = S.Footprint;
 		if (F.Pts.Num() > 1 && F.Pts[0].Equals(F.Pts.Last(), 1e-4)) F.Pts.Pop();
 		if (F.Pts.Num() < 3) continue;
@@ -771,6 +785,30 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 		for (const FVector& P : H.Aims) CoursePts.Add(FVector2D(P.X, P.Z));
 	}
 
+	// (how far each is from play: its centre to the nearest hole's line, tee or green; past the last
+	// one there's room for, they stay as they were)
+	TArray<double> FromPlay;
+	double Furthest = TNumericLimits<double>::Max();
+	{
+		TArray<double> Homes;
+		for (const FFoot& F : Feet)
+		{
+			double D = TNumericLimits<double>::Max();
+			for (const FVector2D& P : CoursePts) D = FMath::Min(D, FVector2D::DistSquared(P, F.Centroid));
+			for (const FOTGHole& H : Course->Data->Holes)
+				for (int32 i = 1; i < H.Path.Num(); i++)
+				{
+					const FVector2D A(H.Path[i - 1].X, H.Path[i - 1].Z), E = FVector2D(H.Path[i].X, H.Path[i].Z) - A;
+					const double T = FMath::Clamp(FVector2D::DotProduct(F.Centroid - A, E) / FMath::Max(E.SizeSquared(), 1e-6), 0.0, 1.0);
+					D = FMath::Min(D, FVector2D::DistSquared(F.Centroid, A + E * T));
+				}
+			FromPlay.Add(D);
+			if (F.Type == TEXT("house") && F.Area >= MinAreaM2 && F.Area <= MaxAreaM2) Homes.Add(D);
+		}
+		const int32 Most = FMath::Max(1, CVarHousesMost.GetValueOnGameThread());
+		if (Homes.Num() > Most) { Homes.Sort(); Furthest = Homes[Most - 1]; }
+	}
+
 	// one Hearthline house, made again for each
 	FActorSpawnParameters SP;
 	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -814,11 +852,13 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 	TMap<FIntPoint, FCell> Cells;
 	FNeighbourPalette RoofPalette, PaintPalette, BrickPalette, CedarPalette, AccentPalette;
 	FNeighbourPalette GarageDesignPalette, GarageColourPalette;
-	int32 Made = 0, Skipped = 0;
+	int32 Made = 0, Skipped = 0, Far = 0;
 	TMap<EHearthlineStyle, int32> Styles;
-	for (const FFoot& F : Feet)
+	for (int32 FootAt = 0; FootAt < Feet.Num(); FootAt++)
 	{
+		const FFoot& F = Feet[FootAt];
 		if (F.Type != TEXT("house") || (!Placed && (F.Area < MinAreaM2 || F.Area > MaxAreaM2))) continue;
+		if (FromPlay[FootAt] > Furthest) { Far++; FarHomes.Add(F.Solid, FromPlay[FootAt]); continue; }
 		const FRect R = Placed ? FRect{ Placed->At(), Placed->Front(), Placed->Right(), Placed->Depth / 2.0, Placed->Width / 2.0 } : MinRect(F.Pts);
 		const double SideA = R.HalfU * 2, SideB = R.HalfV * 2;
 		// (one box stretched to the rectangle round it, or - an odd shape, or a big home - boxes along its outline)
@@ -1163,8 +1203,8 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 	if (Placed) return MadeOne;
 	FString Kinds;
 	for (const auto& KV : Styles) Kinds += FString::Printf(TEXT(" %s %d"), *StaticEnum<EHearthlineStyle>()->GetNameStringByValue(int64(KV.Key)), KV.Value);
-	UE_LOG(LogOTGHouses, Display, TEXT("Houses: %d Hearthline houses (%s ), %d left as blocks, %d meshes, %d triangles, made in %.0f ms"),
-		Made, *Kinds, Skipped, Cells.Num(), Tris, (FPlatformTime::Seconds() - T0) * 1000);
+	UE_LOG(LogOTGHouses, Display, TEXT("Houses: %d Hearthline houses (%s ), %d left as blocks, %d too far from play, %d meshes, %d triangles, made in %.0f ms"),
+		Made, *Kinds, Skipped, Far, Cells.Num(), Tris, (FPlatformTime::Seconds() - T0) * 1000);
 	return nullptr;
 }
 

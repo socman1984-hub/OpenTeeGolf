@@ -20,7 +20,7 @@ namespace
 	EKind KindOf(const FString& C)
 	{
 		if (C == TEXT("DR")) return EKind::Driver;
-		if (C.StartsWith(TEXT("W"))) return EKind::Wood;
+		if (C == TEXT("MD") || C.StartsWith(TEXT("W"))) return EKind::Wood;
 		if (C.StartsWith(TEXT("H"))) return EKind::Hybrid;
 		if (C.StartsWith(TEXT("I"))) return EKind::Iron;
 		return EKind::Wedge;
@@ -33,6 +33,9 @@ namespace
 		{ TEXT("I4"), 21, 0.77, 1.38 }, { TEXT("I5"), 23, 0.76, 1.37 }, { TEXT("I6"), 25, 0.75, 1.35 }, { TEXT("I7"), 27, 0.75, 1.33 },
 		{ TEXT("I8"), 30, 0.74, 1.31 }, { TEXT("I9"), 33, 0.73, 1.29 }, { TEXT("PW"), 36, 0.72, 1.25 }, { TEXT("GW"), 39, 0.71, 1.22 },
 		{ TEXT("SW"), 42, 0.70, 1.18 }, { TEXT("LW"), 45, 0.70, 1.15 },
+		{ TEXT("MD"), 14.5, 0.84, 1.48 }, { TEXT("W4"), 17, 0.825, 1.46 }, { TEXT("W7"), 20, 0.81, 1.43 }, { TEXT("W9"), 22, 0.80, 1.41 },
+		{ TEXT("H2"), 17.5, 0.81, 1.45 }, { TEXT("H3"), 19, 0.805, 1.43 }, { TEXT("H5"), 22, 0.79, 1.40 }, { TEXT("H6"), 24, 0.78, 1.38 }, { TEXT("H7"), 26, 0.77, 1.36 },
+		{ TEXT("I2"), 18, 0.79, 1.42 }, { TEXT("I3"), 19.5, 0.78, 1.40 }, { TEXT("AW"), 37.5, 0.715, 1.235 },
 	};
 	const FClubCoach& CoachOf(const FString& Code)
 	{

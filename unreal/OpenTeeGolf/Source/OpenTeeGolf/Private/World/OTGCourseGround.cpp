@@ -39,6 +39,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
+#include "World/OTGOutline.h"
 #include "World/OTGCourseShared.h"
 #include "World/OTGScenery.h"
 
@@ -239,15 +240,15 @@ void FOTGCourseGround::LiftPondBanks()
 		// inside the outline (crossings), then out from it a sample at a time
 		TArray<uint8> Ring;
 		Ring.SetNumZeroed(W * H);   // 1: water; 2..: that many - 1 samples out
-		for (int32 y = 0; y < H; y++)
-			for (int32 x = 0; x < W; x++)
+		{
+			const otg::FOutline Outline(Poly);
+			otg::FOutline::FCursor C;
+			for (int32 y = 0; y < H; y++)
 			{
-				const FVector2D S(X0 + x, Y0 + y);
-				bool bIn = false;
-				for (int32 a = 0, b = Poly.Num() - 1; a < Poly.Num(); b = a++)
-					if ((Poly[a].Y > S.Y) != (Poly[b].Y > S.Y) && S.X < (Poly[b].X - Poly[a].X) * (S.Y - Poly[a].Y) / (Poly[b].Y - Poly[a].Y) + Poly[a].X) bIn = !bIn;
-				if (bIn) Ring[y * W + x] = 1;
+				Outline.Row(Y0 + y, C);
+				for (int32 x = 0; x < W; x++) if (otg::FOutline::Inside(X0 + x, C)) Ring[y * W + x] = 1;
 			}
+		}
 		for (int32 r = 2; r <= Reach + 1; r++)
 		{
 			TArray<uint8> Next = Ring;
@@ -299,21 +300,16 @@ void FOTGCourseGround::LiftPondBanks()
 		TArray<FVector2D>& Kept = Course->Water.PondOutlines.AddDefaulted_GetRef();
 		for (const FVector2D& P : Round) Kept.Add(P * Step);
 		const double M = Course->Data->MetresPerSample;
+		const otg::FOutline Outline(Round);
+		otg::FOutline::FCursor Cur;
 		for (int32 y = 0; y < H; y++)
+		{
+			Outline.Row(Y0 + y, Cur);
 			for (int32 x = 0; x < W; x++)
 			{
 				const FVector2D S(X0 + x, Y0 + y);
-				bool bIn = false;
-				double D2 = TNumericLimits<double>::Max();
-				for (int32 ia = 0, ib = Round.Num() - 1; ia < Round.Num(); ib = ia++)
-				{
-					const FVector2D& Pa = Round[ia]; const FVector2D& Pb = Round[ib];
-					if ((Pa.Y > S.Y) != (Pb.Y > S.Y) && S.X < (Pb.X - Pa.X) * (S.Y - Pa.Y) / (Pb.Y - Pa.Y) + Pa.X) bIn = !bIn;
-					const FVector2D AB = Pb - Pa;
-					const double T = FMath::Clamp(FVector2D::DotProduct(S - Pa, AB) / FMath::Max(AB.SizeSquared(), 1e-9), 0.0, 1.0);
-					D2 = FMath::Min(D2, FVector2D::DistSquared(S, Pa + AB * T));
-				}
-				const double D = FMath::Sqrt(D2) * M;   // (metres from the rounded outline)
+				const bool bIn = otg::FOutline::Inside(S.X, Cur);
+				const double D = FMath::Sqrt(Outline.DistSquared(S, Cur)) * M;   // (metres from the rounded outline)
 				uint16& Hv = GroundHeights[(Y0 + y) * N + (X0 + x)];
 				if (bIn ? D < 1.0 : D < 3.0) BankShaped[(Y0 + y) * N + (X0 + x)] = true;
 				const double Z = Hv * ZScale;
@@ -370,6 +366,7 @@ void FOTGCourseGround::LiftPondBanks()
 				}
 				if (FMath::Abs(Z2 - Z) > 0.5) { Hv = uint16(FMath::Clamp(FMath::RoundToDouble(Z2 / ZScale), 0.0, 65535.0)); Lifted++; }
 			}
+		}
 	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Pond banks: %d samples shaped round the rounded outlines"), Lifted);
 }

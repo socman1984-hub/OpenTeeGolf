@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Round/OTGRound.h"
+#include "Round/OTGClubs.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
@@ -55,24 +56,12 @@ namespace
 	constexpr double M_TO_YD = 1.09361, M_TO_FT = 3.28084;
 	const TCHAR* DEG = TEXT("°");
 
-	// main.js CLUBS (code, name, full carry in yards), and a typical strike with each for the test
-	// shot (mph, launch, spin)
-	struct FClub { const TCHAR* Code; const TCHAR* Name; double CarryYd, Mph, Vla, Spin; };
-	const FClub Clubs[] = {
-		{ TEXT("DR"), TEXT("Driver"), 230, 150, 11, 2600 }, { TEXT("W3"), TEXT("3 Wood"), 215, 142, 12, 3500 },
-		{ TEXT("W5"), TEXT("5 Wood"), 200, 136, 13, 4200 }, { TEXT("H4"), TEXT("4 Hybrid"), 190, 131, 14, 4500 },
-		{ TEXT("I4"), TEXT("4 Iron"), 180, 126, 14, 4800 }, { TEXT("I5"), TEXT("5 Iron"), 170, 121, 15, 5300 },
-		{ TEXT("I6"), TEXT("6 Iron"), 160, 116, 16, 6000 }, { TEXT("I7"), TEXT("7 Iron"), 150, 110, 17, 6900 },
-		{ TEXT("I8"), TEXT("8 Iron"), 140, 105, 19, 7800 }, { TEXT("I9"), TEXT("9 Iron"), 130, 100, 21, 8600 },
-		{ TEXT("PW"), TEXT("Pitching Wedge"), 118, 95, 24, 9300 }, { TEXT("GW"), TEXT("Gap Wedge"), 105, 87, 27, 9800 },
-		{ TEXT("SW"), TEXT("Sand Wedge"), 90, 76, 30, 10000 }, { TEXT("LW"), TEXT("Lob Wedge"), 70, 64, 34, 10500 },
-		{ TEXT("PT"), TEXT("Putter"), 0, 0, 0, 0 },
-	};
-	constexpr int32 NumClubs = UE_ARRAY_COUNT(Clubs);
+	// Every club there is, and a typical strike with each (OTGClubs.h) - the ones the player carries: AOTGRound::Bag
+	using FClub = otg::clubs::FClub;
+	const TArray<FClub>& Clubs = otg::clubs::All();
 	int32 ClubIndex(const FString& Code)
 	{
-		for (int32 i = 0; i < NumClubs; i++) if (Code == Clubs[i].Code) return i;
-		return 0;
+		return FMath::Max(0, otg::clubs::Index(Code));
 	}
 	// The launch angle a club counts as for what a bad lie takes from it (otg::LieEffectFor: the lower,
 	// the more it loses). Its typical one - but a hybrid's wide sole and low weight get through grass and

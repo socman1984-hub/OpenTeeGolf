@@ -338,7 +338,7 @@ void SOTGHud::Construct(const FArguments&)
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(PinYards, STextBlock).Font(Font(18, "Bold")).ColorAndOpacity(Ink)]
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(PinElev, STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Soft)]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(PinElev, STextBlock).Font(Font(13, "Bold")).Justification(ETextJustify::Center).ColorAndOpacity(Soft)]
 				]
 			]
 		]
@@ -475,7 +475,7 @@ void SOTGHud::Construct(const FArguments&)
 			SAssignNew(ListSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
 		// a question for everyone online (go to another hole?), under the banners
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 90, 0, 0)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 108, 0, 0)
 		[
 			SAssignNew(VoteSlot, SBox).Visibility(EVisibility::Collapsed)
 		]

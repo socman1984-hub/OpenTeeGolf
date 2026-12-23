@@ -6,6 +6,7 @@
 #include "UI/Builder/SOTGCourseBuilder.h"
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGVideoMemory.h"
 #include "App/OTGKeys.h"
 #include "App/OTGNetSubsystem.h"
 #include "UI/Hud/SOTGHud.h"
@@ -218,6 +219,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			C.Add(TEXT("Render resolution"), TEXT("Below 100% the game draws fewer pixels and sharpens them up to your screen: much faster, a little softer. 75% suits most PCs."),
 				SetDrop(Dropdown(Sc, NowSc, [](const FString& V) { return V == TEXT("100") ? FString(TEXT("Native (100%)")) : V + TEXT("%"); },
 					[GS, Apply](const FString& V) { GS->SetResolutionScaleValueEx(FCString::Atof(*V)); Apply(); }, 14)));
+			C.Add(TEXT("Video memory"), TEXT("Lower it if your graphics card runs short, or shares its memory with your launch monitor's program. Shadows, light and textures get a little softer. Changes fully apply from the next course you open."),
+				SetDrop(Dropdown(otg::vram::Keys(), otg::vram::Key(), [](const FString& V) { return otg::vram::Label(V); },
+					[this](const FString& V) { otg::vram::Set(V); Rebuild(); }, 14)));
 			Cards.Add(C.Make(TEXT("Quality and speed")));
 		}
 	}
@@ -323,6 +327,13 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		// the flight camera (otg::prefs::CameraChoices): the round menu's Camera tab has the same
 		About = FString::Printf(TEXT("How the camera follows a full shot. In a round, %s opens these too, and you can replay your last shot to see a change."),
 			otg::keys::Get(TEXT("camera")).Num() ? *otg::keys::Names(TEXT("camera")) : TEXT("the menu's Camera tab"));
+		{
+			FSetCard W;
+			W.Add(TEXT("Ball on the screen"), TEXT("If you don't hit from the middle of the screen, this moves the picture so the ball on it lines up with your real one. The percentage is of the picture's width. To line it up by eye, open the menu's Camera tab in a round."),
+				SetDrop(Dropdown(otg::prefs::BallOffsetKeys(), FString::FromInt(otg::prefs::BallOffset()), [](const FString& V) { return otg::prefs::BallOffsetLabel(FCString::Atoi(*V)); },
+					[this](const FString& V) { otg::prefs::SetBallOffset(FCString::Atoi(*V)); Rebuild(); }, 14)));
+			Cards.Add(W.Make(TEXT("Where you hit from")));
+		}
 		FSetCard C;
 		for (const otg::prefs::FCameraChoice& Ch : otg::prefs::CameraChoices())
 		{

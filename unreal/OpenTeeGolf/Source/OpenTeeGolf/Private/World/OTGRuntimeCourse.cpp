@@ -6,6 +6,7 @@
 #include "World/OTGRuntimeCourse.h"
 #include "Async/ParallelFor.h"
 #include "App/OTGCartoon.h"
+#include "App/OTGVideoMemory.h"
 
 #include "Course/OTGCourseData.h"
 #include "Glb/OTGGlb.h"
@@ -70,6 +71,7 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 	Data = D;
 	if (!D) return;
 	otg::cartoon::ApplyRendering();   // (the Simple (cartoon) quality's, or back as they were)
+	otg::vram::Apply();   // (the Video memory setting's)
 	const double T0 = FPlatformTime::Seconds();
 	LandCm = (D->HeightSamples - 1) * D->MetresPerSample * 100.0;
 	if (Progress) Progress(0.02f, TEXT("The course's pictures"));
@@ -95,15 +97,35 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 
 static const TCHAR* const GroundStep = TEXT("The ground");   // (BuildInSteps' short steps)
 
+// How much of the loading bar each of BuildInSteps' long steps is, in percent: about its part of the time.
+// The ground's short ones share the rest. (Each step counted the same, a big course's 500 ground tiles
+// were the whole bar: it stood at 0% through the first step, the longest, and on past it)
+static const TPair<const TCHAR*, float> LongSteps[] = {
+	{ TEXT("The course's pictures"), 35.f }, { TEXT("The banks and the water's edge"), 5.f }, { TEXT("Trees"), 6.f }, { TEXT("Rocks and water"), 6.f },
+	{ TEXT("The land round it"), 7.f }, { TEXT("Houses"), 3.f }, { TEXT("Paths and buildings"), 4.f }, { TEXT("Course details"), 2.f }, { TEXT("Grass"), 2.f } };
+
+static float BarShare(const FString& Step, int32 StepsTotal)
+{
+	float Rest = 100.f;
+	for (const auto& L : LongSteps)
+	{
+		if (Step == L.Key) return L.Value;
+		Rest -= L.Value;
+	}
+	return Rest / FMath::Max(1, StepsTotal - int32(UE_ARRAY_COUNT(LongSteps)));
+}
+
 void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, const FString&)> Progress, TFunction<void()> Done)
 {
 	Data = D;
 	if (!D) { if (Done) Done(); return; }
 	otg::cartoon::ApplyRendering();   // (the Simple (cartoon) quality's, or back as they were)
+	otg::vram::Apply();   // (the Video memory setting's)
 	LandCm = (D->HeightSamples - 1) * D->MetresPerSample * 100.0;
 	StepProgress = Progress;
 	StepsDone = Done;
-	Steps.Add({ TEXT("The course's pictures"), [this]() { LoadPictures(); Ground.PrepareGround(); } });
+	Steps.Add({ TEXT("The course's pictures"), [this]() { LoadPictures(); } });
+	Steps.Add({ TEXT("The banks and the water's edge"), [this]() { Ground.PrepareGround(); } });
 	// (the ground's tiles: added as steps once its size is known - PrepareGround - so the bar is right)
 	const int32 N = D->HeightSamples;
 	const int32 Quads = N > 2049 ? 128 : 64, Count = FMath::DivideAndRoundUp(N - 1, Quads), Total = Count * Count;
@@ -1110,7 +1132,9 @@ void AOTGRuntimeCourse::Tick(float Dt)
 		const TPair<FString, TFunction<void()>> S = Steps[0];
 		Steps.RemoveAt(0);
 		if (RunStep && S.Key != GroundStep) RunStep(S.Value); else S.Value();
-		if (StepProgress) StepProgress(1.f - float(Steps.Num()) / FMath::Max(1, StepsTotal), Steps.Num() ? Steps[0].Key : FString(TEXT("Ready")));
+		float Left = 0;
+		for (const auto& Next : Steps) Left += BarShare(Next.Key, StepsTotal);
+		if (StepProgress) StepProgress(1.f - Left / 100.f, Steps.Num() ? Steps[0].Key : FString(TEXT("Ready")));
 		if (!Steps.Num())
 		{
 			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("%s built"), Data ? *Data->CourseName : TEXT("?"));

@@ -1,6 +1,7 @@
 // See OTGHistory.h: the round files, the numbers worked out from them, and made-up rounds for testing.
 
 #include "Round/OTGHistory.h"
+#include "Round/OTGClubs.h"
 #include "Round/OTGShotRecord.h"
 #include "Physics/OTGBallPhysics.h"
 
@@ -23,24 +24,14 @@ namespace
 	using HistSurf = otg::Surface;
 	constexpr uint8 HistSGreen = uint8(HistSurf::Green), HistSTee = uint8(HistSurf::Tee), HistSSand = uint8(HistSurf::Sand), HistSFairway = uint8(HistSurf::Fairway);
 
-	// the bag: code, name, typical full carry (yards), and a typical strike (mph, launch, spin) - for
-	// made-up rounds
-	struct FHistBagClub { const TCHAR* Code; const TCHAR* Name; double CarryYd, Mph, Vla, Spin; };
-	const FHistBagClub HistBag[] = {
-		{ TEXT("DR"), TEXT("Driver"), 230, 150, 11, 2600 }, { TEXT("W3"), TEXT("3 Wood"), 215, 142, 12, 3500 },
-		{ TEXT("W5"), TEXT("5 Wood"), 200, 136, 13, 4200 }, { TEXT("H4"), TEXT("4 Hybrid"), 190, 131, 14, 4500 },
-		{ TEXT("I4"), TEXT("4 Iron"), 180, 126, 14, 4800 }, { TEXT("I5"), TEXT("5 Iron"), 170, 121, 15, 5300 },
-		{ TEXT("I6"), TEXT("6 Iron"), 160, 116, 16, 6000 }, { TEXT("I7"), TEXT("7 Iron"), 150, 110, 17, 6900 },
-		{ TEXT("I8"), TEXT("8 Iron"), 140, 105, 19, 7800 }, { TEXT("I9"), TEXT("9 Iron"), 130, 100, 21, 8600 },
-		{ TEXT("PW"), TEXT("Pitching Wedge"), 118, 95, 24, 9300 }, { TEXT("GW"), TEXT("Gap Wedge"), 105, 87, 27, 9800 },
-		{ TEXT("SW"), TEXT("Sand Wedge"), 90, 76, 30, 10000 }, { TEXT("LW"), TEXT("Lob Wedge"), 70, 64, 34, 10500 },
-		{ TEXT("PT"), TEXT("Putter"), 0, 0, 0, 0 },
-	};
-	const FHistBagClub* HistBagClub(const FString& Code)
+	// the standard bag, for made-up rounds
+	using FHistBagClub = otg::clubs::FClub;
+	const TArray<FHistBagClub>& HistStandard()
 	{
-		for (const FHistBagClub& C : HistBag) if (Code == C.Code) return &C;
-		return nullptr;
+		static const TArray<FHistBagClub> B = []() { TArray<FHistBagClub> L; for (const FString& C : otg::clubs::Standard()) L.Add(*otg::clubs::Find(C)); return L; }();
+		return B;
 	}
+	const TArray<FHistBagClub>& HistBag = HistStandard();
 
 	// ---- strokes gained: a tour player's average strokes to hole out (Mark Broadie's tables, rounded)
 	struct FHistPt { double At, Strokes; };
@@ -411,31 +402,25 @@ bool otg::history::Delete(const FString& Path)
 
 FString otg::history::ClubName(const FString& Code)
 {
-	const FHistBagClub* C = HistBagClub(Code);
+	const otg::clubs::FClub* C = otg::clubs::Find(Code);
 	return C ? FString(C->Name) : Code;
 }
 
 int32 otg::history::ClubOrder(const FString& Code)
 {
-	for (int32 i = 0; i < UE_ARRAY_COUNT(HistBag); i++) if (Code == HistBag[i].Code) return i;
-	return UE_ARRAY_COUNT(HistBag);
+	const int32 I = otg::clubs::Index(Code);
+	return I == INDEX_NONE ? otg::clubs::All().Num() : I;
 }
 
 double otg::history::ClubCarryYd(const FString& Code)
 {
-	const FHistBagClub* C = HistBagClub(Code);
+	const otg::clubs::FClub* C = otg::clubs::Find(Code);
 	return C ? C->CarryYd : 0;
-}
-
-const TArray<FString>& otg::history::ClubCodes()
-{
-	static const TArray<FString> Codes = []() { TArray<FString> C; for (const FHistBagClub& B : HistBag) C.Add(B.Code); return C; }();
-	return Codes;
 }
 
 bool otg::history::ClubStrike(const FString& Code, double& Mph, double& Vla, double& Spin)
 {
-	const FHistBagClub* C = HistBagClub(Code);
+	const otg::clubs::FClub* C = otg::clubs::Find(Code);
 	if (!C || C->Mph <= 0) return false;
 	Mph = C->Mph; Vla = C->Vla; Spin = C->Spin;
 	return true;
@@ -828,7 +813,7 @@ void otg::history::MakeTestRounds(const TArray<TPair<FString, FString>>& InCours
 						S.Has = OTGShotData::Ball; S.Source = TEXT("test");
 						if (p == 0)
 						{
-							const int32 Ci = int32(Pick - HistBag);
+							const int32 Ci = int32(Pick - HistBag.GetData());
 							S.Smash = float(1.47 - 0.021 * Ci + 0.02 * Gauss()); S.ClubMph = S.BallMph / S.Smash;
 							S.Aoa = float(Ci == 0 ? 1.5 + Gauss() : Ci <= 3 ? -1.5 + Gauss() : -3.5 - 0.15 * Ci + Gauss());
 							S.Loft = S.Vla * 1.22f + 0.6f + float(Gauss() * 0.6);

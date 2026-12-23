@@ -315,7 +315,7 @@ FString UOTGLaunchMonitorSubsystem::MevoMode() const
 	// inside 25 yd) -> chipping, since full-swing mode can miss slow, low chips; else full swing (the
 	// Mevo+'s mode 9, for nets and screens: OTGMevoWire ModeNumber).
 	if (Club == TEXT("PT")) return TEXT("putting");
-	const bool bWedge = Club == TEXT("PW") || Club == TEXT("GW") || Club == TEXT("SW") || Club == TEXT("LW");
+	const bool bWedge = Club == TEXT("PW") || Club == TEXT("AW") || Club == TEXT("GW") || Club == TEXT("SW") || Club == TEXT("LW");
 	if (DistanceYd > 0 && (DistanceYd < 25 || (DistanceYd < 50 && bWedge))) return TEXT("chipping");
 	return TEXT("full");
 }
@@ -333,6 +333,9 @@ TArray<FString> UOTGLaunchMonitorSubsystem::SquareArgs() const
 		{ TEXT("DR"), TEXT("driver") }, { TEXT("W3"), TEXT("3w") }, { TEXT("W5"), TEXT("3w") }, { TEXT("H4"), TEXT("3h") }, { TEXT("I4"), TEXT("4i") },
 		{ TEXT("I5"), TEXT("5i") }, { TEXT("I6"), TEXT("6i") }, { TEXT("I7"), TEXT("7i") }, { TEXT("I8"), TEXT("8i") }, { TEXT("I9"), TEXT("9i") },
 		{ TEXT("PW"), TEXT("pw") }, { TEXT("GW"), TEXT("gw") }, { TEXT("SW"), TEXT("sw") }, { TEXT("LW"), TEXT("lw") }, { TEXT("PT"), TEXT("putter") },
+		{ TEXT("MD"), TEXT("driver") }, { TEXT("W4"), TEXT("3w") }, { TEXT("W7"), TEXT("3w") }, { TEXT("W9"), TEXT("3w") }, { TEXT("H2"), TEXT("3h") },
+		{ TEXT("H3"), TEXT("3h") }, { TEXT("H5"), TEXT("3h") }, { TEXT("H6"), TEXT("3h") }, { TEXT("H7"), TEXT("3h") }, { TEXT("I2"), TEXT("4i") },
+		{ TEXT("I3"), TEXT("4i") }, { TEXT("AW"), TEXT("gw") },
 	};
 	const FString* C = Clubs.Find(Club);
 	return { C ? *C : FString(TEXT("driver")) };

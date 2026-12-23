@@ -186,6 +186,23 @@ double FOTGCourseProps::BuildingGroundAt(FVector2D P) const
 	return Course->Ground.GroundAt(P.X*100.,P.Y*100.)*.01;
 }
 
+// The map's colour for a building can be a pure one ("yellow" for a sandy roof): on the export's plain
+// blocks it glared. One that strong becomes a weathered tone of the same hue.
+static void WeatherColours(otg::FGlbMesh& G)
+{
+	for (auto& Colour : G.Colors)
+	{
+		const FLinearColor Was(Colour);
+		const FColor C = Was.ToFColorSRGB();
+		const int32 Hi = FMath::Max3(C.R, C.G, C.B), Lo = FMath::Min3(C.R, C.G, C.B);
+		if (Hi - Lo <= 125) continue;
+		auto Tone = [&](uint8 V) { return uint8(FMath::RoundToInt(FMath::Min(Hi, 180) - 75.0 * (Hi - V) / (Hi - Lo))); };
+		FLinearColor Now(FColor(Tone(C.R), Tone(C.G), Tone(C.B)));
+		Now.A = Was.A;
+		Colour = Now;
+	}
+}
+
 void FOTGCourseProps::BuildProps()
 {
 	Course->Water.RedrawPondMasks();
@@ -274,6 +291,7 @@ void FOTGCourseProps::BuildProps()
 			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Props: building, %d of %d original triangles left after replacements"), G.Indices.Num() / 3, Before);
 			if (!G.Indices.Num()) continue;
 		}
+		if (Kind == TEXT("building")) WeatherColours(G);
 		UMaterialInterface* M = Load<UMaterialInterface>(TEXT("M_Prop_") + Kind);
 		if (!M) M = Load<UMaterialInterface>(TEXT("M_Prop_building"));
 		UStaticMeshComponent* C = MeshFromGlb(Course, G, Course->Data->LevelOrigin, bPath ? PathSinkCm : 0, !bPath, M);

@@ -109,6 +109,43 @@ namespace
 		Ink = Ft >= 1 ? FLinearColor(1.f, 0.62f, 0.45f) : Ft <= -1 ? FLinearColor(0.55f, 0.8f, 1.f) : FLinearColor(0.8f, 0.85f, 0.8f);
 		return Ft == 0 ? FString(TEXT("level")) : FString::Printf(TEXT("%s %s"), *otg::units::Short(FMath::Abs(UpM)), Ft > 0 ? TEXT("uphill") : TEXT("downhill"));
 	}
+
+	// A length on a green, where inches count: inches under a foot, then feet to a half; centimetres under a metre
+	FString GreenLen(double M)
+	{
+		return otg::units::Metric() ? (M < 1 ? FString::Printf(TEXT("%d cm"), FMath::RoundToInt(M * 100)) : FString::Printf(TEXT("%.1f m"), M))
+			: M < 0.3048 ? FString::Printf(TEXT("%d in"), FMath::RoundToInt(M * 39.3701))
+			: FString::Printf(TEXT("%s ft"), *FString::SanitizeFloat(FMath::RoundToDouble(M * M_TO_FT * 2) / 2, 0));
+	}
+
+	// ElevText for a putt: a few inches matter there ("5 in uphill"; level: within half an inch, or half a centimetre)
+	FString PuttElevText(double UpM, FLinearColor& Ink)
+	{
+		const double Level = otg::units::Metric() ? 0.005 : 0.0127;
+		Ink = UpM >= Level ? FLinearColor(1.f, 0.62f, 0.45f) : UpM <= -Level ? FLinearColor(0.55f, 0.8f, 1.f) : FLinearColor(0.8f, 0.85f, 0.8f);
+		return FMath::Abs(UpM) < Level ? FString(TEXT("level")) : FString::Printf(TEXT("%s %s"), *GreenLen(FMath::Abs(UpM)), UpM > 0 ? TEXT("uphill") : TEXT("downhill"));
+	}
+
+	// The flat putt that's struck as hard as this one: "plays like 24 ft". The climb costs the ball the energy
+	// that would have rolled it (climb / rolling friction) further on the flat, and the friction's what the
+	// game's own flat putt of this length needs at this green's speed (wet or firm, as SimulateShot has it). Nothing if it's as good as flat
+	FString PuttPlaysText(double D, double UpM, double Stimp)
+	{
+		if (D < 0.3) return FString();
+		static double ForD = -1, ForStimp = -1, Friction = 0.06;   // (worked out once a putt, not every frame)
+		if (D != ForD || Stimp != ForStimp)
+		{
+			const double V = otg::PuttLaunchSpeed(D, Stimp);
+			const double Roll = V * (5 + 2 * 0.05) / 7;   // (what's left once it's done skidding: struck with hardly any roll)
+			Friction = FMath::Max(Roll * Roll * 7 / (10 * 9.81 * D), 0.01);
+			ForD = D; ForStimp = Stimp;
+		}
+		const double Plays = D + UpM / Friction;
+		if (FMath::Abs(Plays - D) < 0.15) return FString();
+		// (so far downhill it all but rolls there by itself)
+		if (Plays < D * 0.15) return FString::Printf(TEXT("plays like under %s"), *GreenLen(D * 0.15));
+		return FString::Printf(TEXT("plays like %s"), *otg::units::Short(Plays));
+	}
 }
 
 void FOTGRoundHud::UpdatePinTag()
@@ -132,8 +169,12 @@ void FOTGRoundHud::UpdatePinTag()
 	const otg::V3 From = bRolling ? Round->OnGround(Round->BallShown.x, Round->BallShown.z) : Round->Ball;
 	const double D = Dist(From, P);
 	FLinearColor C;
-	const FString Elev = ElevText(P.y - From.y, C);
-	Round->Hud->SetPinTag(true, At, (bRolling ? Round->Course.SurfaceAt(From.x, From.z) == otg::Surface::Green : Round->OnGreen()) ? Round->Putt(D) : Round->Len(D), Elev, C);
+	const bool bPutt = bRolling ? Round->Course.SurfaceAt(From.x, From.z) == otg::Surface::Green : Round->OnGreen();
+	FString Elev = bPutt ? PuttElevText(P.y - From.y, C) : ElevText(P.y - From.y, C);
+	// (and what that does to the putt, while it's lined up)
+	if (bPutt && Round->Phase == AOTGRound::EPhase::Ready)
+		if (const FString Plays = PuttPlaysText(D, P.y - From.y, FMath::Max(6.0, Round->Stimp() - 1.8 * FMath::Clamp(double(Round->Weather.PlayWet()), -1.0, 1.0))); !Plays.IsEmpty()) Elev += TEXT("\n") + Plays;
+	Round->Hud->SetPinTag(true, At, bPutt ? Round->Putt(D) : Round->Len(D), Elev, C);
 }
 
 // The ball in the rough, deep rough or heather, waiting to be hit: the grass hides it, so a tag over it
@@ -382,12 +423,18 @@ void FOTGRoundHud::UpdateHudInfo()
 	{
 		const otg::V3 Pn = Round->Pin();
 		const double Off = Round->AimDist * FMath::Sin(FMath::UnwindRadians(Round->Heading - FMath::Atan2(Pn.x - Round->Ball.x, Pn.z - Round->Ball.z)));
-		// (breaks are inches: inches under a foot, then feet to a half; centimetres under a metre)
 		const double A = FMath::Abs(Off);
-		const FString By = otg::units::Metric() ? (A < 1 ? FString::Printf(TEXT("%d cm"), FMath::RoundToInt(A * 100)) : FString::Printf(TEXT("%.1f m"), A))
-			: A < 0.3048 ? FString::Printf(TEXT("%d in"), FMath::RoundToInt(A * 39.3701))
-			: FString::Printf(TEXT("%s ft"), *FString::SanitizeFloat(FMath::RoundToDouble(A * 3.28084 * 2) / 2, 0));
+		const FString By = GreenLen(A);
 		L3 += A < 0.02 ? FString(TEXT("  ·  aim at the hole")) : FString::Printf(TEXT("  ·  aim %s %s"), *By, Off > 0 ? TEXT("right") : TEXT("left"));
+		// (the hole above or below the ball, and the flat putt it's struck like: here too, as close in the flag's
+		// top - and its tag - is off the screen)
+		if (Round->Phase == AOTGRound::EPhase::Ready)
+		{
+			FLinearColor Unused;
+			const double Up = Pn.y - Round->Ball.y;
+			L3 += TEXT("\n") + PuttElevText(Up, Unused);
+			if (const FString Plays = PuttPlaysText(D, Up, FMath::Max(6.0, Round->Stimp() - 1.8 * FMath::Clamp(double(Round->Weather.PlayWet()), -1.0, 1.0))); !Plays.IsEmpty()) L3 += TEXT("  ·  ") + Plays;
+		}
 	}
 	UpdateWindBox();
 	Round->Hud->SetInfo(L1, L2, L3);

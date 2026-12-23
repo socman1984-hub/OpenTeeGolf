@@ -460,6 +460,10 @@ The log reports survey, mesh and vehicle counts under `Aerial roads`,
 
 ## House finishes
 
+The 800 homes nearest to play are Hearthline houses (`OTG.Houses.Most`, read as
+the course loads). Homes past that are simple buildings: a course inside a big
+estate has thousands, and they took minutes to make.
+
 `OTGHouses.cpp` assigns a finish per house when merging the Hearthline meshes.
 Pitched roofs use architectural asphalt, standing-seam metal or terracotta. Modern
 flat decks use membrane. Some Cape Cod and Craftsman houses use cedar shakes in

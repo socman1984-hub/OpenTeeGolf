@@ -224,6 +224,7 @@ static FString FrpClub(const FString& Code)
 	const FString C = Code.ToUpper();
 	for (const TCHAR* Same : { TEXT("DR"), TEXT("MD"), TEXT("PW"), TEXT("GW"), TEXT("SW"), TEXT("LW"), TEXT("PT") })
 		if (C == Same) return C;
+	if (C == TEXT("AW")) return TEXT("GW");   // (FRP has no approach wedge)
 	if (C.Len() == 2 && (C[0] == TEXT('W') || C[0] == TEXT('H') || C[0] == TEXT('I')) && C[1] >= TEXT('1') && C[1] <= TEXT('9'))
 		return FString::Chr(C[1]) + FString::Chr(C[0]);
 	return FString();

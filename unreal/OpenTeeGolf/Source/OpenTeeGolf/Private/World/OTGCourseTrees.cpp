@@ -40,6 +40,7 @@
 #include "EngineUtils.h"
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
+#include "App/OTGVideoMemory.h"
 #include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
@@ -255,6 +256,20 @@ void FOTGCourseTrees::BuildTrees()
 		TreeCount += P.Value.Xfs.Num();
 	}
 	for (FOTGCourseTrees::FDrawn& D : DrawnTrees) D.bColourable = Colourable.Contains(D.Mesh);
+	// (their ordinary meshes and far pictures, never drawn with Nanite, out of video memory - the models not
+	// planted here too: a season's or the tree designer's change may plant them later)
+	{
+		TArray<UStaticMesh*> Meshes;
+		for (const TArray<FTreeModel>* From : { &Broad, &Cones }) for (const FTreeModel& M : *From) Meshes.Add(M.Mesh);
+		TArray<UStaticMeshComponent*> Drawn;
+		for (auto& P : MeshComps)
+			if (Meshes.Contains(P.Key))
+			{
+				if (!otg::vram::CanDraw(P.Value)) { UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("%s: no longer drawn by Nanite, and its ordinary mesh was freed: hidden"), *GetNameSafe(P.Key)); P.Value->SetVisibility(false); }
+				Drawn.Add(P.Value);
+			}
+		otg::vram::ReleaseUndrawn(Meshes, Drawn);
+	}
 	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Trees: %d from %d models (%d stand-in materials, %d models see-through)%s"), TreeCount, ByMesh.Num(), Standins, SeeThroughMeshes.Num(), Design.IsDefault() ? TEXT("") : TEXT(", as the course's tree designer has them"));
 }
 

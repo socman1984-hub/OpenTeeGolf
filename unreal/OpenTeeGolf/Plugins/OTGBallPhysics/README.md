@@ -34,6 +34,11 @@ wedges under it; it exits 1 when one's out of its band. `parity.mjs` (86 shots t
 the web version's JavaScript) compared the two while they were the same physics; since the newer
 OpenFairway they differ by design.
 
+`green_check.mjs` lands irons and wedges on a level and a sloped green. The green's first bounce is the
+game's own, not OpenFairway's (`landingBite`: `GREEN_HOP_KEEP`, `GREEN_SPARE_SPIN`): the ball always hops
+forward off its pitch mark, and the backspin that's left checks it or pulls it back on the next bounce. It
+exits 1 when an 8,000 rpm shot doesn't stop close to its mark, or a wedge at 10,000 doesn't spin back.
+
 ## Taking it into another project
 
 Copy this folder into your project's `Plugins/` folder. It's enabled by default. Add

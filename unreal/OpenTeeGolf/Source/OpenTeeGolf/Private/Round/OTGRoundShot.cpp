@@ -159,6 +159,15 @@ bool AOTGRound::HitterLeftHanded() const
 	return Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx) ? Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].bLeftHanded : false;
 }
 
+TArray<FString> AOTGRound::Bag() const
+{
+	FString Id = RangePlayer;
+	if (!bRange && Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx)) Id = Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].Id;
+	return otg::clubs::Bag(Id);
+}
+
+FString AOTGRound::ClubFor(double Yards) const { return otg::clubs::Nearest(Bag(), Yards); }
+
 otg::StanceSlope AOTGRound::StanceNow() const
 {
 	// (flat as on the mat: the setting off - online it's on for everyone, so no one plays flat lies the rest
@@ -778,7 +787,7 @@ void AOTGRound::ShowPuttAimLine()
 		const otg::V3 G = OnGround(Ball.x + Sx * At, Ball.z + Sz * At);
 		const otg::V3 G2 = OnGround(Ball.x + Sx * (At + 0.05), Ball.z + Sz * (At + 0.05));
 		const FVector Along = (World(G2) - World(G)).GetSafeNormal();
-		Xfs.Add(FTransform(Along.Rotation(), World(G) + FVector(0, 0, 0.4), FVector(0.12, 0.025, 0.006)));   // (the cube's a metre: 12 cm by 2.5 cm)
+		Xfs.Add(FTransform(Along.Rotation(), World(G) + FVector(0, 0, 1.3), FVector(0.12, 0.012, 0.006)));   // (the cube's a metre: 12 cm by 1.2 cm; over the slope grid's lines)
 	}
 	if (Xfs.Num()) PuttAimLine->AddInstances(Xfs, false, true);
 	PuttAimLine->SetVisibility(Xfs.Num() > 0);

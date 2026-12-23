@@ -356,6 +356,9 @@ struct FOTGCourseProps
 
 	struct FHouseFoot { TArray<FVector2D> Pts; FBox2D Box = FBox2D(ForceInit); };
 	TArray<FHouseFoot> HouseFeet;
+	// Homes past OTG.Houses.Most, too far from play for a Hearthline house: which of the course's
+	// buildings, and how far (squared)
+	TMap<int32, double> FarHomes;
 };
 
 // The swimming pools (play.json's pools: lib/pools.js found them in the map and the aerial photo),

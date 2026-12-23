@@ -1,6 +1,7 @@
 // See OTGCaddie.h.
 
 #include "Round/OTGCaddie.h"
+#include "Round/OTGClubs.h"
 #include "Misc/Paths.h"
 
 namespace
@@ -76,7 +77,7 @@ void otg::caddie::Stock(const otg::Shot& S, double& CarryM, double& TotalM)
 	TotalM = R.total;
 }
 
-otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRound* Live, const FString& LivePath)
+otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRound* Live, const FString& LivePath, const TArray<FString>& Carry)
 {
 	TMap<FString, TArray<FCadShot>> By;
 	if (Live) CadGather(*Live, Key, By);
@@ -124,7 +125,7 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 	// "as usual" (the bag's strength, a straight ball) while there are few
 	struct FSlot { FString Code; double GMph = 0, GVla = 0, GSpin = 0; const FMid* M = nullptr; double Ratio = 1, Hla = 0, Side = 0; };
 	TArray<FSlot> Slots;
-	for (const FString& Code : otg::history::ClubCodes())
+	for (const FString& Code : Carry.Num() ? Carry : otg::clubs::Bag(Key))
 	{
 		FSlot S;
 		S.Code = Code;

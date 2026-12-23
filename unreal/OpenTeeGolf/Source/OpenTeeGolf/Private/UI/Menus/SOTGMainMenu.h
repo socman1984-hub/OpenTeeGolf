@@ -12,7 +12,7 @@
 // SOTGMainMenuPlay.cpp (the courses and the round's setup), SOTGMainMenuPractice.cpp (Practice and
 // Players), SOTGMainMenuInfo.cpp (Settings and What's new), SOTGMainMenuOnline.cpp (Online, and the
 // window that asks what to do with a different version of the host's course), SOTGMainMenuGuide.cpp
-// (How to: making a course and changing it, step by step), SOTGMainMenuShots.cpp (Saved shots); their shared look:
+// (How to: making a course and changing it, step by step), SOTGMainMenuShots.cpp (Saved shots), SOTGMainMenuClubs.cpp (Clubs, beside Players); their shared look:
 // SOTGMenuStyle.h.
 
 #pragma once
@@ -51,7 +51,7 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary, Clubs };
 	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
 	// player and course, with the space they take, deleted one or many at a time; a round's scorecard,
 	// numbers and shots; a player's trends over their rounds
@@ -136,6 +136,8 @@ private:
 	const FSlateBrush* ThumbOf(const FString& Id);
 	TArray<FString> ThumbsWanted;
 	TSharedRef<SWidget> PlayersPage();
+	TSharedRef<SWidget> ClubsPage();   // (the clubs in the bag: SOTGMainMenuClubs.cpp, OTGClubs.h)
+	FString ClubsPlayer;               // (whose bag is shown: a profile id, "" everyone's)
 	// Online: hosting (the Play page's course and round) or joining, then the game's lobby
 	TSharedRef<SWidget> OnlinePage();
 	TSharedRef<SWidget> CourseChoiceWindow();   // (joining with a different version of the host's course)

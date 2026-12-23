@@ -2,6 +2,7 @@
 // round (or the course) in the world and calls it. See OTGRound.h.
 
 #include "Round/OTGRound.h"
+#include "App/OTGPrefs.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
 #include "Round/OTGMiniGolf.h"
@@ -64,6 +65,9 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs PauseCmd(TEXT("OTG.Round.Pause"), TEXT("The pause menu (the Esc key)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->TogglePause(); }));
 	FAutoConsoleCommandWithWorldAndArgs MenuCmd(TEXT("OTG.Round.Menu"), TEXT("OTG.Round.Menu [0|1|2|3]: the round's menu open on that tab (the round, settings, the launch monitor, the camera)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 		if (AOTGRound* R = RoundIn(W)) { if (!R->IsPaused()) R->TogglePause(); if (A.Num()) R->ShowMenu(FCString::Atoi(*A[0])); }
+	}));
+	FAutoConsoleCommandWithWorldAndArgs LineUpCmd(TEXT("OTG.Round.LineUp"), TEXT("OTG.Round.LineUp [percent]: the bar that lines the ball up with the real one; a number: the ball that far right of the middle"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) { if (A.Num()) otg::prefs::SetBallOffset(FCString::Atoi(*A[0])); else R->LineUpBall(); }
 	}));
 	FAutoConsoleCommandWithWorldAndArgs FlyoverCmd(TEXT("OTG.Round.Flyover"), TEXT("The hole's flyover again"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->WatchFlyover(); }));
 	FAutoConsoleCommandWithWorldAndArgs SkipCmd(TEXT("OTG.Round.Skip"), TEXT("Skip to the next hole (online: asks everyone)"), FCmd::CreateLambda([](const TArray<FString>&, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->SkipHole(); }));
