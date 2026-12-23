@@ -376,11 +376,12 @@ namespace otg
 					if (x < anchors[i]) { const double t = (x - anchors[i - 1]) / (anchors[i] - anchors[i - 1]); return { { anchors[i - 1], anchors[i] }, { 1 - t, t } }; }
 				return { { anchors[N - 1], anchors[N - 1] }, { 1, 0 } };
 			}
+			const double SPINBACK_MPS = 1.2;   // (the spinback bucket's: a launch's share of it is how far it spins back)
 			Landing landingRow(const std::string& bucket)
 			{
 				if (bucket == "release") return { 0.5, 0, 8, 20 };
 				if (bucket == "check") return { 0.85, 0, 8, 20 };
-				if (bucket == "spinback") return { 1, 1.2, 8, 20 };
+				if (bucket == "spinback") return { 1, SPINBACK_MPS, 8, 20 };
 				return { 0, 0, 0, 0 };
 			}
 		}
@@ -454,6 +455,10 @@ namespace otg
 			}
 			double kineticEnergy(const V3& v, const V3& w) { return 0.5 * MASS * dot(v, v) + 0.5 * INERTIA * dot(w, w); }
 
+			// (a green's first bounce, in landingBite: the share of its forward speed it always keeps, and the backspin
+			// left on the ball, as surface speed, for each m/s of bite past what would have stopped it)
+			const double GREEN_HOP_KEEP = 0.8, GREEN_SPARE_SPIN = 1.2;
+
 			void landingBite(const V3& v0, const V3& w0, V3& v, V3& w, const V3& n, const SurfaceParams& surf, const Landing& resp)
 			{
 				const V3 inT = tangent(v0, n);
@@ -466,6 +471,21 @@ namespace otg
 					clamp((angle - surf.criticalAngle) / 0.1, 0, 1) * rampUp(len(v0), resp.speedRampStartMps, resp.speedRampEndMps);
 				if (bite <= 0) return;
 				const double fwd = dot(tangent(v, n), dir);
+				if (surf.spinbackResponseScale > 1 && fwd > 0)
+				{
+					// (the game's own, a green: the ball hops forward off its pitch mark with at least GREEN_HOP_KEEP of
+					// the speed the impact left it, and the bite that would have thrown it back off the first bounce
+					// stays on it as backspin instead, for the next bounce to check it or pull it back. Only a launch
+					// that spins back - high enough, with enough spin: maxSpinbackMps - keeps any)
+					const double hop = std::max(fwd - bite, GREEN_HOP_KEEP * fwd);
+					const double spare = std::max(0.0, bite - fwd) * GREEN_SPARE_SPIN * resp.maxSpinbackMps / SPINBACK_MPS;
+					const V3 across = cross(dir, n);
+					const V3 v1 = add(v, dir, hop - fwd);
+					V3 w1 = add(w, cross(n, scale(dir, hop - fwd)), 1 / RADIUS);
+					if (spare > 0) w1 = add(w1, across, spare / RADIUS - dot(w1, across));
+					if (kineticEnergy(v1, w1) <= kineticEnergy(v0, w0)) { v = v1; w = w1; }
+					return;
+				}
 				const double floor = resp.maxSpinbackMps > 0 && surf.spinbackResponseScale > 1 ? -resp.maxSpinbackMps : 0;
 				const double bitten = std::max(fwd - bite, std::min(floor, fwd));
 				if (bitten == fwd) return;
