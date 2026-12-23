@@ -475,7 +475,7 @@ void SOTGHud::Construct(const FArguments&)
 			SAssignNew(ListSlot, SBox).Visibility(EVisibility::Collapsed)
 		]
 		// a question for everyone online (go to another hole?), under the banners
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 90, 0, 0)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 108, 0, 0)
 		[
 			SAssignNew(VoteSlot, SBox).Visibility(EVisibility::Collapsed)
 		]

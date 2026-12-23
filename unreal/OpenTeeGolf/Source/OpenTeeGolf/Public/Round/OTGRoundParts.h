@@ -104,6 +104,14 @@ struct FOTGRoundCamera
 	// Where the view really is: the free view's own place while flown (CamPos stays with the ball)
 	FVector EyePos() const { return bFreeView ? FreePos : CamPos; }
 
+	// The picture slid sideways so the ball at address is where the real one's hit from (otg::prefs::BallOffset),
+	// each frame. Only while the view is from there: gone after the ball, or watching something (a flyover, a
+	// replay, the free view, a broadcast camera), it's back in the middle
+	void UpdateShift(float Dt);
+	double Shift = 0;          // (now: a share of the picture's width, + right)
+	bool bShiftSnap = true;    // (the view's just cut to the ball: no sliding there)
+	bool bCutAway = false;     // (a broadcast camera's view on now, not the player's)
+
 	TObjectPtr<ACameraActor> Cam;
 	FVector CamGoal = FVector::ZeroVector, CamLook = FVector::ZeroVector, CamPos = FVector::ZeroVector, CamLookNow = FVector::ZeroVector;
 	FVector ShotFrom = FVector::ZeroVector;

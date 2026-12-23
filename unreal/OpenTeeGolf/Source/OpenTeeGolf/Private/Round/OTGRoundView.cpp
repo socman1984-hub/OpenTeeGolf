@@ -2,6 +2,7 @@
 // from above the tee, behind the ball at address, following it in flight.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGRoundCamera.h"
 #include "Tracer/OTGShotTracerComponent.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
@@ -168,7 +169,7 @@ void FOTGRoundCamera::AddressView(bool bSnap)
 	OverviewLeft = 0;
 	OrbitCentre = B;
 	OrbitGoal = CamGoal;   // (UpdateCamera swings round the ball to it, not across)
-	if (bSnap) { CamPos = CamGoal; CamLookNow = CamLook; }
+	if (bSnap) { CamPos = CamGoal; CamLookNow = CamLook; bShiftSnap = true; }
 }
 
 void FOTGRoundCamera::OverviewView()
@@ -423,4 +424,18 @@ void FOTGRoundCamera::UpdateCamera(float Dt)
 	if (const AOTGRuntimeCourse* RC = CourseOf(Round->GetWorld()))
 		CamPos.Z = FMath::Max(CamPos.Z, RC->WaterTopAt(CamPos) + 60);
 	if (Cam) Cam->SetActorLocationAndRotation(CamPos, (CamLookNow - CamPos).Rotation());
+}
+
+void FOTGRoundCamera::UpdateShift(float Dt)
+{
+	const bool bReady = Round->Phase == AOTGRound::EPhase::Ready;
+	// (views the camera cuts to: the shift goes at once with them; the free view and the chase glide away)
+	const bool bCut = Round->Flyover.bOn || Round->Replay.bOn || OverviewLeft > 0 || bCutAway;
+	const bool bHere = !bCut && !bFreeView && (bReady || !bChasing);
+	const double Want = bHere ? otg::prefs::BallOffset() / 100.0 : 0.0;
+	if (bCut || bShiftSnap) Shift = Want;
+	else Shift += (Want - Shift) * (1.0 - FMath::Exp(-Dt * 3.0));
+	if (FMath::Abs(Want - Shift) < 1e-4) Shift = Want;
+	bShiftSnap = false;
+	if (UOTGRoundCameraComponent* C = Cam ? Cast<UOTGRoundCameraComponent>(Cam->GetCameraComponent()) : nullptr) C->Shift = Shift;
 }

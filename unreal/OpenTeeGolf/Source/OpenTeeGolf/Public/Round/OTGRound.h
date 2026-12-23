@@ -87,6 +87,12 @@ public:
 	void AimAlongRay(const FVector& Origin, const FVector& Dir);   // (a click: where the line meets the ground)
 	void ToggleShotPanel();
 	void CameraKey();                 // (X: the round's menu on its Camera tab, or closed again)
+	// lining the ball on the screen up with the real one (the menu's Camera tab): a bar at the top, clear of
+	// the ball, that slides the picture a little at a time (otg::prefs::BallOffset)
+	void LineUpBall();
+	void LineUpBy(int32 Percent);
+	void LineUpTick();                // (each frame: the bar put away once a shot's hit, or something else is on)
+	bool bLiningUp = false;
 	void ToggleShotSettings();        // (D: which shot numbers show, and where)
 	// the free view (F): fly round the course
 	void ToggleFreeView() { Camera.ToggleFreeView(); }

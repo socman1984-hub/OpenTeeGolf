@@ -275,6 +275,14 @@ void AOTGRound::ShowMenu(int32 Tab)
 	}
 	else if (MenuTab == 3)
 	{
+		// (where the real ball is: the same as the main menu's Settings > Camera, and lined up by eye)
+		Section(TEXT("Where you hit from"));
+		Row(TEXT("Ball on the screen"), Dropdown(otg::prefs::BallOffsetKeys(), FString::FromInt(otg::prefs::BallOffset()),
+			[](const FString& V) { return otg::prefs::BallOffsetLabel(FCString::Atoi(*V)); },
+			[Again](const FString& V) { otg::prefs::SetBallOffset(FCString::Atoi(*V)); Again(); }, 14));
+		Note(TEXT("Not hitting from the middle of the screen? This moves the picture so the ball on it lines up with yours."));
+		Btn(TEXT("Line it up by eye"), Closed([](AOTGRound& R) { R.LineUpBall(); }), Phase == EPhase::Ready && !Replay.bOn && HoleVote.State == FOTGRoundHoleVote::EState::None);
+		Section(TEXT("The flight camera"));
 		// (the flight camera: the same choices as the main menu's Settings > Camera)
 		Note(TEXT("How the camera follows a full shot. Changes take effect at once, even with the ball in the air."));
 		for (const otg::prefs::FCameraChoice& C : otg::prefs::CameraChoices())
@@ -319,6 +327,41 @@ void AOTGRound::CameraKey()
 	if (bPaused && MenuTab == 3) { TogglePause(); return; }
 	if (!bPaused) TogglePause();
 	ShowMenu(3);
+}
+
+// ------------------------------------------------------------------ lining the ball up
+
+void AOTGRound::LineUpBall()
+{
+	if (!Hud || Phase != EPhase::Ready || Replay.bOn || HoleVote.State != FOTGRoundHoleVote::EState::None) return;
+	// (looking at the ball: that's what's lined up)
+	if (Camera.bFreeView) Camera.ToggleFreeView();
+	Flyover.Stop(false);
+	if (!bLiningUp) Camera.AddressView(true);
+	bLiningUp = true;
+	const int32 Now = otg::prefs::BallOffset();
+	TWeakObjectPtr<AOTGRound> Self(this);
+	auto By = [Self](int32 N) { return [Self, N]() { if (Self.IsValid()) Self->LineUpBy(N); }; };
+	Hud->ShowVote(TEXT("Line the ball up with yours"), TEXT("Now: ") + otg::prefs::BallOffsetLabel(Now) + TEXT(". Move the picture until the ball on the screen is straight ahead of your real one."), {
+		{ TEXT("Left 5%"), By(-5) }, { TEXT("Left 1%"), By(-1) },
+		{ TEXT("The middle"), By(-Now), Now == 0 },
+		{ TEXT("Right 1%"), By(1) }, { TEXT("Right 5%"), By(5) },
+		{ TEXT("Done"), [Self]() { if (Self.IsValid()) { Self->bLiningUp = false; if (Self->Hud) Self->Hud->HideVote(); } }, true } });
+}
+
+void AOTGRound::LineUpBy(int32 Percent)
+{
+	otg::prefs::SetBallOffset(otg::prefs::BallOffset() + Percent);
+	LineUpBall();
+}
+
+void AOTGRound::LineUpTick()
+{
+	if (!bLiningUp) return;
+	const bool bVote = HoleVote.State != FOTGRoundHoleVote::EState::None;
+	if (Phase == EPhase::Ready && !Replay.bOn && !Flyover.bOn && !bVote) return;
+	bLiningUp = false;
+	if (Hud && !bVote) Hud->HideVote();   // (a vote has the bar's place now: left to it)
 }
 
 // ------------------------------------------------------------------ the hole

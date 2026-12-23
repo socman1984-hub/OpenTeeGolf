@@ -6,6 +6,7 @@
 // OTGRoundExtras.cpp, OTGSky.cpp, and the console commands: OTGRoundCommands.cpp.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGRoundCamera.h"
 #include "Round/OTGKnockdown.h"
 #include "Round/OTGRangeTargets.h"
 #include "Tracer/OTGShotTracerComponent.h"
@@ -332,7 +333,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 
 	// The camera
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	Camera.Cam = GetWorld()->SpawnActor<ACameraActor>();
+	Camera.Cam = GetWorld()->SpawnActor<AOTGRoundCamera>();
 	Camera.Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
 	Camera.Cam->GetCameraComponent()->SetFieldOfView(60);
 	if (PC) PC->SetViewTarget(Camera.Cam);
@@ -1424,6 +1425,8 @@ void AOTGRound::Tick(float Dt)
 		Camera.CamLookNow = Look;
 		if (Camera.Cam) Camera.Cam->SetActorRotation((Camera.CamLookNow - Camera.CamPos).Rotation());
 	}
+	Camera.UpdateShift(Dt);
+	LineUpTick();
 	// (testing, OTG.Camera.Log 1: each frame of a flight, where the ball sits in the picture - degrees
 	// right of and above its middle - and where the camera is: a shake shows as a zigzag)
 	if (CVarCameraLog.GetValueOnGameThread() && Phase == EPhase::Flying && BallMesh && !Camera.bFreeView)

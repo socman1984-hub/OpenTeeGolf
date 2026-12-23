@@ -158,6 +158,37 @@ namespace otg::prefs
 		};
 		return L;
 	}
+	// Where the real ball is hit from, across the screen: percent of its width right of the middle (left if
+	// less), 0 the middle. The picture's slid that far at address, so the ball on the screen lines up with it
+	// (FOTGRoundCamera::UpdateShift). Not one of the flight camera's: putting those back leaves it be
+	inline int32 BallOffset()
+	{
+		int32 N = 0;
+		if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf"), TEXT("BallOffset"), N, GGameUserSettingsIni);
+		return FMath::Clamp(N, -40, 40);
+	}
+	inline void SetBallOffset(int32 N)
+	{
+		if (!GConfig) return;
+		GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BallOffset"), FMath::Clamp(N, -40, 40), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline FString BallOffsetLabel(int32 N)
+	{
+		return N == 0 ? FString(TEXT("The middle")) : FString::Printf(TEXT("%d%% to the %s"), FMath::Abs(N), N > 0 ? TEXT("right") : TEXT("left"));
+	}
+	// (for a dropdown: every 5%, left to right, and where it is now if it was lined up in between)
+	inline TArray<FString> BallOffsetKeys()
+	{
+		TArray<int32> N;
+		for (int32 i = -40; i <= 40; i += 5) N.Add(i);
+		N.AddUnique(BallOffset());
+		N.Sort();
+		TArray<FString> K;
+		for (int32 i : N) K.Add(FString::FromInt(i));
+		return K;
+	}
+
 	inline FString BrightnessKey()
 	{
 		FString S;

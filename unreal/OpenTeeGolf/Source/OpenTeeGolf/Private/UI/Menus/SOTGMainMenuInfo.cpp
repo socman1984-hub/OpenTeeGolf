@@ -323,6 +323,13 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		// the flight camera (otg::prefs::CameraChoices): the round menu's Camera tab has the same
 		About = FString::Printf(TEXT("How the camera follows a full shot. In a round, %s opens these too, and you can replay your last shot to see a change."),
 			otg::keys::Get(TEXT("camera")).Num() ? *otg::keys::Names(TEXT("camera")) : TEXT("the menu's Camera tab"));
+		{
+			FSetCard W;
+			W.Add(TEXT("Ball on the screen"), TEXT("If you don't hit from the middle of the screen, this moves the picture so the ball on it lines up with your real one. The percentage is of the picture's width. To line it up by eye, open the menu's Camera tab in a round."),
+				SetDrop(Dropdown(otg::prefs::BallOffsetKeys(), FString::FromInt(otg::prefs::BallOffset()), [](const FString& V) { return otg::prefs::BallOffsetLabel(FCString::Atoi(*V)); },
+					[this](const FString& V) { otg::prefs::SetBallOffset(FCString::Atoi(*V)); Rebuild(); }, 14)));
+			Cards.Add(W.Make(TEXT("Where you hit from")));
+		}
 		FSetCard C;
 		for (const otg::prefs::FCameraChoice& Ch : otg::prefs::CameraChoices())
 		{
