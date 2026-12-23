@@ -1,8 +1,8 @@
 # Let your own AI assistant work on a course
 
 If you have an AI assistant that takes MCP servers (Claude Code, Claude Desktop, Codex and others),
-you can connect it to OpenTeeGolf and ask it to make a course look more like the real one. It runs
-in its own app on your own subscription. OpenTeeGolf never sees your login or a key, and it costs
+you can connect it to Big Splash Golf and ask it to make a course look more like the real one. It runs
+in its own app on your own subscription. Big Splash Golf never sees your login or a key, and it costs
 nothing beyond what you already pay for the assistant.
 
 The assistant can look at a course (its holes, the aerial photo, what the simulator has built,
@@ -22,7 +22,7 @@ folder, run with the game's own Node.js), not by an address: the game's course h
 different port each time it starts. The program needs `OTG_COURSES_DIR` set to
 `Documents\OpenTeeGolf\CourseSources`, where the game keeps the courses it built.
 
-**The web version**: OpenTeeGolf must be running (`npm start`, or `Start OpenTeeGolf.bat`). It prints its address when
+**The web version**: Big Splash Golf must be running (`npm start`, or `Start OpenTeeGolf.bat`). It prints its address when
 it starts: `http://localhost:8080` unless that port was taken. The tools are at `/mcp` on that
 address, and answer this computer only.
 
@@ -33,8 +33,8 @@ claude mcp add --transport http openteegolf http://localhost:8080/mcp
 ```
 
 **Claude Desktop, and other apps that start a program**: add this to the app's MCP settings
-(`claude_desktop_config.json` for Claude Desktop), with the path to your OpenTeeGolf folder. This
-way works on the course files itself, so OpenTeeGolf need not be running.
+(`claude_desktop_config.json` for Claude Desktop), with the path to your Big Splash Golf folder. This
+way works on the course files itself, so Big Splash Golf need not be running.
 
 ```json
 {
@@ -68,7 +68,7 @@ photo you found.
 | `find_reference_photos`, `add_reference_photo`, `place_reference_photo` | Bring photos in from Wikimedia Commons, the course's website or any web address, and say where one was taken |
 | `edit_course` | Trees and stands of trees (species, size, height), trees taken out, tall grass painted or cleared, rocks (a boulder, a pile such as rip-rap on a pond bank, or a line of stones such as a stacked-stone wall), what a building is, pond or stream, and the course's look (green speed, grass heights, mowing, colours, species turned off). With `mode: "suggest"`, or when you have asked to approve changes first, the changes wait for you instead |
 | `list_changes`, `undo_changes` | Every `edit_course` call is a change set, kept with each of its changes; any can be taken back, with those after it |
-| `log_cannot_build`, `get_wish_list` | What photos show that the game can't build yet, written out to paste into the OpenTeeGolf Discord. In the game it's on the course editor's AI assistant tab, Wish list for the developers, with Copy for Discord |
+| `log_cannot_build`, `get_wish_list` | What photos show that the game can't build yet, written out to paste into the Big Splash Golf Discord. In the game it's on the course editor's AI assistant tab, Wish list for the developers, with Copy for Discord |
 | `put_course_in_game`, `game_export_status` | Write the course out for the Unreal game (over the address only, not the stdio program) |
 
 It cannot reshape the ground or move greens, bunkers, fairways and tees. That is the course

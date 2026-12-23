@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OpenTeeGolf</title>
-  <meta name="description" content="OpenTeeGolf is a free, open-source golf simulator built in Unreal Engine 5 that turns any course mapped in OpenStreetMap into a playable 3D course, for the FlightScope Mevo+ and other launch monitors.">
-  <meta property="og:title" content="OpenTeeGolf: free, open-source golf simulator in Unreal Engine 5">
-  <meta property="og:description" content="Play any of the world's 39,682 mapped golf courses with your launch monitor. Real terrain, woods, water, live weather and storms, a driving range and a course editor. Free forever (GPL-3.0).">
-  <meta property="og:image" content="https://socman1984-hub.github.io/OpenTeeGolf/img/ue-sunset.jpg?v=0.19.0">
+  <title>Big Splash Golf</title>
+  <meta name="description" content="Big Splash Golf is a free, open-source golf simulator built in Unreal Engine 5 that turns any course mapped in OpenStreetMap into a playable 3D course, for the FlightScope Mevo+ and other launch monitors.">
+  <meta property="og:title" content="Big Splash Golf: free, open-source golf simulator in Unreal Engine 5">
+  <meta property="og:description" content="Play any of the world's 39,682 mapped golf courses with your launch monitor. Real terrain, woods, water, live weather and storms, a driving range and a course editor. Free and open source.">
+  <meta property="og:image" content="https://socman1984-hub.github.io/BigSplashGolf/img/ue-sunset.jpg?v=0.19.0">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='52' r='9' fill='%23fff'/%3E%3Cpath d='M30 4h4v40h-4z' fill='%23ddd'/%3E%3Cpath d='M34 5l20 8-20 8z' fill='%23e8282b'/%3E%3C/svg%3E">
   <style>
     :root {
@@ -31,16 +31,16 @@
 
     header.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
     header.top .wrap { display: flex; align-items: center; gap: 18px; height: 60px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: 0.3px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: 0.3px; white-space: nowrap; }
     .brand svg { width: 26px; height: 26px; }
     .beta { padding: 2px 8px; border-radius: 6px; background: #f2c832; color: #1a1a1a; font-size: 11px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; white-space: nowrap; }
     @media (max-width: 440px) { .brand .beta { display: none; } } /* (the note in the hero still says so) */
     .beta-note { margin: 0 0 20px; padding: 10px 14px; border: 1px solid color-mix(in srgb, #f2c832 55%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, #f2c832 10%, transparent); font-size: 15px; color: var(--muted); }
     .beta-note b { color: var(--text); }
-    nav { margin-left: auto; display: flex; gap: 18px; align-items: center; }
+    nav { margin-left: auto; display: flex; gap: 18px; align-items: center; white-space: nowrap; }
     nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
     nav a:hover { color: var(--text); }
-    @media (max-width: 720px) { nav .opt { display: none; } }
+    @media (max-width: 1040px) { nav .opt { display: none; } }
 
     .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--card); white-space: nowrap; }
     .btn:hover { border-color: var(--accent); }
@@ -111,7 +111,7 @@
     <div class="wrap">
       <a class="brand" href="#">
         <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="52" r="9" fill="#fff"/><rect x="30" y="4" width="4" height="40" fill="#cfd8cf"/><path d="M34 5l20 8-20 8z" fill="#e8282b"/></svg>
-        OpenTeeGolf
+        Big Splash Golf
         <span class="beta">Alpha</span>
       </a>
       <nav>
@@ -121,7 +121,7 @@
         <a class="opt" href="#start">Get started</a>
         <a class="opt" href="course-guide.html">Course guide</a>
         <a class="opt" href="#developers">Developers</a>
-        <a class="opt" href="https://github.com/socman1984-hub/OpenTeeGolf">GitHub</a>
+        <a class="opt" href="https://github.com/socman1984-hub/BigSplashGolf">GitHub</a>
         <a class="btn discord small" href="https://discord.gg/YNsyWkCayd">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.6-13.7ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>
           Discord
@@ -134,11 +134,11 @@
     <section class="hero">
       <div class="wrap">
         <div>
-          <p class="beta-note"><b>Alpha.</b> OpenTeeGolf is new and still changing fast: expect bugs and rough edges. Please report anything that goes wrong on the <a href="https://discord.gg/YNsyWkCayd">Discord</a> or <a href="https://github.com/socman1984-hub/OpenTeeGolf/issues">GitHub</a>.</p>
+          <p class="beta-note"><b>Alpha.</b> Big Splash Golf (formerly OpenTeeGolf) is new and still changing fast: expect bugs and rough edges. Please report anything that goes wrong on the <a href="https://discord.gg/YNsyWkCayd">Discord</a> or <a href="https://github.com/socman1984-hub/BigSplashGolf/issues">GitHub</a>.</p>
           <h1>Play any course in the world, free.</h1>
-          <p class="lead">OpenTeeGolf is an open-source golf simulator built in Unreal Engine 5. It turns any course mapped in OpenStreetMap into a playable 3D course, with real terrain, woods, water and live weather, for the FlightScope Mevo+ and other launch monitors. It will always be free.</p>
+          <p class="lead">Big Splash Golf is an open-source golf simulator built in Unreal Engine 5. It turns any course mapped in OpenStreetMap into a playable 3D course, with real terrain, woods, water and live weather, for the FlightScope Mevo+ and other launch monitors. It will always be free.</p>
           <div class="ctas">
-            <a class="btn primary" id="dl" href="https://github.com/socman1984-hub/OpenTeeGolf/releases">
+            <a class="btn primary" id="dl" href="https://github.com/socman1984-hub/BigSplashGolf/releases">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16"/></svg>
               <span id="dl-text">Download for Windows</span>
             </a>
@@ -146,13 +146,13 @@
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.6-13.7ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>
               Join the Discord
             </a>
-            <a class="btn" href="https://github.com/socman1984-hub/OpenTeeGolf">
+            <a class="btn" href="https://github.com/socman1984-hub/BigSplashGolf">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5Z"/></svg>
               Source code
             </a>
           </div>
-          <div class="dl-meta" id="dl-meta">Windows 10 or 11 (64-bit) · an installer, no admin rights needed · updates itself · free and open source (GPL-3.0)</div>
-          <div class="dl-alt">On Linux? Try the <a id="dl-linux" href="https://github.com/socman1984-hub/OpenTeeGolf/releases/tag/unreal-v0.29.1-linux"><span id="dl-linux-v">0.29.1</span> test build</a>: 4 GB in three parts, not yet tested on Linux, and it doesn't update itself.</div>
+          <div class="dl-meta" id="dl-meta">Windows 10 or 11 (64-bit) · an installer, no admin rights needed · updates itself · free and open source</div>
+          <div class="dl-alt">On Linux? Try the <a id="dl-linux" href="https://github.com/socman1984-hub/BigSplashGolf/releases/tag/unreal-v0.29.1-linux"><span id="dl-linux-v">0.29.1</span> test build</a>: 4 GB in three parts, not yet tested on Linux, and it doesn't update itself.</div>
         </div>
         <figure>
           <img class="shot" src="img/ue-sunset.jpg?v=0.19.0" width="1600" height="900" alt="Muirfield Village's second tee at seven in the evening: a low golden sun behind the trees, their long shadows stretching across the fairway">
@@ -191,7 +191,7 @@
           <figure><img class="shot" src="img/ue-warm.jpg?v=0.45.0" width="1600" height="900" loading="lazy" alt="A green at TPC Sawgrass with a long bunker in front, a pond and a red barn behind, and a grand hotel through the trees"><figcaption>Warm-region turf and buildings at TPC Sawgrass.</figcaption></figure>
           <figure><img class="shot" src="img/ue-bunker.jpg?v=0.45.0" width="1600" height="900" loading="lazy" alt="A greenside bunker on the 6th at Majestic Springs: smooth raked sand in a deep oval with a crisp grass lip, a rake lying beside it and the striped fairway beyond"><figcaption>Deeper bunkers with raked sand; shots leave divots, pitch marks and splashes.</figcaption></figure>
           <figure><img class="shot" src="img/ue-swing-meter.jpg?v=0.45.0" width="1600" height="900" loading="lazy" alt="The swing meter on the first tee: a bar across the screen with a gold tick at the power this shot needs, and the words Press again at the power you want"><figcaption>No launch monitor? Press X for the swing meter.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-ai-assistant.jpg?v=0.45.0" width="1600" height="900" loading="lazy" alt="The course editor's AI assistant tab at Majestic Springs: the aerial map with the assistant's changes marked, and on the right What it changed, each change with Keep or Remove buttons"><figcaption>Your own AI assistant works on your course; keep or remove each change.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-ai-assistant.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor's AI assistant tab at Majestic Springs: the aerial map with the assistant's changes marked, and on the right What it changed, each change with Keep or Remove buttons"><figcaption>Your own AI assistant works on your course; keep or remove each change.</figcaption></figure>
           <figure><img class="shot" src="img/ue-sky.jpg?v=0.19.0" width="1600" height="900" loading="lazy" alt="Muirfield Village's second tee on a breezy day: broken white and grey clouds across a blue sky above the tree line, the striped tee in front"><figcaption>Clouds drifting with the wind.</figcaption></figure>
           <figure><img class="shot" src="img/ue-storm.jpg?v=0.18.0" width="1600" height="900" loading="lazy" alt="The same tee in a storm: a dark grey sky, rain streaking across, splashes on the wet, darkened tee and the far trees fading into the rain"><figcaption>A storm: wind-blown rain, splashes and a soaked course.</figcaption></figure>
           <figure><img class="shot" src="img/ue-course.jpg?v=0.17.0" width="1600" height="900" loading="lazy" alt="Looking down the first hole from the tee: striped fairway, rough, tall grass and woods"><figcaption>A course built from OpenStreetMap.</figcaption></figure>
@@ -204,21 +204,21 @@
           <figure><img class="shot" src="img/ue-flyover-designer.jpg?v=0.42.0" width="1600" height="900" loading="lazy" alt="The course designer's Flyover tab on the first tee: Hole 1's flyover with one view added, buttons to add this view, use the free view, see, move or take out a view, how long it lasts, play it, go back to the automatic one and save"><figcaption>Make a hole's flyover your own, view by view.</figcaption></figure>
           <figure><img class="shot" src="img/ue-second-screen.jpg?v=0.41.1" width="1600" height="900" loading="lazy" alt="The second screen at Valley Country Club: the hole, lie, club and caddie's pick at the top left, the wind at the top, the last drive traced from the side and from above in the middle, this round's shots and the club's averages below it, the hole's past shots on the left, round stats and the minimap on the right, and a grid of large shot data tiles"><figcaption>A second screen: the shot data, the shot traced, your round's stats and your history on another monitor, each part where you drag it.</figcaption></figure>
           <figure><img class="shot" src="img/ue-second-screen-menu.jpg?v=0.41.1" width="1600" height="900" loading="lazy" alt="The second screen's menu open at the right: every part ticked on or off under The round and History and replay, and under Layout the ticks Snap to the edges and to other parts and Let parts overlap, the size of the parts, and Lock all, Unlock all, Tidy up and As it was"><figcaption>Its menu: pick the parts, snap them or let them overlap, lock them, or tidy up.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-history.jpg?v=0.40.0" width="1600" height="900" loading="lazy" alt="The History tab's trends: the rounds listed on the left; on the right each club's launch monitor averages, every course's best and hardest holes, and personal bests such as lowest round, longest drive and fewest putts"><figcaption>History: every round kept, with your averages for each club and your personal bests.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-history.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The History tab's trends: the rounds listed on the left; on the right each club's launch monitor averages, every course's best and hardest holes, and personal bests such as lowest round, longest drive and fewest putts"><figcaption>History: every round kept, with your averages for each club and your personal bests.</figcaption></figure>
           <figure><img class="shot" src="img/ue-bushes.jpg?v=0.33.0" width="1600" height="900" loading="lazy" alt="The green on the first at Majestic Springs, its flag circled: a bunker on the right, and under the trees behind the green a full layer of bushes between the trunks"><figcaption>Bushes fill in under the trees.</figcaption></figure>
           <figure><img class="shot" src="img/ue-whos-up.jpg?v=0.32.0" width="1600" height="900" loading="lazy" alt="A drive on the first at Majestic Springs with three players: at the top left Alex, Sam and Jordan are listed in their colours, Alex outlined in gold and marked UP; the camera stays on the tee looking up as the gold tracer climbs over the fairway, the shot data tiles along the bottom and the minimap at the right"><figcaption>Three players: whoever is up is ringed in gold, and the camera watches the drive go up from the tee.</figcaption></figure>
           <figure><img class="shot" src="img/ue-cartoon.jpg?v=0.36.0" width="1600" height="900" loading="lazy" alt="The first green at Sharon Woods in the Simple (cartoon) quality: flat green fairways with mowing stripes, a cream bunker, a grey cart path, round blob trees and stacked-cone pines, each with a thin dark outline"><figcaption>Simple (cartoon) quality, for slow PCs.</figcaption></figure>
           <figure><img class="shot" src="img/ue-scorecard.jpg?v=0.30.0" width="1600" height="900" loading="lazy" alt="The scorecard after holing out on the first at Majestic Springs: a green band with the club's name, a ruled card of holes, white-tee yardages, par and score with the 2 circled, Out, In and Total, and below it Next hole in 7 and a tick box to go straight to the next hole; the auto-putt circle glows green round the hole behind it"><figcaption>The scorecard, counting down to the next hole.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-menu.jpg?v=0.17.0" width="1600" height="900" loading="lazy" alt="The main menu: a searchable list of courses on the left, the picked course with its holes, par and length, and the round's options in cards"><figcaption>The menu: search your courses and set up the round.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-new-course.jpg?v=0.17.2" width="1600" height="900" loading="lazy" alt="The New course page: a map of Pebble Beach with tick boxes to show built courses, unbuilt ones and search results, and every course you've built listed beside it with Edit buttons"><figcaption>New course: every mapped course in the world, with your own listed beside it.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-menu.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The main menu: a searchable list of courses on the left, the picked course with its holes, par and length, and the round's options in cards"><figcaption>The menu: search your courses and set up the round.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-new-course.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The Course builder: a map of Pebble Beach with tick boxes to show built courses, unbuilt ones and search results, and beside it the course picked, with a choice of aerial photos and the courses built lately"><figcaption>The course builder: every mapped course in the world, and a choice of aerial photos.</figcaption></figure>
           <figure><img class="shot" src="img/ue-range.jpg?v=0.17.0" width="1600" height="900" loading="lazy" alt="The driving range from the hitting mat: striped turf, target greens with flags, yardage boards and mountains beyond"><figcaption>The driving range.</figcaption></figure>
           <figure><img class="shot" src="img/ue-putt-putt.jpg?v=0.17.0" width="1600" height="900" loading="lazy" alt="The first hole of the putt-putt course: a felt lane with posts, a windmill behind, flower beds and a picket fence"><figcaption>Nine holes of putt-putt.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-players.jpg?v=0.17.2" width="1600" height="900" loading="lazy" alt="The Players page: two players, each with colour swatches, Right or Left handed, and a row of tee choices with the chosen one highlighted"><figcaption>Players: a colour, a hand and tees for each.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-online.jpg?v=0.29.0" width="1600" height="900" loading="lazy" alt="The Online page while hosting Majestic Springs: the round's tees, pins and holes, the host's address and port, two players who both have the course, and a Start the round button"><figcaption>Online games, with the course shared from the host.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-players.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The Players page: two players, each with colour swatches, Right or Left handed, and a row of tee choices with the chosen one highlighted"><figcaption>Players: a colour, a hand and tees for each.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-online.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The Online page while hosting Majestic Springs: the round's tees, pins and holes, the game code to give the others, the host's addresses, two players who both have the course, and a Start the round button"><figcaption>Online games, with the course shared from the host.</figcaption></figure>
           <figure><img class="shot" src="img/ue-structures.jpg?v=0.46.0" width="1600" height="900" loading="lazy" alt="Beside a fairway at Cassel Hills: a green-roofed garage, a shed, a red barn, a shelter and a clubhouse, with wooden, picket, chain-link and stone fences, a road and a train track in front"><figcaption>Buildings, fences, a road and a train track, all put up in the course designer.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-editor-grass.jpg?v=0.29.0" width="1600" height="900" loading="lazy" alt="The course editor's Tall grass tab at Majestic Springs: patches of tall grass outlined as Heathland areas over the aerial photo, with Mark a patch beside Draw an area in the side panel"><figcaption>Click a patch of tall grass to give it its own grass biome.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-editor.jpg?v=0.17.0" width="1600" height="900" loading="lazy" alt="The course editor: a hole drawn over its aerial photo, every tree shown as a circle, and a tabbed side panel"><figcaption>The course editor, on the course's aerial photo.</figcaption></figure>
-          <figure><img class="shot" src="img/ue-editor-versions.jpg?v=0.44.1" width="1600" height="900" loading="lazy" alt="The course editor's Versions tab: an earlier version compared with the course now, a moved bunker outlined on the map with a dashed line where it was, and the space the versions take"><figcaption>Compare an earlier version with the course now, or go back to it.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-editor-grass.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor's Tall grass tab at Majestic Springs: a patch of tall grass outlined as a Heathland area over the aerial photo, with Mark a patch beside Draw an area in the side panel"><figcaption>Click a patch of tall grass to give it its own grass biome.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-editor.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor's Trees tab at Sharon Woods: the whole course drawn over its aerial photo, every tree shown as a circle, and a tabbed side panel"><figcaption>The course editor, on the course's aerial photo.</figcaption></figure>
+          <figure><img class="shot" src="img/ue-editor-versions.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor's Versions tab: an earlier version compared with the course now, a moved bunker outlined on the map with a dashed line where it was, and the space the versions take"><figcaption>Compare an earlier version with the course now, or go back to it.</figcaption></figure>
           <figure><img class="shot" src="img/ue-turf.jpg?v=0.17.2" width="1600" height="900" loading="lazy" alt="The grass designer over the first tee, with sliders for the fairway and green colours; the fairway is a golder green and the greens a bluer one"><figcaption>Recolour the fairways and greens as you watch.</figcaption></figure>
           <figure><img class="shot" src="img/ue-tree-pick.jpg?v=0.17.2" width="1600" height="900" loading="lazy" alt="The trees and rocks designer: a red maple picked across the fairway, marked by a gold arrow above it, its species, model and height in the panel"><figcaption>The picked tree, marked with a gold arrow.</figcaption></figure>
         </div>
@@ -228,7 +228,7 @@
     <section class="alt" id="new">
       <div class="wrap">
         <h2>Recently added</h2>
-        <p class="sub">OpenTeeGolf is in alpha and changes every week. The <a href="https://github.com/socman1984-hub/OpenTeeGolf/releases">release notes</a> have the full list.</p>
+        <p class="sub">Big Splash Golf is in alpha and changes every week. The <a href="https://github.com/socman1984-hub/BigSplashGolf/releases">release notes</a> have the full list.</p>
         <ul class="news">
           <li><b>0.46: houses, fences, roads and train tracks, where you want them.</b> The course designer (R during a round) has a Structures tab: click on the course to put up a house, clubhouse, garage, shed, barn, shelter or shop, or draw a fence, a road or a train track. Pick a building's size, turn it and give it floors, then press Randomize look to go through walls, roofs, windows, porches and colors, the size staying as you set it. The course editor does the same on the map, where a building can have any outline you draw, and what you put up in one shows in the other. The ball hits them, and bounces and rolls on the roads.</li>
           <li><b>0.45: sloped lies, scenery for every region, and your own AI assistant on your courses.</b> A ball on a slope now plays as if you stood on it, and the caddie allows for it. Each course gets the turf, planting, rocks and haze of its region, with morning mist in the dips, dew, drifting cloud shadows, deeper bunkers, detailed buildings, and divots and pitch marks from your shots. Online games need no router set-up (a game code instead of an address), a swing meter plays without a launch monitor, your rounds give you a practice plan and a handicap, and Claude Code or Claude Desktop can plant trees, lay rocks and tidy a course for you, every change marked for you to keep or remove.</li>
@@ -247,8 +247,8 @@
           <li><b>0.32: who's up, and a camera that watches the shot.</b> Playing with others, everyone's name is listed at the top left with their strokes on the hole, and whoever is up to hit is outlined in gold. On a full shot the camera stays where you hit from and looks up to watch the ball climb, then follows it from behind along its flight once it's on the way down. The tracer fades away once the ball lands and doesn't show at all for shots from near the green. The minimap's distances to wherever you point show in the bar under it, so they no longer cover the hole. Ponds have smooth, rounded shorelines with the grass growing right down to the water.</li>
           <li><b>0.31: real ground under the rough.</b> Close up, the ground between the rough's blades is moss, soil and twigs instead of a bright, wavy pattern, and the deep rough is a greener grey instead of a pale straw patch. Low sun no longer leaves blocky shadows across the tees, the houses' windows no longer seem to blink from afar, and every choice in the course editor is a dropdown, with the game's guess for each building spelled out. The frame-rate bar (P) now shows where the camera is.</li>
           <li><b>0.30: a real scorecard, truer roll and deeper rough.</b> After each hole the scorecard looks like a club's own card, with each hole's yardage from your tees, birdies circled and bogeys boxed, and a countdown to the next hole. Tick a box (or turn it on in Settings) to go straight to the next hole without the card. The ball no longer creeps down sloping fairways for ages: it settles into the grass and stops, and each cut, from the collar to the deep rough, holds it a little more. The minimap zooms in as you near the green, with + and − buttons to zoom further. The auto-putt circle is bolder and turns green when your ball stops inside it. In the designer, a picked tree shows which forest it belongs to, with a button to pick that forest. The rough has more depth: its blades shade each other and the ground, darker down among the roots. Grass never grows in the bunkers, tees and fairways with the game's colours no longer show what was in the aerial photo (parked carts, straw-coloured rough), mowing stripes run one way across each tee, fairway and green, and every choice in the editors is now a dropdown list.</li>
-          <li><b>0.29.1: the rough fixed.</b> From high up or far off, the rough showed as a dark navy blue, with a bright line where the course met the land round it. It's green again. There's a <a href="https://github.com/socman1984-hub/OpenTeeGolf/releases/tag/unreal-v0.29.1-linux">Linux test build</a> of 0.29.1 too.</li>
-          <li><b>0.29: online games, Rapsodo MLM2PRO and bridges.</b> Play a round with friends on other computers: one of you hosts from the Online page and the others join with the host's address, on the same network or over the internet with a port forwarded on the host's router. Anyone missing the course gets it from the host, only the files they don't have. Take turns and watch each other's shots, or all play at once with everyone's ball and tracer on screen. Play with the Rapsodo MLM2PRO through the free MLM2PRO Connector, build bridges over creeks in a round, and in the course editor click a patch of tall grass to give it its own grass biome, join forests together and see exactly what you've changed before you save. Rain now falls wherever you look, and storms bring a grey mist. There's also a <a href="https://github.com/socman1984-hub/OpenTeeGolf/releases/tag/unreal-v0.29.0-linux">Linux test build</a> of 0.29.</li>
+          <li><b>0.29.1: the rough fixed.</b> From high up or far off, the rough showed as a dark navy blue, with a bright line where the course met the land round it. It's green again. There's a <a href="https://github.com/socman1984-hub/BigSplashGolf/releases/tag/unreal-v0.29.1-linux">Linux test build</a> of 0.29.1 too.</li>
+          <li><b>0.29: online games, Rapsodo MLM2PRO and bridges.</b> Play a round with friends on other computers: one of you hosts from the Online page and the others join with the host's address, on the same network or over the internet with a port forwarded on the host's router. Anyone missing the course gets it from the host, only the files they don't have. Take turns and watch each other's shots, or all play at once with everyone's ball and tracer on screen. Play with the Rapsodo MLM2PRO through the free MLM2PRO Connector, build bridges over creeks in a round, and in the course editor click a patch of tall grass to give it its own grass biome, join forests together and see exactly what you've changed before you save. Rain now falls wherever you look, and storms bring a grey mist. There's also a <a href="https://github.com/socman1984-hub/BigSplashGolf/releases/tag/unreal-v0.29.0-linux">Linux test build</a> of 0.29.</li>
           <li><b>0.28: auto-putt and updates on start.</b> Turn on auto-putt and the hole ends once you're on the green: 1 putt inside the circle round the hole, 2 outside. The game checks for a new version as it starts and offers to update there and then. The flight camera follows behind the ball again and turns toward the flag as the ball comes down, and trees in the way while you aim are now see-through.</li>
           <li><b>0.27: new ball physics and a TV camera.</b> The latest OpenFairway physics, fitted to real shot data, so carries, landings and roll-out are closer to the real thing. A camera that keeps the green in view as the ball comes down, trees in the way hidden while you aim, pictures of every grass in the biome studio, and forests and grass biomes you can change during a round.</li>
           <li><b>0.26.2: rēlā.</b> Play with any launch monitor rēlā supports, such as SkyTrak, GC2, FlightScope, Nova, Mevo+, R10 or Square: pick rēlā in the game's Launch monitor panel, and in rēlā send to this PC, port 921.</li>
@@ -281,7 +281,7 @@
           <h2>Get started</h2>
           <p class="sub">No account, and no admin rights needed.</p>
           <ol class="steps">
-            <li><b>Download the installer</b><span>Use the download button at the top, or get <code>OpenTeeGolf-Setup</code> from the <a href="https://github.com/socman1984-hub/OpenTeeGolf/releases">releases page</a> (about 1 GB).</span></li>
+            <li><b>Download the installer</b><span>Use the download button at the top, or get the file with <code>Setup</code> in its name from the <a href="https://github.com/socman1984-hub/BigSplashGolf/releases">releases page</a> (about 1 GB).</span></li>
             <li><b>Run it</b><span>The first time, Windows may say “Windows protected your PC”: choose <i>More info → Run anyway</i>. The game updates itself from then on.</span></li>
             <li><b>Build a course</b><span>Open the <i>Course builder</i>, find a course on the world map or search for it by name, and build it. You can keep playing while it builds. The <a href="course-guide.html">course guide</a> (and the game's <i>How to</i> tab) walks you through it, and through changing it afterwards.</span></li>
             <li><b>Connect your launch monitor</b><span>Join the PC to the Mevo+ Wi-Fi, or use FS Golf; the Garmin R10 and Square Golf connect through the bridges that come with the game, and the Rapsodo MLM2PRO through the MLM2PRO Connector. You can also play with the built-in test shots (Space or T).</span></li>
@@ -291,7 +291,7 @@
         <div class="card">
           <h3>What you need</h3>
           <ul class="req">
-            <li>Windows 10 or 11, 64-bit (or Linux on x86-64 with Vulkan, using the <a href="https://github.com/socman1984-hub/OpenTeeGolf/releases/tag/unreal-v0.29.1-linux">test build</a>)</li>
+            <li>Windows 10 or 11, 64-bit (or Linux on x86-64 with Vulkan, using the <a href="https://github.com/socman1984-hub/BigSplashGolf/releases/tag/unreal-v0.29.1-linux">test build</a>)</li>
             <li>A graphics card from the last few years (DirectX 12)</li>
             <li>A few GB of free disk space</li>
             <li>An internet connection to build courses (playing a built course works offline)</li>
@@ -304,16 +304,16 @@
     <section class="alt" id="developers">
       <div class="wrap">
         <h2>For developers: pieces you can reuse</h2>
-        <p class="sub">The game's self-contained parts are Unreal Engine plugins, each with a README on how it works and how to use it in your own project. They don't depend on the game, so you can copy one folder into your project's <code>Plugins</code> and use it. The rest of the game's code is organised by area, with a README for each: <a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Source/OpenTeeGolf">start here</a>.</p>
+        <p class="sub">The game's self-contained parts are Unreal Engine plugins, each with a README on how it works and how to use it in your own project. They don't depend on the game, so you can copy one folder into your project's <code>Plugins</code> and use it. The rest of the game's code is organised by area, with a README for each: <a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Source/OpenTeeGolf">start here</a>.</p>
         <div class="grid">
-          <div class="card"><h3><span>⛳</span>Ball physics</h3><p>The ball's flight, bounce and roll (the OpenFairway model), and a course for it to play on. Plain C++.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGBallPhysics">OTGBallPhysics</a></p></div>
-          <div class="card"><h3><span>📡</span>Launch monitor client</h3><p>Shots from FS Golf and other OpenConnect apps (rēlā and the MLM2PRO Connector among them), straight from the Mevo+ over its Wi-Fi, and from Flight Relay Protocol devices like the Garmin R10.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGLaunchMonitor">OTGLaunchMonitor</a></p></div>
-          <div class="card"><h3><span>🗺️</span>Minimap</h3><p>A hole's map from its aerial photo, turned so the hole runs up the screen, with the yardages and click or drag to aim.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGMinimap">OTGMinimap</a></p></div>
-          <div class="card"><h3><span>🧭</span>Wind box</h3><p>An arrow showing how the wind blows against your aim, with its speed and how it plays.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGWindIndicator">OTGWindIndicator</a></p></div>
-          <div class="card"><h3><span>☄️</span>Shot tracer</h3><p>The ball's flight drawn as a ribbon that faces the camera and stays readable from the tee.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGShotTracer">OTGShotTracer</a></p></div>
-          <div class="card"><h3><span>⛈️</span>Weather sound</h3><p>Rain, wind and rolling thunder made as they play, with no recordings to license.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGWeatherSound">OTGWeatherSound</a></p></div>
-          <div class="card"><h3><span>📦</span>.glb reader</h3><p>Reads glTF binary models at run time: positions, normals, colours, UVs and triangles.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGGlb">OTGGlb</a></p></div>
-          <div class="card"><h3><span>🎨</span>UI kit</h3><p>The game's Slate look: fonts, colours, glass panels and rounded buttons.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/OpenTeeGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGUiKit">OTGUiKit</a></p></div>
+          <div class="card"><h3><span>⛳</span>Ball physics</h3><p>The ball's flight, bounce and roll (the OpenFairway model), and a course for it to play on. Plain C++.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGBallPhysics">OTGBallPhysics</a></p></div>
+          <div class="card"><h3><span>📡</span>Launch monitor client</h3><p>Shots from FS Golf and other OpenConnect apps (rēlā and the MLM2PRO Connector among them), straight from the Mevo+ over its Wi-Fi, and from Flight Relay Protocol devices like the Garmin R10.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGLaunchMonitor">OTGLaunchMonitor</a></p></div>
+          <div class="card"><h3><span>🗺️</span>Minimap</h3><p>A hole's map from its aerial photo, turned so the hole runs up the screen, with the yardages and click or drag to aim.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGMinimap">OTGMinimap</a></p></div>
+          <div class="card"><h3><span>🧭</span>Wind box</h3><p>An arrow showing how the wind blows against your aim, with its speed and how it plays.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGWindIndicator">OTGWindIndicator</a></p></div>
+          <div class="card"><h3><span>☄️</span>Shot tracer</h3><p>The ball's flight drawn as a ribbon that faces the camera and stays readable from the tee.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGShotTracer">OTGShotTracer</a></p></div>
+          <div class="card"><h3><span>⛈️</span>Weather sound</h3><p>Rain, wind and rolling thunder made as they play, with no recordings to license.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGWeatherSound">OTGWeatherSound</a></p></div>
+          <div class="card"><h3><span>📦</span>.glb reader</h3><p>Reads glTF binary models at run time: positions, normals, colours, UVs and triangles.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGGlb">OTGGlb</a></p></div>
+          <div class="card"><h3><span>🎨</span>UI kit</h3><p>The game's Slate look: fonts, colours, glass panels and rounded buttons.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGUiKit">OTGUiKit</a></p></div>
         </div>
       </div>
     </section>
@@ -321,11 +321,11 @@
     <section id="community">
       <div class="wrap">
         <h2>Community</h2>
-        <p class="sub">OpenTeeGolf is made in the open. Come say hello, share courses, report problems, or help build it.</p>
+        <p class="sub">Big Splash Golf is made in the open. Come say hello, share courses, report problems, or help build it.</p>
         <div class="community">
           <div class="card"><h3>Chat on Discord</h3><p>Questions, setups, course requests and what's coming next.</p><a class="btn discord" href="https://discord.gg/YNsyWkCayd">Join the Discord</a></div>
-          <div class="card"><h3>Report a problem</h3><p>Something not working? Open an issue on GitHub with what happened.</p><a class="btn" href="https://github.com/socman1984-hub/OpenTeeGolf/issues">GitHub issues</a></div>
-          <div class="card"><h3>Contribute</h3><p>The whole game is open source. Improvements to physics, graphics, courses and launch-monitor support are welcome. The <a href="#developers">plugins and READMEs</a> are a good place to start.</p><a class="btn" href="https://github.com/socman1984-hub/OpenTeeGolf">Source code</a></div>
+          <div class="card"><h3>Report a problem</h3><p>Something not working? Open an issue on GitHub with what happened.</p><a class="btn" href="https://github.com/socman1984-hub/BigSplashGolf/issues">GitHub issues</a></div>
+          <div class="card"><h3>Contribute</h3><p>The whole game is open source. Improvements to physics, graphics, courses and launch-monitor support are welcome. The <a href="#developers">plugins and READMEs</a> are a good place to start.</p><a class="btn" href="https://github.com/socman1984-hub/BigSplashGolf">Source code</a></div>
         </div>
       </div>
     </section>
@@ -333,21 +333,21 @@
 
   <footer>
     <div class="wrap">
-      <p>OpenTeeGolf is free software under the <a href="https://github.com/socman1984-hub/OpenTeeGolf/blob/main/LICENSE">GNU GPL v3</a>. It is not affiliated with FlightScope, Garmin, Square Golf or Rapsodo. Built with Unreal Engine 5.</p>
-      <p>Course data © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP, national lidar (AHN, Environment Agency, Scottish Government, IGN, Digitaal Vlaanderen, Geobasis NRW, Kartverket, SDFI, NRCan, GSI, Geoscience Australia) and Terrarium tiles. Tree heights: Meta &amp; WRI (CC BY 4.0). Buildings: Overture Maps Foundation (ODbL). <a href="https://github.com/socman1984-hub/OpenTeeGolf/blob/main/NOTICE.md">Full credits</a>.</p>
+      <p>Big Splash Golf is free software under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/LICENSE">GNU GPL v3</a>. It is not affiliated with FlightScope, Garmin, Square Golf or Rapsodo. Built with Unreal Engine 5.</p>
+      <p>Course data © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP, national lidar (AHN, Environment Agency, Scottish Government, IGN, Digitaal Vlaanderen, Geobasis NRW, Kartverket, SDFI, NRCan, GSI, Geoscience Australia) and Terrarium tiles. Tree heights: Meta &amp; WRI (CC BY 4.0). Buildings: Overture Maps Foundation (ODbL). <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/NOTICE.md">Full credits</a>.</p>
     </div>
   </footer>
 
   <script>
     // The download button points straight at the newest release's installer (tagged unreal-v*),
     // with its version and size
-    fetch('https://api.github.com/repos/socman1984-hub/OpenTeeGolf/releases?per_page=30')
+    fetch('https://api.github.com/repos/socman1984-hub/BigSplashGolf/releases?per_page=30')
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((list) => {
         const r = list.find((x) => /^unreal-v/.test(x.tag_name || '') && !x.draft && !x.prerelease);
         if (!r) return;
         const v = r.tag_name.replace(/^unreal-v/, '');
-        const exe = (r.assets || []).find((a) => /^OpenTeeGolf-Setup-.*\.exe$/i.test(a.name));
+        const exe = (r.assets || []).find((a) => /^(BigSplashGolf|OpenTeeGolf)-Setup-.*\.exe$/i.test(a.name));
         document.getElementById('dl').href = exe ? exe.browser_download_url : r.html_url;
         document.getElementById('dl-text').textContent = `Download ${v} for Windows`;
         const parts = [];
@@ -358,7 +358,7 @@
       })
       .catch(() => {});
     // and the Linux link at the newest Linux test build (tagged unreal-v*-linux, a pre-release)
-    fetch('https://api.github.com/repos/socman1984-hub/OpenTeeGolf/releases?per_page=30')
+    fetch('https://api.github.com/repos/socman1984-hub/BigSplashGolf/releases?per_page=30')
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((list) => {
         const r = list.find((x) => /^unreal-v.*-linux$/.test(x.tag_name || '') && !x.draft);

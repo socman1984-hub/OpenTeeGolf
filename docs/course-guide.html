@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Course guide · OpenTeeGolf</title>
-  <meta name="description" content="How to build a real golf course in OpenTeeGolf from the world map, then change it in the course editor or during a round with the course designer.">
-  <meta property="og:title" content="OpenTeeGolf course guide: build a course and change it">
+  <title>Course guide · Big Splash Golf</title>
+  <meta name="description" content="How to build a real golf course in Big Splash Golf from the world map, then change it in the course editor or during a round with the course designer.">
+  <meta property="og:title" content="Big Splash Golf course guide: build a course and change it">
   <meta property="og:description" content="Step by step, with pictures: find a course on the world map, build it, check its holes in the course editor, and change its trees, grass, buildings and bridges during a round.">
-  <meta property="og:image" content="https://socman1984-hub.github.io/OpenTeeGolf/img/guide-builder-picked.jpg?v=0.37.0">
+  <meta property="og:image" content="https://socman1984-hub.github.io/BigSplashGolf/img/guide-builder-picked.jpg?v=bsg1">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='52' r='9' fill='%23fff'/%3E%3Cpath d='M30 4h4v40h-4z' fill='%23ddd'/%3E%3Cpath d='M34 5l20 8-20 8z' fill='%23e8282b'/%3E%3C/svg%3E">
   <style>
     :root {
@@ -31,12 +31,12 @@
 
     header.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
     header.top .wrap { display: flex; align-items: center; gap: 18px; height: 60px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: 0.3px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: 0.3px; white-space: nowrap; }
     .brand svg { width: 26px; height: 26px; }
-    nav { margin-left: auto; display: flex; gap: 18px; align-items: center; }
+    nav { margin-left: auto; display: flex; gap: 18px; align-items: center; white-space: nowrap; }
     nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
     nav a:hover { color: var(--text); }
-    @media (max-width: 720px) { nav .opt { display: none; } }
+    @media (max-width: 1040px) { nav .opt { display: none; } }
     .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--card); white-space: nowrap; }
     .btn:hover { border-color: var(--accent); }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -98,7 +98,7 @@
     <div class="wrap">
       <a class="brand" href="index.html">
         <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="52" r="9" fill="#fff"/><rect x="30" y="4" width="4" height="40" fill="#cfd8cf"/><path d="M34 5l20 8-20 8z" fill="#e8282b"/></svg>
-        OpenTeeGolf
+        Big Splash Golf
       </a>
       <nav>
         <a class="opt" href="#build">Build</a>
@@ -119,11 +119,11 @@
       <div class="wrap">
         <div>
           <h1>Make your own course, and make it yours.</h1>
-          <p class="lead">Almost every golf course in the world has been mapped by someone in OpenStreetMap. OpenTeeGolf turns that map into a course you can play, on the real terrain, with the real trees around it. This guide walks you through building one, checking it over, and changing anything you like, in the course editor or right there in a round.</p>
+          <p class="lead">Almost every golf course in the world has been mapped by someone in OpenStreetMap. Big Splash Golf turns that map into a course you can play, on the real terrain, with the real trees around it. This guide walks you through building one, checking it over, and changing anything you like, in the course editor or right there in a round.</p>
           <p class="lead" style="font-size:16px">The game has the same lessons built in: open the <span class="ui">How to</span> tab at the top of the menu. Each step lights up the part of the screen to look at, and has a button that takes you there.</p>
         </div>
         <figure>
-          <img class="shot" src="img/guide-howto.jpg?v=0.37.0" width="1600" height="900" alt="The game's How to page: four lessons listed on the left, the second lesson's six steps in the middle with the first one open, and on the right a sketch of the Play page with the selected course's card lit up, a course picked in a dropdown and an Open it in the editor button">
+          <img class="shot" src="img/guide-howto.jpg?v=bsg1" width="1600" height="900" alt="The game's How to page: five lessons listed on the left, the second lesson's six steps in the middle with the first one open, and on the right a sketch of the Play page with the selected course's card lit up, a course picked in a dropdown and an Open it in the editor button">
           <figcaption>The How to tab in the game: the step you're on, where to look, and a button to try it.</figcaption>
         </figure>
       </div>
@@ -159,7 +159,7 @@
               </ul>
             </div>
             <figure>
-              <img class="shot" src="img/guide-builder-map.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The Course builder: a road map round Cincinnati covered in blue dots and numbered circles for golf courses, green dots for ones already built, the Show tick boxes at the bottom left, and on the right the Find a course box with a How to build one button">
+              <img class="shot" src="img/guide-builder-map.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The Course builder: a road map round Cincinnati covered in blue dots and numbered circles for golf courses, green dots for ones already built, the Show tick boxes at the bottom left, and on the right the Find a course box with a How to build one button">
               <figcaption>Every dot is a golf course. Blue: not built yet. Green: built.</figcaption>
             </figure>
           </li>
@@ -172,7 +172,7 @@
               <p class="tip"><b>In a hurry?</b> <span class="ui">Build without looking</span> skips the check and builds straight away.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-builder-picked.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="Glenview Golf Course in The Villages, Florida picked on the map: the search results listed on the right, then what's mapped there (19 holes, 19 greens, 20 fairways and more) with a green note that it should build well, three sets of holes to choose from, the name box, and a Build this course button">
+              <img class="shot" src="img/guide-builder-picked.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="Glenview Golf Course in The Villages, Florida picked on the map: the search results listed on the right, then what's mapped there (27 holes, 27 greens, 28 fairways and more) with a note that it should build well, a dropdown to choose which holes, the name box, and a Build this course button">
               <figcaption>What's mapped, which holes, its name, and Build this course.</figcaption>
             </figure>
           </li>
@@ -203,7 +203,7 @@
               <p class="tip"><b>Later on:</b> picking the course on the Play page shows <span class="ui">Edit this course</span> and <span class="ui">Update its map data</span> under its name. Updating fetches the latest map, heights and photos and builds it again, keeping your own trees, grass and looks.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-play.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The Play page with Majestic Springs Golf Club picked: its aerial photo, holes, par and yardage, the Edit this course and Update its map data links under its name, and the round, players, conditions and game cards below, with Start the round at the bottom right">
+              <img class="shot" src="img/guide-play.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The Play page with Majestic Springs Golf Club picked: its aerial photo, holes, par and yardage, the Edit this course and Update its map data links under its name, and the round, players, conditions and game cards below, with Start the round at the bottom right">
               <figcaption>The Play page: Edit this course and Update its map data are under the course's name.</figcaption>
             </figure>
           </li>
@@ -231,7 +231,7 @@
               </ul>
             </div>
             <figure>
-              <img class="shot" src="img/guide-editor-hole.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The course editor on the first hole at Majestic Springs: the aerial photo with greens, fairways, a pond, bunkers and trees drawn on it, a white line from the blue tee through an aim point to the green, and the Hole tab on the right listing the holes, par, handicap, each tee colour with Place buttons, the aim points, the green centre and four days' pins">
+              <img class="shot" src="img/guide-editor-hole.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor on the first hole at Majestic Springs: the aerial photo with greens, fairways, a pond, bunkers and trees drawn on it, a white line from the blue tee through an aim point to the green, and the Hole tab on the right listing the holes, par, handicap, each tee colour with Place buttons, the aim points, the green centre and four days' pins">
               <figcaption>The Hole tab: par, handicap, tees, aim points and pins, each with a Place button.</figcaption>
             </figure>
           </li>
@@ -260,7 +260,7 @@
               <p class="tip"><b>Made a mistake?</b> <span class="ui">Undo</span> at the top takes back the last change, as many times as you like.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-editor-shapes.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The course editor's Shapes tab: buttons for Green, Fairway, Bunker, Tee box, Water, Penalty area and Out of bounds above a note on how to pick and reshape a shape, beside the map of the first hole">
+              <img class="shot" src="img/guide-editor-shapes.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor's Shapes tab: buttons for Green, Fairway, Bunker, Tee box, Water, Penalty area and Out of bounds above a note on how to pick and reshape a shape, beside the map of the first hole">
               <figcaption>The Shapes tab: pick a kind, then click around it on the map.</figcaption>
             </figure>
           </li>
@@ -305,7 +305,7 @@
               <p>Also on the Trees tab. <span class="ui">Mark a forest</span>, then click inside a group of trees, and they become one forest; or <span class="ui">Draw a forest</span> around them. Then make it thicker or thinner, its trees bigger or smaller, or plant it with a forest from the Course builder's <span class="ui">Forests</span>. Forest changes show up the next time you play the course, with no rebuild needed.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-editor-trees.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The course editor's Trees tab: Mark a forest and Draw a forest with a list of the course's forests, and below them Add trees, Remove trees, Draw tree area and Review trees in the line of play, beside the map with forest outlines and tree circles">
+              <img class="shot" src="img/guide-editor-trees.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor's Trees tab: Mark a forest and Draw a forest with a list of the course's forests, and below them Add trees, Remove trees, Draw tree area and Review trees in the line of play, beside the map with forest outlines and tree circles">
               <figcaption>The Trees tab: forests above, single trees below.</figcaption>
             </figure>
           </li>
@@ -322,7 +322,7 @@
               <p>Biome changes are saved as soon as you make them. The next step shows how to make your own biomes.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-editor-grass.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The course editor's Tall grass tab: the grass biomes with Mark a patch and Draw an area, and Paint tall grass and Rub out below, beside the map with the tall grass shown in amber">
+              <img class="shot" src="img/guide-editor-grass.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor's Tall grass tab: the grass biomes with Mark a patch and Draw an area, and Paint tall grass and Rub out below, beside the map with the tall grass shown in amber">
               <figcaption>The Tall grass tab: paint it, rub it out, or give a patch its own biome.</figcaption>
             </figure>
           </li>
@@ -340,7 +340,7 @@
               <p class="tip"><b>Changed a biome a course already uses?</b> Each course keeps its own copy, so after you save, pick the biome again in that course's dropdown (in the editor's Tall grass tab, or the designer's Grass tab during a round) to bring your changes in.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-biomes.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The Grass biomes page: the saved biomes, Name, Save, Copy and Delete, and the list of plants with tick boxes beside a preview of the grass growing">
+              <img class="shot" src="img/guide-biomes.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The Grass biomes page: the saved biomes, Name, Save, Copy and Delete, and the list of plants with tick boxes, the first one's sliders open, beside a preview of the grass growing">
               <figcaption>Grass biomes: tick the plants, set each one, and watch the preview grow.</figcaption>
             </figure>
           </li>
@@ -362,7 +362,7 @@
               <p class="tip"><b>Then:</b> press <span class="ui">Save</span> and play the course. Your trees, grass and shapes will be there.</p>
             </div>
             <figure>
-              <img class="shot" src="img/guide-editor-course.jpg?v=0.37.0" width="1600" height="900" loading="lazy" alt="The course editor's Course tab: name, location, green speed, dropdowns for the colours of the fairways, greens and rough, sliders for the rough and tall grass heights, and the fairway and green mowing patterns with small swatches">
+              <img class="shot" src="img/guide-editor-course.jpg?v=bsg1" width="1600" height="900" loading="lazy" alt="The course editor's Course tab: name, location, green speed, dropdowns for the colours of the fairways, greens and rough, sliders for the rough and tall grass heights, and the fairway and green mowing patterns with small swatches">
               <figcaption>The Course tab: green speed, colours, grass heights and mowing.</figcaption>
               <img class="shot" style="margin-top:22px" src="img/guide-editor-structures.jpg?v=0.46.0" width="1600" height="900" loading="lazy" alt="The course editor's Buildings, roads tab: a house, an L-shaped barn, a fence, a picked road with its points and a train track drawn over the course's aerial photo">
               <figcaption>The Buildings, roads tab: yours have a blue edge, the picked road a yellow one.</figcaption>
@@ -460,15 +460,15 @@
       <div class="wrap">
         <h2>Stuck?</h2>
         <p class="sub">Ask on the <a href="https://discord.gg/YNsyWkCayd">Discord</a>: someone has probably built that course, or one like it. If the map of a course is wrong or missing parts, you can fix it for everyone on <a href="https://www.openstreetmap.org/">OpenStreetMap</a>, then use <span class="ui">Update its map data</span> on the Play page to bring the changes in.</p>
-        <p><a class="btn primary" href="index.html">Back to OpenTeeGolf</a></p>
+        <p><a class="btn primary" href="index.html">Back to Big Splash Golf</a></p>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="wrap">
-      <p>OpenTeeGolf is free software under the <a href="https://github.com/socman1984-hub/OpenTeeGolf/blob/main/LICENSE">GNU GPL v3</a>. Built with Unreal Engine 5.</p>
-      <p>Course data © OpenStreetMap contributors (ODbL). <a href="https://github.com/socman1984-hub/OpenTeeGolf/blob/main/NOTICE.md">Full credits</a>.</p>
+      <p>Big Splash Golf is free software under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/LICENSE">GNU GPL v3</a>. Built with Unreal Engine 5.</p>
+      <p>Course data © OpenStreetMap contributors (ODbL). <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/NOTICE.md">Full credits</a>.</p>
     </div>
   </footer>
 </body>
