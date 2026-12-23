@@ -50,7 +50,8 @@ void FOTGOpenConnectServer::SetPlayer(const FString& InHanded, const FString& In
 {
 	FScopeLock L(&PlayerLock);
 	Handed = InHanded;
-	Club = InClub;
+	// (the connectors know the usual codes: no approach wedge or mini driver)
+	Club = InClub == TEXT("AW") ? TEXT("GW") : InClub == TEXT("MD") ? TEXT("DR") : *InClub;
 	Distance = InDistance;
 	bPlayerChanged = true;
 }

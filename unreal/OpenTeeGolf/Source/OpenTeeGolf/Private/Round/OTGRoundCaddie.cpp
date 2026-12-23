@@ -139,7 +139,7 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	// every club's full swing at the pin (the driver only off a tee)
 	const double ToPin = HeadingTo(R->Ball, Pn.x, Pn.z);
 	TArray<FCadTry> Tries;
-	for (const otg::caddie::FClub& C : Bag.Clubs) if (C.Code != TEXT("DR") || R->Lie == otg::Surface::Tee) Tries.Add(Try(C, 1.0, ToPin));
+	for (const otg::caddie::FClub& C : Bag.Clubs) if ((C.Code != TEXT("DR") && C.Code != TEXT("MD")) || R->Lie == otg::Surface::Tee) Tries.Add(Try(C, 1.0, ToPin));
 	if (!Tries.Num()) return;
 	double Far = 0;
 	const FCadTry* Shortest = &Tries[0];

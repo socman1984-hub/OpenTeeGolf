@@ -56,3 +56,12 @@ and the target line stays straight ahead. `FOTGRoundCamera::UpdateShift` applies
 it at address and until the camera goes after the ball; flyovers, replays, the
 free view and broadcast cameras stay centered. The round menu's Camera tab has
 "Line it up by eye". `OTG.Round.LineUp [percent]` does the same from the console.
+
+## The clubs in the bag
+
+`otg::clubs` (`OTGClubs.h`) is the one list of every club, with a typical strike for each, and which of
+them each player carries (GameUserSettings.ini, `[OpenTeeGolf.Bags]`; the menu's Players > Clubs page).
+Anything that picks a club asks the round: `AOTGRound::Bag`, or `ClubFor` for the one nearest a distance.
+A club in hand need not be in the bag (a drill from an old round keeps its own). To add a club, add a
+line to `All()`, and one to the coach's table in OTGCoach.cpp; the automation test OpenTeeGolf.Round.Clubs
+checks that every club flies shorter than the one before it.

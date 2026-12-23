@@ -304,10 +304,7 @@ void FOTGRoundRangeMode::NextTarget()
 				// (the club: boats, the one that carries to it; in the air, one that carries past it - a ball's
 				// still well up at four fifths of its carry)
 				const double Want = Game->Kind == TEXT("boats") ? Score.TargetYards : Score.TargetYards * 1.2 + 8;
-				int32 Best = 0;
-				for (int32 c = 0; c < NumClubs - 1; c++)
-					if (FMath::Abs(Clubs[c].CarryYd - Want) < FMath::Abs(Clubs[Best].CarryYd - Want)) Best = c;
-				Round->SetClub(Clubs[Best].Code);
+				Round->SetClub(Round->ClubFor(Want));
 				Round->Heading = HeadingTo(Round->Ball, Aim.X, Aim.Y);
 				Round->AimDist = FVector2D::Distance(Aim, FVector2D(Round->Ball.x, Round->Ball.z));
 				Round->ShowAim();
@@ -332,10 +329,7 @@ void FOTGRoundRangeMode::NextTarget()
 				if (T[k].Yards == 100)
 				{
 					TargetIdx = k;
-					int32 Best = 0;
-					for (int32 c = 0; c < NumClubs - 1; c++)
-						if (FMath::Abs(Clubs[c].CarryYd - 100) < FMath::Abs(Clubs[Best].CarryYd - 100)) Best = c;
-					Round->SetClub(Clubs[Best].Code);
+					Round->SetClub(Round->ClubFor(100));
 					AimAtTarget();
 				}
 		Score.TargetYards = T.IsValidIndex(TargetIdx) ? T[TargetIdx].Yards : 100;
@@ -377,10 +371,7 @@ void FOTGRoundRangeMode::NextTarget()
 		// (the club for a few yards past it: a ball coming down just behind its front still hits it - it's
 		// tall - where one landing short stops in front)
 		const double WantYd = Score.TargetYards + 4;
-		int32 Best = 0;
-		for (int32 c = 0; c < NumClubs - 1; c++)
-			if (FMath::Abs(Clubs[c].CarryYd - WantYd) < FMath::Abs(Clubs[Best].CarryYd - WantYd)) Best = c;
-		Round->SetClub(Clubs[Best].Code);
+		Round->SetClub(Round->ClubFor(WantYd));
 		// (aimed at the structure itself)
 		Round->Heading = HeadingTo(Round->Ball, KnockAt.X, KnockAt.Y);
 		Round->AimDist = FVector2D::Distance(KnockAt, FVector2D(Round->Ball.x, Round->Ball.z));
@@ -408,10 +399,7 @@ void FOTGRoundRangeMode::NextTarget()
 		const otg::V3 P = Round->Pin();
 		const double D = FMath::Sqrt(FMath::Square(P.x - Round->Ball.x) + FMath::Square(P.z - Round->Ball.z));
 		Score.TargetYards = FMath::RoundToInt32(D * M_TO_YD);
-		int32 Best = 0;
-		for (int32 c = 0; c < NumClubs - 1; c++)
-			if (FMath::Abs(Clubs[c].CarryYd - Score.TargetYards) < FMath::Abs(Clubs[Best].CarryYd - Score.TargetYards)) Best = c;
-		Round->SetClub(Clubs[Best].Code);
+		Round->SetClub(Round->ClubFor(Score.TargetYards));
 		Round->Heading = HeadingTo(Round->Ball, P.x, P.z);
 		Round->AimDist = D;
 		Round->ShowAim();
@@ -433,7 +421,7 @@ void FOTGRoundRangeMode::NextTarget()
 	if (Game->IsLong())
 	{
 		TargetIdx = -1;
-		Round->SetClub(TEXT("DR"));
+		Round->SetClub(Round->Bag()[0]);   // (or the longest they carry)
 		const otg::V3 Tee = Round->TeeOf(Round->Hole(), Round->TeeName);
 		Round->Heading = HeadingTo(Tee, Tee.x, Tee.z + 100);
 		Round->AimDist = ClubCarryM();
@@ -459,10 +447,7 @@ void FOTGRoundRangeMode::NextTarget()
 	}
 	if (Game->NumPlayers() > 1 && Score.Shot > 0) Round->HudView.Toast(FString::Printf(TEXT("%s to hit"), *Game->PlayerName(Score.Turn())), 2.f);
 	// (the club: the one whose usual carry is nearest the target - no putter)
-	int32 Best = 0;
-	for (int32 c = 0; c < NumClubs - 1; c++)
-		if (FMath::Abs(Clubs[c].CarryYd - T[I].Yards) < FMath::Abs(Clubs[Best].CarryYd - T[I].Yards)) Best = c;
-	Round->SetClub(Clubs[Best].Code);
+	Round->SetClub(Round->ClubFor(T[I].Yards));
 	AimAtTarget();
 	UpdateRange();
 }

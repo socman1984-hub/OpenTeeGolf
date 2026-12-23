@@ -184,13 +184,14 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	Setup_ = InSetup;
 	if (FParse::Param(FCommandLine::Get(), TEXT("autoputt"))) Setup_.bAutoPutt = true;   // (testing: auto-putt whatever the menu has)
 	if (FParse::Param(FCommandLine::Get(), TEXT("gimmes"))) { Setup_.bGimmes = true; Setup_.bAutoPutt = false; }   // (testing: gimmes)
-	// (the driving range: on your own, a 7 iron to start)
+	// (the driving range: on your own, a 7 iron to start - or the club you carry nearest it)
 	bRange = otg::range::IsRange(Data);
 	if (bRange)
 	{
+		RangePlayer = Setup_.Picked.Num() ? Setup_.Picked[0] : FString();
 		Setup_.Picked.Reset();
 		Setup_.Format = TEXT("stroke");
-		Club = TEXT("I7");
+		Club = ClubFor(150);
 		// (target practice, if the range was opened for it)
 		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>()) RangeMode.Game = CS->RangeGame;
 	}
@@ -1035,10 +1036,10 @@ void AOTGRound::AutoClub()
 	if (!OnGreen())
 	{
 		const double D = DistToPin() * M_TO_YD;
-		int32 Pick = 0;
-		for (int32 i = 0; i < NumClubs; i++) if (Clubs[i].CarryYd > 0 && Clubs[i].CarryYd >= D * 0.95) Pick = i;
-		C = Clubs[Pick].Code;
-		if (Strokes == 0 && Hole().Par >= 4) C = TEXT("DR");
+		const TArray<FString> Have = Bag();   // (longest first)
+		C = Have[0];
+		if (Strokes > 0 || Hole().Par < 4)
+			for (const FString& Code : Have) if (const FClub& K = Clubs[ClubIndex(Code)]; K.CarryYd > 0 && K.CarryYd >= D * 0.95) C = Code;
 	}
 	SetClub(C);
 }

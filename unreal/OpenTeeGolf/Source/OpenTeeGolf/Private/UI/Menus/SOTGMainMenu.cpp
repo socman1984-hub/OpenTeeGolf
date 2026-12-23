@@ -328,7 +328,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 			if (!GEngine) return EActiveTimerReturnType::Continue;
 			const TArray<TFunction<void()>> Views = bAll
 				? TArray<TFunction<void()>>{ [this]() { GoToPage(EPage::Play); }, [this]() { GoToPage(EPage::Online); }, [this]() { GoToPage(EPage::Practice); }, [this]() { GoToPage(EPage::Shots); },
-					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); } }
+					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Clubs); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); } }
 				: TArray<TFunction<void()>>{ [this]() { SettingsCat = 0; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 1; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 2; GoToPage(EPage::Settings); },
 					[this]() { SettingsCat = 3; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 4; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 5; GoToPage(EPage::Settings); },
 					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); }, [this]() { GoToPage(EPage::Commentary); } };
@@ -1031,7 +1031,7 @@ void SOTGMainMenu::Rebuild()
 		{ TEXT("Practice"), { { TEXT("Range, games and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
 		{ TEXT("History"), { { TEXT("History"), EPage::History } } },
 		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
-		{ TEXT("Players"), { { TEXT("Players"), EPage::Players } } },
+		{ TEXT("Players"), { { TEXT("Players"), EPage::Players }, { TEXT("Clubs"), EPage::Clubs } } },
 		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Keys"), EPage::Keys }, { TEXT("Caddie"), EPage::Caddie }, { TEXT("Commentary"), EPage::Commentary } } },
 		{ TEXT("Help"), { { TEXT("How to"), EPage::Guide }, { TEXT("What's new"), EPage::WhatsNew } } },
 	};
@@ -1103,6 +1103,7 @@ void SOTGMainMenu::Rebuild()
 		if (HistoryScroll) HistoryScroll->SetScrollOffset(At);
 	}
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());
+	else if (Page == EPage::Clubs) Body->SetContent(ClubsPage());
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
 	else if (Page == EPage::Keys) Body->SetContent(KeysPage());
 	else if (Page == EPage::Caddie)
@@ -1209,7 +1210,7 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
 	// (settings<N>: Settings at its Nth part - settings3 the camera)
 	if (Name.StartsWith(TEXT("settings")) && Name.Len() > 8 && FChar::IsDigit(Name[8])) { SettingsCat = FCString::Atoi(*Name.Mid(8)); ShowPage(TEXT("settings")); return; }
-	Page = Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("commentary") ? EPage::Commentary : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
+	Page = Name == TEXT("clubs") ? EPage::Clubs : Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("commentary") ? EPage::Commentary : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();
 }

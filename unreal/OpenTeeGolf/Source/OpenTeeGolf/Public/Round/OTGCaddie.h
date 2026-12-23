@@ -48,8 +48,9 @@ namespace otg::caddie
 	};
 
 	// The player's bag from every round kept (newest first), and the round being played (Live, whose
-	// file - LivePath - is passed over: what's on disk is behind it). Key: FOTGHistoryPlayer::Key
-	OPENTEEGOLF_API FBag BuildBag(const FString& Key, const FOTGHistoryRound* Live = nullptr, const FString& LivePath = FString());
+	// file - LivePath - is passed over: what's on disk is behind it). Key: FOTGHistoryPlayer::Key.
+	// Carry: the clubs in it (none given: the ones the player carries, otg::clubs::Bag)
+	OPENTEEGOLF_API FBag BuildBag(const FString& Key, const FOTGHistoryRound* Live = nullptr, const FString& LivePath = FString(), const TArray<FString>& Carry = {});
 	OPENTEEGOLF_API FForm FormOf(const FOTGHistoryRound& Live, const FString& Key, const FBag& Bag);
 	// The club as the player would strike it now (Power: a part swing's share of the ball speed)
 	OPENTEEGOLF_API otg::Shot Strike(const FClub& C, const FForm& F, double Power = 1);

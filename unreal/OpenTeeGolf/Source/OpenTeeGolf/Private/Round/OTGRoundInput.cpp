@@ -61,7 +61,17 @@ void AOTGRound::ChangeClub(int32 Step)
 	if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();   // (the range: a new ball for the new club)
 	if (Phase != EPhase::Ready) return;
 	if (bMini) { HudView.Toast(TEXT("Putt-putt: putter only"), 1.2f); return; }
-	const int32 I = FMath::Clamp(ClubIndex(Club) - Step, 0, NumClubs - (bRange ? 2 : 1));   // (no putter on the range)
+	// (through the clubs the player carries, longer or shorter; the one in hand may not be one of them - a
+	// drill's, kept from before the bag was changed. No putter on the range)
+	const TArray<FString> Have = Bag();
+	int32 I = ClubIndex(Club);
+	for (int32 k = FMath::Abs(Step); k > 0; k--)
+	{
+		int32 J = I;
+		do J -= FMath::Sign(Step); while (Clubs.IsValidIndex(J) && (!Have.Contains(Clubs[J].Code) || (bRange && Clubs[J].CarryYd <= 0)));
+		if (!Clubs.IsValidIndex(J)) break;
+		I = J;
+	}
 	bClubPicked = true;
 	SetClub(Clubs[I].Code);
 	HudView.Toast(Clubs[I].Name, 1.2f);

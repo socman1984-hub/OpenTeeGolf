@@ -336,6 +336,10 @@ private:
 	int32 MaxStrokes() const;
 	// The player whose turn it is plays left-handed
 	bool HitterLeftHanded() const;
+	// The clubs they carry, longest first, the putter last (OTGClubs.h; the range: the first player picked's),
+	// and the one of them whose typical carry is nearest a distance (never the putter)
+	TArray<FString> Bag() const;
+	FString ClubFor(double Yards) const;
 	// What the slope under the ball does to a shot struck now (Sloped lies on; not a putt, nor putt-putt):
 	// none on flat ground or with the setting off
 	otg::StanceSlope StanceNow() const;
@@ -415,6 +419,7 @@ private:
 	EPhase Phase = EPhase::Ready;
 	int32 HoleIndex = 0, Strokes = 0;
 	FOTGRoundSetup Setup_;
+	FString RangePlayer;         // (the range: whose clubs - the first player picked, by profile id)
 	int32 LastHole = 0;  // (one past the last to play)
 	bool bPaused = false;
 	FOTGWeather Weather;

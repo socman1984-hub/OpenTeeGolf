@@ -35,8 +35,8 @@ namespace
 	FOTGRoundCoach::EFeedback FeedOf(const FString& S) { return S == TEXT("every") ? FOTGRoundCoach::EFeedback::Every : S == TEXT("end") ? FOTGRoundCoach::EFeedback::EndOfSet : FOTGRoundCoach::EFeedback::Fading; }
 	FString GetPref(const TCHAR* Name, const TCHAR* Default) { FString S; return GConfig && GConfig->GetString(Ini, Name, S, GGameUserSettingsIni) ? S : FString(Default); }
 	void SetPref(const TCHAR* Name, const FString& V) { if (GConfig) { GConfig->SetString(Ini, Name, *V, GGameUserSettingsIni); GConfig->Flush(false, GGameUserSettingsIni); } }
-	bool IsDriverish(const FString& C) { return C == TEXT("DR") || C.StartsWith(TEXT("W")); }
-	bool IsWedge(const FString& C) { return C == TEXT("PW") || C == TEXT("GW") || C == TEXT("SW") || C == TEXT("LW"); }
+	bool IsDriverish(const FString& C) { return C == TEXT("DR") || C == TEXT("MD") || C.StartsWith(TEXT("W")); }
+	bool IsWedge(const FString& C) { return C == TEXT("PW") || C == TEXT("AW") || C == TEXT("GW") || C == TEXT("SW") || C == TEXT("LW"); }
 	FString Signed1(double V) { return FString::Printf(TEXT("%.1f"), V); }
 
 	// A clip's pictures, how much each changes from the one before (0-1): each brought down to 64 x 48
@@ -107,7 +107,7 @@ void FOTGRoundCoach::Load()
 	const double T0 = FPlatformTime::Seconds();
 	Progress = FProgress::Load(K, Name);
 	Course = OnCourse(K);
-	Bag = otg::caddie::BuildBag(K);
+	Bag = otg::caddie::BuildBag(K, nullptr, FString(), Round ? Round->Bag() : TArray<FString>());
 	UE_LOG(LogOTGCoach, Display, TEXT("Coach for %s: %d sessions, %d drills, %d tests kept; %d rounds on the course read; bag from %d shots (%.0f ms)"),
 		*K, Progress.Sessions.Num(), Progress.DrillsDone.Num(), Progress.Tests.Num(), Course.Rounds, Bag.Shots, (FPlatformTime::Seconds() - T0) * 1000);
 }
@@ -397,7 +397,7 @@ void FOTGRoundCoach::SetMode(EMode M)
 	{
 		// twelve balls: six clubs through the bag, each twice, shuffled - never the same club twice running
 		TArray<FString> Pool;
-		const TArray<FString>& Codes = otg::history::ClubCodes();
+		const TArray<FString> Codes = Round->Bag();
 		TArray<FString> Have;
 		for (const otg::caddie::FClub& C : Bag.Clubs) if (C.Shots > 0) Have.Add(C.Code);
 		const TArray<FString>& From = Have.Num() >= 4 ? Have : Codes;

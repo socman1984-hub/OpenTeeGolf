@@ -159,6 +159,15 @@ bool AOTGRound::HitterLeftHanded() const
 	return Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx) ? Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].bLeftHanded : false;
 }
 
+TArray<FString> AOTGRound::Bag() const
+{
+	FString Id = RangePlayer;
+	if (!bRange && Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx)) Id = Turns.Game->Players[Turns.Game->Hitter(Turns.Game->Sides[Turns.SideIdx])].Id;
+	return otg::clubs::Bag(Id);
+}
+
+FString AOTGRound::ClubFor(double Yards) const { return otg::clubs::Nearest(Bag(), Yards); }
+
 otg::StanceSlope AOTGRound::StanceNow() const
 {
 	// (flat as on the mat: the setting off - online it's on for everyone, so no one plays flat lies the rest
