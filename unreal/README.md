@@ -671,10 +671,10 @@ Everything the golf needs runs inside the game, in C++.
   while playing a big course in Unreal. (`rhi.DumpMemory`'s total counts reserved, uncommitted
   buffer space - 9.6 GB of its 14.8 GB on Banff - that isn't memory in use.)
 - Video memory, freed and set (`App/OTGVideoMemory.h`): Nanite draws the pack trees, so their ordinary
-  levels of detail (1.5 GB) and their impostor pictures (0.7 GB) are freed once the trees are planted:
-  Majestic Springs at 1080p, Epic, 75% went from 8.1 to about 5.9 GB in a development run, looking the same
-  (`-keepundrawn` keeps them, to compare). Settings > Display > Video memory lowers it further: Use less
-  5.3 GB, Use the least 5.0 GB (no hardware ray tracing).
+  levels of detail (1.0 GB; 1.5 in a development run) and their impostor pictures (0.7 GB) are freed once
+  the trees are planted: Majestic Springs at 1080p, Epic, 75% went from 7.3 to 5.9 GB in a packaged
+  Shipping build, looking the same (`-keepundrawn` keeps them, to compare). Settings > Display > Video
+  memory lowers it further: Use less 5.2 GB, Use the least 5.1 GB (no hardware ray tracing).
 - Mowing stripes and the green's fringe.
   - `derive-layers.js` writes `layer_mow.png`: on the mown surfaces, the line of play of the
     nearest hole (tee, aim points, green) as a direction, and `layer_fringe.png`.
