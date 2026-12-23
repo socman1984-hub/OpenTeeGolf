@@ -48,6 +48,7 @@ bool UOTGCourseData::LoadFromExport(const FString& Dir, FString* OutError)
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Play) || !Play.IsValid()) return Fail(TEXT("play.json doesn't read"));
 
 	TreeDesign = FOTGTreeDesign::Load(Dir);
+	Structures = StructuresSaved = FOTGStructures::Load(Dir);   // (before the bridges: it takes over the fences they used to have)
 	Bridges = FOTGBridgeDesign::Load(Dir);
 	CourseId = Play->GetStringField(TEXT("id"));
 	CourseName = Play->GetStringField(TEXT("name"));
@@ -278,6 +279,36 @@ void UOTGCourseData::FillPlayCourse(otg::PlayCourse& Out) const
 	Out.surfaces.assign(Surfaces.GetData(), Surfaces.GetData() + Surfaces.Num());
 	Out.minX = MinX; Out.maxX = MaxX; Out.minZ = MinZ; Out.maxZ = MaxZ;
 	FillBridges(Out);
+	FillStructures(Out);
+}
+
+void UOTGCourseData::FillStructures(otg::PlayCourse& Out) const
+{
+	using otg::Surface;
+	for (const FOTGPlacedLine& L : Structures.Lines)
+	{
+		if (L.Kind != TEXT("road") || Out.surfaces.empty() || Out.res <= 0) continue;
+		// (asphalt, as a cart path: over the grass and sand it crosses, not over a green, a tee, water or
+		// what's out of bounds)
+		const TArray<FVector2D> P = L.Path();
+		const double H = L.HalfWidth();
+		for (int32 i = 0; i + 1 < P.Num(); i++)
+		{
+			const FVector2D A = P[i], B = P[i + 1], D = B - A;
+			const double L2 = FMath::Max(D.SizeSquared(), 1e-9);
+			const int32 I0 = FMath::Max(0, FMath::FloorToInt32((FMath::Min(A.X, B.X) - H - Out.sMinX) / Out.res)), I1 = FMath::Min(Out.w - 1, FMath::FloorToInt32((FMath::Max(A.X, B.X) + H - Out.sMinX) / Out.res));
+			const int32 J0 = FMath::Max(0, FMath::FloorToInt32((Out.sMaxZ - FMath::Max(A.Y, B.Y) - H) / Out.res)), J1 = FMath::Min(Out.h - 1, FMath::FloorToInt32((Out.sMaxZ - FMath::Min(A.Y, B.Y) + H) / Out.res));
+			for (int32 j = J0; j <= J1; j++)
+				for (int32 q = I0; q <= I1; q++)
+				{
+					uint8_t& C = Out.surfaces[size_t(j) * Out.w + q];
+					const Surface S = Surface(C);
+					if (S == Surface::Path || S == Surface::Green || S == Surface::Tee || S == Surface::Water || S == Surface::Oob || S == Surface::None) continue;
+					const FVector2D Q(Out.sMinX + (q + 0.5) * Out.res, Out.sMaxZ - (j + 0.5) * Out.res);
+					if (FVector2D::DistSquared(Q, A + D * FMath::Clamp(FVector2D::DotProduct(Q - A, D) / L2, 0.0, 1.0)) <= H * H) C = uint8_t(Surface::Path);
+				}
+		}
+	}
 }
 
 void UOTGCourseData::FillBridges(otg::PlayCourse& Out) const
@@ -291,6 +322,22 @@ void UOTGCourseData::FillBridges(otg::PlayCourse& Out) const
 		D.halfW = B.HalfReach();
 		D.rise = B.bArch ? B.Rise : 0.0;
 		Out.decks.push_back(D);
+	}
+	// (the train tracks' beds the same way, a few metres at a time, a little past each end so a bend has no gaps)
+	for (const FOTGPlacedLine& L : Structures.Lines)
+	{
+		if (L.Kind != TEXT("track")) continue;
+		const TArray<FVector2D> P = L.Path(FOTGPlacedLine::TrackStepM);
+		const TArray<double> Top = L.TrackTops(P, [this](double X, double Z) { return GroundAt(X, Z); });
+		for (int32 i = 0; i + 1 < P.Num(); i++)
+		{
+			otg::PlayCourse::Deck D;
+			D.ax = P[i].X; D.az = P[i].Y; D.ay = Top[i];
+			D.bx = P[i + 1].X; D.bz = P[i + 1].Y; D.by = Top[i + 1];
+			D.halfW = FOTGPlacedLine::TrackHalfM;
+			D.rise = 0;
+			Out.decks.push_back(D);
+		}
 	}
 }
 
@@ -346,6 +393,13 @@ FOTGTreeShape UOTGCourseData::AddedShape(const FOTGTreeEdit& E)
 	return S;
 }
 
+uint32 UOTGCourseData::TreesStand() const
+{
+	uint32 H = 0;
+	ForEachDesignedTree([&](int32, double X, double Z, double, float, const FOTGTreeEdit*) { H = HashCombine(H, GetTypeHash(FVector2f(float(X), float(Z)))); });
+	return H;
+}
+
 void UOTGCourseData::ForEachDesignedTree(TFunctionRef<void(int32, double, double, double, float, const FOTGTreeEdit*)> Fn) const
 {
 	// (never on water, sand, a path or the mown grass: on the rough, the tall grass, in the woods)
@@ -359,10 +413,14 @@ void UOTGCourseData::ForEachDesignedTree(TFunctionRef<void(int32, double, double
 	// grid, each cell the footprints near it)
 	constexpr double WallClear = 2.5, Cell = 8.0;
 	TMultiMap<FIntPoint, int32> NearSolid;
-	for (int32 s = 0; s < Solids.Num(); s++)
+	// (the player's own buildings, roads and train tracks the same: after the map's)
+	TArray<TArray<FVector2D>> Placed;
+	Structures.NoTrees(Placed);
+	auto WallsOf = [&](int32 s) -> const TArray<FVector2D>& { return s < Solids.Num() ? Solids[s].Footprint : Placed[s - Solids.Num()]; };
+	for (int32 s = 0; s < Solids.Num() + Placed.Num(); s++)
 	{
-		if (Solids[s].Footprint.Num() < 3) continue;
-		const FBox2D B = FBox2D(Solids[s].Footprint).ExpandBy(WallClear);
+		if (WallsOf(s).Num() < 3) continue;
+		const FBox2D B = FBox2D(WallsOf(s)).ExpandBy(WallClear);
 		for (int32 j = FMath::FloorToInt32(B.Min.Y / Cell); j <= FMath::FloorToInt32(B.Max.Y / Cell); j++)
 			for (int32 i = FMath::FloorToInt32(B.Min.X / Cell); i <= FMath::FloorToInt32(B.Max.X / Cell); i++)
 				NearSolid.Add(FIntPoint(i, j), s);
@@ -372,7 +430,7 @@ void UOTGCourseData::ForEachDesignedTree(TFunctionRef<void(int32, double, double
 		const FVector2D P(X, Z);
 		for (auto It = NearSolid.CreateConstKeyIterator(FIntPoint(FMath::FloorToInt32(X / Cell), FMath::FloorToInt32(Z / Cell))); It; ++It)
 		{
-			const TArray<FVector2D>& Pts = Solids[It.Value()].Footprint;
+			const TArray<FVector2D>& Pts = WallsOf(It.Value());
 			bool bIn = false;
 			for (int32 a = 0, b = Pts.Num() - 1; a < Pts.Num(); b = a++)
 			{

@@ -33,7 +33,8 @@ class AActor;
 class ATidewrightWater;
 class ATidewrightRiver;
 namespace otg { struct FGlbMesh; }
-namespace otg::architecture { struct FGrounds; }
+namespace otg::architecture { struct FGrounds; struct FBuilder; }
+struct FOTGPlacedBuilding;
 
 // A tree or rock picked on the course (AOTGRuntimeCourse::Pick): where it stands, as its edit in
 // the tree design is keyed (FOTGTreeDesign::TreeEdit, RockEdit), and what it is
@@ -294,6 +295,13 @@ struct FOTGCourseFarLand
 	void BuildHillRock();
 	TArray<FVector3f> HillSites;
 	TArray<FIntPoint> RockCells;
+	// The player's own roads out past the course's ground, where its colour is the join's own picture
+	// (TerrainMargin, kept as it was before any): the road mask, and as it was before them
+	void PaintPlacedRoads(const otg::FPicture& Road, const otg::FPicture& Before);
+	TSharedPtr<otg::FPicture> MarginBase;
+	double MarginStep = 0, MarginReach = 0;
+	bool bMarginPainted = false;
+	TWeakObjectPtr<class UMaterialInstanceDynamic> FarMat;
 	void BuildFarLand();
 	bool BuildRealFarLand();   // (the export's farland.json: real heights and photos; false if it hasn't one)
 	// (PlanGroundTiles: the tiles the land round it can't follow - drawn from the course's heights in its
@@ -339,6 +347,11 @@ struct FOTGCourseProps
 	// (the houses as Hearthline houses - OTGHouses.cpp - and the footprints they stand on, in the
 	// buildings glb's frame: the export's own blocks there go)
 	void BuildHouses();
+	class UStaticMeshComponent* MakeHouses(const FOTGPlacedBuilding* Placed);
+	// A building the player put on the course (OTGStructures.h), as a mesh in the course's Parts
+	class UStaticMeshComponent* BuildPlaced(const FOTGPlacedBuilding& P);
+	class UStaticMeshComponent* DrawPlaced(const otg::FGlbMesh& Mesh);   // (OTGCourseStructures.cpp: in the buildings' material)
+	void PlacedShelter(otg::architecture::FBuilder& B, const FOTGPlacedBuilding& P, const FVector2D& C, const FVector2D& Fwd, const FVector2D& Rt, FRandomStream& R);
 	bool UnderHouse(const FVector2D& GlbXZ) const;
 
 	struct FHouseFoot { TArray<FVector2D> Pts; FBox2D Box = FBox2D(ForceInit); };

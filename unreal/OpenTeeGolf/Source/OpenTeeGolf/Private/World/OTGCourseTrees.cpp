@@ -46,6 +46,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
 #include "World/OTGScenery.h"
+#include "World/OTGStructures.h"
 
 // The trees (trees.json): Unreal's own models - each tree one of the three nearest its height
 // (picked by its position, so the woods mix), scaled to the game's height within reason, turned
@@ -104,6 +105,7 @@ static void MakeWoods(TMap<FString, otg::FPicture>& Masks, double LandCm, const 
 
 void FOTGCourseTrees::BuildTrees()
 {
+	Course->TreesStood = Course->Data->TreesStand();
 	// (where each tree stands, for the woods: MakeWoods)
 	TArray<FVector3f> Stands;
 	ON_SCOPE_EXIT { MakeWoods(Course->MaskPixels, Course->LandCm, Stands); };
@@ -529,6 +531,8 @@ void FOTGCourseTrees::BuildBushes()
 		auto Mk = [&](const TCHAR* K) { return Masks.Find(K); };
 		const otg::FPicture* Mown[] = { Mk(TEXT("fairway")), Mk(TEXT("tee")), Mk(TEXT("green")), Mk(TEXT("fringe")) };
 		const otg::FPicture* Off[] = { Mk(TEXT("water")), Mk(TEXT("path")), Mk(TEXT("road")), Mk(TEXT("bunker")), Mk(TEXT("stream")) };
+		TArray<TArray<FVector2D>> Placed;   // (the player's own buildings and tracks: none in them)
+		Course->Data->Structures.NoTrees(Placed);
 		const int32 N = FMath::CeilToInt32(Land / BushStepCm);
 		for (int32 j = 0; j < N; j++)
 			for (int32 i = 0; i < N; i++)
@@ -546,7 +550,7 @@ void FOTGCourseTrees::BuildBushes()
 				bool bOff = false;
 				for (const otg::FPicture* P : Mown) if (PicAt(P, X, Y, Land) > 0.5f - BushClearM / 6.f) { bOff = true; break; }
 				for (const otg::FPicture* P : Off) if (!bOff && PicAt(P, X, Y, Land) > 0.42f) bOff = true;
-				if (bOff) continue;
+				if (bOff || (Placed.Num() && FOTGStructures::InAny(Placed, Course->Data->HeightX0 + X / 100.0, Course->Data->HeightZ1 - Y / 100.0, BushClearM))) continue;
 				const FOTGBushEdit* E = Design.Bushes.Num() ? Design.BushEditAt(X / 100.0, Y / 100.0) : nullptr;
 				if (E && E->bRemoved) continue;
 				Put(X, Y, Design.BushSize * (E ? E->Size : 1.f), E && !E->Model.IsEmpty() ? E->Model : Design.BushModel, false);

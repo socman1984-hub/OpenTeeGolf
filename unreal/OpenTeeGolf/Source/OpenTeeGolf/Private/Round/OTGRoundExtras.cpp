@@ -565,6 +565,7 @@ void AOTGRound::ToggleGrassDesigner(int32 Tab)
 		}
 		Hud->Designer()->GrassTab()->OnShow = [Self](const FString& Kind) { if (Self.IsValid()) Self->ShowGrass(Kind); };
 		Hud->Designer()->BridgeTab()->OnChanged = [Self]() { if (Self.IsValid()) Self->RefreshBridges(); };
+		Hud->Designer()->StructureTab()->OnChanged = [Self]() { if (Self.IsValid()) { Self->FillBallTrees(); Self->RefreshBridges(); } };   // (the trees: gone where one was put)
 		Hud->Designer()->GroundTab()->OnChanged = [Self](const TMap<int32, int32>& Changed, bool bFinal) { if (Self.IsValid()) Self->GroundShaped(Changed, bFinal); };
 		Hud->Designer()->GroundTab()->OnOverhead = [Self](bool bOn) { if (Self.IsValid()) Self->SetOverhead(bOn); };
 		Hud->Designer()->GroundTab()->IsOverhead = [Self]() { return Self.IsValid() && Self->IsOverhead(); };
@@ -649,6 +650,7 @@ void AOTGRound::GroundShaped(const TMap<int32, int32>& Changed, bool bFinal)
 	if (!bFinal) return;
 	// the stroke done: what the ball hits (the rocks stand on the lowest ground round them), the flag,
 	// cups, tee and markers, the ball and the aim back on the ground, the slope grid drawn again
+	Data->FillBridges(Course);   // (train tracks' beds follow the ground)
 	BuildCollider();
 	if (!bRange && !bMini && Data->Holes.IsValidIndex(HoleIndex)) PlaceHoleMarks();
 	if (Phase == EPhase::Ready)
@@ -685,7 +687,7 @@ bool AOTGRound::DesignWheel(int32 Dir, bool bCtrl)
 
 bool AOTGRound::DesignUndo(bool bRedo)
 {
-	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->IsBrushShown()) return false;
+	if (!Hud || !Hud->IsDesignerShown() || !Hud->Designer()->HasUndo()) return false;
 	Hud->Designer()->BrushUndo(bRedo);
 	return true;
 }
@@ -715,6 +717,7 @@ void AOTGRound::SurfacesPainted(bool bFinal)
 	// the ball's surfaces as the course data has them now
 	if (Course.surfaces.size() == size_t(Data->Surfaces.Num())) FMemory::Memcpy(Course.surfaces.data(), Data->Surfaces.GetData(), Data->Surfaces.Num());
 	else Data->FillPlayCourse(Course);
+	Data->FillStructures(Course);   // (the roads the player drew, over what's painted)
 	if (!bFinal) return;
 	// (a ball waiting to be hit: its lie read again - painted under it, it's in the deep rough now)
 	if (Phase == EPhase::Ready && !bRange && !bMini && Lie != otg::Surface::Tee && Lie != otg::Surface::Green)
@@ -775,9 +778,14 @@ void AOTGRound::AddWallAt(double AX, double AZ, double BX, double BZ, const FStr
 	if (Hud && Hud->Designer()) Hud->Designer()->BridgeTab()->AddWallAt(AX, AZ, BX, BZ, Look);
 }
 
-void AOTGRound::AddFenceAt(double AX, double AZ, double BX, double BZ)
+void AOTGRound::AddStructure(const FString& What, const TArray<FVector2D>& Pts)
 {
-	if (Hud && Hud->Designer()) Hud->Designer()->BridgeTab()->AddFenceAt(AX, AZ, BX, BZ);
+	if (Hud && Hud->Designer()) Hud->Designer()->StructureTab()->TestAdd(What, Pts);
+}
+
+void AOTGRound::EditStructure(const FString& Field, const FString& Value)
+{
+	if (Hud && Hud->Designer()) Hud->Designer()->StructureTab()->TestEdit(Field, Value);
 }
 
 void AOTGRound::WeatherChanged()

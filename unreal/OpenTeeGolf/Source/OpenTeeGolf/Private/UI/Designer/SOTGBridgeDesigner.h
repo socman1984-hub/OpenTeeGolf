@@ -24,7 +24,7 @@ public:
 	TFunction<void()> OnChanged;   // (the bridges changed: the ball's too)
 	// A click on the course (as SOTGTreeDesigner::WorldClick): true if the designer used it
 	bool WorldClick(const FVector& Origin, const FVector& Dir, bool bGround, const FVector& Ground);
-	// (what a click does: 0 pick a bridge, fence or wall at the water's edge, 1 add a bridge, 2 add a wall, 3 add a fence)
+	// (what a click does: 0 pick a bridge or a wall at the water's edge, 1 add a bridge, 2 add a wall)
 	void SetTool(int32 InTool);
 	// (testing: the picked or new bridge changed as its panel would - shape flat|arch, rails on|off,
 	// look wood|stone|white, width <m>, rise <m>, build, cancel, out)
@@ -33,8 +33,6 @@ public:
 	void AddAt(double AX, double AZ, double BX, double BZ);
 	// (testing: a wall along a pond's edge from one point to another, course metres, as two clicks would make it)
 	void AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look);
-	// (a stretch of wooden fence from one point to another, course metres, as two clicks would make it)
-	void AddFenceAt(double AX, double AZ, double BX, double BZ);
 
 private:
 	void Rebuild();
@@ -50,7 +48,6 @@ private:
 	double FirstX = 0, FirstZ = 0;
 	int32 Sel = -1;                  // (the picked bridge, or the one just made)
 	bool bNew = false;               // (just made: Build or Cancel)
-	int32 SelFence = -1;             // (the picked fence, or the stretch just added)
 	int32 SelMap = -1;               // (the picked bridge the course came with: AOTGRuntimeCourse::MapBridge)
 	TSharedRef<SWidget> MapPanel();
 	FOTGBridge Style;                // (the style a new one takes: the last chosen)

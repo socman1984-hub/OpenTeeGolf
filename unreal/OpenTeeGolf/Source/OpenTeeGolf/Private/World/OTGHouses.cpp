@@ -27,6 +27,7 @@
 #include "World/OTGArchitecture.h"
 #include "World/OTGScenery.h"
 #include "World/OTGClubhouse.h"
+#include "World/OTGStructures.h"
 
 #include "HearthlineHouse.h"
 #include "Components/DynamicMeshComponent.h"
@@ -677,11 +678,28 @@ void FOTGCourseProps::BuildHouses()
 {
 	HouseFeet.Reset();
 	if (FParse::Param(FCommandLine::Get(), TEXT("oldhouses")) || !Course->Data || !Course->Data->Solids.Num()) return;
+	MakeHouses(nullptr);
+}
+
+// The map's houses, all of them - or one placed by hand (Placed: OTGStructures.h), its front, size, storeys,
+// style and seed its own, as a mesh by itself: null if Hearthline can't make one there
+UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Placed)
+{
 	const double T0 = FPlatformTime::Seconds();
+	UStaticMeshComponent* MadeOne = nullptr;
 
 	// the footprints and what each one is
 	TArray<FFoot> Feet;
-	for (const FOTGSolid& S : Course->Data->Solids)
+	if (Placed)
+	{
+		FFoot F;
+		F.Pts = Placed->Footprint();
+		Info(F);
+		F.H = Placed->HeightM();
+		F.Type = TEXT("house");
+		Feet.Add(MoveTemp(F));
+	}
+	else for (const FOTGSolid& S : Course->Data->Solids)
 	{
 		FFoot F;
 		F.Pts = S.Footprint;
@@ -718,7 +736,7 @@ void FOTGCourseProps::BuildHouses()
 	auto Tee = [&](int32 i) { if (Course->Data->Holes.IsValidIndex(i) && Course->Data->Holes[i].Tees.Num()) { const FVector T = Course->Data->Holes[i].Tees.CreateConstIterator()->Value; Start.Add(FVector2D(T.X, T.Z)); } };
 	auto Green = [&](int32 i) { if (Course->Data->Holes.IsValidIndex(i)) Start.Add(FVector2D(Course->Data->Holes[i].GreenCenter.X, Course->Data->Holes[i].GreenCenter.Z)); };
 	Tee(0); Green(8); Tee(9); Green(17);
-	if (Start.Num() && !Feet.ContainsByPredicate([](const FFoot& F) { return F.Type == TEXT("clubhouse"); }))
+	if (!Placed && Start.Num() && !Feet.ContainsByPredicate([](const FFoot& F) { return F.Type == TEXT("clubhouse"); }))
 	{
 		int32 Best = -1;
 		double BestD = 350;
@@ -767,7 +785,7 @@ void FOTGCourseProps::BuildHouses()
 		return H;
 	};
 	AHearthlineHouse* House = NewHouse();
-	if (!House) { UE_LOG(LogOTGHouses, Warning, TEXT("Houses: no Hearthline house - the export's buildings as they were")); return; }
+	if (!House) { UE_LOG(LogOTGHouses, Warning, TEXT("Houses: no Hearthline house - the export's buildings as they were")); return nullptr; }
 	const FHearthlineMaterialSet Set = House->Materials;
 	// (as drawn: the windows' glass a little matte. The plugin's is a mirror (roughness 0.06 under a clear
 	// coat), and a window a few pixels across, far off, caught the sky and the sun differently each frame -
@@ -800,12 +818,12 @@ void FOTGCourseProps::BuildHouses()
 	TMap<EHearthlineStyle, int32> Styles;
 	for (const FFoot& F : Feet)
 	{
-		if (F.Type != TEXT("house") || F.Area < MinAreaM2 || F.Area > MaxAreaM2) continue;
-		const FRect R = MinRect(F.Pts);
+		if (F.Type != TEXT("house") || (!Placed && (F.Area < MinAreaM2 || F.Area > MaxAreaM2))) continue;
+		const FRect R = Placed ? FRect{ Placed->At(), Placed->Front(), Placed->Right(), Placed->Depth / 2.0, Placed->Width / 2.0 } : MinRect(F.Pts);
 		const double SideA = R.HalfU * 2, SideB = R.HalfV * 2;
 		// (one box stretched to the rectangle round it, or - an odd shape, or a big home - boxes along its outline)
-		const bool bOneBox = FMath::Min(SideA, SideB) >= MinSideM && FMath::Max(SideA, SideB) <= MaxSideM && F.Area / (SideA * SideB) >= MinFill && F.Area <= BigAreaM2;
-		if (!bOneBox && (FMath::Min(SideA, SideB) < MinSideM || FMath::Max(SideA, SideB) > MaxOutlineSideM
+		const bool bOneBox = Placed ? !Placed->Shape.Num() : FMath::Min(SideA, SideB) >= MinSideM && FMath::Max(SideA, SideB) <= MaxSideM && F.Area / (SideA * SideB) >= MinFill && F.Area <= BigAreaM2;
+		if (!Placed && !bOneBox && (FMath::Min(SideA, SideB) < MinSideM || FMath::Max(SideA, SideB) > MaxOutlineSideM
 			|| (F.Area > BigAreaM2 && FMath::Max(SideA, SideB) > BigAspect * FMath::Min(SideA, SideB)))) { Skipped++; continue; }
 
 		// its front: of the rectangle's four sides, the one facing furthest from the nearest of the course
@@ -814,8 +832,8 @@ void FOTGCourseProps::BuildHouses()
 		for (const FVector2D& P : CoursePts) { const double D = FVector2D::DistSquared(P, R.C); if (D < Near) { Near = D; Away = R.C - P; } }
 		Away = Away.GetSafeNormal();
 		const FVector2D Sides[4] = { R.U, -R.U, R.V, -R.V };
-		int32 Front = 0;
-		for (int32 k = 1; k < 4; k++) if (FVector2D::DotProduct(Sides[k], Away) > FVector2D::DotProduct(Sides[Front], Away)) Front = k;
+		int32 Front = 0;   // (a placed one's: its own, U)
+		for (int32 k = 1; k < 4 && !Placed; k++) if (FVector2D::DotProduct(Sides[k], Away) > FVector2D::DotProduct(Sides[Front], Away)) Front = k;
 		const FVector2D Fwd = Sides[Front];
 		// (the house's right, in the course's x east, z north: its +Y once it's turned to face Fwd)
 		const TArray<FBoxM> Boxes = bOneBox ? TArray<FBoxM>() : OutlineBoxes(F.Pts, R.C, Fwd, FVector2D(Fwd.Y, -Fwd.X));
@@ -823,7 +841,7 @@ void FOTGCourseProps::BuildHouses()
 		const double DepthCm = (Front < 2 ? SideA : SideB) * 100, WidthCm = (Front < 2 ? SideB : SideA) * 100;
 
 		// its style, from its shape and height, and its seed from where it stands (the same house every time)
-		const int32 Seed = int32(GetTypeHash(FIntPoint(FMath::RoundToInt(F.Centroid.X), FMath::RoundToInt(F.Centroid.Y))) & 0x7fffffff) | 1;
+		const int32 Seed = Placed ? Placed->Seed | 1 : int32(GetTypeHash(FIntPoint(FMath::RoundToInt(F.Centroid.X), FMath::RoundToInt(F.Centroid.Y))) & 0x7fffffff) | 1;
 		FRandomStream Rs(Seed);
 		const bool bWide = WidthCm >= DepthCm * 1.15, bTall = F.H >= TwoStoreyM;
 		static const EHearthlineStyle WideLow[] = { EHearthlineStyle::Ranch, EHearthlineStyle::Ranch, EHearthlineStyle::CapeCod, EHearthlineStyle::Colonial, EHearthlineStyle::SplitLevel, EHearthlineStyle::Modern };
@@ -834,6 +852,16 @@ void FOTGCourseProps::BuildHouses()
 		if (F.Area < 110) Style = Small[Rs.RandRange(0, UE_ARRAY_COUNT(Small) - 1)];
 		else if (!bWide) Style = bTall ? EHearthlineStyle::Farmhouse : Deep[Rs.RandRange(0, UE_ARRAY_COUNT(Deep) - 1)];
 		else Style = bTall ? WideTall[Rs.RandRange(0, UE_ARRAY_COUNT(WideTall) - 1)] : WideLow[Rs.RandRange(0, UE_ARRAY_COUNT(WideLow) - 1)];
+		if (Placed)
+		{
+			// (the style picked for it, or any that suits its storeys)
+			const int64 Own = Placed->Style.IsEmpty() ? INDEX_NONE : StaticEnum<EHearthlineStyle>()->GetValueByNameString(Placed->Style);
+			static const EHearthlineStyle Low[] = { EHearthlineStyle::Ranch, EHearthlineStyle::CapeCod, EHearthlineStyle::Craftsman, EHearthlineStyle::Cottage, EHearthlineStyle::Farmhouse, EHearthlineStyle::Modern };
+			static const EHearthlineStyle High[] = { EHearthlineStyle::Colonial, EHearthlineStyle::Craftsman, EHearthlineStyle::Farmhouse, EHearthlineStyle::Modern, EHearthlineStyle::SplitLevel };
+			if (Own != INDEX_NONE) Style = EHearthlineStyle(Own);
+			else if (!Placed->Storeys) Style = EHearthlineStyle(Rs.RandRange(0, int32(EHearthlineStyle::SplitLevel)));
+			else Style = Placed->Storeys == 1 ? Low[Rs.RandRange(0, UE_ARRAY_COUNT(Low) - 1)] : High[Rs.RandRange(0, UE_ARRAY_COUNT(High) - 1)];
+		}
 
 		// the ground under it: it stands on the lowest, its foundation up to the highest
 		const FVector2D Ax = R.U * (R.HalfU + 1), Ay = R.V * (R.HalfV + 1);
@@ -845,12 +873,20 @@ void FOTGCourseProps::BuildHouses()
 			const double G = BuildingGroundAt(L*.01)*100.;
 			Lo = FMath::Min(Lo, G); Hi = FMath::Max(Hi, G);
 		}
-		if (Hi - Lo > MaxRiseCm) { Skipped++; continue; }
+		if (Hi - Lo > (Placed ? 900.0 : MaxRiseCm)) { Skipped++; continue; }
 
 		House->Style = Style;
 		House->Seed = Seed;
 		House->GarageStyle = EHearthlineGarageStyle::LongPanel;
 		House->ApplyStyle();
+		if (Placed && Placed->Storeys)
+			for (int32 k = 0; k < House->Volumes.Num(); k++)
+			{
+				// (the garage stays one storey; a split level's floors made level)
+				if (House->bGarage && k == House->GarageVolume && House->Volumes.Num() > 1) continue;
+				House->Volumes[k].Storeys = Placed->Storeys;
+				House->Volumes[k].FloorOffset = 0;
+			}
 		// One choice across the main roof, dormers, garage and porches.
 		// Separate stream so adding a finish can't change a house's shape.
 		FRandomStream FinishRng(Seed ^ 0x5b9163);
@@ -927,7 +963,7 @@ void FOTGCourseProps::BuildHouses()
 					Lo=FMath::Min(Lo,BuildingGroundAt(LocalCm(P)*.01)*100.);
 			}
 		Lo -= 45.;
-		House->FoundationHeight = FMath::Clamp(float(House->FoundationHeight + (Hi - Lo)), 0.f, 345.f);
+		House->FoundationHeight = FMath::Clamp(float(House->FoundationHeight + (Hi - Lo)), 0.f, Placed ? 980.f : 345.f);
 		House->bLot = false;
 		House->bFence = false;
 		House->LotTrees = 0;
@@ -1054,6 +1090,7 @@ void FOTGCourseProps::BuildHouses()
 		if (Made <= 6) UE_LOG(LogOTGHouses, Display, TEXT("House %d: %s, %.0f m2, at %.0f %.0f %.0f, facing %.0f"), Made, *StaticEnum<EHearthlineStyle>()->GetNameStringByValue(int64(Style)), F.Area, At.X, At.Y, At.Z, Xf.Rotator().Yaw);
 		Styles.FindOrAdd(Style)++;
 
+		if (Placed) continue;
 		FOTGCourseProps::FHouseFoot& Gone = HouseFeet.AddDefaulted_GetRef();
 		for (const FVector2D& P : F.Pts) { Gone.Pts.Add(FVector2D(P.X - Course->Data->HeightX0, Course->Data->HeightZ1 - P.Y)); Gone.Box += Gone.Pts.Last(); }
 		Gone.Box = Gone.Box.ExpandBy(2.0);
@@ -1120,10 +1157,261 @@ void FOTGCourseProps::BuildHouses()
 		C->RegisterComponent();
 		C->SetWorldLocation(Cell.Origin);
 		Course->Parts.Add(C);
+		MadeOne = C;
 		Tris += Cell.Mat.Num();
 	}
+	if (Placed) return MadeOne;
 	FString Kinds;
 	for (const auto& KV : Styles) Kinds += FString::Printf(TEXT(" %s %d"), *StaticEnum<EHearthlineStyle>()->GetNameStringByValue(int64(KV.Key)), KV.Value);
 	UE_LOG(LogOTGHouses, Display, TEXT("Houses: %d Hearthline houses (%s ), %d left as blocks, %d meshes, %d triangles, made in %.0f ms"),
 		Made, *Kinds, Skipped, Cells.Num(), Tris, (FPlatformTime::Seconds() - T0) * 1000);
+	return nullptr;
+}
+
+// A building placed by hand (OTGStructures.h) as a mesh: a house by Hearthline, the rest - and a house it
+// can't make - with the mapped buildings' walls, roofs and windows (OTGArchitecture.h). Everything about its
+// look but its size comes from its seed: walls, their color, the roof's kind and color
+UStaticMeshComponent* FOTGCourseProps::BuildPlaced(const FOTGPlacedBuilding& P)
+{
+	using otg::architecture::EFinish;
+	using otg::architecture::ERoof;
+	if (!Course->Data) return nullptr;
+	if (P.Type == TEXT("house") && !FParse::Param(FCommandLine::Get(), TEXT("oldhouses")))
+		if (UStaticMeshComponent* C = MakeHouses(&P)) return C;
+
+	otg::FGlbMesh Mesh;
+	otg::architecture::FBuilder B{ Mesh, *this };
+	FRandomStream R(P.Seed ^ 0x2f6b1d);
+	B.Seed.Initialize(P.Seed);
+	// (the glb's frame: metres x east, y south)
+	auto Exp = [&](const FVector2D& Q) { return FVector2D(Q.X - Course->Data->HeightX0, Course->Data->HeightZ1 - Q.Y); };
+	const FVector2D C = Exp(P.At()), Fwd(P.Front().X, -P.Front().Y), Rt(P.Right().X, -P.Right().Y);
+	using FCol = FLinearColor;
+	auto Any = [&R](std::initializer_list<FCol> L) { return *(L.begin() + R.RandRange(0, int32(L.size()) - 1)); };
+	auto Paint = [&]() { return Any({ FCol(.55f,.53f,.47f), FCol(.42f,.37f,.27f), FCol(.23f,.25f,.24f), FCol(.12f,.17f,.19f), FCol(.13f,.17f,.10f), FCol(.05f,.08f,.13f), FCol(.30f,.24f,.17f), FCol(.09f,.10f,.11f), FCol(.36f,.13f,.09f) }); };
+	auto Walls = [&](std::initializer_list<EFinish> L) {
+		B.Cladding = *(L.begin() + R.RandRange(0, int32(L.size()) - 1));
+		if (B.Cladding == EFinish::Brick) B.Stone = Any({ FCol(.217f,.082f,.047f), FCol(.16f,.055f,.04f), FCol(.30f,.17f,.10f), FCol(.13f,.10f,.085f), FCol(.42f,.36f,.27f) });
+		else if (B.Cladding == EFinish::Plaster) B.Stone = Any({ FCol(.49f,.396f,.284f), FCol(.56f,.52f,.44f), FCol(.36f,.24f,.15f), FCol(.45f,.33f,.20f) });
+		else if (B.Cladding == EFinish::Stone) B.Stone = Any({ FCol(.156f,.144f,.133f), FCol(.24f,.177f,.109f), FCol(.30f,.27f,.22f) });
+		else B.Stone = Paint();
+	};
+	auto Cover = [&](std::initializer_list<EFinish> L) {
+		B.Covering = *(L.begin() + R.RandRange(0, int32(L.size()) - 1));
+		B.Roof = B.Covering == EFinish::Tile ? Any({ FCol(.202f,.069f,.032f), FCol(.15f,.06f,.035f), FCol(.12f,.08f,.055f) })
+			: B.Covering == EFinish::Seam ? Any({ FCol(.032f,.04f,.046f), FCol(.23f,.24f,.25f), FCol(.023f,.06f,.042f), FCol(.16f,.03f,.02f), FCol(.06f,.045f,.035f) })
+			: Any({ FCol(.032f,.04f,.046f), FCol(.07f,.05f,.04f), FCol(.045f,.05f,.045f), FCol(.09f,.085f,.08f) });
+	};
+	const bool bLightTrim = R.FRand() < .74f;
+	B.Limestone = bLightTrim ? FCol(.56f,.54f,.48f) : FCol(.055f,.05f,.045f);
+	const double W = P.Width, D = P.Depth;
+	const int32 Floors = FMath::Max(P.Storeys, 1);
+	double Storey = 3.0, Pitch = .24;
+	bool bLongAxis = true;   // (its ridge along the longer side; else across the front)
+	if (P.Type == TEXT("clubhouse"))
+	{
+		B.bPavilion = true;
+		B.Shape = R.FRand() < .55f ? ERoof::Hip : ERoof::Gable;
+		Walls({ EFinish::Lap, EFinish::Stone, EFinish::Brick, EFinish::Plaster });
+		Cover({ EFinish::Slate, EFinish::Seam, EFinish::Tile });
+		Storey = 3.7; Pitch = R.FRandRange(.2f, .31f);
+	}
+	else if (P.Type == TEXT("commercial"))
+	{
+		B.Shape = R.FRand() < .62f ? ERoof::Flat : R.FRand() < .5f ? ERoof::Hip : ERoof::Gable;
+		Walls({ EFinish::Brick, EFinish::Plaster, EFinish::Stone });
+		Cover({ EFinish::Slate, EFinish::Seam });
+		if (B.Shape == ERoof::Flat) B.Roof = FCol(.09f,.09f,.088f);
+		Storey = 3.5; Pitch = .17;
+	}
+	else if (P.Type == TEXT("garage") || P.Type == TEXT("shed") || P.Type == TEXT("barn"))
+	{
+		B.bUtility = true;
+		B.bOwnDoors = true;
+		B.Shape = P.Type != TEXT("barn") && R.FRand() < .3f ? ERoof::Hip : ERoof::Gable;
+		if (P.Type == TEXT("barn"))
+		{
+			B.Cladding = EFinish::Batten;
+			B.Stone = Any({ FCol(.24f,.035f,.022f), FCol(.17f,.028f,.02f), FCol(.5f,.48f,.43f), FCol(.16f,.145f,.125f), FCol(.05f,.09f,.065f), FCol(.2f,.115f,.06f) });
+			Storey = R.FRandRange(4.2f, 5.4f); Pitch = R.FRandRange(.27f, .4f);
+			bLongAxis = false;
+		}
+		else
+		{
+			Walls({ EFinish::Lap, EFinish::Batten, EFinish::Lap, EFinish::Brick });
+			Storey = P.Type == TEXT("shed") ? 2.25 : 2.75; Pitch = R.FRandRange(.24f, .36f);
+		}
+		Cover({ EFinish::Seam, EFinish::Slate });
+		if (P.Type == TEXT("shed")) B.Roof *= .9f;
+	}
+	else   // (a house Hearthline couldn't)
+	{
+		B.Shape = R.FRand() < .5f ? ERoof::Hip : ERoof::Gable;
+		Walls({ EFinish::Lap, EFinish::Brick, EFinish::Plaster });
+		Cover({ EFinish::Slate, EFinish::Seam });
+	}
+	B.Stone *= R.FRandRange(.88f, 1.12f);
+
+	if (P.Type == TEXT("shelter")) PlacedShelter(B, P, C, Fwd, Rt, R);
+	else
+	{
+		TArray<FBoxM> Boxes;
+		if (P.Shape.Num())
+		{
+			TArray<FVector2D> Pts;
+			for (const FVector2D& Q : P.Footprint()) Pts.Add(Exp(Q));
+			Boxes = OutlineBoxes(Pts, C, Fwd, Rt);
+		}
+		if (!Boxes.Num()) Boxes.Add({ -D / 2, D / 2, -W / 2, W / 2 });
+		for (int32 k = 0; k < Boxes.Num(); k++)
+		{
+			const FBoxM& X = Boxes[k];
+			const double Dx = X.X1 - X.X0, Wy = X.Y1 - X.Y0;
+			const FVector2D M = C + Fwd * ((X.X0 + X.X1) / 2) + Rt * ((X.Y0 + X.Y1) / 2);
+			// (a barn's ridge front to back, its doors in the gable; a garage's and shed's across the front)
+			const bool bAcross = !bLongAxis ? false : B.bUtility ? true : Wy >= Dx;
+			const FVector2D Axis = bAcross ? Rt * (Wy / 2) : Fwd * (Dx / 2);
+			const double Across = bAcross ? Dx : Wy;
+			const int32 Levels = FMath::Max(1, Floors - (k ? 1 : 0));
+			B.Wing(M - Axis, M + Axis, Across, Levels, FMath::Clamp(Across * Pitch, .6, 3.75), Storey * Levels);
+		}
+		if (B.bOwnDoors)
+		{
+			// its doors, in the middle of the front of its main part: a garage's one for each car, a barn's
+			// a big pair with crossed boards, a shed's one
+			const FBoxM& X = Boxes[0];
+			const FVector2D Mid = C + Fwd * X.X1 + Rt * ((X.Y0 + X.Y1) / 2), Pr = -Rt;   // (Pr: the way its panels run, their faces to the front)
+			const double Wide = X.Y1 - X.Y0;
+			const bool bBarn = P.Type == TEXT("barn"), bShed = P.Type == TEXT("shed");
+			const FCol DoorCol = bBarn ? B.Stone * .8f : bLightTrim && R.FRand() < .6f ? FCol(.5f,.48f,.43f) : Any({ FCol(.09f,.055f,.035f), FCol(.05f,.055f,.06f), FCol(.2f,.12f,.07f), FCol(.07f,.11f,.13f) });
+			const FCol Trim = bBarn ? FCol(.55f,.53f,.48f) : B.Limestone;
+			const int32 N = bBarn ? 2 : bShed ? 1 : FMath::Clamp(FMath::FloorToInt(Wide / 3.1), 1, 5);
+			const double Dw = bBarn ? FMath::Min(1.9, Wide * .19) : bShed ? FMath::Min(1.15, Wide * .45) : FMath::Min(2.55, Wide / N - .5);
+			const double Gap = bBarn ? 0. : (Wide - N * Dw) / (N + 1);
+			const double Dh = bBarn ? FMath::Min(3.4, Storey - .7) : bShed ? 1.85 : 2.2;
+			for (int32 k = 0; k < N; k++)
+			{
+				const double At = bBarn ? (k ? Dw / 2 : -Dw / 2) : -Wide / 2 + Gap * (k + 1) + Dw * (k + .5);
+				const FVector2D Q = Mid + Pr * At + Fwd * .07, Hw = Pr * (Dw / 2);
+				double G = BuildingGroundAt(Q);
+				for (double S : { -1., 1. }) G = FMath::Max(G, BuildingGroundAt(Q + Hw * S));
+				G += .04;
+				B.Panel(Q - Hw - Pr * .1, Q + Hw + Pr * .1, G - .6, G + Dh + .1, Trim);
+				B.Panel(Q - Hw + Fwd * .03, Q + Hw + Fwd * .03, G, G + Dh, DoorCol, bBarn || bShed ? EFinish::Batten : EFinish::Trim);
+				if (bBarn)
+				{
+					// (a frame and a cross of white boards)
+					auto Board = [&](FVector2D A, double Ha, FVector2D E, double He, double T) {
+						const FVector2D O = Fwd * .06;
+						const FVector V1 = otg::architecture::FBuilder::Point(A + O, Ha), V2 = otg::architecture::FBuilder::Point(E + O, He);
+						const FVector Al = (V2 - V1).GetSafeNormal(), Up = FVector::CrossProduct(FVector(Fwd.X, 0, Fwd.Y), Al).GetSafeNormal() * (T / 2);
+						const FVector Out(Fwd.X, 0, Fwd.Y);
+						FVector A4 = V1 - Up, B4 = V2 - Up, C4 = V2 + Up, D4 = V1 + Up;
+						if (FVector::DotProduct(FVector::CrossProduct(B4 - A4, C4 - A4), Out) < 0) Swap(B4, D4);
+						B.Face(A4, B4, C4, D4, Trim);
+					};
+					const FVector2D L = Q - Hw * .94, E = Q + Hw * .94;
+					Board(L, G + .1, E, G + .1, .16); Board(L, G + Dh - .1, E, G + Dh - .1, .16);
+					Board(L, G + .1, L, G + Dh - .1, .14); Board(E, G + .1, E, G + Dh - .1, .14);
+					Board(L, G + .1, E, G + Dh * .5, .13); Board(L, G + Dh * .5, E, G + .1, .13); Board(L, G + Dh * .5, E, G + Dh * .5, .13);
+				}
+				else if (!bShed)
+				{
+					// (a garage door's panels, and a row of panes in some)
+					for (int32 r = 1; r < 4; r++) B.Panel(Q - Hw + Fwd * .045, Q + Hw + Fwd * .045, G + Dh * r / 4 - .012, G + Dh * r / 4 + .012, DoorCol * .45f);
+					if (P.Seed & 2) for (int32 r = 0; r < 4; r++)
+					{
+						const FVector2D Pc = Q + Pr * (Dw * ((r + .5) / 4 - .5)) + Fwd * .05;
+						B.Panel(Pc - Pr * (Dw * .09), Pc + Pr * (Dw * .09), G + Dh * .81, G + Dh * .93, FCol(.018f,.03f,.04f), EFinish::Glass);
+					}
+				}
+				else B.Panel(Q + Pr * (Dw * .36) + Fwd * .06, Q + Pr * (Dw * .42) + Fwd * .06, G + .85, G + 1.05, FCol(.02f,.02f,.02f), EFinish::Metal);
+			}
+		}
+	}
+	if (!Mesh.Indices.Num()) return nullptr;
+	return DrawPlaced(Mesh);
+}
+
+// A porch or shelter: a paved floor, posts, beams and a roof, open all round - or, some, a low wall at
+// the back and a bench
+void FOTGCourseProps::PlacedShelter(otg::architecture::FBuilder& B, const FOTGPlacedBuilding& P, const FVector2D& C, const FVector2D& Fwd, const FVector2D& Rt, FRandomStream& R)
+{
+	using otg::architecture::EFinish;
+	using otg::architecture::FBuilder;
+	using FCol = FLinearColor;
+	const double Hw = P.Width / 2.0, Hd = P.Depth / 2.0;
+	// a box: its middle on the plan, half sizes along the front and front to back, from one height to another
+	auto Box = [&](FVector2D M, double Hx, double Hy, double Lo, double Hi, FCol Col, EFinish Kind = EFinish::Trim) {
+		const FVector2D X = Rt * Hx, Y = Fwd * Hy;
+		const FVector2D Q[4] = { M - X + Y, M + X + Y, M + X - Y, M - X - Y };
+		auto Side = [&](FVector2D A, FVector2D E, FVector2D Out) {
+			FVector V[4] = { FBuilder::Point(A, Lo), FBuilder::Point(E, Lo), FBuilder::Point(E, Hi), FBuilder::Point(A, Hi) };
+			if (FVector::DotProduct(FVector::CrossProduct(V[1] - V[0], V[2] - V[0]), FBuilder::Point(Out, 0)) < 0) { Swap(V[0], V[1]); Swap(V[2], V[3]); }
+			B.Face(V[0], V[1], V[2], V[3], Col, Kind, Lo, Lo, Hi);
+		};
+		Side(Q[0], Q[1], Fwd); Side(Q[1], Q[2], Rt); Side(Q[2], Q[3], -Fwd); Side(Q[3], Q[0], -Rt);
+		for (double H : { Hi, Lo })
+		{
+			FVector V[4] = { FBuilder::Point(Q[0], H), FBuilder::Point(Q[1], H), FBuilder::Point(Q[2], H), FBuilder::Point(Q[3], H) };
+			if ((FVector::CrossProduct(V[1] - V[0], V[2] - V[0]).Y > 0) != (H == Hi)) Swap(V[1], V[3]);
+			B.Face(V[0], V[1], V[2], V[3], Col, Kind == EFinish::Trim ? Kind : EFinish::Trim);
+		}
+	};
+	double Lo = 1e9, Hi = -1e9;
+	for (double Sx : { -1., 0., 1. }) for (double Sy : { -1., 0., 1. }) { const double G = BuildingGroundAt(C + Rt * (Sx * Hw) + Fwd * (Sy * Hd)); Lo = FMath::Min(Lo, G); Hi = FMath::Max(Hi, G); }
+	const double Floor = Hi + .06, Top = Floor + R.FRandRange(2.45f, 2.8f);
+	const auto Pick = [&R](std::initializer_list<FCol> L) { return *(L.begin() + R.RandRange(0, int32(L.size()) - 1)); };
+	const FCol Wood = Pick({ FCol(.2f,.115f,.06f), FCol(.12f,.075f,.045f), FCol(.52f,.5f,.45f), FCol(.17f,.155f,.135f), FCol(.05f,.06f,.055f) });
+	const FCol Stone = Pick({ FCol(.24f,.21f,.17f), FCol(.17f,.16f,.15f), FCol(.33f,.27f,.19f) });
+	B.Covering = R.FRand() < .5f ? EFinish::Seam : R.FRand() < .7f ? EFinish::Slate : EFinish::Tile;
+	B.Roof = B.Covering == EFinish::Tile ? FCol(.18f,.065f,.034f) : Pick({ FCol(.032f,.04f,.046f), FCol(.023f,.06f,.042f), FCol(.07f,.05f,.04f), FCol(.2f,.21f,.22f) });
+	Box(C, Hw, Hd, Lo - .5, Floor, FCol(.3f,.285f,.255f));
+	// the posts: a pair every 3.5 m or so along the longer sides, some on stone feet
+	const bool bFeet = R.FRand() < .55f;
+	const double Pw = R.FRandRange(.07f, .12f);
+	const int32 Nx = FMath::Max(2, FMath::CeilToInt((P.Width - .7) / 3.6) + 1);
+	for (int32 i = 0; i < Nx; i++)
+		for (double Sy : { -1., 1. })
+		{
+			const FVector2D Q = C + Rt * (FMath::Lerp(-(Hw - .35), Hw - .35, double(i) / (Nx - 1))) + Fwd * (Sy * (Hd - .35));
+			Box(Q, Pw, Pw, Floor, Top, Wood);
+			if (bFeet) Box(Q, .24, .24, Floor, Floor + .9, Stone, EFinish::Stone);
+		}
+	// the beams, and the roof over them
+	for (double S : { -1., 1. }) { Box(C + Fwd * (S * (Hd - .35)), Hw - .1, .07, Top - .24, Top, Wood); Box(C + Rt * (S * (Hw - .35)), .07, Hd - .1, Top - .24, Top, Wood); }
+	const bool bHip = R.FRand() < .55f, bAlong = P.Width >= P.Depth;
+	const FVector2D U = bAlong ? Rt : Fwd, V = bAlong ? Fwd : Rt;
+	const double L = (bAlong ? Hw : Hd) + .4, W = (bAlong ? Hd : Hw) + .4, Rise = W * R.FRandRange(.38f, .62f);
+	const double Ridge = bHip ? FMath::Max(L - W, .05) : L;
+	auto Quad = [&](FVector A, FVector E, FVector F, FVector G, FVector Out, FCol Col, EFinish Kind) {
+		if (FVector::DotProduct(FVector::CrossProduct(E - A, F - A), Out) < 0) { if (F == G) { Swap(A, E); } else Swap(E, G); }
+		B.Face(A, E, F, G, Col, Kind, Top, Top, Top + Rise);
+	};
+	for (double S : { -1., 1. })
+	{
+		const FVector2D E = V * (S * W);
+		const FVector A = FBuilder::Point(C + E - U * L, Top), Q = FBuilder::Point(C + E + U * L, Top), T1 = FBuilder::Point(C + U * Ridge, Top + Rise), T0 = FBuilder::Point(C - U * Ridge, Top + Rise);
+		const FVector Out(V.X * S, 1, V.Y * S);
+		Quad(A, Q, T1, T0, Out, B.Roof, B.Covering);
+		const FVector Dn(0, -.05, 0);
+		Quad(A + Dn, Q + Dn, T1 + Dn, T0 + Dn, -Out, Wood * .7f, EFinish::Trim);
+		Quad(A - FVector(0, .16, 0), Q - FVector(0, .16, 0), Q, A, FVector(V.X * S, 0, V.Y * S), Wood * .85f, EFinish::Trim);
+		const FVector2D X = U * (S * L);
+		const FVector Ea = FBuilder::Point(C + X - V * W, Top), Eb = FBuilder::Point(C + X + V * W, Top), Tip = FBuilder::Point(C + U * (S * Ridge), Top + Rise), Eo(U.X * S, bHip ? 1. : 0., U.Y * S);
+		Quad(Ea, Eb, Tip, Tip, Eo, bHip ? B.Roof * .92f : Wood, bHip ? B.Covering : EFinish::Batten);
+		if (bHip) Quad(Ea + Dn, Eb + Dn, Tip + Dn, Tip + Dn, -Eo, Wood * .7f, EFinish::Trim);
+		Quad(Ea - FVector(0, .16, 0), Eb - FVector(0, .16, 0), Eb, Ea, FVector(U.X * S, 0, U.Y * S), Wood * .85f, EFinish::Trim);
+	}
+	if (R.FRand() < .5f) Box(C - Fwd * (Hd - .35), Hw - .45, .09, Floor, Floor + 1., Stone, EFinish::Stone);
+	if (R.FRand() < .6f)
+	{
+		const double Bw = FMath::Min(Hw - .7, 1.1);
+		if (Bw > .4)
+		{
+			const FVector2D Q = C - Fwd * FMath::Max(Hd - .85, 0.);
+			Box(Q, Bw, .2, Floor + .4, Floor + .46, Wood * 1.1f);
+			for (double S : { -1., 1. }) Box(Q + Rt * (S * (Bw - .15)), .05, .17, Floor, Floor + .4, Wood * .8f);
+		}
+	}
 }

@@ -11,6 +11,7 @@
 //
 // Its files: SOTGCourseEditor.cpp (opening and saving), SOTGCourseEditorTools.cpp (changes, undo, the
 // tools), SOTGCourseEditorPanels.cpp (the panels), SOTGCourseEditorHistory.cpp (the Versions tab),
+// SOTGCourseEditorStructures.cpp (the player's own buildings, fences, roads and tracks),
 // SOTGEditCanvas.cpp (the map).
 
 #pragma once
@@ -21,6 +22,7 @@
 #include "Course/OTGCourseSource.h"
 #include "World/OTGTreeDesign.h"
 #include "World/OTGBiomes.h"
+#include "World/OTGStructures.h"
 #include "UI/Editor/SOTGEditCanvas.h"
 #include "UI/Editor/SOTGMowSwatch.h"
 
@@ -49,7 +51,13 @@ public:
 	int32 HoleI = 0;
 	int32 SelShape = INDEX_NONE, SelTree = INDEX_NONE, SelFound = INDEX_NONE, SelRemoved = INDEX_NONE, SelBuilding = INDEX_NONE, SelRoad = INDEX_NONE;
 	TArray<int32> SelMany;                 // (found trees, picked together)
-	enum class EMode : uint8 { None, Draw, Place, AddTree, Cut, Paint, Erase, Forest, Patch, Join, Find };
+	// The player's own buildings, fences, roads and tracks (structures.json in the game's folder; the panels
+	// and tools: SOTGCourseEditorStructures.cpp), as they are here and as last read or saved; the picked one's id
+	FOTGStructures Struct, StructSaved;
+	FString SelPlaced;
+	void PutBuilding(const FVector2D& P);   // (EMode::PutBuilding, ModeKey its type)
+	float StructYaw = 0;                    // (the way the next one's turned)
+	enum class EMode : uint8 { None, Draw, Place, AddTree, Cut, Paint, Erase, Forest, Patch, Join, Find, PutBuilding };
 	EMode Mode = EMode::None;
 	FString ModeKind, ModeKey;             // (Draw: the shape's kind; Place: tee/aim/green/pin and which)
 	TArray<FVector2D> DrawPts;
@@ -118,6 +126,7 @@ public:
 	void PlacePoint(const FVector2D& P);
 	void ClearPick();
 	void DeleteSelected();
+	void StructTest(const FVector2D& P);
 	int32 CutTrees(const FVector2D& P);
 	void RemoveFound(bool bReplace);
 	void RemoveMany();
@@ -345,6 +354,15 @@ private:
 	TSharedRef<SWidget> PlantPanel();
 	TSharedRef<SWidget> GrassPanel();
 	TSharedRef<SWidget> BuildingPanel();
+	TSharedRef<SWidget> StructurePanel();
+	TSharedRef<SWidget> PlacedPanel();
+	bool FinishStructure(const TArray<FVector2D>& P);
+	bool SaveStructures();
+	FString StructWhat = TEXT("house");     // (what's added next, and the look and size its kind gets)
+	TMap<FString, FString> StructLook;
+	TMap<FString, FVector2f> StructSize;
+	bool bStructSlide = false;
+	bool bStructTested = false;
 	TSharedRef<SWidget> ForestPanel();
 	TSharedRef<SWidget> BiomePanel();
 	void AutoPins(FOTGSourceHole& H);
@@ -356,6 +374,7 @@ private:
 		TArray<FOTGSourceHole> Holes; TArray<FOTGSourceShape> Shapes; TArray<FOTGSourceTree> UserTrees; TArray<FVector2D> RemovedTrees;
 		TArray<FOTGGrassStroke> TallGrass; TMap<FString, FString> BuildingTypes; TSet<FString> RemovedRoads;
 		FString Name, Location; double Stimp; bool bPF, bPG, bPR; FVector2D PhotoShift; FString MowF, MowG; float RS, NS; TSet<FString> TreesOff, PlantsOff, PlantsExtra; float PlantAmount;
+		FOTGStructures Struct;
 	};
 	FSnap Snap() const;
 	void Restore(const FSnap& S);

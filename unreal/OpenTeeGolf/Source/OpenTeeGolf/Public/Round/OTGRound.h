@@ -128,7 +128,9 @@ public:
 	void EditBridge(const FString& Field, const FString& Value);
 	void AddBridgeAt(double AX, double AZ, double BX, double BZ);
 	void AddWallAt(double AX, double AZ, double BX, double BZ, const FString& Look);   // (testing: a wall along a pond's edge)
-	void AddFenceAt(double AX, double AZ, double BX, double BZ);   // (testing: a stretch of wooden fence)
+	// (testing: OTG.Structures.* - a building, fence, road or track put up as clicks would; the picked one changed)
+	void AddStructure(const FString& What, const TArray<FVector2D>& Pts);
+	void EditStructure(const FString& Field, const FString& Value);
 	// The designer's Ground tab: the ground shaped (the samples and by how many units - the ball's
 	// ground those samples again; bFinal, the stroke done: what it hits, the flag, tee and ball put back
 	// on it), the cursor's line each frame (the brush's ring there; at work while the left button's

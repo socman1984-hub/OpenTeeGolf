@@ -92,6 +92,45 @@ void otg::FGrass::SetMask(const FString& Name, const FPicture& P, const FBox2D& 
 	if (!Box.bIsValid || !Data) { Clear(); Pics.Add(Name, P); return; }
 	Wait();   // (no worker reading the old mask)
 	Pics.Add(Name, P);
+	Regrow(Box);
+}
+
+void otg::FGrass::SetKeepOff(const TArray<TArray<FVector2D>>& Areas, const FBox2D& Box)
+{
+	Wait();
+	KeepOff.Reset(); OffAt.Reset();
+	constexpr double SquareM = 16;
+	for (const TArray<FVector2D>& A : Areas)
+	{
+		if (A.Num() < 3) continue;
+		const FBox2D B(A);
+		const int32 I = KeepOff.Add({ B, A });
+		for (int32 y = FMath::FloorToInt32(B.Min.Y / SquareM); y <= FMath::FloorToInt32(B.Max.Y / SquareM); y++)
+			for (int32 x = FMath::FloorToInt32(B.Min.X / SquareM); x <= FMath::FloorToInt32(B.Max.X / SquareM); x++) OffAt.FindOrAdd(FIntPoint(x, y)).Add(I);
+	}
+	if (Box.bIsValid && Data) Regrow(Box);
+}
+
+bool otg::FGrass::KeptOff(double X, double Y) const
+{
+	if (!KeepOff.Num() || !Data) return false;
+	const FVector C = Data->WorldToCourse(FVector(X, Y, 0) + Data->LevelOrigin);
+	const TArray<int32>* L = OffAt.Find(FIntPoint(FMath::FloorToInt32(C.X / 16), FMath::FloorToInt32(C.Z / 16)));
+	if (!L) return false;
+	for (int32 I : *L)
+	{
+		if (!KeepOff[I].Key.IsInside(FVector2D(C.X, C.Z))) continue;
+		const TArray<FVector2D>& P = KeepOff[I].Value;
+		bool bIn = false;
+		for (int32 i = 0, j = P.Num() - 1; i < P.Num(); j = i++)
+			if ((P[i].Y > C.Z) != (P[j].Y > C.Z) && C.X < (P[j].X - P[i].X) * (C.Z - P[i].Y) / (P[j].Y - P[i].Y) + P[i].X) bIn = !bIn;
+		if (bIn) return true;
+	}
+	return false;
+}
+
+void otg::FGrass::Regrow(const FBox2D& Box)
+{
 	// (the box in the level's cm, with room for the kinds' ramps and blurred edges round it)
 	constexpr double MarginM = 4;
 	const FBox2D B = Box.ExpandBy(MarginM);
@@ -117,7 +156,7 @@ void otg::FGrass::SetMask(const FString& Name, const FPicture& P, const FBox2D& 
 			Flight->Decrement();
 		});
 	}
-	UE_LOG(LogTemp, Verbose, TEXT("Grass: %d cells grown again on mask %s"), Again, *Name);
+	UE_LOG(LogTemp, Verbose, TEXT("Grass: %d cells grown again"), Again);
 }
 
 void otg::FGrass::Clear()
@@ -269,7 +308,7 @@ float otg::FGrass::Chance(const FGrassKind& K, double X, double Y) const
 	// its blades' tips poking up through it where the material didn't cut them off. Any kind, past a few
 	// cm inside the outline; the blades of tufts just outside still lean over it and are cut there)
 	if (Mask(TEXT("bunker"), X, Y) > 0.5f + 0.04f / 6.f) return 0.f;
-	if (UnderBridge(X, Y)) return 0.f;
+	if (UnderBridge(X, Y) || KeptOff(X, Y)) return 0.f;
 	// The underlying turf must still shade the gaps along the cliff edge.
 	if (Coast.Num())
 	{

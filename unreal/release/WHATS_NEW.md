@@ -4,6 +4,13 @@ The newest version first. The game shows this on its What's new page. make_relea
 OpenTeeGolf.exe, and publish_release.py puts each version's part on its GitHub release.
 A version's heading is "## <version> - <date>", and its changes are "- " lines under it.
 
+## 0.46.0 - not out yet
+- Buildings, fences, roads and train tracks of your own. The course designer (R during a round) has a new Structures tab: pick a house, clubhouse, garage, shed, barn, porch or shelter, or shop and click where it goes, or draw a fence (wooden, white picket, chain-link or stone), a road (main road, side street or driveway) or a train track along the course.
+- Randomize look: a building's walls, roof, windows, porch and colors change with each press and its size stays as you set it. Pick a style to keep a house to one kind, and Previous look goes back. Its size comes from a list or from your own width, depth and floors, and it can be turned and moved.
+- The course editor's Buildings, roads tab does the same on the map, where a building can also take an outline you draw. What you put up in one shows in the other, and is kept when the course is updated from the map and in its earlier versions.
+- The ball hits buildings, fences and rails, and bounces and rolls on the roads. Trees where you put something go, and come back if you take it out.
+- The wooden fences the Bridges tab made are on the Structures tab now. The ball used to go through them; it hits them now.
+
 ## 0.45.1 - 21 December 2026
 - Fixed: the X key both started the swing meter and opened the round's Camera tab. The Camera tab is on M now, and X is the swing meter's alone. Either can be changed on the Keys page.
 - Left out of 0.45.0's notes, spin that doesn't add up: since 0.45.0, when a launch monitor sends back spin and side spin that don't match the total spin and spin axis it sends with them (rēlā's shots curved too far), the ball now flies by the total and axis.

@@ -19,6 +19,7 @@
 #include "World/OTGGrassFwd.h"
 #include "World/OTGTreeDesign.h"
 #include "World/OTGBridges.h"
+#include "World/OTGStructures.h"
 #include "World/OTGCourseParts.h"
 #include "World/OTGWaterDesign.h"
 #include "OTGRuntimeCourse.generated.h"
@@ -167,6 +168,15 @@ public:
 	int32 FindWaterWall(int32 Added, const FVector2D& Mid) const;
 	bool CanWallBetween(const FVector2D& A, const FVector2D& B) const;
 	void MarkPoints(const TArray<FVector>& Points);
+	// What the player put on the course by hand (OTGStructures.h, OTGCourseStructures.cpp): as it is now;
+	// changed - only what's different drawn again - and the grass round it grown again; saved over the
+	// course's file with whatever else was added there since (SaveMerged); and as last saved
+	const FOTGStructures& Structures() const;
+	void SetStructures(const FOTGStructures& S);
+	bool SaveStructures(FString* Where = nullptr);
+	FOTGStructures SavedStructures() const;
+	// (an outline marked on the ground - gold beads along it, called each frame as MarkPoints)
+	void MarkOutline(const TArray<FVector2D>& Pts, bool bClosed);
 	// (wall I marked: gold beads along its top, called each frame as MarkPoints; its two ends - the level's
 	// cm, on its top - added to Ends for the posts)
 	void MarkWall(int32 I, TArray<FVector>& Ends);
@@ -261,7 +271,19 @@ private:
 
 	void LoadPictures();
 	void BuildBridges();
-	void BuildFences();       // (the fences put up in the bridge designer: the Fab wooden fence's sections)
+	// (the player's buildings, fences, roads and tracks: those whose look changed since they were drawn - all: every one)
+	void BuildStructures(bool bAll = false);
+	void DrawPlacedLine(const struct FOTGPlacedLine& L, TArray<UActorComponent*>& Out);
+	void PaintPlacedRoads();
+	UStaticMesh* PanelMesh(const FString& Name);   // (a stretch of picket or chain-link fence, and their posts, made once)
+	struct FDrawnStructure { FString Sig; TArray<TWeakObjectPtr<UActorComponent>> Parts; FBox2D Box = FBox2D(ForceInit); bool bRoad = false; };
+	TMap<FString, FDrawnStructure> DrawnStructures;
+	uint32 TreesStood = 0;   // (the trees as last drawn: UOTGCourseData::TreesStand)
+	TSharedPtr<struct otg::FPicture> RoadBase;     // (the road mask before the player's roads)
+	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> PanelMeshes;
+	UPROPERTY() TObjectPtr<class UInstancedStaticMeshComponent> OutlineMark;
+	FString OutlineKey;
+	double OutlineAt = 0;
 	void BuildWaterWalls();   // (the walls at the water's edge, as Water.Walls found them and the bridge design has them: stone, wood or none)
 	void UpdateMarkPoints();
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> BridgeMeshes;
@@ -272,7 +294,6 @@ private:
 	bool bMapBridgesDrawn = false;
 	void DrawMapBridges();   // (the map's bridges, but those the design took out)
 	UPROPERTY() TArray<TObjectPtr<UActorComponent>> WallParts;
-	UPROPERTY() TArray<TObjectPtr<UActorComponent>> FenceParts;
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> PointMarks;
 	UPROPERTY() TObjectPtr<class UStaticMesh> PointMarkMesh;
 	double PointMarksAt = 0;   // (when last asked for)

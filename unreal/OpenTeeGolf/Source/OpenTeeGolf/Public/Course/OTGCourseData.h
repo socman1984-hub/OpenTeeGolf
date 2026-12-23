@@ -12,6 +12,7 @@
 #include "Engine/DataAsset.h"
 #include "World/OTGTreeDesign.h"
 #include "World/OTGBridges.h"
+#include "World/OTGStructures.h"
 #include "World/OTGGroundEdits.h"
 #include "World/OTGRoughEdits.h"
 #include "OTGCourseData.generated.h"
@@ -163,6 +164,11 @@ public:
 
 	// The course's bridges, as its course designer left them (bridges.json; changed live by it)
 	FOTGBridgeDesign Bridges;
+	// What the player put on the course by hand - buildings, fences, roads, train tracks (structures.json,
+	// OTGStructures.h) - as it is now, and as last saved or loaded. FillStructures: the roads and the tracks'
+	// beds on the ball's surfaces (FillPlayCourse does it; again after its surfaces are changed)
+	FOTGStructures Structures, StructuresSaved;
+	void FillStructures(otg::PlayCourse& Out) const;
 	// The walls at the water's edge as the ball meets them (course metres: x east, z north; Top and
 	// Bottom up): each point on the line the wall's face stands in front of, the way inland there. Found
 	// by the runtime course (FOTGCourseGround::PlanWaterWalls), which also raises the ground behind them
@@ -178,6 +184,8 @@ public:
 	// come last, Src -1 (no tree they come from: Edit says what they are, Scale 1)
 	FOTGTreeDesign TreeDesign;
 	void ForEachDesignedTree(TFunctionRef<void(int32 Src, double X, double Z, double Ground, float Scale, const FOTGTreeEdit* Edit)> Fn) const;
+	// (a number for where they all stand: the same while none came or went - the structures' ground)
+	uint32 TreesStand() const;
 	// (an added tree's shape for the ball: from its species and height, standing on Ground)
 	static FOTGTreeShape AddedShape(const FOTGTreeEdit& E);
 	// The ground as the course designer's Ground tab shaped it (ground_edits.json, OTGGroundEdits.h): as

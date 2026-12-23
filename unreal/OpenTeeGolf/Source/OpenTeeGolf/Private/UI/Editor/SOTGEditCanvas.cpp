@@ -212,6 +212,65 @@ void SOTGEditCanvas::Label(FSlateWindowElementList& Out, int32 Layer, const FGeo
 	FSlateDrawElement::MakeText(Out, Layer + 1, G.ToPaintGeometry(T, FSlateLayoutTransform(P)), S, F, ESlateDrawEffect::None, C);
 }
 
+FVector2D SOTGEditCanvas::TurnKnob(const FOTGPlacedBuilding& B) const
+{
+	const FVector2D F = B.Front();
+	return ToScreen(B.At() + F * (B.Depth / 2.0)) + FVector2D(F.X, -F.Y) * 24.0;
+}
+
+// The player's own buildings, fences, roads and tracks, edged in blue; the picked one in yellow with
+// its handles: a building's to turn it, a line's points and the middles between them
+void SOTGEditCanvas::PaintPlaced(FSlateWindowElementList& Out, int32 L, const FGeometry& G) const
+{
+	const FLinearColor Blue(0.45f, 0.8f, 1.f, 1.f);
+	for (const FOTGPlacedLine& X : Ed->Struct.Lines)
+	{
+		const bool bSel = X.Id == Ed->SelPlaced;
+		if (!bSel && !(X.Kind == TEXT("fence") ? Ed->bShowBuildings : Ed->bShowRoads)) continue;
+		const TArray<FVector2D> P = X.Path(3);
+		const FLinearColor Edge = bSel ? FLinearColor::Yellow : Blue;
+		const float W = float(FMath::Max(2.0, X.HalfWidth() * 2 * Scale));
+		if (X.Kind == TEXT("fence")) { PolyLine(Out, L, G, P, FLinearColor(0, 0, 0, 0.7f), 4.5f, false); PolyLine(Out, L + 1, G, P, bSel ? FLinearColor::Yellow : X.Look == TEXT("picket") ? FLinearColor::White : X.Look == TEXT("wood") ? FLinearColor(0.85f, 0.55f, 0.3f, 1.f) : FLinearColor(0.75f, 0.78f, 0.8f, 1.f), 2.5f, false); }
+		else
+		{
+			PolyLine(Out, L, G, P, Edge, W + 3.f, false);
+			PolyLine(Out, L + 1, G, P, X.Kind == TEXT("road") ? FLinearColor(0.05f, 0.055f, 0.065f, 1.f) : FLinearColor(0.32f, 0.29f, 0.26f, 1.f), W, false);
+			if (X.Kind == TEXT("track") && W >= 5)
+				for (double S : { -1.0, 1.0 })
+				{
+					TArray<FVector2D> R;
+					for (int32 k = 0; k < P.Num(); k++) { const FVector2D T = (P[FMath::Min(k + 1, P.Num() - 1)] - P[FMath::Max(k - 1, 0)]).GetSafeNormal(); R.Add(P[k] + FVector2D(-T.Y, T.X) * (S * FOTGPlacedLine::GaugeM / 2)); }
+					PolyLine(Out, L + 2, G, R, FLinearColor(0.8f, 0.8f, 0.82f, 1.f), 1.f, false);
+				}
+			else if (X.Kind == TEXT("track") || X.bLines) PolyLine(Out, L + 2, G, P, X.Kind == TEXT("track") ? FLinearColor(0.8f, 0.8f, 0.82f, 1.f) : FLinearColor(1.f, 0.85f, 0.3f, 0.9f), 1.f, false);
+		}
+		if (bSel)
+			for (int32 k = 0; k < X.Pts.Num(); k++)
+			{
+				Dot(Out, L + 3, G, ToScreen(X.Pts[k]), 5.f, FLinearColor::Yellow);
+				if (k + 1 < X.Pts.Num()) Dot(Out, L + 3, G, ToScreen((X.Pts[k] + X.Pts[k + 1]) / 2), 3.f, FLinearColor(1, 1, 1, 0.8f));
+			}
+	}
+	for (const FOTGPlacedBuilding& B : Ed->Struct.Buildings)
+	{
+		const bool bSel = B.Id == Ed->SelPlaced;
+		if (!bSel && !Ed->bShowBuildings) continue;
+		const TArray<FVector2D> P = B.Footprint();
+		const FLinearColor C = BuildingColour(B.Type == TEXT("shelter") ? FString(TEXT("porch")) : B.Type);
+		PolyFill(Out, L + 1, G, P, FLinearColor(C.R, C.G, C.B, 0.8f));
+		PolyLine(Out, L + 2, G, P, bSel ? FLinearColor::Yellow : Blue, 2.f, true);
+		// (its front: a tick)
+		const FVector2D F = B.Front(), M = B.At() + F * (B.Depth / 2.0);
+		if (bSel)
+		{
+			const FVector2D K = TurnKnob(B);
+			FSlateDrawElement::MakeLines(Out, L + 3, G.ToPaintGeometry(), TArray<FVector2f>{ FVector2f(ToScreen(M)), FVector2f(K) }, ESlateDrawEffect::None, FLinearColor::Yellow, true, 2.f);
+			Dot(Out, L + 3, G, K, 6.f, FLinearColor::Yellow);
+		}
+		else PolyLine(Out, L + 2, G, { M, B.At() + F * (B.Depth * 0.25) }, Blue, 1.5f, false);
+	}
+}
+
 int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	Size = G.GetLocalSize();
@@ -341,6 +400,8 @@ int32 SOTGEditCanvas::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlat
 			PolyLine(Out, L + 1, G, B.Pts, b == Ed->SelBuilding ? FLinearColor::Yellow : C, b == Ed->SelBuilding ? 2.f : 1.f, true);
 		}
 	L += 2;
+	PaintPlaced(Out, L, G);
+	L += 5;
 	// the trees: found (dark), removed (a cross), your own (bright, sized)
 	if (Ed->bShowTrees)
 	{
@@ -545,6 +606,17 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 	// or else the map moving)
 	if (E.GetEffectingButton() == EKeys::RightMouseButton)
 	{
+		if (FOTGPlacedLine* X = Ed->Mode == SOTGCourseEditor::EMode::None ? Ed->Struct.Line(Ed->SelPlaced) : nullptr)
+			for (int32 k = 0; k < X->Pts.Num(); k++)
+				if (FVector2D::Distance(ToScreen(X->Pts[k]), L) < 8)
+				{
+					Drag = EDrag::None;
+					if (X->Pts.Num() <= 2) { Ed->SetStatus(TEXT("It needs its last two points: delete the whole of it instead")); return Reply; }
+					Ed->Change();
+					X->Pts.RemoveAt(k);
+					Ed->Changed();
+					return Reply;
+				}
 		if (Ed->Mode == SOTGCourseEditor::EMode::None && Ed->Shapes_Valid(Ed->SelShape))
 		{
 			FOTGSourceShape& Sh = S.Shapes[Ed->SelShape];
@@ -569,6 +641,7 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 	switch (Ed->Mode)
 	{
 	case EM::Draw: Ed->DrawPts.Add(W); Drag = EDrag::None; return Reply;
+	case EM::PutBuilding: Ed->PutBuilding(W); Drag = EDrag::None; return Reply;
 	case EM::Place: Ed->PlacePoint(W); Drag = EDrag::None; return Reply;
 	// (finding: a click finds from there; a drag scribbles inside it, found from that when let go -
 	// OnMouseButtonUp. The map moves with the right or middle button)
@@ -597,6 +670,19 @@ FReply SOTGEditCanvas::OnMouseButtonDown(const FGeometry& G, const FPointerEvent
 		return Reply;
 	}
 	default: break;
+	}
+	// the picked thing of the player's own: its handles, or all of it moved
+	if (const FOTGPlacedBuilding* B = Ed->Struct.Building(Ed->SelPlaced))
+	{
+		if (FVector2D::Distance(TurnKnob(*B), L) < 11) { Drag = EDrag::PlacedTurn; return Reply; }
+		if (B->Over(W, 3 / Scale)) { Drag = EDrag::Placed; MoveOrig = { B->At() }; MoveFromW = W; return Reply; }
+	}
+	else if (FOTGPlacedLine* X = Ed->Struct.Line(Ed->SelPlaced))
+	{
+		for (int32 k = 0; k < X->Pts.Num(); k++) if (FVector2D::Distance(ToScreen(X->Pts[k]), L) < 8) { Ed->Change(); Drag = EDrag::PlacedPt; DragIndex = k; return Reply; }
+		for (int32 k = 0; k + 1 < X->Pts.Num(); k++)
+			if (FVector2D::Distance(ToScreen((X->Pts[k] + X->Pts[k + 1]) / 2), L) < 7) { Ed->Change(); X->Pts.Insert(W, k + 1); Drag = EDrag::PlacedPt; DragIndex = k + 1; return Reply; }
+		if (X->DistTo(W) < X->HalfWidth() + 5 / Scale) { Drag = EDrag::Placed; MoveOrig = X->Pts; MoveFromW = W; return Reply; }
 	}
 	// the hole's points
 	if (S.Holes.IsValidIndex(Ed->HoleI))
@@ -699,6 +785,27 @@ FReply SOTGEditCanvas::OnMouseMove(const FGeometry& G, const FPointerEvent& E)
 			Sh.bEdited = true;
 		}
 		break;
+	case EDrag::Placed:
+		if (!bMoved || !MoveOrig.Num()) break;
+		if (DragLast == DragFrom) Ed->Change();
+		if (FOTGPlacedBuilding* B = Ed->Struct.Building(Ed->SelPlaced)) { const FVector2D P = MoveOrig[0] + W - MoveFromW; B->X = P.X; B->Z = P.Y; }
+		else if (FOTGPlacedLine* X = Ed->Struct.Line(Ed->SelPlaced)) { X->Pts = MoveOrig; for (FVector2D& P : X->Pts) P += W - MoveFromW; }
+		break;
+	case EDrag::PlacedPt:
+		if (FOTGPlacedLine* X = Ed->Struct.Line(Ed->SelPlaced)) if (X->Pts.IsValidIndex(DragIndex)) X->Pts[DragIndex] = W;
+		break;
+	case EDrag::PlacedTurn:
+		if (!bMoved) break;
+		if (DragLast == DragFrom) Ed->Change();
+		if (FOTGPlacedBuilding* B = Ed->Struct.Building(Ed->SelPlaced))
+		{
+			// (by whole degrees; 15 at a time with shift)
+			const FVector2D D = W - B->At();
+			const float Step = E.IsShiftDown() ? 15.f : 1.f;
+			B->Yaw = FMath::Fmod(FMath::RoundToFloat(float(FMath::RadiansToDegrees(FMath::Atan2(D.X, D.Y))) / Step) * Step + 360.f, 360.f);
+			Ed->StructYaw = B->Yaw;
+		}
+		break;
 	case EDrag::Tree:
 		if (bMoved && S.UserTrees.IsValidIndex(DragIndex)) S.UserTrees[DragIndex].P = W;
 		break;
@@ -777,7 +884,18 @@ FReply SOTGEditCanvas::OnMouseButtonUp(const FGeometry& G, const FPointerEvent& 
 		Ed->ClearPick();
 		if (E.IsShiftDown()) Ed->SelMany = Many;
 		bool bHit = false;
-		if (Ed->bShowTrees)
+		// (the player's own first: on top of all but the trees, and small beside a fairway)
+		{
+			for (const FOTGPlacedBuilding& B : Ed->Struct.Buildings) if (Ed->bShowBuildings && B.Over(W)) { Ed->SelPlaced = B.Id; bHit = true; }
+			double Near = 6 / Scale;
+			if (!bHit) for (const FOTGPlacedLine& X : Ed->Struct.Lines)
+			{
+				if (!(X.Kind == TEXT("fence") ? Ed->bShowBuildings : Ed->bShowRoads)) continue;
+				const double D = FMath::Max(0.0, X.DistTo(W) - X.HalfWidth());
+				if (D < Near) { Near = D; Ed->SelPlaced = X.Id; bHit = true; }
+			}
+		}
+		if (!bHit && Ed->bShowTrees)
 		{
 			double Best = 6;
 			for (int32 i = 0; i < Ed->Found.Num(); i++) { const double D = FVector2D::Distance(ToScreen(Ed->Found[i].P), L); if (D < Best) { Best = D; Ed->SelFound = i; bHit = true; } }

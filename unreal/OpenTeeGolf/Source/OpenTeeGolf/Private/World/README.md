@@ -13,7 +13,7 @@ Each part is a class of its own (`Public/World/OTGCourseParts.h`):
 | `FOTGCourseWater` | `OTGCourseWater.cpp`, `OTGWater.cpp`, `OTGRiverRocks.cpp` | Ponds, creeks and the sea, as Tidewright water or the game's own; the water's height over a point. |
 | `FOTGCourseTrees` | `OTGCourseTrees.cpp` | Trees and rocks as the tree design has them, and picking them in the tree designer. |
 | `FOTGCourseFarLand` | `OTGCourseFarLand.cpp` | The land beyond the course: the real land round it, or hills made up. |
-| `FOTGCourseProps` | `OTGCourseProps.cpp`, `OTGHouses.cpp`, `OTGArchitecture.h`, `OTGPaving.h`, `OTGCars.cpp` | Cart paths, bridges, mapped buildings, Hearthline houses, roads and parking. |
+| `FOTGCourseProps` | `OTGCourseProps.cpp`, `OTGHouses.cpp`, `OTGArchitecture.h`, `OTGPaving.h`, `OTGCars.cpp` | Cart paths, bridges, mapped buildings, Hearthline houses, roads and parking. The player's own (below): `BuildPlaced` makes each building. |
 | `FOTGCourseTurf` | `OTGCourseGrass.cpp` | The grass and the turf's colours, as the grass designer has them, and the `OTG.Grass.*` commands. |
 
 Each part reaches the course through its `Course` pointer. The parts are plain structs; the course
@@ -533,6 +533,7 @@ one UV unit per metre and white vertex colours for the original finish.
 |---|---|
 | `OTGGrass.h`, `OTGGrass.cpp`, `OTGGrassKinds.cpp` | `otg::FGrass`: grass streamed round the camera in cells, placed off the game thread. Its kinds are the game's own blades, Megascans plants and Greensward mats. |
 | `OTGGroundEdits.h`, `OTGGroundEdits.cpp` | `FOTGGroundEdits`: the ground as the designer's Ground tab shaped it, saved per course as changes to the export's heights (`ground_edits.json`); and its brushes (raise, lower, smooth, flatten, set height, roll, put back, mound, hollow, ramp). |
+| `OTGStructures.h`, `OTGStructures.cpp`, `OTGCourseStructures.cpp` | `FOTGStructures`: the buildings, fences, roads and train tracks the player puts on a course, saved per course (`structures.json`). The designer's Structures tab and the course editor share the one list; `SaveMerged` writes only what each changed, so neither undoes the other. `OTGCourseStructures.cpp` draws them, each its own mesh, made again only when it changes. Roads are painted into the road mask; the ball meets the rest through `Solids` and `UOTGCourseData::FillStructures`. Fences an older version kept in `bridges.json` are taken over as they're loaded. |
 | `OTGTreeDesign.h` | `FOTGTreeDesign`: the tree designer's changes, saved per course; forest presets and a course's forests. |
 | `OTGBiomes.h`, `OTGBiomes.cpp` | Grass biomes and forest presets, the library they're kept in (Documents\OpenTeeGolf\Library), and a course's biomes (`biomes.json`). |
 | `OTGCourseDefaults.h`, `OTGCourseDefaults.cpp` | The course defaults: the grass and turf every new course starts with (Library\Defaults: `grass.json`, `turf.json`), given to a course once, the first time the game lists it. |

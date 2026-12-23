@@ -1593,22 +1593,16 @@ void AOTGRound::BuildCollider()
 			Solids.push_back(O);
 		}
 	}
-	// the fences put up in the bridge designer (OTGCourseBridges.cpp BuildFences): a thin wall 1.2 m high
-	// along each, a piece a section long (so each piece sits on the ground under it, up or down a slope)
-	for (const FOTGFence& F : Data->Bridges.Fences)
+	// the buildings, fences and rails the player put up (OTGStructures.h)
 	{
-		const FVector2D A(F.AX, F.AZ), B(F.BX, F.BZ);
-		const double L = F.Length();
-		if (L < 0.1) continue;
-		const FVector2D Side = FVector2D(-(B - A).Y, (B - A).X) / L * 0.08;   // (16 cm thick: its posts)
-		const int32 N = FMath::Max(1, FMath::CeilToInt(L / 1.65));
-		for (int32 i = 0; i < N; i++)
+		TArray<FOTGPlacedSolid> Mine;
+		Data->Structures.Solids(Mine, [this](double X, double Z) { return Data->GroundAt(X, Z); });
+		for (const FOTGPlacedSolid& S : Mine)
 		{
-			const FVector2D P0 = FMath::Lerp(A, B, double(i) / N), P1 = FMath::Lerp(A, B, double(i + 1) / N);
 			otg::Solid O;
-			O.h = 1.2 + 0.5;   // (the collider stands it from half a metre under the ground beneath it)
-			O.kind = "rail";
-			for (const FVector2D& Q : { P0 - Side, P1 - Side, P1 + Side, P0 + Side }) O.pts.emplace_back(Q.X, Q.Y);
+			O.h = S.H + 0.5;   // (the collider stands it from half a metre under the lowest ground beneath it)
+			O.kind = S.bBuilding ? "building" : "rail";
+			for (const FVector2D& Q : S.Pts) O.pts.emplace_back(Q.X, Q.Y);
 			Solids.push_back(O);
 		}
 	}

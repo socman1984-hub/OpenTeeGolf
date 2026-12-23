@@ -65,6 +65,23 @@ const d = read(path.join(game, 'trees_design.json')); d.rockEdits.push({ ...rock
 H.before(ID);
 assert.equal(H.list(ID).versions.length, l.versions.length);
 
+// ---- the player's own buildings, fences, roads and tracks: kept, and put back or taken away with the version
+{
+  const f = path.join(game, 'structures.json');
+  const without = H.list(ID).versions[0].id;
+  const house = { version: 1, buildings: [{ id: 'a1', type: 'house', x: 10, z: 20, yaw: 0, width: 15, depth: 11, seed: 7 }], lines: [] };
+  write(f, house);
+  H.before(ID);
+  const withOne = H.list(ID).versions[0].id;
+  assert.notEqual(withOne, without, 'a version of their own');
+  assert.ok(H.compare(ID, without, withOne).groups.some((g) => g.items.some((i) => /Buildings, fences, roads and tracks/.test(i.text))));
+  H.restore(ID, without);
+  assert.ok(!fs.existsSync(f), 'none in the version, none left');
+  H.restore(ID, withOne);
+  assert.deepEqual(read(f), house, 'back as they were');
+  H.restore(ID, without);
+}
+
 // ---- compared
 const cmp = H.compare(ID, first);
 const bunkers = cmp.groups.find((g) => g.title === 'Bunkers');

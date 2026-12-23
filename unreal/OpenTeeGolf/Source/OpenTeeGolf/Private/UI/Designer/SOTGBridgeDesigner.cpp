@@ -38,12 +38,6 @@ void SOTGBridgeDesigner::Construct(const FArguments&)
 			Pts.Add(Course->CourseToWorldAt(M->B.X, Course->GroundHeightAt(M->B.X, M->B.Y), M->B.Y));
 		}
 		else if (bWallPicked) Course->MarkWall(PickedWall(), Pts);
-		else if (Edit.Fences.IsValidIndex(SelFence))
-		{
-			const FOTGFence& F = Edit.Fences[SelFence];
-			Pts.Add(Course->CourseToWorldAt(F.AX, Course->GroundHeightAt(F.AX, F.AZ), F.AZ));
-			Pts.Add(Course->CourseToWorldAt(F.BX, Course->GroundHeightAt(F.BX, F.BZ), F.BZ));
-		}   // (the picked wall: gold beads along its top, posts at its ends)
 		if (Pts.Num()) Course->MarkPoints(Pts);
 		return EActiveTimerReturnType::Continue;
 	}));
@@ -56,7 +50,6 @@ void SOTGBridgeDesigner::Open(AOTGRuntimeCourse* InCourse)
 	Status.Empty();
 	bFirst = false;
 	Sel = -1;
-	SelFence = -1;
 	SelMap = -1;
 	bNew = false;
 	Rebuild();
@@ -64,7 +57,7 @@ void SOTGBridgeDesigner::Open(AOTGRuntimeCourse* InCourse)
 
 void SOTGBridgeDesigner::SetTool(int32 InTool)
 {
-	Tool = FMath::Clamp(InTool, 0, 3);
+	Tool = FMath::Clamp(InTool, 0, 2);
 	bFirst = false;
 	SelMap = -1;
 	Rebuild();
@@ -133,32 +126,15 @@ bool SOTGBridgeDesigner::WorldClick(const FVector& Origin, const FVector& Dir, b
 		Sel = Edit.Bridges.IsValidIndex(I) ? I : -1;
 		// (no bridge there: a wall at the water's edge near where the ground was clicked)
 		bWallPicked = false;
-		SelFence = -1;
-		// (no bridge of yours: one the course came with, the map's)
+			// (no bridge of yours: one the course came with, the map's)
 		SelMap = Sel < 0 ? Course->PickMapBridge(Origin, Dir, MaxT) : -1;
 		if (Sel < 0 && SelMap < 0 && bGround) PickWallNumber(Course->PickWaterWall(Ground));
-		if (Sel < 0 && SelMap < 0 && !bWallPicked && bGround)
-		{
-			// (a fence within 1.5 m of where the ground was clicked)
-			const FVector2D At = Course->CourseXZ(Ground);
-			double Best = 1.5;
-			for (int32 f = 0; f < Edit.Fences.Num(); f++)
-				if (const double D = Edit.Fences[f].DistTo(At.X, At.Y); D < Best) { Best = D; SelFence = f; }
-		}
-		Status = Sel >= 0 || SelMap >= 0 || bWallPicked || SelFence >= 0 ? FString() : FString(TEXT("Nothing there: click a bridge, a fence, or a wall at the water's edge"));
+		Status = Sel >= 0 || SelMap >= 0 || bWallPicked ? FString() : FString(TEXT("Nothing there: click a bridge, or a wall at the water's edge"));
 		Rebuild();
 		return true;
 	}
 	if (!bGround) return true;
 	const FVector2D At = Course->CourseXZ(Ground);
-	if (Tool == 3)
-	{
-		// a fence: one end, then the next - each click after that carries it on from the last end
-		if (!bFirst) { bFirst = true; FirstX = At.X; FirstZ = At.Y; Sel = -1; SelFence = -1; bWallPicked = false; Status = TEXT("One end set: now click where this stretch of fence ends"); }
-		else AddFenceAt(FirstX, FirstZ, At.X, At.Y);
-		Rebuild();
-		return true;
-	}
 	if (Tool == 2)
 	{
 		// a wall: one end on a pond's edge, then the other; it follows the edge between them
@@ -192,23 +168,6 @@ void SOTGBridgeDesigner::AddWallAt(double AX, double AZ, double BX, double BZ, c
 	PickWallNumber(Course->FindWaterWall(Edit.AddedWalls.Num() - 1, FVector2D::ZeroVector));
 	Status = TEXT("Wall added (not saved yet)");
 	UE_LOG(LogTemp, Display, TEXT("Wall added from %.1f %.1f to %.1f %.1f (course m), %s"), AX, AZ, BX, BZ, *W.Look);
-	Rebuild();
-}
-
-void SOTGBridgeDesigner::AddFenceAt(double AX, double AZ, double BX, double BZ)
-{
-	if (!Course.IsValid()) return;
-	FOTGFence F;
-	F.AX = AX; F.AZ = AZ; F.BX = BX; F.BZ = BZ;
-	if (F.Length() < 1.0) { Status = TEXT("Too short: click further from the last end"); return; }
-	if (F.Length() > 300.0) { Status = TEXT("Too long: no more than 300 m at a time"); return; }
-	Edit.Fences.Add(F);
-	Apply();
-	// (carried on from here with the next click; Finish the fence stops)
-	bFirst = true; FirstX = BX; FirstZ = BZ;
-	SelFence = Edit.Fences.Num() - 1;
-	Status = FString::Printf(TEXT("Fence added, %d m (not saved yet): click on to carry it on, or Finish the fence"), FMath::RoundToInt(F.Length()));
-	UE_LOG(LogTemp, Display, TEXT("Fence added from %.1f %.1f to %.1f %.1f (course m)"), AX, AZ, BX, BZ);
 	Rebuild();
 }
 
@@ -464,12 +423,9 @@ void SOTGBridgeDesigner::Rebuild()
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Pick one"), [this]() { SetTool(0); }, 12, Tool == 0)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Add a bridge"), [this]() { SetTool(1); }, 12, Tool == 1)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Add a wall"), [this]() { SetTool(2); }, 12, Tool == 2)]
-		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Add a fence"), [this]() { SetTool(3); }, 12, Tool == 3)]
 	];
 	V->AddSlot().AutoHeight().Padding(18, 4, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(450).Text(FText::FromString(
-		Tool == 0 ? TEXT("Click a bridge, a fence, or a wall at the water's edge, to change its style or take it out. Fly with F (W A S D, right mouse to look) to get close.")
-		: Tool == 3 ? (bFirst ? TEXT("Click where this stretch ends; each click after carries the fence on from there, round corners too. Finish the fence when it's done.")
-			: TEXT("Click where a wooden fence starts, then where it goes: it follows the ground between your clicks. It's only seen - the ball goes through."))
+		Tool == 0 ? TEXT("Click a bridge, or a wall at the water's edge, to change its style or take it out. Fly with F (W A S D, right mouse to look) to get close. Fences are on the Structures tab.")
 		: Tool == 2 ? (bFirst ? TEXT("Now click where the wall ends, along the same pond's edge.")
 			: TEXT("Click on a pond's edge where the wall starts, then where it ends: it follows the water's edge between them, the shorter way round, the turf behind it raised to its top. The ball bounces off it."))
 		: bFirst ? TEXT("Now click where it ends - across the water, say. Its deck sits on the ground at both ends.")
@@ -483,41 +439,9 @@ void SOTGBridgeDesigner::Rebuild()
 				[](const FString& K) { return FOTGBridgeDesign::WallLabel(K); },
 				[this](const FString& K) { NewWallLook = K; Rebuild(); })]]
 		];
-	if (Tool == 3 && bFirst)
-		V->AddSlot().AutoHeight().Padding(18, 6, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Finish the fence"), [this]() { bFirst = false; Tool = 0; Status = TEXT("Fence finished (not saved yet)"); Rebuild(); }, 12, true)]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Undo last stretch"), [this]() {
-				if (!Edit.Fences.Num()) return;
-				const FOTGFence Last = Edit.Fences.Pop();
-				FirstX = Last.AX; FirstZ = Last.AZ;
-				SelFence = -1;
-				Apply(); Status = TEXT("Last stretch taken off"); Rebuild();
-			}, 12)]
-		];
 	if (Edit.Bridges.IsValidIndex(Sel)) V->AddSlot().AutoHeight()[PickPanel()];
 	else if (Course->MapBridge(SelMap)) V->AddSlot().AutoHeight()[MapPanel()];
 	else if (PickedWall() >= 0) V->AddSlot().AutoHeight()[WallPanel()];
-	else if (Edit.Fences.IsValidIndex(SelFence) && !(Tool == 3 && bFirst))
-	{
-		V->AddSlot().AutoHeight().Padding(0, 8, 0, 2)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()[Text(FString::Printf(TEXT("Fence %d"), SelFence + 1), 15, Gold, "Bold")]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom).Padding(8, 0, 0, 2)[Text(FString::Printf(TEXT("%d m of wooden fence"), FMath::RoundToInt(Edit.Fences[SelFence].Length())), 12, Soft)]
-		];
-		V->AddSlot().AutoHeight().Padding(18, 6, 0, 0)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Done"), [this]() { SelFence = -1; Rebuild(); }, 12, true)]
-			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Take it out"), [this]() {
-				if (Edit.Fences.IsValidIndex(SelFence)) Edit.Fences.RemoveAt(SelFence);
-				SelFence = -1;
-				Apply(); Status = TEXT("Fence taken out (not saved yet)"); Rebuild();
-			}, 12)]
-		];
-	}
 
 	// the course's bridges, each to pick
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("On this course"), 15, Gold, "Bold")];
@@ -552,20 +476,6 @@ void SOTGBridgeDesigner::Rebuild()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)[Gone ? TSharedRef<SWidget>(Button(TEXT("Put them all back"), [this]() {
 				Edit.MapGone.Reset(); SelMap = -1; Apply(); Status = TEXT("The map's bridges all back (not saved yet)"); Rebuild(); }, 11)) : SNullWidget::NullWidget]
 		];
-	}
-
-	// the fences, each to pick
-	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("Fences"), 15, Gold, "Bold")];
-	if (!Edit.Fences.Num()) V->AddSlot().AutoHeight().Padding(18, 0, 0, 0)[Text(TEXT("None yet: Add a fence"), 12, Soft)];
-	{
-		TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
-		for (int32 f = 0; f < Edit.Fences.Num(); f++)
-			W->AddSlot().Padding(0, 0, 4, 4)[Button(FString::Printf(TEXT("%d (%d m)"), f + 1, FMath::RoundToInt(Edit.Fences[f].Length())), [this, f]() {
-				bFirst = false; Tool = 0; Sel = -1; bWallPicked = false;
-				SelFence = Edit.Fences.IsValidIndex(f) ? f : -1;
-				Rebuild();
-			}, 11, f == SelFence)];
-		if (Edit.Fences.Num()) V->AddSlot().AutoHeight().Padding(18, 0, 0, 0)[W];
 	}
 
 	// the walls where a green, tee or fairway meets a pond (the course finds them: FOTGCourseGround::PlanWaterWalls)

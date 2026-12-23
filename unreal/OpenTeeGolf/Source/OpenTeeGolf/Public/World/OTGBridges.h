@@ -69,8 +69,8 @@ struct FOTGAddedWall
 	FString Look = TEXT("stone");
 };
 
-// A wooden fence put up in the designer, from A to B (course metres x, z): the Fab fence's sections
-// (1.66 m each, its posts) along the ground between them. Only seen: the ball goes through
+// A wooden fence the Bridges tab once put up, from A to B (course metres x, z): only read now, and
+// taken over into structures.json (FOTGStructures::Load)
 struct FOTGFence
 {
 	double AX = 0, AZ = 0, BX = 0, BZ = 0;

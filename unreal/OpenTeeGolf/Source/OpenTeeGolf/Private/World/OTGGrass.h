@@ -149,6 +149,9 @@ namespace otg
 		// The course's bridges (as the bridge designer has them): nothing grows under them, ends and all
 		// (grown again round them at once when they change)
 		void SetBridges(const FOTGBridgeDesign& Design);
+		// Where the player's own buildings, stone walls and train tracks stand (OTGStructures.h KeepOff:
+		// course metres): nothing grows there. Changed: the cells over Box grown again
+		void SetKeepOff(const TArray<TArray<FVector2D>>& Areas, const FBox2D& Box);
 		// Where the swimming pools' decks are (FOTGCoursePools: 1 per Cm-square cell of the level, N a side):
 		// nothing grows there. Before the first Update
 		void SetPaved(const TArray<uint8>& InPaved, int32 N, double CellCm) { Paved = InPaved; PavedN = N; PavedCellCm = CellCm; }
@@ -162,6 +165,10 @@ namespace otg
 		// (a copy, for the workers placing cells: the designer changes the course's own as they run)
 		FOTGBridgeDesign Bridges;
 		bool UnderBridge(double X, double Y) const;
+		TArray<TPair<FBox2D, TArray<FVector2D>>> KeepOff;
+		TMap<FIntPoint, TArray<int32>> OffAt;   // (those over each 16 m square)
+		bool KeptOff(double X, double Y) const;
+		void Regrow(const FBox2D& Box);         // (the cells over it, course metres, placed again)
 		TArray<uint8> Paved;
 		TBitArray<> Coast;
 		int32 PavedN = 0;

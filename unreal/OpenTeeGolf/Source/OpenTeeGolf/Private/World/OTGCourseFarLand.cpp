@@ -1832,6 +1832,46 @@ void FOTGCourseFarLand::BuildHillRock()
 
 // Keep the scenery out of the editable woods mask (also used for ball obstacles).
 // MakeWoods rebuilds the second layer whenever the designer moves a tree.
+void FOTGCourseFarLand::PaintPlacedRoads(const otg::FPicture& Road, const otg::FPicture& Before)
+{
+	if (!MarginBase.IsValid() || MarginStep <= 0 || Road.W <= 0 || Road.Pixels.Num() != Before.Pixels.Num()) return;
+	const double Land = Course->LandCm / 100.0;
+	otg::FPicture Map = *MarginBase;
+	int32 On = 0;
+	for (int32 j = 0; j < Map.H; j++)
+		for (int32 i = 0; i < Map.W; i++)
+		{
+			const double X = (i + 0.5) * MarginStep - MarginReach, Y = (j + 0.5) * MarginStep - MarginReach;
+			if (X < 0 || Y < 0 || X >= Land || Y >= Land) continue;
+			const int32 R = int32(Y * Road.H / Land) * Road.W + int32(X * Road.W / Land);
+			if (Road.Pixels[R] <= Before.Pixels[R]) continue;
+			uint8* Out = Map.Pixels.GetData() + 4 * (j * Map.W + i);
+			const double Edge = (Road.Pixels[R] / 255.0 - 0.5) * 6.0;   // (metres in from its edge)
+			if (Course->Ground.GroundDrawnAt(X * 100.0, Y * 100.0))
+			{
+				// (the course's ground: this picture cleared from over the road painted in it)
+				if (!Out[3]) continue;
+				Out[3] = uint8(Out[3] * (1.0 - FMath::Clamp(Edge / MarginStep + 1.0, 0.0, 1.0)));
+			}
+			else
+			{
+				// (the land round it has no road of its own: the asphalt, as the map's roads there)
+				const float A = FMath::SmoothStep(64.f, 168.f, float(Road.Pixels[R]));
+				const float Asphalt[3] = { 1020 * 0.058f, 1020 * 0.055f, 1020 * 0.052f };
+				for (int32 c = 0; c < 3; c++) Out[c] = uint8(FMath::Lerp(float(Out[c]), Asphalt[c], A));
+				Out[3] = FMath::Max(Out[3], uint8(248 * A));
+			}
+			On++;
+		}
+	if (!On && !bMarginPainted) return;
+	bMarginPainted = On > 0;
+	UTexture2D* T = otg::MakeTexture(Map, otg::ETexKind::Data, Course);
+	if (!T) return;
+	Course->Textures.Add(TEXT("TerrainMargin"), T);
+	for (UMaterialInstanceDynamic* M : { Course->GroundMat.Get(), FarMat.Get() })
+		if (M) M->SetTextureParameterValue(TEXT("TerrainMargin"), T);
+}
+
 void FOTGCourseFarLand::UpdateForestFloor()
 {
 	if (!Course->GroundMat || Course->LandCm <= 0.) return;
@@ -2514,6 +2554,8 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 				Surface->SetTextureParameterValue(TEXT("TerrainMargin"),Edge);
 				Surface->SetVectorParameterValue(TEXT("MarginUV"),MarginUV);
 			}
+			MarginStep=Margin.Step; MarginReach=FTerrainMargin::Reach; FarMat=M; bMarginPainted=false;
+			MarginBase=MakeShared<otg::FPicture>(MarginMap);
 			UE_LOG(LogOTGRuntimeCourse,Display,TEXT("Terrain margin: %d pixels, %.2f m per pixel"),MarginMap.W,Margin.Step);
 		}
 	UTexture2D* Horizons[2] = {};

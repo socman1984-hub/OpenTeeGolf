@@ -39,7 +39,7 @@ using namespace otg::ui;
 SOTGCourseEditor::FSnap SOTGCourseEditor::Snap() const
 {
 	return FSnap{ Src.Holes, Src.Shapes, Src.UserTrees, Src.RemovedTrees, Src.TallGrass, Src.BuildingTypes, Src.RemovedRoads, Src.Name, Src.Location, Src.Stimp,
-		Src.bPhotoFairway, Src.bPhotoGreen, Src.bPhotoRough, Src.PhotoShift, Src.MowFairway, Src.MowGreen, Src.RoughScale, Src.NativeScale, Src.TreesOff, Src.PlantsOff, Src.PlantsExtra, Src.PlantAmount };
+		Src.bPhotoFairway, Src.bPhotoGreen, Src.bPhotoRough, Src.PhotoShift, Src.MowFairway, Src.MowGreen, Src.RoughScale, Src.NativeScale, Src.TreesOff, Src.PlantsOff, Src.PlantsExtra, Src.PlantAmount, Struct };
 }
 
 void SOTGCourseEditor::Restore(const FSnap& S)
@@ -47,6 +47,7 @@ void SOTGCourseEditor::Restore(const FSnap& S)
 	Src.Holes = S.Holes; Src.Shapes = S.Shapes; Src.UserTrees = S.UserTrees; Src.RemovedTrees = S.RemovedTrees; Src.TallGrass = S.TallGrass; Src.BuildingTypes = S.BuildingTypes; Src.RemovedRoads = S.RemovedRoads;
 	Src.Name = S.Name; Src.Location = S.Location; Src.Stimp = S.Stimp; Src.bPhotoFairway = S.bPF; Src.bPhotoGreen = S.bPG; Src.bPhotoRough = S.bPR; Src.PhotoShift = S.PhotoShift;
 	Src.MowFairway = S.MowF; Src.MowGreen = S.MowG; Src.RoughScale = S.RS; Src.NativeScale = S.NS; Src.TreesOff = S.TreesOff; Src.PlantsOff = S.PlantsOff; Src.PlantsExtra = S.PlantsExtra; Src.PlantAmount = S.PlantAmount;
+	Struct = S.Struct;
 }
 
 void SOTGCourseEditor::Change()
@@ -82,6 +83,7 @@ void SOTGCourseEditor::ClearPick()
 {
 	SelShape = SelTree = SelFound = SelRemoved = SelBuilding = SelRoad = SelForest = SelArea = INDEX_NONE;
 	SelMany.Reset();
+	SelPlaced.Empty();
 }
 
 void SOTGCourseEditor::SetMode(EMode M, const FString& Kind, const FString& Key)
@@ -91,6 +93,7 @@ void SOTGCourseEditor::SetMode(EMode M, const FString& Kind, const FString& Key)
 	// (its section shown: the hole's points, the shapes, the trees, the tall grass)
 	if (M == EMode::Place) Tab = 0;
 	else if (M == EMode::Find) { Tab = 1; Status.Reset(); }
+	else if (M == EMode::PutBuilding || (M == EMode::Draw && Kind.StartsWith(TEXT("my:")))) Tab = 7;
 	else if (M == EMode::Draw) Tab = Kind == TEXT("trees") ? 2 : 1;
 	else if (M == EMode::AddTree || M == EMode::Cut) Tab = 2;
 	else if (M == EMode::Paint || M == EMode::Erase || M == EMode::Patch) Tab = 3;
@@ -102,6 +105,7 @@ void SOTGCourseEditor::FinishDraw()
 {
 	TArray<FVector2D> P;
 	for (const FVector2D& Q : DrawPts) if (!P.Num() || FVector2D::Distance(P.Last(), Q) > 0.3) P.Add(Q);
+	if (ModeKind.StartsWith(TEXT("my:"))) { FinishStructure(P); return; }
 	if (ModeKind == TEXT("cartpath") ? P.Num() < 2 : P.Num() < 3) { Status = ModeKind == TEXT("cartpath") ? TEXT("A cart path needs at least 2 points") : TEXT("A shape needs at least 3 points"); Changed(); return; }
 	// (a forest, or an area of the tall grass with a biome of its own: kept in the game's folder)
 	if (ModeKind == TEXT("forest"))
@@ -159,7 +163,8 @@ void SOTGCourseEditor::PlacePoint(const FVector2D& P)
 
 void SOTGCourseEditor::DeleteSelected()
 {
-	if (Src.UserTrees.IsValidIndex(SelTree)) { Change(); Src.UserTrees.RemoveAt(SelTree); }
+	if (Struct.Building(SelPlaced) || Struct.Line(SelPlaced)) { Change(); Struct.Remove(SelPlaced); Status = TEXT("Taken out (Undo brings it back)"); }
+	else if (Src.UserTrees.IsValidIndex(SelTree)) { Change(); Src.UserTrees.RemoveAt(SelTree); }
 	else if (SelMany.Num()) { RemoveMany(); return; }
 	else if (Found.IsValidIndex(SelFound)) { RemoveFound(false); return; }
 	else if (Src.Shapes.IsValidIndex(SelShape)) { Change(); Src.Shapes.RemoveAt(SelShape); }

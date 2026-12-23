@@ -1204,6 +1204,7 @@ FString SOTGCourseEditor::GuessBuildingType(int32 Index) const
 
 TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 {
+	if (Struct.Building(SelPlaced) || Struct.Line(SelPlaced)) return PlacedPanel();
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	if (Src.UserTrees.IsValidIndex(SelTree))
 	{
@@ -1648,7 +1649,9 @@ TSharedRef<SWidget> SOTGCourseEditor::BuildingPanel()
 	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d buildings round the course. Click one to say what it is (it changes how the game draws it), or to delete it."), Buildings.Num()))];
 	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Row(TEXT("Roads"), Check(TEXT("Shown"), bShowRoads, [this](bool b) { bShowRoads = b; Changed(); }))];
 	V->AddSlot().AutoHeight()[Note(FString::Printf(TEXT("%d public roads. Click one to delete it. Cart paths and car parks are shapes: click one and delete it the same way."), Roads.Num()))];
-	return Section(TEXT("Buildings and roads"), V);
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[StructurePanel()]
+		+ SVerticalBox::Slot().AutoHeight()[Section(TEXT("The map's buildings and roads"), V)];
 }
 
 // ------------------------------------------------------------------ what's changed, and the popup
@@ -1768,6 +1771,7 @@ TArray<FString> SOTGCourseEditor::ChangeList() const
 	for (const auto& P : A.BuildingTypes) if (!B.BuildingTypes.Contains(P.Key)) Out.Add(FString::Printf(TEXT("Building at %s: back to as found"), *P.Key));
 	for (const FString& K : B.RemovedRoads) if (!A.RemovedRoads.Contains(K)) Out.Add(TEXT("Road taken out"));
 	for (const FString& K : A.RemovedRoads) if (!B.RemovedRoads.Contains(K)) Out.Add(TEXT("Road put back"));
+	Out.Append(Struct.Changes(StructSaved));
 	// the looks
 	auto Look = [&](const TCHAR* What, bool X, bool Y) { if (X != Y) Out.Add(FString::Printf(TEXT("%s: %s"), What, Y ? TEXT("aerial photo colors") : TEXT("game colors"))); };
 	Look(TEXT("Fairways & tees"), A.bPhotoFairway, B.bPhotoFairway);

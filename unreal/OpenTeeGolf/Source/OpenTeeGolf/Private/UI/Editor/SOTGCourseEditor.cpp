@@ -219,6 +219,7 @@ void SOTGCourseEditor::LoadDesigns()
 	Found.Reset();
 	Design = FOTGTreeDesign::Load(Dir);
 	Biomes = FOTGCourseBiomes::Load(Dir);
+	Struct = StructSaved = FOTGStructures::Load(Dir);
 	if (UOTGCourseData* D = C->LoadCourse(Id))
 	{
 		LevelX0 = D->HeightX0; LevelZ1 = D->HeightZ1; bLevelKnown = D->HeightSamples > 0;
@@ -402,6 +403,8 @@ void SOTGCourseEditor::Save(int32 Then, bool bAssistChecked)
 		return;
 	}
 	if (!Src.Holes.Num()) { Status = TEXT("A course needs at least one hole"); Changed(); return; }
+	// (the player's buildings, fences, roads and tracks first: the version kept with the save has them)
+	if (!SaveStructures()) { Status = TEXT("Couldn't save your buildings, fences, roads and tracks: is the disk full?"); Changed(); return; }
 	Status = TEXT("Saving…");
 	Changed();
 	TWeakPtr<SOTGCourseEditor> Weak = SharedThis(this);
@@ -579,6 +582,15 @@ EActiveTimerReturnType SOTGCourseEditor::Pulse(double Time, float Dt)
 			&& FVector2D(Canvas->Cx, Canvas->Cz) != FVector2D(FCString::Atod(*At.Left(At.Find(TEXT(",")))), FCString::Atod(*At.Mid(At.Find(TEXT(",")) + 1))))
 		{
 			Canvas->Cx = FCString::Atod(*At.Left(At.Find(TEXT(",")))); Canvas->Cz = FCString::Atod(*At.Mid(At.Find(TEXT(",")) + 1)); Changed(); TestAt = FPlatformTime::Seconds() + 1;
+		}
+		// (-editorteststructures=X,Z: a house, a barn, a fence, a road and a track put there)
+		else if (FString Sp; TestStep == 1 && !bStructTested && FParse::Value(FCommandLine::Get(), TEXT("editorteststructures="), Sp, false))
+		{
+			bStructTested = true;
+			TArray<FString> A;
+			Sp.ParseIntoArray(A, TEXT(","));
+			if (A.Num() >= 2) StructTest(FVector2D(FCString::Atod(*A[0]), FCString::Atod(*A[1])));
+			TestAt = FPlatformTime::Seconds() + 8;
 		}
 		else if (FString Fo; TestStep == 1 && !bForestTested && FParse::Value(FCommandLine::Get(), TEXT("editortestforest="), Fo, false))
 		{

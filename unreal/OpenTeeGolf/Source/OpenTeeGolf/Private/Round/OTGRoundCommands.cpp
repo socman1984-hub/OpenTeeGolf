@@ -219,8 +219,8 @@ namespace
 			if (A.Num() > 2) R->SetDesignTool(A[2] == TEXT("tree") ? 1 : A[2] == TEXT("rock") ? 2 : A[2] == TEXT("bush") ? 4 : A[2] == TEXT("out") ? 3 : 0);
 			R->DesignClickAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]));
 		}));
-	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges|ground|rough|water|flyover: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : A[0] == TEXT("rough") ? 6 : A[0] == TEXT("water") ? 7 : A[0] == TEXT("flyover") ? 8 : -1);
+	FAutoConsoleCommandWithWorldAndArgs GrassCmd(TEXT("OTG.Round.GrassDesigner"), TEXT("The course designer (the R key; OTG.Round.GrassDesigner trees|rocks|bushes|bridges|ground|rough|water|flyover|structures: on that tab)"), FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+		if (AOTGRound* R = RoundIn(W)) R->ToggleGrassDesigner(!A.Num() ? -1 : A[0] == TEXT("trees") ? 1 : A[0] == TEXT("rocks") ? 2 : A[0] == TEXT("bushes") ? 3 : A[0] == TEXT("bridges") ? 4 : A[0] == TEXT("ground") ? 5 : A[0] == TEXT("rough") ? 6 : A[0] == TEXT("water") ? 7 : A[0] == TEXT("flyover") ? 8 : A[0] == TEXT("structures") ? 9 : -1);
 	}));
 	// (testing the ground tab - the designer open on it first, OTG.Round.GrassDesigner ground: course metres x z)
 	FAutoConsoleCommandWithWorldAndArgs GroundToolCmd(TEXT("OTG.Ground.Tool"), TEXT("OTG.Ground.Tool raise|lower|smooth|flatten|set|ramp|mound|hollow|roll|putback: (testing) the ground tab's tool"),
@@ -319,9 +319,17 @@ namespace
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 4) R->AddWallAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]), A.Num() > 4 ? A[4] : FString(TEXT("stone")));
 		}));
-	FAutoConsoleCommandWithWorldAndArgs FenceAddCmd(TEXT("OTG.Bridges.Fence"), TEXT("OTG.Bridges.Fence <x> <z> <x> <z>: (testing) a stretch of wooden fence between two points (course metres), as two clicks would make it"),
+	FAutoConsoleCommandWithWorldAndArgs StructAddCmd(TEXT("OTG.Structures.Add"), TEXT("OTG.Structures.Add <house|clubhouse|garage|shed|barn|shelter|commercial|fence|road|track> <x> <z> [<x> <z> ...]: (testing) put up as clicks at those points (course metres) would"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
-			if (AOTGRound* R = RoundIn(W); R && A.Num() >= 4) R->AddFenceAt(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]), FCString::Atod(*A[3]));
+			AOTGRound* R = RoundIn(W);
+			if (!R || A.Num() < 3) return;
+			TArray<FVector2D> P;
+			for (int32 i = 1; i + 1 < A.Num(); i += 2) P.Add(FVector2D(FCString::Atod(*A[i]), FCString::Atod(*A[i + 1])));
+			R->AddStructure(A[0], P);
+		}));
+	FAutoConsoleCommandWithWorldAndArgs StructEditCmd(TEXT("OTG.Structures.Edit"), TEXT("OTG.Structures.Edit <pick|yaw|width|depth|storeys|style|type|look|seed|random|back|out|undo|redo|save> [value]: (testing) the picked thing changed, as its panel would"),
+		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
+			if (AOTGRound* R = RoundIn(W); R && A.Num()) R->EditStructure(A[0], A.Num() > 1 ? A[1] : FString());
 		}));
 	FAutoConsoleCommandWithWorldAndArgs BridgeShowCmd(TEXT("OTG.Bridges.Show"), TEXT("OTG.Bridges.Show [which, 1..; last] [distance m] [height m] [yaw]: (testing) the free view looking at a bridge, from its side"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {

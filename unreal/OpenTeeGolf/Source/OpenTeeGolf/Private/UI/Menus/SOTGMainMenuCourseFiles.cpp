@@ -37,7 +37,7 @@ namespace
 	const TCHAR* ShareFormat = TEXT("OpenTeeGolf course");
 	const TCHAR* ShareExt = TEXT(".otgcourse");
 	// (the game's own settings for a course, kept in its folder: carried in a shared one)
-	const TCHAR* DesignFiles[] = { TEXT("grass.json"), TEXT("turf.json"), TEXT("trees_design.json"), TEXT("ground_edits.json"),
+	const TCHAR* DesignFiles[] = { TEXT("grass.json"), TEXT("turf.json"), TEXT("trees_design.json"), TEXT("structures.json"), TEXT("ground_edits.json"),
 		TEXT("bridges.json"), TEXT("biomes.json") };
 
 	FString SharedDir() { return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Shared")); }

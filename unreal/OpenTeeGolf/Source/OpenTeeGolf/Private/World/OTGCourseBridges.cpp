@@ -13,11 +13,6 @@ namespace
 	// its ends and at its middle (cm, measured), so a bridge's ends and rise fit it
 	const TCHAR* StoneArchMesh = TEXT("/Game/Fab/Megascans/3D/Japanese_Stone_Bridge_ve1hfee/High/ve1hfee_tier_1/StaticMeshes/ve1hfee_tier_1.ve1hfee_tier_1");
 	constexpr double ArchEndCm = 16.0, ArchMidCm = 56.0;
-	// The Fab wooden fence (Megascans Modular Wooden Fence): a section on X from its post (0) along
-	// SectionCm, and a post by itself to end a run
-	const TCHAR* FenceSectionMesh = TEXT("/Game/Fab/Megascans/3D/Modular_Wooden_Fence_xfrobaziy/High/xfrobaziy_tier_1/StaticMeshes/xfrobaziy_LOD0_TIER1_000.xfrobaziy_LOD0_TIER1_000");
-	const TCHAR* FencePostMesh = TEXT("/Game/Fab/Megascans/3D/Modular_Wooden_Fence_xfrobaziy/High/xfrobaziy_tier_1/StaticMeshes/xfrobaziy_LOD0_TIER1_001.xfrobaziy_LOD0_TIER1_001");
-	constexpr double SectionCm = 165.0;
 
 	UStaticMesh* MeshFrom(UObject* Owner, FMeshDescription& MD, UMaterialInterface* Mat)
 	{
@@ -83,7 +78,6 @@ void AOTGRuntimeCourse::BuildBridges()
 	// (the grass kept off them - their ends sit on the ground: OTGGrass.h)
 	if (Data && Turf.Grass.IsValid()) Turf.Grass->SetBridges(Data->Bridges);
 	if (!Data) return;
-	BuildFences();
 	if (!bMapBridgesDrawn || MapGoneDrawn != Data->Bridges.MapGone) DrawMapBridges();
 	if (!Data->Bridges.Bridges.Num()) return;
 	UMaterialInterface* Mat = Load<UMaterialInterface>(TEXT("M_Prop_bridge"));
@@ -131,45 +125,6 @@ void AOTGRuntimeCourse::BuildBridges()
 		Parts.Add(C);
 	}
 	UE_LOG(LogTemp, Display, TEXT("Bridges: %d drawn"), BridgeMeshes.Num());
-}
-
-// The fences (FOTGFence): the Fab fence's sections one after another from each fence's A, each following the
-// ground from its post to the next one's, its posts a little into the ground; a post by itself at B. The last
-// section shortened to fit
-void AOTGRuntimeCourse::BuildFences()
-{
-	for (UActorComponent* C : FenceParts)
-		if (C) { Parts.Remove(C); C->DestroyComponent(); }
-	FenceParts.Reset();
-	if (!Data || !Data->Bridges.Fences.Num()) return;
-	UStaticMesh* Section = LoadObject<UStaticMesh>(nullptr, FenceSectionMesh);
-	UStaticMesh* Post = LoadObject<UStaticMesh>(nullptr, FencePostMesh);
-	if (!Section || !Post) { UE_LOG(LogTemp, Warning, TEXT("Fences: no Fab wooden fence in the game")); return; }
-	TArray<FTransform> Sections, Posts;
-	constexpr double SinkCm = 6.0;
-	auto OnGround = [this](double X, double Z) { return Data->CourseToWorld(FVector(X, Data->GroundAt(X, Z), Z)); };
-	for (const FOTGFence& F : Data->Bridges.Fences)
-	{
-		const double L = F.Length() * 100.0;
-		const int32 N = FMath::Max(1, FMath::CeilToInt(L / SectionCm - 0.15));
-		for (int32 i = 0; i < N; i++)
-		{
-			const double T0 = (i * SectionCm) / L, T1 = FMath::Min(1.0, ((i + 1) * SectionCm) / L);
-			const FVector P0 = OnGround(FMath::Lerp(F.AX, F.BX, T0), FMath::Lerp(F.AZ, F.BZ, T0));
-			const FVector P1 = OnGround(FMath::Lerp(F.AX, F.BX, T1), FMath::Lerp(F.AZ, F.BZ, T1));
-			const double Run = FVector::Dist2D(P0, P1);
-			if (Run < 10.0) continue;
-			const FRotator Rot(FMath::RadiansToDegrees(FMath::Atan2(P1.Z - P0.Z, Run)), FMath::RadiansToDegrees(FMath::Atan2(P1.Y - P0.Y, P1.X - P0.X)), 0);
-			// (along the slope, the section's own length; upright, its posts plumb enough at golf course slopes)
-			Sections.Add(FTransform(Rot, P0 - FVector(0, 0, SinkCm), FVector(FVector::Dist(P0, P1) / SectionCm, 1, 1)));
-		}
-		const FVector End = OnGround(F.BX, F.BZ);
-		const FVector Start = OnGround(F.AX, F.AZ);
-		Posts.Add(FTransform(FRotator(0, FMath::RadiansToDegrees(FMath::Atan2(End.Y - Start.Y, End.X - Start.X)), 0), End - FVector(0, 0, SinkCm), FVector::OneVector));
-	}
-	if (Sections.Num()) FenceParts.Add(Instances(Section, Sections, 30000, 45000));
-	if (Posts.Num()) FenceParts.Add(Instances(Post, Posts, 30000, 45000));
-	UE_LOG(LogTemp, Display, TEXT("Fences: %d drawn, %d sections"), Data->Bridges.Fences.Num(), Sections.Num());
 }
 
 // The walls at the water's edge (FOTGCourseGround::PlanWaterWalls found them). Stone: the game's river
@@ -541,6 +496,7 @@ void AOTGRuntimeCourse::MarkWall(int32 I, TArray<FVector>& Ends)
 void AOTGRuntimeCourse::UpdateMarkPoints()
 {
 	if (WallMark && WallMark->IsVisible() && FPlatformTime::Seconds() - WallMarkAt > 0.25) WallMark->SetVisibility(false);
+	if (OutlineMark && OutlineMark->IsVisible() && FPlatformTime::Seconds() - OutlineAt > 0.25) OutlineMark->SetVisibility(false);
 	if (FPlatformTime::Seconds() - RingMarkAt > 0.25)
 	{
 		if (RingMark && RingMark->IsVisible()) RingMark->SetVisibility(false);

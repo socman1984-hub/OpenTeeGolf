@@ -21,6 +21,7 @@ namespace otg::architecture
 		ERoof Shape=ERoof::Hip;
 		bool bPavilion=false,bUtility=false;
 		bool bGrand = false;
+		bool bOwnDoors = false;   // (no door from Wing: whoever builds it puts its own on - FOTGCourseProps::BuildPlaced)
 		FGrounds* Grounds = nullptr;
 		FGrounds* Entries = nullptr;
 
@@ -230,7 +231,7 @@ namespace otg::architecture
 			for (double S : {-1.,1.})
 			{
 				const FVector2D X=U*S, Z=V*S;
-				Wall(Mid+Z*W-X*L,Mid+Z*W+X*L,Top,Floors,Storey,true);
+				Wall(Mid+Z*W-X*L,Mid+Z*W+X*L,Top,Floors,Storey,!bOwnDoors);
 				Wall(Mid+X*L+Z*W,Mid+X*L-Z*W,Top,Floors,Storey);
 				const FVector2D E=Z*(W+Over), T=X*(L+Over);
 				const FVector2D P=Mid+E-T,Q=Mid+E+T,R=Mid-E+T;

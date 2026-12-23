@@ -250,6 +250,7 @@ void FOTGCourseTurf::BuildGrass()
 	if (const auto* Site=Course->Scenery.Get())
 		Grass->SetClimate(Site->Profile().WildDensity,Site->IsLinks() ? 13.f : Site->IsPacific() ? 7.f : 0.f);
 	Grass->SetCoast(Coast);
+	{ TArray<TArray<FVector2D>> Off; Course->Data->Structures.KeepOff(Off); Grass->SetKeepOff(Off, FBox2D(ForceInit)); }   // (nor under what the player built)
 	Grass->SetDrawnHeights(Course->Ground.GroundHeights);   // (on the ground as it's drawn: OTGGrass.h)
 	Grass->SetPaved(Course->Pools.Quads2, Course->Pools.QuadsN, 2 * Course->Data->MetresPerSample * 100.0);   // (none on the pools' decks)
 	Grass->SetSwaps(GrassSwaps);

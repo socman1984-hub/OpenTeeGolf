@@ -86,6 +86,7 @@ void AOTGRuntimeCourse::Build(UOTGCourseData* D, TFunction<void(float, const FSt
 	Props.BuildProps();
 	Pools.Build();
 	BuildBridges();
+	BuildStructures(true);
 	FarLand.UpdateForestFloor();
 	if (Scenery) Scenery->Build();
 	Turf.BuildGrass();
@@ -115,7 +116,7 @@ void AOTGRuntimeCourse::BuildInSteps(UOTGCourseData* D, TFunction<void(float, co
 	Steps.Add({ TEXT("Rocks and water"), [this]() { Trees.BuildBoulders(); Water.BuildWater(); Water.BuildSea(); } });
 	Steps.Add({ TEXT("The land round it"), [this]() { FarLand.BuildFarLand(); } });
 	Steps.Add({ TEXT("Houses"), [this]() { Props.BuildHouses(); } });   // (OTGHouses.cpp: before the props - the export's blocks under them left out there)
-	Steps.Add({ TEXT("Paths and buildings"), [this]() { Props.BuildProps(); Pools.Build(); BuildBridges(); } });
+	Steps.Add({ TEXT("Paths and buildings"), [this]() { Props.BuildProps(); Pools.Build(); BuildBridges(); BuildStructures(true); } });
 	// LoadPictures creates the survey in the first queued step.
 	Steps.Add({ TEXT("Course details"), [this]() { FarLand.UpdateForestFloor(); if (Scenery) Scenery->Build(); } });
 	Steps.Add({ TEXT("Grass"), [this]() { Turf.BuildGrass(); } });
