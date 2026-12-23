@@ -6,6 +6,7 @@
 #include "UI/Builder/SOTGCourseBuilder.h"
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGVideoMemory.h"
 #include "App/OTGKeys.h"
 #include "App/OTGNetSubsystem.h"
 #include "UI/Hud/SOTGHud.h"
@@ -218,6 +219,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			C.Add(TEXT("Render resolution"), TEXT("Below 100% the game draws fewer pixels and sharpens them up to your screen: much faster, a little softer. 75% suits most PCs."),
 				SetDrop(Dropdown(Sc, NowSc, [](const FString& V) { return V == TEXT("100") ? FString(TEXT("Native (100%)")) : V + TEXT("%"); },
 					[GS, Apply](const FString& V) { GS->SetResolutionScaleValueEx(FCString::Atof(*V)); Apply(); }, 14)));
+			C.Add(TEXT("Video memory"), TEXT("Lower it if your graphics card runs short, or shares its memory with your launch monitor's program. Shadows, light and textures get a little softer. Changes fully apply from the next course you open."),
+				SetDrop(Dropdown(otg::vram::Keys(), otg::vram::Key(), [](const FString& V) { return otg::vram::Label(V); },
+					[this](const FString& V) { otg::vram::Set(V); Rebuild(); }, 14)));
 			Cards.Add(C.Make(TEXT("Quality and speed")));
 		}
 	}
