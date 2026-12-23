@@ -338,7 +338,7 @@ void SOTGHud::Construct(const FArguments&)
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(PinYards, STextBlock).Font(Font(18, "Bold")).ColorAndOpacity(Ink)]
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(PinElev, STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Soft)]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(PinElev, STextBlock).Font(Font(13, "Bold")).Justification(ETextJustify::Center).ColorAndOpacity(Soft)]
 				]
 			]
 		]

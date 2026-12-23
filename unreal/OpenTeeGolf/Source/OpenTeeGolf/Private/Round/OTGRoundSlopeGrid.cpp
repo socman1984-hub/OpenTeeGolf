@@ -107,7 +107,7 @@ void FOTGRoundSlopeGrid::BuildSlopeGrid()
 	struct FSec { TArray<FVector> V; TArray<int32> Tri; TArray<FVector> N; };
 	FSec Secs[4];
 	const int32 Steps = FMath::CeilToInt(Half / Sp);
-	const double W = 0.012;   // (half a line's width, m)
+	const double W = 0.006;   // (half a line's width, m)
 	for (int32 Dir = 0; Dir < 2; Dir++)
 	{
 		const double Ax = Dir ? Rx : Fx, Az = Dir ? Rz : Fz, Bx = Dir ? Fx : Rx, Bz = Dir ? Fz : Rz;

@@ -778,7 +778,7 @@ void AOTGRound::ShowPuttAimLine()
 		const otg::V3 G = OnGround(Ball.x + Sx * At, Ball.z + Sz * At);
 		const otg::V3 G2 = OnGround(Ball.x + Sx * (At + 0.05), Ball.z + Sz * (At + 0.05));
 		const FVector Along = (World(G2) - World(G)).GetSafeNormal();
-		Xfs.Add(FTransform(Along.Rotation(), World(G) + FVector(0, 0, 0.4), FVector(0.12, 0.025, 0.006)));   // (the cube's a metre: 12 cm by 2.5 cm)
+		Xfs.Add(FTransform(Along.Rotation(), World(G) + FVector(0, 0, 1.3), FVector(0.12, 0.012, 0.006)));   // (the cube's a metre: 12 cm by 1.2 cm; over the slope grid's lines)
 	}
 	if (Xfs.Num()) PuttAimLine->AddInstances(Xfs, false, true);
 	PuttAimLine->SetVisibility(Xfs.Num() > 0);
