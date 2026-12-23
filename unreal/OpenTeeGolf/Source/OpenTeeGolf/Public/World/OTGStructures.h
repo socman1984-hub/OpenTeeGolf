@@ -48,6 +48,9 @@ struct OPENTEEGOLF_API FOTGPlacedBuilding
 	double HeightM() const;                              // (about how high, for the ball)
 	// (a drawn outline as a building: its middle, front, size and Shape from the corners)
 	void FromOutline(const TArray<FVector2D>& Pts);
+	// Made another type, where it stands: a medium house a medium barn; a size of its own (or an
+	// outline drawn) kept, as near as the new type goes
+	void SetType(const FString& To);
 };
 
 // A fence, a road or a train track: a line through its points (course metres)

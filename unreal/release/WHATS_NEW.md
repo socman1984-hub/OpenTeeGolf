@@ -6,7 +6,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 
 ## 0.46.0 - not out yet
 - Buildings, fences, roads and train tracks of your own. The course designer (R during a round) has a new Structures tab: pick a house, clubhouse, garage, shed, barn, porch or shelter, or shop and click where it goes, or draw a fence (wooden, white picket, chain-link or stone), a road (main road, side street or driveway) or a train track along the course.
-- Randomize look: a building's walls, roof, windows, porch and colors change with each press and its size stays as you set it. Pick a style to keep a house to one kind, and Previous look goes back. Its size comes from a list or from your own width, depth and floors, and it can be turned and moved.
+- Randomize look: a building's walls, roof, windows, porch and colors change with each press and its size stays as you set it. Pick a style to keep a house to one kind, and Previous look goes back. Its size comes from a list or from your own width, depth and floors, and it can be turned and moved. Type turns a building into another kind where it stands, such as a house into a barn.
 - The course editor's Buildings, roads tab does the same on the map, where a building can also take an outline you draw. What you put up in one shows in the other, and is kept when the course is updated from the map and in its earlier versions.
 - The ball hits buildings, fences and rails, and bounces and rolls on the roads. Trees where you put something go, and come back if you take it out.
 - The wooden fences the Bridges tab made are on the Structures tab now. The ball used to go through them; it hits them now.

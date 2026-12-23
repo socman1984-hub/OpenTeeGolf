@@ -229,7 +229,7 @@ void SOTGStructureDesigner::TestEdit(const FString& Field, const FString& Value)
 		else if (Field == TEXT("storeys")) B->Storeys = FMath::Clamp(int32(V), 0, FOTGPlacedBuilding::MaxStoreys(B->Type));
 		else if (Field == TEXT("seed")) B->Seed = int32(V);
 		else if (Field == TEXT("style")) B->Style = FOTGPlacedBuilding::Styles().Contains(Value) ? Value : FString();
-		else if (Field == TEXT("type") && FOTGPlacedBuilding::Types().Contains(Value)) B->Type = Value;
+		else if (Field == TEXT("type")) B->SetType(Value);
 	}
 	else if (FOTGPlacedLine* L = Edit.Line(Sel))
 	{
@@ -283,6 +283,11 @@ TSharedRef<SWidget> SOTGStructureDesigner::BuildingPanel()
 		Status = FString(Say) + TEXT(" (not saved yet)");
 		Rebuild();
 	};
+
+	// what it is
+	AddRow(V, TEXT("Type"), Sized(Dropdown(FOTGPlacedBuilding::Types(), B.Type, &FOTGPlacedBuilding::TypeLabel, [this, Set](const FString& K) {
+		const FOTGPlacedBuilding* Had = Edit.Building(Sel);
+		if (Had && Had->Type != K) Set([K](FOTGPlacedBuilding& X) { X.SetType(K); }, *(TEXT("Now a ") + FOTGPlacedBuilding::TypeLabel(K).ToLower())); })));
 
 	// its look
 	V->AddSlot().AutoHeight().Padding(18, 6, 0, 2)

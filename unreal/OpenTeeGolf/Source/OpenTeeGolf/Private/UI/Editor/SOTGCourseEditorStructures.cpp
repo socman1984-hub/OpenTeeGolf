@@ -139,13 +139,7 @@ TSharedRef<SWidget> SOTGCourseEditor::PlacedPanel()
 		const FOTGPlacedBuilding B = *Bp;
 		const FString Id2 = B.Id;
 		auto Set = [this, Id2](TFunction<void(FOTGPlacedBuilding&)> Fn) { if (!Struct.Building(Id2)) return; Change(); Fn(*Struct.Building(Id2)); Changed(); };
-		V->AddSlot().AutoHeight()[Row(TEXT("It's a"), Dropdown(FOTGPlacedBuilding::Types(), B.Type, &FOTGPlacedBuilding::TypeLabel, [Set](const FString& K) { Set([K](FOTGPlacedBuilding& X) {
-			X.Type = K;
-			float Lo, Hi;
-			FOTGPlacedBuilding::Limits(K, Lo, Hi);
-			X.Width = FMath::Clamp(X.Width, Lo, Hi); X.Depth = FMath::Clamp(X.Depth, Lo, Hi);
-			X.Storeys = FMath::Min(X.Storeys, FOTGPlacedBuilding::MaxStoreys(K));
-		}); }))];
+		V->AddSlot().AutoHeight()[Row(TEXT("It's a"), Dropdown(FOTGPlacedBuilding::Types(), B.Type, &FOTGPlacedBuilding::TypeLabel, [Set](const FString& K) { Set([K](FOTGPlacedBuilding& X) { X.SetType(K); }); }))];
 		const auto Sizes = FOTGPlacedBuilding::Sizes(B.Type);
 		TArray<FString> Names;
 		FString Cur = TEXT("Own size");

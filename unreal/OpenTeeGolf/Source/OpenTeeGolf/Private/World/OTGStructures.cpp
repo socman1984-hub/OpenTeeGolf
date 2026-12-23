@@ -210,6 +210,29 @@ double FOTGPlacedBuilding::HeightM() const
 	return 3.0;
 }
 
+void FOTGPlacedBuilding::SetType(const FString& To)
+{
+	if (To == Type || !Types().Contains(To)) return;
+	if (!Shape.Num())
+	{
+		const auto Was = Sizes(Type), Now = Sizes(To);
+		for (int32 i = 0; i < Was.Num(); i++)
+			if (FMath::IsNearlyEqual(Was[i].Value.X, Width, .05f) && FMath::IsNearlyEqual(Was[i].Value.Y, Depth, .05f))
+			{
+				const FVector2f S = Now[FMath::Min(i, Now.Num() - 1)].Value;
+				Width = S.X; Depth = S.Y;
+				break;
+			}
+	}
+	Type = To;
+	float Lo, Hi;
+	Limits(To, Lo, Hi);
+	Width = FMath::Clamp(Width, Lo, Hi);
+	Depth = FMath::Clamp(Depth, Lo, Hi);
+	const int32 Max = MaxStoreys(To);
+	Storeys = Max > 1 ? FMath::Min(Storeys, Max) : 0;
+}
+
 void FOTGPlacedBuilding::FromOutline(const TArray<FVector2D>& Pts)
 {
 	if (Pts.Num() < 3) return;
