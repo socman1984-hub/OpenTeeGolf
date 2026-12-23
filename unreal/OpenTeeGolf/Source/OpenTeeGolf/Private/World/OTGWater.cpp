@@ -22,6 +22,7 @@
 // -oldwater: the game's own water everywhere, as before.
 
 #include "World/OTGRuntimeCourse.h"
+#include "World/OTGOutline.h"
 #include "World/OTGShoreline.h"
 #include "World/OTGScenery.h"
 #include "Glb/OTGGlb.h"
@@ -679,16 +680,14 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 				}
 			};
 			if (Round && BuildEwsPond(*Round, Level, Rank)) { NEws++; PondWaters.Emplace(Pond, EwsLakes.Last().Get()); Under(); continue; }
-			bool bSafe = true;
+			bool bSafe = !bTidewrightShore && !otg::prefs::Cartoon();   // (either way a still pond, below: nothing to look for)
 			for (double Y = Box.Min.Y; Y <= Box.Max.Y && bSafe; Y += 100)
 				for (double X = Box.Min.X; X <= Box.Max.X; X += 100)
 					if (!Inside(B.Pts, X, Y) && DistToLine(B.Pts, X, Y, true) > LakeMarginCm && Course->Ground.GroundAt(X, Y) < Level + LiftCm + 2) { bSafe = false; break; }
-			if (bTidewrightShore) bSafe = false;
-			// (Simple graphics: a still pond, its sheet cut to the pond's outline. A Tidewright lake's
+			// (by the sea a still pond too: bTidewrightShore. Simple graphics: a still pond, its sheet cut to the pond's outline. A Tidewright lake's
 			// surface is a disc kilometres across, kept to its rectangle by its own material - the flat
 			// cartoon one has no such cut, so the whole disc showed: a sea at the pond's level over all
 			// the land lower than it)
-			if (otg::prefs::Cartoon()) bSafe = false;
 			if (!bSafe) { if (BuildStillPond(B.Pts, Level, Round)) { NSkipped++; PondWaters.Emplace(Pond, Rivers.Last().Get()); } continue; }
 			FActorSpawnParameters SP;
 			SP.bDeferConstruction = true;
@@ -850,8 +849,8 @@ void FOTGCourseWater::ApplyPondTypes(bool bPlant)
 // triangles, facing up
 void FOTGCourseWater::PondSheet(const TArray<FVector2D>& Round, TArray<FVector2D>& OutXY, TArray<int32>& OutTri) const
 {
-	TArray<FVector> RP;
-	for (const FVector2D& P : Round) RP.Add(FVector(P, 0));
+	const otg::FOutline Outline(Round);
+	otg::FOutline::FCursor Cur;
 	const double Under = 250, Cell = 100;
 	FBox2D Box(Round);
 	Box = Box.ExpandBy(Under + Cell);
@@ -871,16 +870,20 @@ void FOTGCourseWater::PondSheet(const TArray<FVector2D>& Round, TArray<FVector2D
 		for (int32 i = 0; i < NX; i++)
 			OutXY.Add(Box.Min + FVector2D(i, j) * Cell);
 	for (int32 j = 0; j + 1 < NY; j++)
+	{
+		Outline.Row(Box.Min.Y + (j + 0.5) * Cell, Cur);
 		for (int32 i = 0; i + 1 < NX; i++)
 		{
 			const FVector2D Mid = Box.Min + FVector2D(i + 0.5, j + 0.5) * Cell;
-			if (!Inside(RP, Mid.X, Mid.Y) && DistToLine(RP, Mid.X, Mid.Y, true) > Under) continue;
+			const bool bIn = otg::FOutline::Inside(Mid.X, Cur);
+			if (!bIn && Outline.DistSquared(Mid, Cur) > Under * Under) continue;
 			// (nor out over a creek leaving it: the creek's water is there, and the sheet's square edge
 			// showed over its channel as stairs)
-			if (!Inside(RP, Mid.X, Mid.Y) && OverCreek(Mid)) continue;
+			if (!bIn && OverCreek(Mid)) continue;
 			const int32 Ia = j * NX + i, Ib = Ia + 1, Ic = Ia + NX, Id = Ic + 1;
 			OutTri.Append({ Ia, Ic, Id, Ia, Id, Ib });   // (facing up: A->C is +Y, A->B +X)
 		}
+	}
 }
 
 // A pond a rectangle can't hold (lower ground beside it would be under the water too): a Tidewright

@@ -41,6 +41,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
+#include "World/OTGOutline.h"
 #include "World/OTGCourseShared.h"
 
 // The ponds and streams (water.glb): one surface, the game's water on it
@@ -184,21 +185,16 @@ void FOTGCourseWater::RedrawPondMasks()
 		const FBox2D Box = FBox2D(R).ExpandBy(Reach);
 		const int32 I0 = FMath::Max(0, FMath::FloorToInt(Box.Min.X / Px)), I1 = FMath::Min(W - 1, FMath::CeilToInt(Box.Max.X / Px));
 		const int32 J0 = FMath::Max(0, FMath::FloorToInt(Box.Min.Y / Py)), J1 = FMath::Min(H - 1, FMath::CeilToInt(Box.Max.Y / Py));
+		const otg::FOutline Outline(R);
+		otg::FOutline::FCursor Cur;
 		for (int32 j = J0; j <= J1; j++)
+		{
+			Outline.Row((j + 0.5) * Py, Cur);
 			for (int32 i = I0; i <= I1; i++)
 			{
 				const FVector2D Q((i + 0.5) * Px, (j + 0.5) * Py);
-				bool bIn = false;
-				double D2 = TNumericLimits<double>::Max();
-				for (int32 a = 0, b = R.Num() - 1; a < R.Num(); b = a++)
-				{
-					const FVector2D& Pa = R[a]; const FVector2D& Pb = R[b];
-					if ((Pa.Y > Q.Y) != (Pb.Y > Q.Y) && Q.X < (Pb.X - Pa.X) * (Q.Y - Pa.Y) / (Pb.Y - Pa.Y) + Pa.X) bIn = !bIn;
-					const FVector2D AB = Pb - Pa;
-					const double T = FMath::Clamp(FVector2D::DotProduct(Q - Pa, AB) / FMath::Max(AB.SizeSquared(), 1e-6), 0.0, 1.0);
-					D2 = FMath::Min(D2, FVector2D::DistSquared(Q, Pa + AB * T));
-				}
-				const double D = FMath::Sqrt(D2);
+				const bool bIn = otg::FOutline::Inside(Q.X, Cur);
+				const double D = FMath::Sqrt(Outline.DistSquared(Q, Cur));
 				if (!bIn && D > Reach) continue;
 				// (the shore just under the water - drawn dark, the water over it - only where the ground
 				// is: on a bank standing well over the water, a berm holding the pond, it showed black)
@@ -234,6 +230,7 @@ void FOTGCourseWater::RedrawPondMasks()
 				P->Pixels[j * W + i] = uint8(FMath::Clamp(0.5 + S, 0.0, 1.0) * 255.0 + 0.5);
 				Changed++;
 			}
+		}
 	}
 	// (a berm holding a pond over a creek's channel or a ditch - HoldPonds: rough, not the export's water
 	// and stream bed there. With those only cleared, no surface was left and the ground fell back to
