@@ -410,7 +410,7 @@ def cut_material(kind, land_size_cm):
             warn("Turf %s: no wind (%s)" % (kind, traceback.format_exc().splitlines()[-1]))
     mow = None
     if cfg.get("mow"):
-        mow = param_sample(mat, "Mow", uv, -1900, 1500, S.SAMPLERTYPE_LINEAR_COLOR)
+        mow = mow_axis(mat, uv, -1900, 1500)
     ins = [("K", keep, ""), ("LZ", lz, ""), ("Fade", fade, ""), ("Wind", wind, "")]
     code = "float3 o = Wind;\n"
     if mow is not None:
@@ -420,7 +420,7 @@ def cut_material(kind, land_size_cm):
         is_green = const(float(on_green))
         code += "float2 P = R*.01;\n" + mower_pass()
         code += "o.xy -= axis * lay * saturate(Strength) * LZ * LZ * %.5f;\n" % (cfg.get("mow_lean", 0.3) / hmax)
-        ins += [("Mow", mow, "RGB"), ("R", rt_xy, ""), ("IsGreen", is_green, ""),
+        ins += [("Mow", mow, ""), ("R", rt_xy, ""), ("IsGreen", is_green, ""),
                 ("Strength", scalar("MowGreen" if on_green else "MowFairway", 1, -1600, 1960), "")]
         for key, pin in (("fairway", "Fair"), ("tee", "Tee"), ("green", "Green")):
             ins.append((pin, by_name[key], "R") if key in by_name else (pin, zero, ""))

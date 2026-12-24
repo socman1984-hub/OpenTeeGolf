@@ -182,9 +182,23 @@ UTexture2D* otg::LoadTexture(const FString& File, ETexKind Kind, int32 MaxSize, 
 	if (!Decode(File, bGrey, Top, W, H)) return nullptr;
 	const int32 Ch = bGrey ? 1 : 4;
 	// (no bigger than MaxSize: halved until it fits)
+	// (the mowing directions by leaving out every other pixel: two averaged are a third way neither was mown)
+	const bool bPick = FPaths::GetCleanFilename(File) == TEXT("layer_mow.png");
 	while (W > MaxSize || H > MaxSize)
 	{
 		int32 NW, NH;
+		if (bPick)
+		{
+			NW = FMath::Max(1, W / 2); NH = FMath::Max(1, H / 2);
+			TArray<uint8> Out;
+			Out.SetNumUninitialized(NW * NH * Ch);
+			for (int32 y = 0; y < NH; y++)
+				for (int32 x = 0; x < NW; x++)
+					FMemory::Memcpy(&Out[(y * NW + x) * Ch], &Top[(FMath::Min(y * 2, H - 1) * W + FMath::Min(x * 2, W - 1)) * Ch], Ch);
+			Top = MoveTemp(Out);
+			W = NW; H = NH;
+			continue;
+		}
 		Top = Halve(Top, W, H, Ch, NW, NH);
 		W = NW; H = NH;
 	}

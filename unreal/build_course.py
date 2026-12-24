@@ -1695,7 +1695,7 @@ def build_ground(land):
     finish = None
     if RUNTIME or exists("layer_mow.png"):
         mow_t = "Mow" if RUNTIME else import_texture(os.path.join(EXPORT_DIR, "layer_mow.png"), "T_Mow", "data")
-        mow = sample(mow_t, big, -1800, 7000, S.SAMPLERTYPE_LINEAR_COLOR)
+        mow = mow_axis(mat, big, -1800, 7000, None if RUNTIME else mow_t)
         striped = E(unreal.MaterialExpressionSaturate, -1300, 7100)
         mel.connect_material_expressions(mown, "", striped, "")
         for k in ("fringe", "path", "road", "water", "stream", "bunker"):
@@ -2605,13 +2605,7 @@ def turf_material(kind, land_size_cm):
     col = op(unreal.MaterialExpressionMultiply, op(unreal.MaterialExpressionMultiply, dried, vary, -800, 350), shade, -650, 400)
     if kind == "fairway" and (RUNTIME or unreal.EditorAssetLibrary.does_asset_exist(CONTENT + "/Textures/T_Mow")):
         try:
-            if RUNTIME:
-                mw = param_sample(mat, "Mow", uv, -1500, 1600, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-            else:
-                mw = E(unreal.MaterialExpressionTextureSample, -1500, 1600)
-                mw.set_editor_property("texture", unreal.load_asset(CONTENT + "/Textures/T_Mow"))
-                mw.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
-                mel.connect_material_expressions(uv, "", mw, "UVs")
+            mw = mow_axis(mat, uv, -1500, 1600, None if RUNTIME else unreal.load_asset(CONTENT + "/Textures/T_Mow"))
             tee_w = tex("T_Mask_tee", uv, -1500, 1900) if RUNTIME or unreal.EditorAssetLibrary.does_asset_exist(CONTENT + "/Textures/T_Mask_tee") else None
             f = mow_shade(mat, mw, const(0.0, -1500, 1700), tee_w)
             if RUNTIME or unreal.EditorAssetLibrary.does_asset_exist(CONTENT + "/Textures/T_Mask_fringe"):
@@ -2875,8 +2869,58 @@ def hash01(x, y, k):
 
 # ------------------------------------------------------------------ mowing stripes
 
+def mow_axis(mat, uv, x, y, texture=None):
+    """The mower's direction (layer_mow's red and green, 0..1) and, in blue, how whole the stripes are:
+    1, down to 0 where two directions meet. Never a blend of two: the stripes are counted from the land's
+    corner, kilometres off, so a direction turning 12 degrees over the couple of metres between a green's
+    way and its fairway's ran through hundreds of stripes there - rings a centimetre or two wide on the
+    approach (Banff Springs 1st). Each spot takes the way most of the four pixels round it have."""
+    if texture is None:
+        t = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObjectParameter, x - 250, y)
+        t.set_editor_property("parameter_name", "Mow")
+        t.set_editor_property("texture", default_texture("data"))
+    else:
+        t = mel.create_material_expression(mat, unreal.MaterialExpressionTextureObject, x - 250, y)
+        t.set_editor_property("texture", texture)
+    t.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR)
+    c = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, x, y)
+    c.set_editor_property("description", "MowAxis")
+    c.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    c.set_editor_property("code", """
+uint sx, sy;
+Dirs.GetDimensions(sx, sy);
+float2 at = UV*float2(sx,sy)-.5;
+int2 base = int2(floor(at));
+float2 f = at-floor(at);
+float4 share = float4((1-f.x)*(1-f.y), f.x*(1-f.y), (1-f.x)*f.y, f.x*f.y);
+float2 way[4];
+[unroll] for (int i = 0; i < 4; i++)
+    way[i] = Dirs.Load(int3(clamp(base+int2(i&1,i>>1), int2(0,0), int2(sx,sy)-1), 0)).rg;
+float most = -1;
+float2 best = way[0];
+[unroll] for (int j = 0; j < 4; j++) {
+    float sum = 0;
+    [unroll] for (int k = 0; k < 4; k++) {
+        float2 off = abs(way[j]-way[k]);
+        sum += max(off.x,off.y) < .006 ? share[k] : 0;
+    }
+    if (sum > most) { most = sum; best = way[j]; }
+}
+return float3(best, smoothstep(.5,.95,most));
+""")
+    ins = []
+    for name in ("Dirs", "UV"):
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        ins.append(ci)
+    c.set_editor_property("inputs", ins)
+    mel.connect_material_expressions(t, "", c, "Dirs")
+    mel.connect_material_expressions(uv, "", c, "UV")
+    return c
+
+
 def mower_pass():
-    """Same pass for the ground, blade colour and vertex lean. P in metres."""
+    """Same pass for the ground, blade colour and vertex lean. P in metres, Mow from mow_axis."""
     return """
 float2 axis = Mow.rg*2-1;
 axis *= rsqrt(max(dot(axis,axis), .0001));
@@ -2888,7 +2932,7 @@ float cleanup = 1-smoothstep(.82,1.08,edge/repeatM*2);
 // A trip out and back, with a few centimetres of shared drift.
 float phase = (dot(P,across)+.035*sin(.24*along)+.014*sin(.73*along))/repeatM;
 float tri = abs(frac(phase)*2-1);
-float lay = (2*smoothstep(.39,.61,tri)-1)*(1-cleanup);
+float lay = (2*smoothstep(.39,.61,tri)-1)*(1-cleanup)*Mow.b;
 """ % MOW_WIDTH_M
 
 
@@ -3092,7 +3136,8 @@ def mown_finish(mat, custom, mow, masks, green, tee, weight):
             ("Sun", E(unreal.MaterialExpressionSkyAtmosphereLightDirection, -1830, 10250), ""),
             ("Cloud", weather_param(mat, "Overcast", -1830, 10350), ""),
             ("Dew", weather_param(mat, "Dew", -1830, 10400), ""),
-            ("Mow", mow, "RGB"), ("Fair", masks["fairway"], "R"), ("Tee", masks["tee"], "R"),
+            ("Soaked", weather_param(mat, "Wet", -1830, 10420), ""),
+            ("Mow", mow, ""), ("Fair", masks["fairway"], "R"), ("Tee", masks["tee"], "R"),
             ("Green", masks["green"], "R"), ("IsGreen", green, ""), ("IsTee", tee, ""), ("W", weight, "")]
     trails = ""
     for i in range(4):
@@ -3138,7 +3183,7 @@ float facing = dot(Eye.xy,axis);
 float sheen = saturate(dot(-Eye.xy,Sun.xy))*clearSky;
 float gain = .74+.18*sin(4.1*floor(phase*2+.5)+.7)+.19*(tuft-.5);
 float light = .78*clamp(1.55*facing,-1,1)+.22*dot(Sun.xy,axis)*clearSky;
-float overlap = 1-smoothstep(.01,.085,abs(tri-.5));
+float overlap = Mow.b*(1-smoothstep(.01,.085,abs(tri-.5)));
 float band = lay*light*gain+.15*overlap*(1-cleanup)
            -.31*cleanup+.43*cleanup*(1-cleanup)*4;
 tint *= 1+strength*band*(.76+.24*clearSky)*(1-smoothstep(.12,.5,footprint/repeatM));
@@ -3193,8 +3238,8 @@ return lerp(float4(1,1,1,0),float4(tint,gloss),saturate(W));
 
 
 def mow_shade(mat, mow, green_w, tee_w=None):
-    """A brightness factor (about 1) for the mowing stripes: mow is the sampled layer_mow (its red
-    and green the mower's direction), green_w how much of this is green (finer, gentler stripes)."""
+    """A brightness factor (about 1) for the mowing stripes: mow is mow_axis's (red and
+    green the mower's direction, blue how whole the stripes are), green_w how much of this is green (finer, gentler stripes)."""
     E = lambda cls, x, y: mel.create_material_expression(mat, cls, x, y)
 
     def const(v):
@@ -3221,7 +3266,7 @@ def mow_shade(mat, mow, green_w, tee_w=None):
         return n
 
     # the mower's way (x, y), from 0..1 back to -1..1 (z 0)
-    d = op(unreal.MaterialExpressionSubtract, op(unreal.MaterialExpressionMultiply, mow, const3((2, 2, 0)), "RGB"), const3((1, 1, 0)))
+    d = op(unreal.MaterialExpressionSubtract, op(unreal.MaterialExpressionMultiply, mow, const3((2, 2, 0))), const3((1, 1, 0)))
     dn = E(unreal.MaterialExpressionNormalize, -1300, 2500)
     mel.connect_material_expressions(d, "", dn, "")
     # across it (-y, x): the distance across, in bands
@@ -3239,6 +3284,11 @@ def mow_shade(mat, mow, green_w, tee_w=None):
     mel.connect_material_expressions(const(0.58), "", sq, "Max")
     mel.connect_material_expressions(tri, "", sq, "Value")
     pm = op(unreal.MaterialExpressionSubtract, op(unreal.MaterialExpressionMultiply, sq, const(2.0)), const(1.0))
+    whole = E(unreal.MaterialExpressionComponentMask, -900, 2650)
+    for ch in "rgba":
+        whole.set_editor_property(ch, ch == "b")
+    mel.connect_material_expressions(mow, "", whole, "")
+    pm = op(unreal.MaterialExpressionMultiply, pm, whole)
     # which way you look along the stripes: the light band swaps, and looking across they fade
     cv = E(unreal.MaterialExpressionCameraVectorWS, -1800, 2700)
     look = op(unreal.MaterialExpressionDotProduct, op(unreal.MaterialExpressionMultiply, cv, const3((1, 1, 0))), dn)
@@ -6455,7 +6505,7 @@ def build_toon_ground():
             mown = ss if k == "fairway" else op(unreal.MaterialExpressionMax, mown, ss, -1450, y + 60)
     # mowing stripes on the fairways, tees and greens
     try:
-        mow = param_sample(mat, "Mow", big, -1800, 3200, S.SAMPLERTYPE_LINEAR_COLOR)
+        mow = mow_axis(mat, big, -1800, 3200)
         f = mow_shade(mat, mow, green_w)
         col = op(unreal.MaterialExpressionMultiply, col, lerp(const(1.0, -900, 3200), f, mown, -800, 3200), -700, 0)
     except Exception:
