@@ -849,10 +849,10 @@ void FOTGRoundCoach::LookAtSwing()
 	UOTGLaunchMonitorSubsystem* LM = R->GetGameInstance() ? R->GetGameInstance()->GetSubsystem<UOTGLaunchMonitorSubsystem>() : nullptr;
 	if (!Look || !Look->Jpegs.Num())
 	{
-		const FString Why = !LM || !LM->HasSwingCamera() ? TEXT("No swing camera: plug in a webcam (or connect the Mevo+ directly) and turn the swing camera on in the launch monitor's settings.")
-			: !LM->GetSwingCamera() ? TEXT("The swing camera is off: turn it on in the launch monitor's settings, then hit a ball.")
+		const FString Why = !LM || !LM->HasSwingCamera() ? TEXT("No swing camera: plug in a webcam (or connect the Mevo+ directly), then tick Swing replay in the second screen's menu (Settings > Screen layout turns the second screen on).")
+			: !LM->GetSwingCamera() ? TEXT("The swing camera is off: tick Swing replay in the second screen's menu (Settings > Screen layout turns the second screen on), then hit a ball.")
 			: Look ? TEXT("Couldn't read that swing: ") + Look->Tempo.Why : TEXT("Hit a ball with the camera on, then ask again.");
-		R->HudView.Toast(Why, 5.f);
+		R->HudView.Toast(Why, 9.f);
 		return;
 	}
 	// (the four pictures on disk for the helper: Saved/Coach/Look)

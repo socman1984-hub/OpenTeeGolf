@@ -446,7 +446,7 @@ void SOTGHud::Construct(const FArguments&)
 		[
 			SAssignNew(ToastBox, SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Panel).Padding(FMargin(16, 7)).Visibility(EVisibility::Collapsed)
 			[
-				SAssignNew(ToastText, STextBlock).Font(Font(16)).ColorAndOpacity(Ink)
+				SAssignNew(ToastText, STextBlock).Font(Font(16)).ColorAndOpacity(Ink).WrapTextAt(900).Justification(ETextJustify::Center)
 			]
 		]
 		// the swing meter (X: a swing without a launch monitor)
