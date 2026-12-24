@@ -1,7 +1,7 @@
-From 2fae4f6e1fcbea268725049c2c4fe1ca0d247db8 Mon Sep 17 00:00:00 2001
+From 1303d613e024d9025c6165e16fffdc94d6ed7e9d Mon Sep 17 00:00:00 2001
 From: socman1984-hub <socman1984-hub@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 08:12:03 -0500
-Subject: [PATCH] Square Home: real-club codes (categories 4-7), chosen by
+Subject: [PATCH 1/2] Square Home: real-club codes (categories 4-7), chosen by
  hardware revision
 
 ---
@@ -310,6 +310,242 @@ index 73dfc3b..99abcb5 100644
          // 00 87 10  request club metrics
          assert_eq!(
              Command::RequestClubMetrics.encode(0x10).to_vec(),
+-- 
+2.55.0.windows.3
+
+
+From 2a211e595bbc9f1970fe31035b9442b5864de083 Mon Sep 17 00:00:00 2001
+From: socman1984-hub <socman1984-hub@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 10:15:51 -0500
+Subject: [PATCH 2/2] Square Home: arm again after every shot, and when it
+ rests
+
+---
+ src/bin/allsquare-frp.rs |   6 ++
+ src/client.rs            | 144 ++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 149 insertions(+), 1 deletion(-)
+
+diff --git a/src/bin/allsquare-frp.rs b/src/bin/allsquare-frp.rs
+index d285dfb..837f80c 100644
+--- a/src/bin/allsquare-frp.rs
++++ b/src/bin/allsquare-frp.rs
+@@ -253,6 +253,12 @@ fn main() -> ExitCode {
+                 if let Some(cmd) = frp.check_controller() {
+                     apply_controller_command(&mut client, cmd, &mut club, armed);
+                 }
++                // A Square Home stops looking for a ball after each shot.
++                match client.rearm_if_needed() {
++                    Ok(true) => eprintln!("allsquare-frp: armed again with {club}"),
++                    Ok(false) => {}
++                    Err(e) => eprintln!("allsquare-frp: arming again failed: {e}"),
++                }
+                 thread::sleep(Duration::from_millis(2));
+             }
+             Err(e) => {
+diff --git a/src/client.rs b/src/client.rs
+index 2676188..5e47e16 100644
+--- a/src/client.rs
++++ b/src/client.rs
+@@ -146,6 +146,17 @@ const LINK_TIMEOUT: Duration = Duration::from_secs(3 * HEARTBEAT_SECS);
+ /// stopped sending heartbeats — for a while: silence it caused is not a fault.
+ const UNANSWERED_HEARTBEATS: u32 = 2;
+ 
++/// How long after a shot a Square Home is armed again.
++const REARM_AFTER_SHOT: Duration = Duration::from_secs(1);
++
++/// How long a Square Home may rest (none, idle or done) before it is armed
++/// again. Longer than a heartbeat, so the state has been read since the last arm.
++const REARM_RESTING: Duration = Duration::from_secs(HEARTBEAT_SECS + 2);
++
++/// Arms in a row that leave a Square Home resting before giving up, until it
++/// next detects a ball or a shot.
++const REARM_TRIES: u32 = 5;
++
+ /// Connection phase.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ enum Phase {
+@@ -191,6 +202,13 @@ pub struct Client<T: Transport> {
+     /// An original Square / Square Home (hardware 1.x) rather than an Omni
+     /// (3.x), read with the identity: it takes its own club codes.
+     home: bool,
++    /// Spin mode of the last arm; `None` while not armed.
++    armed_spin: Option<SpinMode>,
++    last_arm: Instant,
++    /// Set by a shot on a Square Home: when to arm it again.
++    rearm_at: Option<Instant>,
++    /// Arms since the Square Home was last seen looking for a ball.
++    rearm_tries: u32,
+     /// Club last successfully armed or selected, used to look up the per-club
+     /// vertical impact offset.
+     #[cfg_attr(feature = "raw-face-impact", allow(dead_code))]
+@@ -218,6 +236,10 @@ impl<T: Transport> Client<T> {
+             awaiting_club: false,
+             handed: Handed::Right,
+             home: false,
++            armed_spin: None,
++            last_arm: Instant::now(),
++            rearm_at: None,
++            rearm_tries: 0,
+             active_club: None,
+             impact_calibration: ImpactCalibration::default(),
+         }
+@@ -268,7 +290,40 @@ impl<T: Transport> Client<T> {
+             home: self.home,
+         })?;
+         self.active_club = Some(club);
+-        self.send(Command::DetectBall { on: true, spin })
++        self.send(Command::DetectBall { on: true, spin })?;
++        self.armed_spin = Some(spin);
++        self.last_arm = Instant::now();
++        self.rearm_at = None;
++        Ok(())
++    }
++
++    /// Arm a Square Home again when it needs it; call it regularly. Returns
++    /// whether it was armed.
++    ///
++    /// Downstream patch: the Omni stays armed across shots, but the Home stops
++    /// looking for a ball after each one (its red lights go off) until it is
++    /// told to again. It is armed shortly after every shot, and whenever it
++    /// rests, which also covers a swing it could not read. Does nothing on an
++    /// Omni, or while disarmed.
++    ///
++    /// # Errors
++    /// If the transport fails.
++    pub fn rearm_if_needed(&mut self) -> Result<bool> {
++        let (true, Some(spin), Some(club)) = (self.home, self.armed_spin, self.active_club) else {
++            return Ok(false);
++        };
++        let after_shot = self.rearm_at.is_some_and(|at| Instant::now() >= at);
++        let resting = matches!(
++            self.state,
++            Some(DeviceState::None | DeviceState::Idle | DeviceState::Done)
++        ) && self.rearm_tries < REARM_TRIES
++            && self.last_arm.elapsed() >= REARM_RESTING;
++        if !after_shot && !resting {
++            return Ok(false);
++        }
++        self.rearm_tries += 1;
++        self.arm(club, spin)?;
++        Ok(true)
+     }
+ 
+     /// Stop ball detection.
+@@ -276,6 +331,8 @@ impl<T: Transport> Client<T> {
+     /// # Errors
+     /// If the transport fails.
+     pub fn disarm(&mut self) -> Result<()> {
++        self.armed_spin = None;
++        self.rearm_at = None;
+         self.send(Command::DetectBall {
+             on: false,
+             spin: SpinMode::Advanced,
+@@ -440,6 +497,8 @@ impl<T: Transport> Client<T> {
+                 // Club data is pull-based: ask for it now and hold the ball
+                 // metrics until it lands.
+                 self.pending_shot = Some(ball);
++                self.rearm_at = Some(Instant::now() + REARM_AFTER_SHOT);
++                self.rearm_tries = 0;
+                 self.awaiting_club = true;
+                 self.send(Command::RequestClubMetrics)?;
+                 Ok(None)
+@@ -475,6 +534,12 @@ impl<T: Transport> Client<T> {
+                     return Ok(None);
+                 }
+                 self.state = Some(state);
++                if matches!(
++                    state,
++                    DeviceState::Detect | DeviceState::Ready | DeviceState::Shot
++                ) {
++                    self.rearm_tries = 0;
++                }
+                 Ok(Some(Event::StateChanged(state)))
+             }
+             Notification::Sensor(s) => Ok(Some(Event::Sensor(s))),
+@@ -800,6 +865,83 @@ mod tests {
+         assert_eq!(club_selected(&mut home), (0x01, 0x07));
+     }
+ 
++    /// How many times the client told the device to look for a ball.
++    fn arms(c: &mut Client<Mock>) -> usize {
++        let written = &c.transport_mut().written;
++        written.iter().filter(|w| w[1] == 0x81).count()
++    }
++
++    fn connected(hardware: &'static str) -> Client<Mock> {
++        let mut c = Client::new(Mock {
++            hardware,
++            ..Mock::default()
++        });
++        let _ = c.poll();
++        c.arm(Club::Iron7, SpinMode::Advanced).expect("arms");
++        c
++    }
++
++    /// Pretend `by` has passed since the last arm and the last shot.
++    fn pass(c: &mut Client<Mock>, by: Duration) {
++        c.last_arm -= by;
++        c.rearm_at = c.rearm_at.and_then(|at| at.checked_sub(by));
++    }
++
++    fn shot(c: &mut Client<Mock>) {
++        let ball = protocol::parse(&[
++            0x11, 0x02, 0x37, 0x10, 0x0E, 0x08, 0x07, 0, 0, 0, 0x10, 0, 0, 0, 0x10, 0, 0,
++        ])
++        .expect("ball");
++        c.handle(&ball).expect("handled");
++    }
++
++    #[test]
++    fn a_square_home_is_armed_again_after_every_shot() {
++        let mut c = connected("1.5");
++        assert!(!c.rearm_if_needed().expect("no arm yet"));
++        for n in 1..=8 {
++            shot(&mut c);
++            assert!(!c.rearm_if_needed().expect("too soon"));
++            pass(&mut c, REARM_AFTER_SHOT);
++            assert!(c.rearm_if_needed().expect("arms"));
++            assert!(!c.rearm_if_needed().expect("only once a shot"));
++            assert_eq!(arms(&mut c), 1 + n);
++        }
++        assert_eq!(club_selected(&mut c), (0x07, 0x06), "keeps the club");
++    }
++
++    #[test]
++    fn a_resting_square_home_is_armed_again_but_not_for_ever() {
++        let mut c = connected("1.5");
++        for state in [DeviceState::Detect, DeviceState::Ready, DeviceState::Init] {
++            c.handle(&Notification::HeartbeatAck(state)).expect("state");
++            pass(&mut c, REARM_RESTING);
++            assert!(!c.rearm_if_needed().expect("left alone"), "{state:?}");
++        }
++        c.handle(&Notification::HeartbeatAck(DeviceState::Idle))
++            .expect("state");
++        for _ in 0..20 {
++            pass(&mut c, REARM_RESTING);
++            c.rearm_if_needed().expect("tries");
++        }
++        assert_eq!(arms(&mut c), 1 + REARM_TRIES as usize);
++        c.disarm().expect("disarms");
++        shot(&mut c);
++        pass(&mut c, REARM_RESTING);
++        assert!(!c.rearm_if_needed().expect("disarmed stays disarmed"));
++    }
++
++    #[test]
++    fn an_omni_is_armed_once() {
++        let mut c = connected("3.1");
++        shot(&mut c);
++        c.handle(&Notification::HeartbeatAck(DeviceState::Done))
++            .expect("state");
++        pass(&mut c, REARM_RESTING);
++        assert!(!c.rearm_if_needed().expect("left alone"));
++        assert_eq!(arms(&mut c), 1);
++    }
++
+     #[test]
+     fn hardware_revisions() {
+         assert!(is_home_hardware("1.5"));
 -- 
 2.55.0.windows.3
 

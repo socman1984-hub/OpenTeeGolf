@@ -18,6 +18,13 @@ real-club codes; the Omni gets exactly what it got before. The connect log line
 says which: `allsquare-frp: model …, hardware 1.5, firmware lm … (Square Home
 club codes, OpenTee Golf build)`.
 
+The patch's second commit arms the Home again after each shot. allsquare arms once,
+when it connects, which is enough for the Omni; a Home reads one shot, then its
+red lights go off and it stays "not ready" (issue 8). The bridge now arms a Home
+1 second after every shot, and when it has rested for 7 seconds (up to 5 times in a
+row), which covers a swing it couldn't read. Its log line is `allsquare-frp: armed
+again with …`. The Omni is still armed once. Not yet tried on a real Home.
+
 **Rebuild for Windows** (Rust from rustup; the toolchain version comes from the repo's
 `rust-toolchain.toml`):
 
