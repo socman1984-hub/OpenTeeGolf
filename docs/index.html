@@ -8,7 +8,7 @@
   <meta property="og:title" content="Big Splash Golf: free, open-source golf simulator in Unreal Engine 5">
   <meta property="og:description" content="Play any of the world's 39,682 mapped golf courses with your launch monitor. Real terrain, woods, water, live weather and storms, a driving range and a course editor. Free and open source.">
   <meta property="og:image" content="https://socman1984-hub.github.io/BigSplashGolf/img/ue-sunset.jpg?v=0.19.0">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='52' r='9' fill='%23fff'/%3E%3Cpath d='M30 4h4v40h-4z' fill='%23ddd'/%3E%3Cpath d='M34 5l20 8-20 8z' fill='%23e8282b'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="img/logo.svg">
   <style>
     :root {
       --bg: #0d140e; --bg2: #132016; --card: #17261a; --line: #2a3f2d;
@@ -32,7 +32,7 @@
     header.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
     header.top .wrap { display: flex; align-items: center; gap: 18px; height: 60px; }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: 0.3px; white-space: nowrap; }
-    .brand svg { width: 26px; height: 26px; }
+    .brand img { width: 32px; height: 32px; }
     .beta { padding: 2px 8px; border-radius: 6px; background: #f2c832; color: #1a1a1a; font-size: 11px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; white-space: nowrap; }
     @media (max-width: 440px) { .brand .beta { display: none; } } /* (the note in the hero still says so) */
     .beta-note { margin: 0 0 20px; padding: 10px 14px; border: 1px solid color-mix(in srgb, #f2c832 55%, transparent); border-left-width: 4px; border-radius: 8px; background: color-mix(in srgb, #f2c832 10%, transparent); font-size: 15px; color: var(--muted); }
@@ -110,7 +110,7 @@
   <header class="top">
     <div class="wrap">
       <a class="brand" href="#">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="52" r="9" fill="#fff"/><rect x="30" y="4" width="4" height="40" fill="#cfd8cf"/><path d="M34 5l20 8-20 8z" fill="#e8282b"/></svg>
+        <img src="img/logo.svg" alt="" width="32" height="32">
         Big Splash Golf
         <span class="beta">Alpha</span>
       </a>
