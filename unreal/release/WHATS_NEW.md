@@ -16,8 +16,13 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 - Stop a round part way and finish it another day. The round is saved after every shot: pick Save and quit in the round's menu, then Resume round at the top of the Play page. The balls, scores, whose turn it is and the weather come back as you left them, and History keeps it as one round.
 - One unfinished round is kept at a time. Starting another asks first, and the old one is only replaced once you hit a shot. If the hole you were on has been changed in the meantime, you play it again from the tee. Online rounds, the range, practice and putt-putt aren't saved this way.
 - A heatmap of the slopes, on the course and the minimap: blue where it's flat, then green, yellow, orange and red. Press G during a round for the fairway and green, again for the green only, and again to turn it off. On a putt, dots slide downhill too. Settings and the round's menu can keep it to the greens, and set how strong the colors are while you watch.
+- The driving range's games show how far to hit it: the yardage is over every boat, balloon, hoop, knock-down structure, green and pin you play to. The one you're aimed at is gold and changes as you turn your aim, and its yardage is beside your club at the top left too.
 - Fixed: a Square Golf Home could read one shot and then stop, with its red lights off and the game saying it isn't ready. The game now sets it ready again after every shot.
 - Fixed: courses in Sweden and Finland could come out completely flat, with sea waves washing over the tees and fairways. They were given Norway's height data, which has nothing there. Build such a course again to get its real ground.
+- Watching a shot from History no longer stops at that one: Back and Next go through the rest of the round, and H lists every replay on the course. Watch the whole round plays all of it in order.
+- Save your best shots from History: each shot has a Save button beside it, and K saves the replay you're watching. The Saved shots page can play all the ones saved on a course, one after another.
+- History's list of rounds stays where you scrolled it when you pick one.
+- Changing the keys is easier to find: Settings > Key bindings.
 
 ## 0.45.1 - 21 December 2026
 - Fixed: the X key both started the swing meter and opened the round's Camera tab. The Camera tab is on M now, and X is the swing meter's alone. Either can be changed on the Keys page.
