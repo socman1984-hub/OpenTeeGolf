@@ -13,6 +13,8 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 - The ball hits buildings, fences and rails, and bounces and rolls on the roads. Trees where you put something go, and come back if you take it out.
 - The wooden fences the Bridges tab made are on the Structures tab now. The ball used to go through them; it hits them now.
 - Pick the monitor the course shows on: Settings > Game > Display > Monitor. Choose your projector and the game opens on it every time, instead of on the PC's main screen. The second screen, if you use it, stays off whichever monitor the course is on.
+- Stop a round part way and finish it another day. The round is saved after every shot: pick Save and quit in the round's menu, then Resume round at the top of the Play page. The balls, scores, whose turn it is and the weather come back as you left them, and History keeps it as one round.
+- One unfinished round is kept at a time. Starting another asks first, and the old one is only replaced once you hit a shot. If the hole you were on has been changed in the meantime, you play it again from the tee. Online rounds, the range, practice and putt-putt aren't saved this way.
 - Fixed: courses in Sweden and Finland could come out completely flat, with sea waves washing over the tees and fairways. They were given Norway's height data, which has nothing there. Build such a course again to get its real ground.
 
 ## 0.45.1 - 21 December 2026

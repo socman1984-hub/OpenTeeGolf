@@ -20,6 +20,7 @@
 #include "Course/OTGCourseData.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "Engine/GameViewportClient.h"
+#include "Widgets/Text/STextBlock.h"
 #include "UI/Menus/SOTGMainMenu.h"
 #include "UI/Hud/SOTGSecondScreen.h"
 #include "UnrealClient.h"
@@ -58,6 +59,34 @@ namespace
 	TWeakPtr<SOTGMainMenu> TheMenu;
 	FAutoConsoleCommand MenuStartCmd(TEXT("OTG.Menu.Start"), TEXT("Start the round set up in the menu (the Start button)"),
 		FConsoleCommandDelegate::CreateLambda([]() { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin()) M->Start(); }));
+	// The words in a widget (a button's label), and the button shown with exactly these
+	FString WordsIn(const TSharedRef<SWidget>& W)
+	{
+		if (W->GetType() == TEXT("STextBlock")) return StaticCastSharedRef<STextBlock>(W)->GetText().ToString();
+		FString Out;
+		W->GetChildren()->ForEachWidget([&Out](SWidget& C) { Out += WordsIn(C.AsShared()); });
+		return Out;
+	}
+	TSharedPtr<SWidget> ButtonSaying(const TSharedRef<SWidget>& W, const FString& Label)
+	{
+		if (!W->GetVisibility().IsVisible()) return nullptr;
+		if (W->GetType() == TEXT("SButton") && WordsIn(W) == Label) return W;
+		TSharedPtr<SWidget> Found;
+		W->GetChildren()->ForEachWidget([&](SWidget& C) { if (!Found) Found = ButtonSaying(C.AsShared(), Label); });
+		return Found;
+	}
+	FAutoConsoleCommand MenuPressCmd(TEXT("OTG.Menu.Press"), TEXT("OTG.Menu.Press <label>: (testing) the menu's button with that label pressed, as Enter on it does"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) {
+			TSharedPtr<SOTGMainMenu> M = TheMenu.Pin();
+			const FString Label = FString::Join(A, TEXT(" "));
+			const TSharedPtr<SWidget> B = M ? ButtonSaying(M.ToSharedRef(), Label) : nullptr;
+			const bool bOn = B && B->IsEnabled();
+			UE_LOG(LogOTGGame, Display, TEXT("Press \"%s\": %s"), *Label, !B ? TEXT("no such button") : bOn ? TEXT("pressed") : TEXT("disabled"));
+			if (!bOn) return;
+			const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+			B->OnKeyDown(B->GetCachedGeometry(), Enter);
+			B->OnKeyUp(B->GetCachedGeometry(), Enter);
+		}));
 	FAutoConsoleCommand MenuResumeCmd(TEXT("OTG.Menu.Resume"), TEXT("Carry on with the unfinished round (the Play page's Resume round)"),
 		FConsoleCommandDelegate::CreateLambda([]() { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin()) M->Resume(); }));
 	FAutoConsoleCommand MenuPageCmd(TEXT("OTG.Menu.Page"), TEXT("OTG.Menu.Page play|players|lm"),
