@@ -331,6 +331,7 @@ struct FOTGRoundSlopeGrid
 	void BuildSlopeGrid();
 	void HideSlopeGrid();
 	void BuildHeatmap();
+	void MapHeat(class UTexture2D* Picture, double X0 = 0, double Z1 = 0, const FVector2D& SizeM = FVector2D::ZeroVector);
 	void ToggleSlopeGrid();                  // (G: the grid, the heatmap, nothing)
 	void SetShow(const FString& S);          // ("grid", "heat" or "off": kept, but for the putt-putt's)
 	void AddReferencedObjects(FReferenceCollector& Collector);

@@ -94,8 +94,17 @@ void FOTGRoundSlopeGrid::HideSlopeGrid()
 	GridFor = FVector::ZeroVector;
 	GridMesh->ClearAllMeshSections();
 	HeatMesh->ClearAllMeshSections();
+	MapHeat(nullptr);
 	GridDots->ClearInstances();
 	Dots.Reset();
+}
+
+// The heatmap's picture on the minimaps (the second screen's too), or none
+void FOTGRoundSlopeGrid::MapHeat(UTexture2D* Picture, double X0, double Z1, const FVector2D& SizeM)
+{
+	if (!Round->Hud) return;
+	for (const TSharedPtr<SOTGMinimap>& M : Round->Hud->Minimaps())
+		if (M) M->SetHeat(Picture, X0, Z1, SizeM);
 }
 
 // The heatmap: the whole green under the ball, coloured smoothly by its slope - blue flat, green at 1.5%,
@@ -167,12 +176,36 @@ void FOTGRoundSlopeGrid::BuildHeatmap()
 	const FVector Cup = Round->World(P);
 	HeatMat->SetVectorParameterValue(TEXT("Cup"), FLinearColor(Cup.X, Cup.Y, Cup.Z, 7.f));   // (left clear round the cup, cm)
 	HeatMesh->SetMaterial(0, HeatMat);
+
+	// the same on the minimap: a pixel a corner, north at the top, clear off the green
+	FIntPoint Lo(Side, Side), Hi(0, 0);
+	for (const FIntPoint& C : Cells) { Lo = Lo.ComponentMin(C); Hi = Hi.ComponentMax(C); }
+	Lo -= FIntPoint(1, 1);
+	Hi += FIntPoint(1, 1);
+	const int32 Wide = Hi.X - Lo.X + 1, High = Hi.Y - Lo.Y + 1;
+	TArray<FColor> Px;
+	Px.Init(FColor(0, 0, 0, 0), Wide * High);
+	for (int32 j = Lo.Y; j <= Hi.Y; j++)
+		for (int32 i = Lo.X; i <= Hi.X; i++)
+			if (const int32 Id = At[j * Side + i]; Id >= 0) Px[(Hi.Y - j) * Wide + i - Lo.X] = Colours[Id].ToFColor(true);
+	if (UTexture2D* Tex = UTexture2D::CreateTransient(Wide, High, PF_B8G8R8A8))
+	{
+		Tex->SRGB = true;
+		Tex->Filter = TF_Bilinear;
+		Tex->AddressX = Tex->AddressY = TA_Clamp;
+		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+		FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Px.GetData(), Px.Num() * sizeof(FColor));
+		Mip.BulkData.Unlock();
+		Tex->UpdateResource();
+		MapHeat(Tex, XAt(Lo.X) - Cell / 2, ZAt(Hi.Y) + Cell / 2, FVector2D(Wide * Cell, High * Cell));
+	}
 }
 
 void FOTGRoundSlopeGrid::BuildSlopeGrid()
 {
 	GridMesh->ClearAllMeshSections();
 	HeatMesh->ClearAllMeshSections();
+	MapHeat(nullptr);
 	GridDots->ClearInstances();
 	Dots.Reset();
 	// (the heatmap in place of the lines; the dots either way: colour alone doesn't say which way it runs)

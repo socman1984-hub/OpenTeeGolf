@@ -130,6 +130,16 @@ FVector2D SOTGMinimap::ToCourse(const FFrame& F, const FVector2D& L) const
 	return FVector2D(F.Mid.X + A / F.K, F.Mid.Y - B / F.K);
 }
 
+void SOTGMinimap::SetHeat(UTexture2D* Picture, double InX0, double InZ1, const FVector2D& InSizeM)
+{
+	HeatBrush.SetResourceObject(Picture);
+	HeatBrush.ImageSize = InSizeM;
+	HeatBrush.DrawAs = ESlateBrushDrawType::Image;
+	Heat.Reset(Picture);
+	HeatAt = FVector2D(InX0, InZ1);
+	HeatSizeM = InSizeM;
+}
+
 int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	const FVector2D Size = G.GetLocalSize();
@@ -137,16 +147,15 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 	FSlateDrawElement::MakeBox(Out, Layer, G.ToPaintGeometry(), White, ESlateDrawEffect::None, FLinearColor(0.02f, 0.04f, 0.03f, 0.85f));
 	if (!State.bValid) return Layer;
 	const FFrame F = Frame(Size);
-	// the photo, turned with the hole
-	if (Photo.IsValid())
-	{
-		const FVector2D Img(SizeM * F.K, SizeM * F.K);
-		const FVector2D Pivot((F.Mid.X - X0) * F.K, (Z1 - F.Mid.Y) * F.K);
-		const FVector2D Off = F.C - Pivot;
-		FSlateDrawElement::MakeRotatedBox(Out, Layer + 1, G.ToPaintGeometry(Img, FSlateLayoutTransform(Off)), &PhotoBrush, ESlateDrawEffect::None,
-			float(FMath::Atan2(F.Sin, F.Cos)), FVector2f(Pivot), FSlateDrawElement::RelativeToElement, FLinearColor::White);
-	}
-	const int32 L = Layer + 2;
+	// the photo, turned with the hole, and the green's heatmap on it
+	auto Picture = [&](const FSlateBrush& Brush, int32 At, const FVector2D& Corner, const FVector2D& Metres, const FLinearColor& Tint) {
+		const FVector2D Pivot((F.Mid.X - Corner.X) * F.K, (Corner.Y - F.Mid.Y) * F.K);
+		FSlateDrawElement::MakeRotatedBox(Out, At, G.ToPaintGeometry(Metres * F.K, FSlateLayoutTransform(F.C - Pivot)), &Brush, ESlateDrawEffect::None,
+			float(FMath::Atan2(F.Sin, F.Cos)), FVector2f(Pivot), FSlateDrawElement::RelativeToElement, Tint);
+	};
+	if (Photo.IsValid()) Picture(PhotoBrush, Layer + 1, FVector2D(X0, Z1), FVector2D(SizeM, SizeM), FLinearColor::White);
+	if (Heat.IsValid()) Picture(HeatBrush, Layer + 2, HeatAt, HeatSizeM, FLinearColor(1, 1, 1, 0.65f));
+	const int32 L = Layer + 3;
 	auto Line = [&](const FVector2D& A, const FVector2D& B, const FLinearColor& C, float W, double Dash = 0, int32 At = -1) {
 		if (Dash <= 0)
 		{

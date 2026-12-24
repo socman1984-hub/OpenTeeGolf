@@ -43,7 +43,7 @@ def green_heat():
         mel.connect_material_property(c, "", prop)
     op = E(unreal.MaterialExpressionScalarParameter, -700, 250)
     op.set_editor_property("parameter_name", "Opacity")
-    op.set_editor_property("default_value", 0.55)
+    op.set_editor_property("default_value", 0.16)   # (the grass still shows through)
     # (the cup's middle, cm, and how far round it is left clear)
     cup = E(unreal.MaterialExpressionVectorParameter, -700, 350)
     cup.set_editor_property("parameter_name", "Cup")
