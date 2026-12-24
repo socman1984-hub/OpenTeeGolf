@@ -121,5 +121,13 @@ for (const [name, la, lo, side] of [
   assert.ok(got === side || got === 'near', `${name}: ${got}, not ${side}`);
 }
 
+// ---- Kartverket's service answers 0 outside Norway: Swedish courses came out flat, under the sea
+const { allZero, dropFalseZeros } = await import('../lib/lidar.js');
+const strip = (...v) => ({ x0: 0, y0: 1, dx: 1, dy: 1, w: v.length, h: 1, data: Float32Array.from(v) });
+assert.ok(allZero([strip(0, 0), strip(0, -9999)]), 'nothing but 0: no data');
+assert.ok(!allZero([strip(0, 0), strip(0, 0.4)]), 'a coast is data');
+// (the sea stays 0, land over the border is no data, real heights are left alone)
+assert.deepEqual([...dropFalseZeros([strip(0, 0, 12)], (la, lo) => (lo < 1 ? 0 : 30))[0].data], [0, NaN, 12]);
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('terrain files: ok');
