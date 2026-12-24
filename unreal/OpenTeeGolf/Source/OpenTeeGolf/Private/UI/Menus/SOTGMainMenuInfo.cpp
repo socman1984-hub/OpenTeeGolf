@@ -5,6 +5,7 @@
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
 #include "UI/Editor/SOTGCourseEditor.h"
+#include "App/OTGMonitor.h"
 #include "App/OTGPrefs.h"
 #include "App/OTGQuality.h"
 #include "App/OTGVideoMemory.h"
@@ -148,9 +149,16 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					Mode == EWindowMode::Fullscreen ? TEXT("full") : Mode == EWindowMode::Windowed ? TEXT("window") : TEXT("borderless"),
 					[](const FString& M) { return FString(M == TEXT("full") ? TEXT("Full screen") : M == TEXT("window") ? TEXT("In a window") : TEXT("Full screen (borderless)")); },
 					[GS, Apply](const FString& M) { GS->SetFullscreenMode(M == TEXT("full") ? EWindowMode::Fullscreen : M == TEXT("window") ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen); Apply(); }, 14)));
+			// (the monitor the course shows on: a projector, say, every time)
+			TArray<FString> MonLabels;
+			const TArray<FString> Mons = otg::monitor::Choices(MonLabels);
+			C.Add(TEXT("Monitor"), TEXT("Where the course shows. Pick your projector and the game opens on it every time."),
+				SetDrop(Dropdown(Mons, otg::monitor::Chosen(), [Mons, MonLabels](const FString& V) { const int32 i = Mons.Find(V); return MonLabels.IsValidIndex(i) ? MonLabels[i] : V; },
+					[this](const FString& V) { otg::monitor::Choose(V); Rebuild(); }, 14)));
 			// (the screen's own sizes, biggest first)
 			TArray<FIntPoint> Sizes;
 			UKismetSystemLibrary::GetSupportedFullscreenResolutions(Sizes);
+			if (const FIntPoint Own = otg::monitor::CurrentSize(); Own.X > 0) Sizes.AddUnique(Own);   // (the monitor it's on may not be the main one)
 			Sizes.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X * A.Y > B.X * B.Y; });
 			auto Name = [](const FIntPoint& S) { return FString::Printf(TEXT("%d x %d"), S.X, S.Y); };
 			TArray<FString> Res;
@@ -389,7 +397,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			TArray<FString> MonLabels;
 			const TArray<FString> Mons = SOTGSecondScreen::Monitors(MonLabels);
 			const FString MonNow = Mons.Contains(otg::prefs::SecondMonitor()) ? otg::prefs::SecondMonitor() : FString(TEXT("auto"));
-			S.Add(TEXT("Monitor"), TEXT("Which monitor it fills. With only one monitor it opens over the game."),
+			S.Add(TEXT("Monitor"), TEXT("Which monitor it fills. If the course is on that one, it takes another. With only one monitor it opens over the game."),
 				SetDrop(Dropdown(Mons, MonNow, [Mons, MonLabels](const FString& V) { const int32 i = Mons.Find(V); return MonLabels.IsValidIndex(i) ? MonLabels[i] : V; },
 					[this](const FString& V) { otg::prefs::SetSecondMonitor(V); SOTGSecondScreen::Sync(); Rebuild(); }, 14)));
 			const TArray<FString> Sizes = { TEXT("75"), TEXT("100"), TEXT("125"), TEXT("150"), TEXT("175"), TEXT("200"), TEXT("250") };

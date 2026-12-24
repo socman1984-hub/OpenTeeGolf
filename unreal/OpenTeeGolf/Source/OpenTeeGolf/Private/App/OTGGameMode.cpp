@@ -2,6 +2,7 @@
 
 #include "App/OTGGameMode.h"
 #include "App/OTGMods.h"
+#include "App/OTGMonitor.h"
 #include "App/OTGAudioDevices.h"
 #include "GameFramework/PlayerInput.h"
 
@@ -98,6 +99,7 @@ void AOTGGameMode::StartPlay()
 {
 	Super::StartPlay();
 	otg::audio::ApplySpeakers();   // (the speakers chosen in Settings > Sound)
+	otg::monitor::AtStart();       // (the monitor picked for the course: Settings > Display)
 	SOTGSecondScreen::Sync();      // (the second screen, if it's on: Settings > Screen layout)
 	UOTGCourseSubsystem* Courses = GetGameInstance() ? GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>() : nullptr;
 	UOTGCourseData* Course = Courses ? Courses->Current.Get() : nullptr;

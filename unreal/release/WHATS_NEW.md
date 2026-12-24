@@ -12,6 +12,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 - The course editor's Buildings, roads tab does the same on the map, where a building can also take an outline you draw. What you put up in one shows in the other, and is kept when the course is updated from the map and in its earlier versions.
 - The ball hits buildings, fences and rails, and bounces and rolls on the roads. Trees where you put something go, and come back if you take it out.
 - The wooden fences the Bridges tab made are on the Structures tab now. The ball used to go through them; it hits them now.
+- Pick the monitor the course shows on: Settings > Game > Display > Monitor. Choose your projector and the game opens on it every time, instead of on the PC's main screen. The second screen, if you use it, stays off whichever monitor the course is on.
 - Fixed: courses in Sweden and Finland could come out completely flat, with sea waves washing over the tees and fairways. They were given Norway's height data, which has nothing there. Build such a course again to get its real ground.
 
 ## 0.45.1 - 21 December 2026

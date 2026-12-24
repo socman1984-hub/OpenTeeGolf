@@ -3,6 +3,7 @@
 #include "UI/Hud/SOTGSecondScreen.h"
 
 #include "UI/OTGUi.h"
+#include "App/OTGMonitor.h"
 #include "App/OTGPrefs.h"
 #include "Algo/StableSort.h"
 #include "Framework/Application/SlateApplication.h"
@@ -223,16 +224,19 @@ namespace
 		TheWindow.Reset();
 	}
 
-	// The monitor chosen (the first that isn't the main one for "auto"; the main one when there's no other)
+	// The monitor chosen ("auto", or the one chosen has the course on it: the first the course isn't on;
+	// the course's own when there's no other)
 	bool PickMonitor(FPlatformRect& Out)
 	{
 		FDisplayMetrics M;
 		FDisplayMetrics::RebuildDisplayMetrics(M);
 		if (!M.MonitorInfo.Num()) return false;
 		const FString Want = otg::prefs::SecondMonitor();
+		const int32 Course = otg::monitor::Current(M);
+		const FMonitorInfo* CourseOn = M.MonitorInfo.IsValidIndex(Course) ? &M.MonitorInfo[Course] : nullptr;
 		const FMonitorInfo* Pick = nullptr;
 		if (Want != TEXT("auto")) Pick = M.MonitorInfo.FindByPredicate([&](const FMonitorInfo& I) { return I.ID == Want; });
-		if (!Pick) Pick = M.MonitorInfo.FindByPredicate([](const FMonitorInfo& I) { return !I.bIsPrimary; });
+		if (!Pick || Pick == CourseOn) Pick = M.MonitorInfo.FindByPredicate([&](const FMonitorInfo& I) { return &I != CourseOn; });
 		if (!Pick) Pick = &M.MonitorInfo[0];
 		Out = Pick->DisplayRect;
 		return Out.Right > Out.Left && Out.Bottom > Out.Top;
@@ -764,16 +768,13 @@ void SOTGSecondScreen::Sync()
 TArray<FString> SOTGSecondScreen::Monitors(TArray<FString>& Labels)
 {
 	TArray<FString> Ids = { TEXT("auto") };
-	Labels = { TEXT("Any other than the main one") };
+	Labels = { TEXT("Any the course isn't on") };
 	FDisplayMetrics M;
 	FDisplayMetrics::RebuildDisplayMetrics(M);
 	for (int32 i = 0; i < M.MonitorInfo.Num(); i++)
 	{
-		const FMonitorInfo& I = M.MonitorInfo[i];
-		const FString Name = !I.FriendlyName.IsEmpty() ? I.FriendlyName : I.Name;
-		Ids.Add(I.ID);
-		Labels.Add(FString::Printf(TEXT("Monitor %d: %s (%d x %d)%s"), i + 1, *Name, I.DisplayRect.Right - I.DisplayRect.Left, I.DisplayRect.Bottom - I.DisplayRect.Top,
-			I.bIsPrimary ? TEXT(", the main one") : TEXT("")));
+		Ids.Add(M.MonitorInfo[i].ID);
+		Labels.Add(otg::monitor::Label(M, i));
 	}
 	return Ids;
 }

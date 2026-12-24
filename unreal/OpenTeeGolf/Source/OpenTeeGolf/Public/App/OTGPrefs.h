@@ -580,8 +580,8 @@ namespace otg::prefs
 
 	// The second screen (SOTGSecondScreen): a window of its own on another monitor showing the parts
 	// the player picks - the shot data, the minimap, the hole, the wind, who's winning, the launch
-	// monitor ([OpenTeeGolf.SecondScreen]). On or off; which monitor ("auto": the first that isn't the
-	// main one, else the monitor's ID as Windows gives it); how big its parts are (percent); how the
+	// monitor ([OpenTeeGolf.SecondScreen]). On or off; which monitor ("auto": the first the course
+	// isn't on, else the monitor's ID as Windows gives it); how big its parts are (percent); how the
 	// shot data's tiles are laid out there ("row", "column", "2", "3", "4" columns)
 	inline FString SecondGet(const TCHAR* Key, const TCHAR* Default)
 	{
