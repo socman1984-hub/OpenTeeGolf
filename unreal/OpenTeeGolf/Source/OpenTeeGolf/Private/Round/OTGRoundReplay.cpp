@@ -223,6 +223,7 @@ void FOTGRoundReplay::Finished()
 	bOn = false;
 	bPaused = false;
 	AOTGRound* R = Round;
+	if (R->Res.result == "water") R->WaterFx.BallIn(R->Res);
 	R->Camera.ResetLens();
 	if (R->Hud) R->Hud->SetReplayTag(false, FString());
 	R->Phase = AOTGRound::EPhase(KeptPhase);

@@ -42,6 +42,7 @@ class FReferenceCollector;
 class UStaticMeshComponent;
 class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
+class UNiagaraSystem;
 class UInstancedStaticMeshComponent;
 class UMaterialParameterCollection;
 class ACameraActor;
@@ -283,25 +284,29 @@ struct FOTGRoundRain
 	float Dew = 0.f;    // optical only, independent of rain and the ball's rolling resistance
 };
 
-// Rings on the water: a ball into water - a splash, then rings spreading over the surface; and rain
-// on the water - small rings where the drops land, more the harder it rains
+// Rings on the water: a ball into water - a splash, then rings spreading over the surface, both by how
+// fast and how steeply it went in (OTGSplash.h); and rain on the water - small rings where the drops land, more the harder it rains
 struct FOTGRoundWaterFx
 {
 	AOTGRound* Round = nullptr;
 
-	void AddRipple(const FVector& WorldAt);
+	void AddRipple(const FVector& WorldAt, const FVector& Mps);   // (Mps: the ball's velocity going in, the level's axes)
+	void BallIn(const otg::ShotResult& Res);                      // (a shot that ended in the water: where, and how fast by its path)
+	FVector PathMps(const otg::ShotResult& Res, double T) const;  // (the ball's velocity T seconds into a shot, the level's axes)
 	void UpdateRipples(float Dt);
 	void SpawnRainRings(float Dt);
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
-	struct FRipple { FVector P; float Age = 0; };
-	TArray<FRipple> Ripples;
 	struct FRainRing { FVector P; float Age = 0; float Size = 1; float Width = 1; };
+	struct FRipple { FVector P; float Age = 0; float Radius = 12; float Strength = 2; float Turn = 0; TArray<FRainRing> Drops; TArray<float> Shore; };   // (Drops: the splash's, falling back - an Age below 0 is one still in the air; Shore: how far the water goes each way, cm - none: all water)
+	TArray<FRipple> Ripples;
+	TObjectPtr<UNiagaraSystem> SplashFx;   // (NS_WaterSplash: make_splash.py)
+	bool bSplashAsked = false;
 	TArray<FRainRing> RainRings;
 	float RainRingCarry = 0;
 	TObjectPtr<UMaterialInstanceDynamic> RainRingMat;
 	TObjectPtr<UProceduralMeshComponent> RippleMesh;
-	TObjectPtr<UMaterialInstanceDynamic> RippleMat;
+	TObjectPtr<UMaterialInterface> RippleMat;
 };
 
 // The flag's cloth, rippling in the wind

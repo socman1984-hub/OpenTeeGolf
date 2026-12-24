@@ -8,5 +8,7 @@ public class OpenTeeGolfEditor : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "OpenTeeGolf", "UnrealEd", "Landscape", "ImageWrapper", "Json", "AssetRegistry" });
+		// (OTGNiagaraTools: the splash, built by make_splash.py)
+		PrivateDependencyModuleNames.AddRange(new string[] { "Niagara", "NiagaraEditor" });
 	}
 }

@@ -729,6 +729,7 @@ void FOTGRoundRangeMode::FlyBy(const otg::V3& P)
 			if (Targets->bSplashed && !bWasIn)
 			{
 				if (Round->BallMesh) Round->BallMesh->SetVisibility(false);
+				Round->WaterFx.AddRipple(Round->World(otg::V3{ Cur.X, Targets->PondY(), Cur.Z }), Round->WaterFx.PathMps(Round->Res, Round->AnimT));
 				UE_LOG(LogOTGRound, Display, TEXT("%s: into the pond"), *Game->Title());
 			}
 		}

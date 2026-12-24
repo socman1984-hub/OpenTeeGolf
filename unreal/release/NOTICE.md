@@ -16,6 +16,7 @@ GPL v3 or later (`Helper/LICENSE`). The source code of both is at https://github
 | Component | Licence |
 | --- | --- |
 | [OpenFairwayPhysics](https://github.com/digitalhand/uopengolf/tree/main/Plugins/OpenFairwayPhysics), part of uopengolf (Copyright (c) 2026 uopengolf contributors; equations and calibration from [ogolf-physics](https://github.com/digitalhand/ogolf-physics)' OpenFairway): the ball physics: the fitted spin-ratio flight, turf landing and roll of revision `e8c318e3`, translated to C++ (`Plugins/OTGBallPhysics`); its flight table fits published tour averages, launch-monitor shots and a trajectory calculator, and the modern ball's measured drag is from Lyu et al. 2020 (CC BY 4.0) | MIT |
+| [uopengolf](https://github.com/digitalhand/uopengolf) (Copyright (c) 2026 uopengolf contributors): the splash a ball throws up going into the water, from its OpenGolfCourse plugin at revision `1df43d3b`: the effect's materials and drops, and how they and the rings follow the ball's speed and angle (`OTGSplash`) | MIT |
 | [ironsight](https://github.com/divotmaker/ironsight) (Copyright 2026 Eric Thill): the Mevo+ protocol | MIT OR Apache-2.0 (used under MIT) |
 | [Flight Relay Protocol](https://github.com/flightrelay/spec) 0.1: the shot format the game reads from FRP launch monitors and bridges | CC0 1.0 |
 

@@ -6,6 +6,7 @@
 #           round draws the streaks round the camera: AOTGRound, rain)
 #   M_GreenHeat: the slope heatmap over a green or fairway - the vertices' colour, see-through, lit as the
 #           ground is, clear round the cup (FOTGRoundSlopeGrid::BuildHeatmap)
+#   NS_WaterSplash and its materials: a ball going into the water (make_splash.py)
 
 import os
 import re
@@ -617,6 +618,9 @@ green_heat()
 # the clouds: make_sky.py
 _sky = os.path.join(os.environ.get("OTG_SCRIPT_DIR", os.path.dirname(os.path.abspath(__file__))), "make_sky.py")
 exec(compile(open(_sky, encoding="utf-8").read(), _sky, "exec"), {"__name__": "__main__", "__file__": _sky})
+# a ball's splash into the water: make_splash.py
+_splash = os.path.join(os.environ.get("OTG_SCRIPT_DIR", os.path.dirname(os.path.abspath(__file__))), "make_splash.py")
+exec(compile(open(_splash, encoding="utf-8").read(), _splash, "exec"), {"__name__": "__main__", "__file__": _splash})
 course_level()
 ews_no_ray_tracing()
 scenery_chunks()

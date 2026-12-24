@@ -246,7 +246,7 @@ public:
 
 
 	// a ball into water: a splash, then rings spreading over the surface (FOTGRoundWaterFx)
-	void AddRipple(const FVector& WorldAt) { WaterFx.AddRipple(WorldAt); }
+	void AddRipple(const FVector& WorldAt, const FVector& Mps) { WaterFx.AddRipple(WorldAt, Mps); }
 
 private:
 	enum class EPhase : uint8 { Ready, Flying, Resting, Between, Holed, Done };

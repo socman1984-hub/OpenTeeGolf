@@ -1373,6 +1373,13 @@ double FOTGCourseWater::OpenWaterAt(const FVector& P) const
 	return Top > O.Z + Course->Ground.GroundAt(P.X - O.X, P.Y - O.Y) + 3.0 ? Top : -UE_BIG_NUMBER;
 }
 
+double AOTGRuntimeCourse::GroundTopAt(const FVector& P) const
+{
+	if (!Data) return -UE_BIG_NUMBER;
+	const FVector O = Data->LevelOrigin;
+	return O.Z + Ground.GroundAt(P.X - O.X, P.Y - O.Y);
+}
+
 void FOTGCourseWater::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(Lakes);

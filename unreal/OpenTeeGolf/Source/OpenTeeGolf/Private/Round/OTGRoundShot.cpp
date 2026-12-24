@@ -324,7 +324,7 @@ void AOTGRound::FinishShotHere()
 	History.OnShot();  // (and in the round's history)
 	const otg::Surface Surface = Course.SurfaceAt(Res.rest.x, Res.rest.z);
 	// (into the water: a splash and rings where it went in)
-	if (Res.result == "water" || Surface == otg::Surface::Water) WaterFx.AddRipple(World(Res.rest));
+	if (Res.result == "water" || Surface == otg::Surface::Water) WaterFx.BallIn(Res);
 	if (DrillShot()) return ScoreDrill();
 	FString Title, Small;
 	if (Res.result == "holed")

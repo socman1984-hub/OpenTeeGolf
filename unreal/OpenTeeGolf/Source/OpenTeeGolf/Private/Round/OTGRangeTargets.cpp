@@ -318,7 +318,6 @@ void AOTGRangeTargets::Clear()
 	Comps.Reset();
 	Items.Reset();
 	if (PondWater) { PondWater->Destroy(); PondWater = nullptr; }
-	Splash = nullptr;
 	PondR = FVector2D::ZeroVector;
 	bSplashed = false;
 }
@@ -386,9 +385,6 @@ void AOTGRangeTargets::Build(const UOTGCourseData* D, const FString& InKind, dou
 		if (UMaterialInterface* Toon = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/Runtime/M_Water_Toon.M_Water_Toon"))) Water->SetMaterial(0, Toon);
 		Bank->SetCastShadow(false);
 		}
-		Splash = Part(CylinderMesh, FLinearColor(0.1f, 0.1f, 0.1f));
-		Splash->SetVisibility(false);
-		Splash->SetCastShadow(false);
 		for (int32 i = 0; i < 5; i++) { Items.AddDefaulted(); Respawn(i); }
 	}
 	UE_LOG(LogTemp, Display, TEXT("Range targets: %d %s"), Items.Num(), *Kind);
@@ -704,14 +700,6 @@ void AOTGRangeTargets::Tick(float Dt)
 		}
 		else if (Kind == TEXT("balloons") && !It.bGone) Place(i);
 	}
-	// (the splash: a white ring spreading and a spout falling back)
-	if (Splash && SplashT >= 0)
-	{
-		SplashT += Dt;
-		const double K = SplashT / 0.9;
-		if (K >= 1) { Splash->SetVisibility(false); SplashT = -1; }
-		else Splash->SetWorldScale3D(FVector(0.4 + 3.0 * K, 0.4 + 3.0 * K, FMath::Max(0.02, 1.6 * (1 - K) * (1 - K))));
-	}
 }
 
 TArray<AOTGRangeTargets::FHit> AOTGRangeTargets::FlyBy(const FVector& A, const FVector& B)
@@ -782,17 +770,9 @@ TArray<AOTGRangeTargets::FHit> AOTGRangeTargets::FlyBy(const FVector& A, const F
 		}
 		Out.Add(H);
 	}
-	// (into the pond: the ball's gone, with a splash)
+	// (into the pond: the ball's gone, with a splash - FOTGRoundRangeMode::FlyBy's)
 	if (PondR.X > 0 && !bSplashed && B.Y <= WaterY + 0.03 && InPond(B.X, B.Z))
-	{
 		bSplashed = true;
-		if (Splash)
-		{
-			Splash->SetWorldTransform(FTransform(FRotator::ZeroRotator, W(FVector(B.X, WaterY, B.Z)), FVector(0.4, 0.4, 1.6)));
-			Splash->SetVisibility(true);
-			SplashT = 0;
-		}
-	}
 	return Out;
 }
 

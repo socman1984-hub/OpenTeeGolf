@@ -54,6 +54,7 @@ public:
 	TArray<FSpot> Spots() const;
 	FString Kind;
 	int32 Num() const { return Items.Num(); }
+	double PondY() const { return WaterY; }   // (the pond's water's height, course metres)
 
 private:
 	struct FItem
@@ -84,8 +85,6 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMat;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> Splash;
-	double SplashT = -1;
 	UStaticMeshComponent* Part(UStaticMesh* Mesh, const FLinearColor& Colour, TObjectPtr<UMaterialInstanceDynamic>* OutMat = nullptr);
 	UStaticMeshComponent* MeshPart(UStaticMesh* Mesh, UMaterialInterface* Mat);   // (a mesh made here, with its own material)
 	void BuildPond(double Lo, double Hi);   // (the pond as the course's ponds are: Tidewright's water, a dark bed, a stone edge)

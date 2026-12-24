@@ -17,8 +17,8 @@ this code can have any licence.
 
 - **Other people's code and assets** keep their own licences: see [NOTICE.md](../NOTICE.md) and
   [release/NOTICE.md](release/NOTICE.md). The golf ball physics in `OTGBallPhysics` is ported from
-  OpenFairwayPhysics and the Mevo+ protocol in `OTGLaunchMonitor` from ironsight, both MIT: keep their
-  notices.
+  OpenFairwayPhysics, the Mevo+ protocol in `OTGLaunchMonitor` from ironsight, and the water splash
+  (`OTGSplash`, `OTGNiagaraTools`, `make_splash.py`) from uopengolf, all MIT: keep their notices.
 - **Unreal Engine** and packs from Fab: their own terms. They aren't in this repository.
 
 ## The rest of the repository

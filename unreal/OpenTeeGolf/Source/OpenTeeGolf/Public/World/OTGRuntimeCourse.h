@@ -58,6 +58,8 @@ public:
 	// (the same, but only where the water stands over the ground there - not a still pond's sheet
 	// running on under its banks: where rain's rings go)
 	double OpenWaterAt(const FVector& P) const { return Water.OpenWaterAt(P); }
+	// The ground under a point, world cm (cheap: many a frame)
+	double GroundTopAt(const FVector& P) const;
 	AOTGRuntimeCourse();
 	virtual void Tick(float Dt) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;

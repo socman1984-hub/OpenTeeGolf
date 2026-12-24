@@ -32,6 +32,7 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Improved] **Commentary that changes every round.** If you've set up Claude for the caddie, it can write the commentators' lines as you play. A model on this computer can write the second commentator's replies. Written by AI sets how much, or none.
 - [Improved] **Putts show the height to the hole.** You see how far it is uphill or downhill and what the putt plays like on the flat: "2 in uphill, plays like 26 ft". The slope grid and aiming dashes are thinner.
 - [Improved] **More realistic spin on greens.** The first bounce always goes forward, then the spin takes hold. About 8,000 rpm stops near its mark, and a wedge at 10,000 rpm or more spins back.
+- [Improved] **Bigger, livelier splashes.** A ball in the water throws up drops, spray and froth, and the rings spread to match. A drive sends up a plume and a chip only plops. The splash comes up right where the ball went in, and the rings stop at the bank. Replays and the range's pond have them too.
 - [Improved] **Replays from History keep going.** Back and Next go through the rest of the round, Watch the whole round plays it in order, and H lists every replay on the course.
 - [Improved] **Big courses load much faster.** PGA National took nearly 13 minutes and now takes about 3. The loading bar moves more evenly too.
 - [Improved] **Less video memory.** About 5.9 GB instead of 7.3 GB on a test course at 1080p and Epic quality. If your card still runs short, Settings > Game > Display > Video memory lowers it further.
