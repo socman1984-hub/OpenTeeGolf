@@ -89,7 +89,8 @@ void FOTGRoundSlopeGrid::SetShow(const FString& S)
 
 void FOTGRoundSlopeGrid::HideSlopeGrid()
 {
-	if (GridFor.IsZero() && !GridMesh->GetNumSections()) return;
+	// (the heatmap has no lines, so the dots and it are asked too: or it stayed on when switched off)
+	if (GridFor.IsZero() && !GridMesh->GetNumSections() && !HeatMesh->GetNumSections() && !Dots.Num()) return;
 	GridFor = FVector::ZeroVector;
 	GridMesh->ClearAllMeshSections();
 	HeatMesh->ClearAllMeshSections();
