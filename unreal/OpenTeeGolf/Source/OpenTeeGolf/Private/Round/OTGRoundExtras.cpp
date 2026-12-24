@@ -530,7 +530,7 @@ void FOTGRoundFlag::AddCloth(const FVector& Top, const FVector& Down, double S, 
 	{
 		const FVector P = V[First + i], Nn = N[First + i];
 		const FVector2D T = UV[First + i];
-		V.Add(P - Nn * 0.12); N.Add(-Nn); UV.Add(T);
+		V.Add(P - Nn * 0.12); N.Add(-Nn); UV.Add(FVector2D(1.0 - T.X, T.Y));   // (turned round: a mod's flag reads the right way from both sides)
 	}
 	for (int32 t = Ti; t < Ti + NU * NV * 6; t += 3)
 	{

@@ -107,14 +107,15 @@ namespace
 		R->FreeFly(1.f / 60, FVector(0, 0, 0), FVector2D(Arg(3), Arg(4)), false);
 		for (int32 k = 0; k < 60; k++) R->FreeFly(1.f / 60, FVector(Arg(0), Arg(1), Arg(2)).GetClampedToMaxSize(1.0), FVector2D::ZeroVector, false);
 	}));
-	FAutoConsoleCommandWithWorldAndArgs LookAtCmd(TEXT("OTG.Round.LookAt"), TEXT("OTG.Round.LookAt <X> <Y> <Z> [distance cm] [height cm] [yaw]: (testing) the free view looking at a spot in the level, or 'pin' for the flag"),
+	FAutoConsoleCommandWithWorldAndArgs LookAtCmd(TEXT("OTG.Round.LookAt"), TEXT("OTG.Round.LookAt <X> <Y> <Z> [distance cm] [height cm] [yaw]: (testing) the free view looking at a spot in the level, or 'pin' for the flag, 'ball' for the ball"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			AOTGRound* R = RoundIn(W);
 			if (!R || !A.Num()) return;
 			auto Arg = [&](int32 i, double D) { return A.IsValidIndex(i) ? FCString::Atod(*A[i]) : D; };
 			const bool bPin = A[0] == TEXT("pin");
-			const int32 O = bPin ? 1 : 3;
-			R->FreeLookAt(bPin ? R->PinWorld() + FVector(0, 0, 200) : FVector(Arg(0, 0), Arg(1, 0), Arg(2, 0)), Arg(O, 800), Arg(O + 1, 300), Arg(O + 2, 30));
+			const bool bBall = A[0] == TEXT("ball");
+			const int32 O = bPin || bBall ? 1 : 3;
+			R->FreeLookAt(bPin ? R->PinWorld() + FVector(0, 0, 200) : bBall ? R->BallWorld() : FVector(Arg(0, 0), Arg(1, 0), Arg(2, 0)), Arg(O, 800), Arg(O + 1, 300), Arg(O + 2, 30));
 		}));
 	FAutoConsoleCommandWithWorldAndArgs HudPlaceCmd(TEXT("OTG.Hud.Place"), TEXT("OTG.Hud.Place <hole|wind|standings|map|keys|shots> <tl|tc|tr|bl|bc|br|off; shots: bottom|top|left|right|bottomleft|bottomright|off>: where a part of the HUD shows (saved, as the settings); OTG.Hud.Place reset"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) { if (AOTGRound* R = RoundIn(W)) R->PlaceHudPart(A.Num() ? A[0] : FString(), A.Num() > 1 ? A[1] : FString()); }));

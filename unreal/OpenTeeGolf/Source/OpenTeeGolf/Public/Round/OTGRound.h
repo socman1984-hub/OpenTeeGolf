@@ -110,6 +110,7 @@ public:
 	void FreeFly(float Dt, const FVector& Move, const FVector2D& Look, bool bFast) { Camera.FreeFly(Dt, Move, Look, bFast); }
 	void FreeLookAt(const FVector& Target, double Dist, double Height, double YawDeg) { Camera.FreeLookAt(Target, Dist, Height, YawDeg); }   // (testing)
 	FVector PinWorld() const;
+	FVector BallWorld() const;
 	void TogglePerf();                 // (P: frame rate and timings)
 	// the weather panel (L): the weather changed as you play
 	void ToggleWeatherPanel();

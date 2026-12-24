@@ -1,6 +1,7 @@
 // See OTGGameMode.h.
 
 #include "App/OTGGameMode.h"
+#include "App/OTGMods.h"
 #include "App/OTGAudioDevices.h"
 #include "GameFramework/PlayerInput.h"
 
@@ -58,6 +59,8 @@ namespace
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num()) M->ShowPage(A[0]); }));
 	FAutoConsoleCommand MenuAddOnCmd(TEXT("OTG.Menu.AddOn"), TEXT("OTG.Menu.AddOn <id> 0|1: an add-on's tick box on the Add-ons page (caddie, coach...: OTGAddOns.cpp)"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num() == 2) M->SetAddOn(A[0], A[1] == TEXT("1")); }));
+	FAutoConsoleCommand ModStarterCmd(TEXT("OTG.Mods.Starter"), TEXT("OTG.Mods.Starter: a mod to start from written in the mods folder (the Mods page's Start a mod of your own)"),
+		FConsoleCommandDelegate::CreateLambda([]() { UE_LOG(LogOTGGame, Display, TEXT("Starter mod: %s"), *otg::mods::MakeStarter()); }));
 	FAutoConsoleCommand MenuEditCmd(TEXT("OTG.Menu.Edit"), TEXT("OTG.Menu.Edit <course id>: the course editor"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num()) M->EditCourse(A[0]); }));
 	FAutoConsoleCommand MenuWatchCmd(TEXT("OTG.Menu.WatchShot"), TEXT("OTG.Menu.WatchShot [file]: a saved shot watched on its course (no file: the newest)"),

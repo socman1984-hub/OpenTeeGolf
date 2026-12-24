@@ -17,6 +17,7 @@
 #include "Components/DecalComponent.h"
 #include "App/OTGHelperSubsystem.h"
 #include "App/OTGKeys.h"
+#include "App/OTGMods.h"
 #include "Round/OTGMiniGolf.h"
 #include "App/OTGNetSubsystem.h"
 
@@ -277,11 +278,20 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			UKismetMaterialLibrary::SetVectorParameterValue(this,TurfContact,TEXT("TornTurf"),FLinearColor(0,0,-1000000));
 	}
 	auto* Cover=Detailed ? LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/OpenTeeGolf/Game/Runtime/M_GolfBall.M_GolfBall")) : nullptr;
+	// (a mod's picture on it: OTGMods.h - on the plain ball of the Simple quality and mini golf too)
+	UTexture2D* BallSkin=otg::mods::Picture(TEXT("ball"));
+	auto* Shell=Cover;
+	if (BallSkin && !Shell) Shell=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/OpenTeeGolf/Game/Runtime/M_GolfBall.M_GolfBall"));
 	auto DressBall=[&](UStaticMeshComponent* C,const FLinearColor& Colour)
 	{
-		if (!Cover) return Mat(C,Colour);
-		auto* M=UMaterialInstanceDynamic::Create(Cover,this);
+		if (!Shell) return Mat(C,Colour);
+		auto* M=UMaterialInstanceDynamic::Create(Shell,this);
 		M->SetVectorParameterValue(TEXT("Color"),Colour);
+		if (BallSkin)
+		{
+			M->SetTextureParameterValue(TEXT("Picture"),BallSkin);
+			M->SetScalarParameterValue(TEXT("SkinOn"),1.f);
+		}
 		C->SetMaterial(0,M);
 		C->SetReceivesDecals(false);
 		return M;
@@ -318,6 +328,12 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	AimMat = Mat(AimMesh, FLinearColor(1.f, 0.78f, 0.15f));
 	PinMat = Mat(PinMesh, FLinearColor(0.9f, 0.9f, 0.85f));
 	FlagMat = Mat(FlagMesh, FLinearColor(0.85f, 0.05f, 0.04f));
+	if (UTexture2D* FlagSkin = otg::mods::Picture(TEXT("flag")))
+		if (UMaterialInterface* Cloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/Runtime/M_ModFlag.M_ModFlag")))
+		{
+			FlagMat = UMaterialInstanceDynamic::Create(Cloth, this);
+			FlagMat->SetTextureParameterValue(TEXT("Picture"), FlagSkin);
+		}
 	Mat(TeeMesh, FLinearColor(0.9f, 0.9f, 0.9f));
 	Mat(TeeHeadMesh, FLinearColor(0.9f, 0.9f, 0.9f));
 	Mat(CupMesh, FLinearColor(0.01f, 0.012f, 0.01f));
@@ -965,6 +981,8 @@ void AOTGRound::StartHole(int32 Index)
 	CaddieTalk.ShotReady();   // (its thoughts on the tee shot, if wanted unasked: while the flyover plays)
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d, par %d, %s"), H.Number, H.Par, *HoleLen(LenM));
 }
+
+FVector AOTGRound::BallWorld() const { return BallMesh ? BallMesh->GetComponentLocation() : FVector::ZeroVector; }
 
 void AOTGRound::Reveal()
 {

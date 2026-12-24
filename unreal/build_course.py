@@ -4540,6 +4540,26 @@ def tee_materials():
         mel.recompile_material(mat)
         unreal.EditorAssetLibrary.save_loaded_asset(mat)
 
+    def mod_picture(on):
+        """A player's own picture (OTGMods.h), off until the game sets it: its sample, its switch"""
+        s = expr(unreal.MaterialExpressionTextureSampleParameter2D, -1000, -700)
+        s.set_editor_property("parameter_name", "Picture")
+        s.set_editor_property("texture", unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture"))
+        s.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+        if not on:
+            return s
+        k = expr(unreal.MaterialExpressionScalarParameter, -1000, -550)
+        k.set_editor_property("parameter_name", on)
+        k.set_editor_property("default_value", 0.0)
+        return s, k
+
+    # (a mod's flag: its picture on the cloth. The game's own is a plain colour)
+    mat = new_material("M_ModFlag")
+    mel.connect_material_property(mod_picture(None), "RGB", mp.MP_BASE_COLOR)
+    scalar(.8, mp.MP_ROUGHNESS, 290)
+    scalar(.25, mp.MP_SPECULAR, 400)
+    save()
+
     mat = new_material("M_GolfBall")
     mat.set_editor_property("tangent_space_normal", False)
     tint = expr(unreal.MaterialExpressionVectorParameter, -1000, -400)
@@ -4573,13 +4593,17 @@ float bowl = saturate(1-r*r);
 float3 normal = normalize(N + (axis-N*best)*(6.7*fade*bowl));
 return float4(normal,fade*bowl*bowl);
 """, out.CMOT_FLOAT4, [("N", radial)], -740, 0)
+    skin, skin_on = mod_picture("SkinOn")
     cover = custom("""
 float3 base = Tint.rgb*.36*(1-.27*D.w)*(.61+.39*smoothstep(-1.,-.15,N.z));
 float aa = max(fwidth(N.y),.001);
 float ink = (1-smoothstep(.012,.012+aa,abs(N.y)))*(1-smoothstep(.52,.55,abs(N.x)));
 ink *= smoothstep(.65,.8,N.z)*(1-smoothstep(.023,.11,aa));
-return lerp(base,float3(.012,.027,.045),ink*.91);
-""", out.CMOT_FLOAT3, [("Tint", tint), ("N", radial), ("D", detail)], -390, -300)
+float3 made = lerp(base,float3(.012,.027,.045),ink*.91);
+// (a mod's picture round it, in the side's colour, with the same dimples and shade)
+float3 skin = Skin.rgb*Tint.rgb/.85*.42*(1-.27*D.w)*(.61+.39*smoothstep(-1.,-.15,N.z));
+return lerp(made,skin,SkinOn);
+""", out.CMOT_FLOAT3, [("Tint", tint), ("N", radial), ("D", detail), ("Skin", skin), ("SkinOn", skin_on)], -390, -300)
     norm = custom("return D.xyz;", out.CMOT_FLOAT3, [("D", detail)], -390, 40)
     mel.connect_material_property(cover, "", mp.MP_BASE_COLOR)
     mel.connect_material_property(norm, "", mp.MP_NORMAL)
