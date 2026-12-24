@@ -419,12 +419,12 @@ stay unchanged.
 For flat creeks under 12 m wide, `FitCreek` samples both banks every metre.
 Where the water would sit above the lower bank, it lowers the local spline
 by up to 25 cm and tapers its ends into the rounded bed.
-
-Exposed stones deflect the current. The water mesh has extra columns across
-wide channels to localize the ripples and foam near those stones. The material
 `ReachBanks` widens every other creek under 12 m to where its banks rise through
 the water, measured along the drawn curve. It stops before the far side of a thin
 bank, and leaves places with no bank in reach (a pond's mouth) as they were.
+
+Exposed stones deflect the current. The water mesh has extra columns across
+wide channels to localize the ripples and foam near those stones. The material
 uses its existing rapids input. Other rivers keep the original eleven columns.
 Use `-oldriverbanks` to disable regional water and shoreline detail.
 

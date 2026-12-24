@@ -2769,10 +2769,6 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 			FCrownGroups Groups;
 			BuildWoodland(Groups, Course->Data->LevelOrigin, G, Grid, FVector2D(Cx,Cz), Half, Photos, IsCourse,
 				FitMargin, Canopy, Forest, PeakDetail, Sites, Gardens, Yards, NumScenery ? &Scenery : nullptr);
-			auto* Woods = UMaterialInstanceDynamic::Create(Foliage,Course);
-			if (Horizons[0] && Horizons[1]) SetHorizons(Woods);
-			for (int32 Shape = 0; Shape < FOTGForestMix::NumShapes; ++Shape)
-			{
 			// The nearer ones as real trees, where Nanite draws every model they'd be
 			bool bNanite = true;
 			for (const auto& Pool : Forest.Models)
@@ -2798,6 +2794,10 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 				}
 				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Distant woodland: %d real trees within %.0f m of a hole (%.0f ms)"), Real, Reach, (FPlatformTime::Seconds()-T0)*1000.);
 			}
+			auto* Woods = UMaterialInstanceDynamic::Create(Foliage,Course);
+			if (Horizons[0] && Horizons[1]) SetHorizons(Woods);
+			for (int32 Shape = 0; Shape < FOTGForestMix::NumShapes; ++Shape)
+			{
 				if (Groups[Shape].IsEmpty()) continue;
 				auto* Mesh = otg::crowns::Build(Course,Woods,otg::crowns::EProfile(Shape));
 				if (!Mesh) continue;
