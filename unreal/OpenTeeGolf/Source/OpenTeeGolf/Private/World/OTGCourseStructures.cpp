@@ -144,11 +144,16 @@ void AOTGRuntimeCourse::BuildStructures(bool bAll)
 	// (trees standing where something was put up go, and come back when it does)
 	if (!bAll && (Made || Gone) && Data->TreesStand() != TreesStood)
 	{
+		double At = FPlatformTime::Seconds();
+		auto Took = [&At]() { const double Was = At; At = FPlatformTime::Seconds(); return (At - Was) * 1000; };
 		Trees.BuildTrees();
+		const double Tt = Took();
 		FarLand.UpdateForestFloor();
+		const double Tf = Took();
 		Trees.BuildBushes();
+		const double Tb = Took();
 		if (Scenery) Scenery->Replant();
-		UE_LOG(LogOTGStructures, Display, TEXT("Structures: the trees drawn again round them"));
+		UE_LOG(LogOTGStructures, Display, TEXT("Structures: the trees drawn again round them (trees %.0f ms, forest floor %.0f, bushes %.0f, planting %.0f)"), Tt, Tf, Tb, Took());
 	}
 	else if (!bAll && (Made || Gone)) Trees.BuildBushes();
 	if (Made || Gone) UE_LOG(LogOTGStructures, Display, TEXT("Structures: %d buildings, %d lines; %d drawn again, %d of the old gone (%.0f ms)"),

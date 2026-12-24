@@ -1145,8 +1145,9 @@ void AOTGRuntimeCourse::Tick(float Dt)
 	if (!bWaterPlantsBuilt && Data) { bWaterPlantsBuilt = true; BuildWaterPlants(); DrawWaterLook(); }   // (and the water's looks: the ponds' outlines known now)
 	if (Scenery) Scenery->Tick(Dt);
 	if (PondMarks && PondMarks->IsVisible() && FPlatformTime::Seconds() - PondMarksAt > 0.25) PondMarks->SetVisibility(false);   // (the water there to stand them on)
-	if (!Turf.Grass.IsValid()) return;
 	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (Water.EwsLakes.Num() && PC && PC->PlayerCameraManager) Water.PondShine(PC->PlayerCameraManager->GetCameraLocation());
+	if (!Turf.Grass.IsValid()) return;
 	if (PC && PC->PlayerCameraManager) Turf.Grass->Update(PC->PlayerCameraManager->GetCameraLocation());
 }
 

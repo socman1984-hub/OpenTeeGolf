@@ -120,9 +120,21 @@ namespace
 	constexpr double WaterLiftCm = 3;
 	constexpr double PathOffGroundCm = 35;   // (a path's mesh drawn where it's this far above the ground: bridges)
 
-	struct FTreeModel { UStaticMesh* Mesh; double Height; };
+	// (Get: loaded when it's one to plant - after the first time a model none of the course's trees use
+	// isn't loaded again just to know its height)
+	struct FTreeModel
+	{
+		mutable UStaticMesh* Mesh = nullptr;
+		double Height = 0;
+		FSoftObjectPath Path;
+		FString Name;
+		UStaticMesh* Get() const { if (!Mesh) Mesh = Cast<UStaticMesh>(Path.TryLoad()); return Mesh; }
+		UStaticMesh* IfLoaded() const { return Mesh ? Mesh : Cast<UStaticMesh>(Path.ResolveObject()); }
+	};
 	TArray<FTreeModel> TreeModels(const TCHAR* const* Folders, int32 NumFolders, bool bBroadleaf)
 	{
+		static TMap<bool, TArray<FTreeModel>> Known;
+		if (const TArray<FTreeModel>* K = GIsEditor ? nullptr : Known.Find(bBroadleaf)) return *K;
 		TArray<FTreeModel> Out;
 		for (int32 f = 0; f < NumFolders; f++)
 			for (const FAssetData& A : AssetsUnder(Folders[f], UStaticMesh::StaticClass()))
@@ -133,9 +145,11 @@ namespace
 				if (!M) continue;
 				const double H = M->GetBoundingBox().GetSize().Z;
 				if (!bBroadleaf && H <= 300) continue;
-				Out.Add({ M, H });
+				Out.Add({ M, H, A.GetSoftObjectPath(), Name });
 			}
 		Out.Sort([](const FTreeModel& A, const FTreeModel& B) { return A.Height < B.Height; });
+		TArray<FTreeModel>& Keep = Known.Add(bBroadleaf, Out);
+		for (FTreeModel& M : Keep) M.Mesh = nullptr;   // (not held on to: it may be unloaded)
 		return Out;
 	}
 }
