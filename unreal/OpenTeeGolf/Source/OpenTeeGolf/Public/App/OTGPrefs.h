@@ -358,7 +358,20 @@ namespace otg::prefs
 		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CommentaryCrowd"), b, GGameUserSettingsIni);
 		return b;
 	}
-	inline void SetCommentary(const TCHAR* Key, const FString& S)   // ("Commentary", "CommentaryMood")
+	// (the level the commentators judge a shot by: "handicap" - each player's own - or "beginner", "average",
+	// "good" or "pro" for everyone. What each means is lib/commentary.js's: levelOf)
+	inline FString CommentarySkill()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CommentarySkill"), S, GGameUserSettingsIni);
+		return S == TEXT("beginner") || S == TEXT("average") || S == TEXT("good") || S == TEXT("pro") ? S : FString(TEXT("handicap"));
+	}
+	inline FString CommentarySkillName(const FString& S)
+	{
+		return S == TEXT("beginner") ? TEXT("A beginner") : S == TEXT("average") ? TEXT("An average golfer") : S == TEXT("good") ? TEXT("A good player")
+			: S == TEXT("pro") ? TEXT("A tour pro") : TEXT("From my handicap");
+	}
+	inline void SetCommentary(const TCHAR* Key, const FString& S)   // ("Commentary", "CommentaryMood", "CommentarySkill")
 	{
 		if (!GConfig) return;
 		GConfig->SetString(TEXT("OpenTeeGolf"), Key, *S, GGameUserSettingsIni);

@@ -4,12 +4,12 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { rangeKey, crowdFor, commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
+import { rangeKey, crowdFor, commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, levelOf, levelWords, strokesGiven, scoreKey, shotGrade, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
 
 const { LEAD, ANALYST, MOODS, TALK, RECALLS } = commentaryBank;
 
 // every line: three moods, at least two to choose from, plain words a voice can say, only words that are filled
-const KNOWN = new Set(['left', 'carry', 'total', 'hole', 'par', 'len', 'strokes', 'name', 'from', 'l', 'a', 'nth']);
+const KNOWN = new Set(['left', 'carry', 'total', 'hole', 'par', 'len', 'strokes', 'name', 'from', 'l', 'a', 'nth', 'before', 'score']);
 let count = 0;
 for (const [bank, name] of [[LEAD, 'lead'], [ANALYST, 'analyst']]) {
   for (const [key, moods] of Object.entries(bank)) {
@@ -76,10 +76,11 @@ assert.equal(shotKeys({ ...drive, finish: 'Sand' }).rest, 'r_sand');
 assert.equal(shotKeys({ ...drive, finish: 'Rough', tree: true }).rest, 'r_trees');
 const approach = { from: 'Fairway', par: 4, finish: 'Green', result: 'rest', toPinBefore: 140, toPinAfter: 2.2, carry: 138, total: 140, flightSeconds: 5.5 };
 assert.deepEqual([shotKeys(approach).flight, shotKeys(approach).rest], ['f_good', 'r_green_close']);
-assert.equal(shotKeys({ ...approach, toPinAfter: 7 }).rest, 'r_green_ok');
-assert.equal(shotKeys({ ...approach, toPinAfter: 18 }).rest, 'r_green_far');
+assert.equal(shotKeys({ ...approach, toPinAfter: 7 }, -6).rest, 'r_green_ok');
+assert.equal(shotKeys({ ...approach, toPinAfter: 18 }, -6).rest, 'r_green_far');
+assert.equal(shotKeys({ ...approach, toPinAfter: 24 }).rest, 'r_green_far');
 assert.equal(shotKeys({ ...approach, finish: 'Rough', toPinAfter: 20 }).rest, 'r_short');
-assert.equal(shotKeys({ ...approach, finish: 'Fringe', toPinAfter: 12 }).rest, 'r_short');
+assert.equal(shotKeys({ ...approach, finish: 'Fringe', toPinAfter: 12 }, -6).rest, 'r_short');
 assert.deepEqual([shotKeys({ ...approach, result: 'holed' }).flight, shotKeys({ ...approach, result: 'holed' }).rest], ['f_holing', '']);
 // (a par 3's tee shot is an approach, not a drive)
 assert.equal(shotKeys({ ...approach, from: 'Tee', par: 3 }).drive, false);
@@ -93,6 +94,48 @@ assert.deepEqual([shotKeys(putt).flight, shotKeys(putt).rest], ['', 'r_putt_clos
 assert.equal(shotKeys({ ...putt, toPinAfter: 1.8 }).rest, 'r_putt_miss');
 assert.equal(shotKeys({ ...putt, toPinAfter: 4 }).rest, 'r_putt_poor');
 assert.equal(shotKeys({ ...putt, result: 'holed' }).rest, '');
+
+// the player's level: what's picked, else their handicap; one of 0 is one nobody filled in
+assert.equal(levelOf('average'), 18);
+assert.equal(levelOf('pro', 25), -6);
+assert.equal(levelOf('handicap', 7.4), 7.4);
+assert.equal(levelOf('handicap', -2), -2);
+for (const none of [0, undefined, null, 'x']) assert.equal(levelOf('handicap', none), 18);
+assert.equal(levelOf('constructor', 9), 9);
+assert.match(levelWords(18), /average club golfer, about an 18 handicap/);
+assert.match(levelWords(-6), /professional/);
+const PRO = levelOf('pro'), GOOD = levelOf('good'), AVG = levelOf('average'), NEW = levelOf('beginner');
+const rests = (f) => [PRO, GOOD, AVG, NEW].map((hc) => shotKeys(f, hc).rest);
+// (200 yards out, 35 feet away on the green: ordinary for a professional, a good one for the rest)
+const long35 = { ...approach, toPinBefore: 183, toPinAfter: 10.7, total: 180 };
+assert.deepEqual(rests(long35), ['r_green_ok', 'r_green_good', 'r_green_good', 'r_green_good']);
+// (190 yards out and 15 short of the green)
+assert.deepEqual(rests({ ...approach, finish: 'Fairway', toPinBefore: 174, toPinAfter: 14, total: 160 }), ['r_short', 'r_short', 'r_near', 'r_near']);
+// (a chip to 20 feet: poor from a good player, all right from the rest - and never "nicely struck" and then poor)
+const chip20 = { ...chip, toPinBefore: 25, toPinAfter: 6.1, flightSeconds: 5 };
+assert.deepEqual(rests(chip20), ['r_chip_poor', 'r_green_ok', 'r_green_ok', 'r_green_ok']);
+assert.equal(shotKeys(chip20, PRO).flight, '');
+// (40 feet, putted to 10; and 60 feet, putted to 3)
+assert.deepEqual(rests({ ...putt, toPinBefore: 12.2, toPinAfter: 3.1 }), ['r_putt_poor', 'r_putt_poor', 'r_putt_miss', 'r_putt_miss']);
+assert.equal(shotKeys({ ...putt, toPinBefore: 18, toPinAfter: 0.9 }).rest, 'r_lag');
+// (a big drive's big for who hit it; a long way out, nobody was going for the green)
+assert.deepEqual(rests({ ...drive, total: 200 }), ['r_fairway', 'r_fairway', 'r_fairway', 'r_bigdrive']);
+assert.equal(shotKeys({ ...approach, finish: 'Fairway', toPinBefore: 215, toPinAfter: 44 }, NEW).rest, 'r_fairway');
+assert.equal(shotKeys({ ...approach, finish: 'Rough', toPinBefore: 160, toPinAfter: 44 }, NEW).rest, 'r_rough');
+// (a better player is never judged more kindly for the same shot)
+const KIND = ['r_green_close', 'r_green_good', 'r_green_ok', 'r_green_far'];
+for (let before = 40; before <= 220; before += 10) for (let after = 1; after <= 30; after++) {
+  const at = [PRO, 0, 5, 10, 18, 25, 32, 54].map((hc) => KIND.indexOf(shotKeys({ ...approach, toPinBefore: before, toPinAfter: after }, hc).rest));
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] >= 0 && at[i] <= at[i - 1], `${before} m to ${after} m: ${at}`);
+}
+assert.deepEqual([PRO, AVG].map((hc) => shotGrade(long35, hc)), ['an ordinary shot', 'a very good shot']);
+assert.equal(shotGrade({ ...drive, total: 60 }), 'a poor shot');
+assert.equal(shotGrade({ ...drive, result: 'water' }), 'a poor shot');
+// (a score by the strokes the level gives there)
+assert.deepEqual([strokesGiven(18, 18), strokesGiven(10, 10), strokesGiven(10, 11), strokesGiven(32, 14), strokesGiven(32, 15), strokesGiven(-6, 1), strokesGiven(18, 0)], [1, 1, 0, 2, 1, 0, 1]);
+const scored = (strokes, hc, index = 9) => scoreKey({ strokes, par: 4, index }, hc);
+assert.deepEqual([scored(4, AVG), scored(5, AVG), scored(6, AVG), scored(6, NEW), scored(7, NEW), scored(3, AVG)], ['h_par_good', 'h_ok', 'h_double', 'h_ok', 'h_worse', 'h_birdie']);
+assert.deepEqual([scored(4, PRO), scored(5, PRO), scored(5, 5, 9), scored(5, 5, 3)], ['h_par', 'h_bogey', 'h_bogey', 'h_ok']);
 
 // a holed ball
 assert.deepEqual(holedKeys({ strokes: 1, par: 3, lastShot: 150 }), { how: '', score: 'h_ace' });
@@ -256,6 +299,23 @@ assert.match((await commentaryColour({ ...base, event: 'shot', id: 14, facts: or
 c = await commentaryColour({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 }, write: model('A birdie chance, which is new.') });
 const boothSaid = asked.user.match(/Just said in the booth: "([^"]+)"/)[1];
 assert.equal(commentaryScript({ ...base, event: 'shot', id: 15, facts: { ...approach, hole: 3 } }).lines.map((l) => `${l.who ? 'Analyst' : 'Lead'}: ${l.text}`).join(' '), boothSaid);
+
+// (the model's told the level, and how good the shot was for it)
+for (const [skill, handicap, level, grade] of [['pro', 20, /a tour professional/, /that is an ordinary shot\./], ['handicap', 20, /about a 20 handicap/, /that is a very good shot\./], ['handicap', 0, /about an 18 handicap/, /that is a very good shot\./]]) {
+  await commentaryColour({ ...base, round: `lv-${skill}-${handicap}`, skill, handicap, event: 'shot', id: 1, facts: { ...long35, hole: 1 }, write: model('That will do very nicely indeed.') });
+  assert.match(asked.user, level);
+  assert.match(asked.user, grade);
+}
+assert.match(asked.system, /never by a tour professional's/);
+await commentaryColour({ ...base, round: 'lv-bogey', skill: 'average', event: 'holed', id: 1, facts: { hole: 1, par: 4, strokes: 5, index: 3 }, write: model('That keeps the round ticking along.') });
+assert.match(asked.user, /a bogey\. For a player of this level, that is a good enough score/);
+// (a run of bogeys is a bad run for a professional, and nothing of the kind for an average golfer)
+for (const [skill, bad] of [['pro', true], ['average', false]]) {
+  let t = '';
+  for (let i = 1; i <= 4; i++) t = commentaryScript({ event: 'holed', round: `run-${skill}`, id: i, skill, mood: 'serious', count: 2, level: 'all', facts: { hole: i, par: 4, strokes: 5, index: i }, random: first }).lines.map((l) => l.text).join(' ');
+  assert.equal(/slide|settle|Dropped another|in a row/.test(t), bad, t);
+  assert.ok(!/\{|undefined/.test(t), t);
+}
 
 // ---- the crowd
 // (every clip there, a 16-bit mono WAV the game can play)

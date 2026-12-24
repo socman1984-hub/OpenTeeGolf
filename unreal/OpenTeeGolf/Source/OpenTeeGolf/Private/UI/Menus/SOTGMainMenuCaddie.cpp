@@ -438,6 +438,14 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 			PickRow(TEXT("Their mood"), { { TEXT("serious"), TEXT("Serious") }, { TEXT("funny"), TEXT("Funny") }, { TEXT("mean"), TEXT("Mean") } }, Mood, [](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryMood"), V); });
 			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(Mood == TEXT("mean") ? TEXT("Mean: at your expense. Every bad shot gets what it deserves, and most good ones too.")
 				: Mood == TEXT("funny") ? TEXT("Funny: a broadcast enjoying itself.") : TEXT("Serious: a broadcast's own voice."), 12, Dim)];
+			// (what a good shot is, for who's playing)
+			const FString Skill = otg::prefs::CommentarySkill();
+			TArray<TPair<FString, FString>> Skills;
+			for (const TCHAR* K : { TEXT("handicap"), TEXT("beginner"), TEXT("average"), TEXT("good"), TEXT("pro") }) Skills.Emplace(K, otg::prefs::CommentarySkillName(K));
+			PickRow(TEXT("Judge me as"), Skills, Skill, [](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentarySkill"), V); });
+			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(Skill == TEXT("handicap")
+				? TEXT("Shots and scores are judged by each player's handicap, set on the Players page. A handicap of 0 counts as not set, and is judged as an average golfer.")
+				: TEXT("Everyone who plays is judged at this level, whatever their handicap."), 12, Dim)];
 			// (a line of the mood to hear each voice by)
 			const FString LeadLine = Mood == TEXT("mean") ? TEXT("In the water. One stroke penalty, plus the cost of the ball.") : Mood == TEXT("funny") ? TEXT("Oh dear. That one has packed a swimsuit.") : TEXT("On the green, 12 feet away. A real chance.");
 			const FString AnalystLine = Mood == TEXT("mean") ? TEXT("It was never in doubt.") : Mood == TEXT("funny") ? TEXT("I could hole that from here. I won't be asked to.") : TEXT("Perfectly judged. That's the shot of the hole.");
@@ -478,7 +486,7 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("A roar for a hole in one, an eagle, a chip-in or a long putt dropping; applause for a close approach, a birdie or a big drive; \"aww\" for a putt that just misses, a groan for the water and a gasp for out of bounds."), 12, Dim)];
 		Section(TEXT("The crowd"), W);
 	}
-	V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(TEXT("In a round, the menu's Settings has the same: the commentary off or how much they say, how many there are, their mood, and the crowd."), 12, Dim)];
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[Para(TEXT("In a round, the menu's Settings has the same: the commentary off or how much they say, how many there are, their mood, how they judge you, and the crowd."), 12, Dim)];
 	return Done();
 }
 

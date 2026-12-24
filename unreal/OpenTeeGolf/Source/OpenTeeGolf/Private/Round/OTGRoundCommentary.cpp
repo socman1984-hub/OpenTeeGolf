@@ -15,6 +15,7 @@
 // told the round so far and writes a sentence about what's just happened. It's asked for with the stock
 // lines; if it's back before its place has gone by it's said in the analyst's stock line's place (or
 // after the lead's, with one commentator) - too late, it's dropped and the stock lines stand.
+// Each shot is judged by the player's level (the "Judge me as" setting, or their handicap): sent with it.
 // Under them, the crowd: applause for a good one, a roar for the big ones, a groan for the water - its
 // clip said with the lines (public/sounds/crowd, CC0 recordings), played on its own on its moment. A
 // setting of its own turns it off (the Commentary page, the round menu).
@@ -151,6 +152,7 @@ void FOTGRoundCommentary::Holed(int32 Strokes)
 	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
 	F->SetNumberField(TEXT("hole"), R->Hole().Number);
 	F->SetNumberField(TEXT("par"), R->Hole().Par);
+	F->SetNumberField(TEXT("index"), R->Hole().Index);   // (where the player's level gives a stroke)
 	F->SetNumberField(TEXT("strokes"), Strokes);
 	F->SetBoolField(TEXT("fromGreen"), !bShot || R->Lie == otg::Surface::Green);
 	F->SetNumberField(TEXT("lastShot"), bShot ? Dist(R->PrevBall, R->Pin()) : 0.0);
@@ -175,6 +177,9 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 	Body->SetStringField(TEXT("level"), bTesting && otg::prefs::Commentary() == TEXT("off") ? FString(TEXT("all")) : otg::prefs::Commentary());
 	// (several players: whose shot - named as the turn changes, and each one's round kept apart)
 	if (!bTesting && !R->bRange && R->Turns.Game && !R->Turns.Game->Single()) Body->SetStringField(TEXT("name"), R->Turns.Game->SideLabel(R->Turns.SideIdx));
+	// (the level they're judged by: one picked for everyone, or the handicap of whoever's playing)
+	Body->SetStringField(TEXT("skill"), otg::prefs::CommentarySkill());
+	if (R->Turns.Game && R->Turns.Game->Sides.IsValidIndex(R->Turns.SideIdx)) Body->SetNumberField(TEXT("handicap"), R->Turns.Game->Sides[R->Turns.SideIdx].Handicap);
 	Body->SetBoolField(TEXT("metric"), otg::units::Metric());
 	Body->SetArrayField(TEXT("voices"), { MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice1"))), MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice2"))) });
 	Body->SetObjectField(TEXT("facts"), Facts);

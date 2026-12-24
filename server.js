@@ -943,12 +943,12 @@ const httpServer = http.createServer(async (req, res) => {
     // (the commentators' lines for what's just happened in the round: lib/commentary.js)
     if (p === '/api/helper/commentary/script' && req.method === 'POST') {
       const b = await readBody(req);
-      return json(res, commentaryScript({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name }));
+      return json(res, commentaryScript({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, skill: b.skill, handicap: b.handicap }));
     }
     // (and a line of the moment, written by the caddie's model: there in a second or several, or not at all)
     if (p === '/api/helper/commentary/colour' && req.method === 'POST') {
       const b = await readBody(req);
-      return json(res, await commentaryColour({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, brain: b.brain }));
+      return json(res, await commentaryColour({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, skill: b.skill, handicap: b.handicap, brain: b.brain }));
     }
     let m;
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/data$/))) {
