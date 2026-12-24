@@ -140,10 +140,10 @@ async function frpRun() {
     sameShot(frp[0], want, 'FRP shot');
     check(Math.abs(frp[0].carryYd - 180.5 / 0.9144) < 1e-3, `carry ${frp[0].carryYd.toFixed(1)} yd`);
     check(Math.abs(frp[0].clubSpeedMph - 44.7 / 0.44704) < 1e-3, `club speed ${frp[0].clubSpeedMph.toFixed(2)} mph`);
-    check(frp[0].device === 'OpenTeeGolf Fake Monitor', `device "${frp[0].device}"`);
+    check(frp[0].device === 'Big Splash Golf Fake Monitor', `device "${frp[0].device}"`);
   }
   const start = dev.got.find((m) => m.kind === 'start');
-  check(start && start.version?.[0] === '0.1.0' && start.name === 'OpenTeeGolf', 'said hello (start, FRP 0.1.0)');
+  check(start && start.version?.[0] === '0.1.0' && start.name === 'Big Splash Golf', 'said hello (start, FRP 0.1.0)');
   const modes = dev.got.filter((m) => m.kind === 'set_detection_mode').map((m) => `${m.mode}/${m.handed}`);
   check(modes[0] === 'full/rh' && modes.includes('putting/rh'), `detection modes sent: ${modes.join(', ')}`);
   await dev.close();
