@@ -266,10 +266,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 					[Again](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentarySkill"), V); Again(); }, 14));
 				// (a line about this round, written by whoever answers the caddie: none with "the game's own words")
 				if (otg::prefs::CaddieBrain() != TEXT("plain"))
-					Row(TEXT("Lines about your round"), Check(TEXT("Written as you play, by the caddie's model"), otg::prefs::CommentaryColour(), [Again](bool b) {
-						otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b);
-						Again();
-					}, 14));
+					Row(TEXT("Written by AI"), Dropdown({ TEXT("talk"), TEXT("line"), TEXT("stock") }, otg::prefs::CommentaryWriting(),
+						[](const FString& V) { return otg::prefs::CommentaryWritingName(V); },
+						[Again](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryWriting"), V); Again(); }, 14));
 				Row(TEXT("The crowd"), Check(TEXT("Cheers and groans under the commentary"), otg::prefs::CommentaryCrowd(), [Again](bool b) {
 					otg::prefs::SetCaddieBool(TEXT("CommentaryCrowd"), b);
 					Again();

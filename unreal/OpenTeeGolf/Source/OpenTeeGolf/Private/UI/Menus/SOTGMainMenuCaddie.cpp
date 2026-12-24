@@ -471,10 +471,22 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
 		const bool bPlain = otg::prefs::CaddieBrain() == TEXT("plain");
-		W->AddSlot().AutoHeight()[CadCheck(TEXT("Lines about your round, written as you play"), []() { return otg::prefs::CommentaryColour(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b); Rebuild(); })];
+		const FString Writing = otg::prefs::CommentaryWriting();
+		W->AddSlot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).MinDesiredWidth(120)[Text(TEXT("Written by AI"), 14, Ink)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				otg::ui::Dropdown({ TEXT("talk"), TEXT("line"), TEXT("stock") }, Writing, [](const FString& Id) { return otg::prefs::CommentaryWritingName(Id); },
+					[this](const FString& Id) { otg::prefs::SetCommentary(TEXT("CommentaryWriting"), Id); Rebuild(); }, 14)
+			]
+		];
 		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(bPlain
 			? TEXT("Needs a model: with \"the game's own words\" chosen for the caddie's answers, the commentators keep to their stock lines.")
-			: TEXT("Whoever answers the caddie is told your level and how the round has gone, and writes a sentence about what's just happened: the third fairway missed, what a putt does to the score. Asked on the shots worth a word and about two in three of the rest; with Claude, that's a small request each time. If it isn't written before its moment has passed, a stock line is said instead."), 12, Dim)];
+			: Writing == TEXT("talk") ? TEXT("Whoever answers the caddie is told your level and how the round has gone, and writes what's said about each hole, shot and score, so it's different every round. Claude writes the whole exchange, one small request each time; a model on this computer writes the replies to the stock calls. What isn't written in time is a stock line instead.")
+			: Writing == TEXT("line") ? TEXT("Whoever answers the caddie is told your level and how the round has gone, and writes a sentence about what's just happened. Asked on the shots worth a word and about two in three of the rest; with Claude, that's a small request each time. If it isn't written before its moment has passed, a stock line is said instead.")
+			: TEXT("Only the stock lines: nothing is asked of a model."), 12, Dim)];
 		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Ghost(PageOn(EPage::Caddie) ? TEXT("Who answers is chosen on the Caddie page  >") : TEXT("To choose who answers, turn on the Talking caddie add-on  >"), [this]() { GoToPage(EPage::Caddie); }, 12)];
 		Section(TEXT("Written as you play"), W);
 	}

@@ -376,6 +376,19 @@ namespace otg::prefs
 		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CommentaryColour"), b, GGameUserSettingsIni);
 		return b;
 	}
+	// (how much of what they say the caddie's model writes: "talk" - the holes' introductions, what came of each
+	// shot and the scores, different every round - "line", a sentence now and then, or "stock", none of it)
+	inline FString CommentaryWriting()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CommentaryWriting"), S, GGameUserSettingsIni);
+		// (never picked: what the tick box before it said, if that was turned off)
+		return S == TEXT("talk") || S == TEXT("line") || S == TEXT("stock") ? S : FString(CommentaryColour() ? TEXT("talk") : TEXT("stock"));
+	}
+	inline FString CommentaryWritingName(const FString& S)
+	{
+		return S == TEXT("talk") ? TEXT("Most of what they say") : S == TEXT("line") ? TEXT("A line now and then") : TEXT("Nothing");
+	}
 	// (the crowd under the commentators - applause, a roar, groans: on as the game comes. SetCaddieBool sets it)
 	inline bool CommentaryCrowd()
 	{
@@ -396,7 +409,7 @@ namespace otg::prefs
 		return S == TEXT("beginner") ? TEXT("A beginner") : S == TEXT("average") ? TEXT("An average golfer") : S == TEXT("good") ? TEXT("A good player")
 			: S == TEXT("pro") ? TEXT("A tour pro") : TEXT("From my handicap");
 	}
-	inline void SetCommentary(const TCHAR* Key, const FString& S)   // ("Commentary", "CommentaryMood", "CommentarySkill")
+	inline void SetCommentary(const TCHAR* Key, const FString& S)   // ("Commentary", "CommentaryMood", "CommentarySkill", "CommentaryWriting")
 	{
 		if (!GConfig) return;
 		GConfig->SetString(TEXT("OpenTeeGolf"), Key, *S, GGameUserSettingsIni);

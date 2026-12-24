@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { rangeKey, crowdFor, commentaryScript, commentaryColour, colourLine, roundSoFar, commentaryBank, levelOf, levelWords, strokesGiven, scoreKey, shotGrade, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
+import { rangeKey, crowdFor, commentaryScript, commentaryColour, commentaryTalk, talkTurns, keepOf, colourLine, roundSoFar, commentaryBank, levelOf, levelWords, strokesGiven, scoreKey, shotGrade, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
 
 const { LEAD, ANALYST, MOODS, TALK, RECALLS } = commentaryBank;
 
@@ -162,6 +162,8 @@ assert.deepEqual(s.lines.map((l) => [l.at, l.who, l.voice]), [['flight', 0, 'sup
 assert.match(s.lines[1].text, /7 feet/);
 // (a voice there isn't: the usual one)
 assert.equal(commentaryScript({ event: 'shot', round: 'a', count: 1, level: 'all', voices: ['nobody:x'], facts: drive, random: first }).lines[0].voice, 'kokoro:am_michael');
+// ("a foot" at the start of a sentence: its capital)
+for (let i = 0; i < 40; i++) for (const l of commentaryScript({ event: 'shot', round: 'cap', mood: MOODS[i % 3], count: 2, level: 'all', facts: { from: 'Green', par: 4, finish: 'Green', result: 'rest', toPinBefore: 3, toPinAfter: 0.3, total: 2.7 } }).lines) assert.ok(!/(^|[.!?]\s+)a foot/.test(l.text), l.text);
 // (each mood its own words)
 const said = MOODS.map((mood) => commentaryScript({ event: 'shot', round: `m-${mood}`, mood, count: 1, level: 'all', facts: { ...drive, result: 'water' }, random: first }).lines.map((l) => l.text).join(' '));
 assert.equal(new Set(said).size, 3);
@@ -315,6 +317,85 @@ for (const [skill, bad] of [['pro', true], ['average', false]]) {
   for (let i = 1; i <= 4; i++) t = commentaryScript({ event: 'holed', round: `run-${skill}`, id: i, skill, mood: 'serious', count: 2, level: 'all', facts: { hole: i, par: 4, strokes: 5, index: i }, random: first }).lines.map((l) => l.text).join(' ');
   assert.equal(/slide|settle|Dropped another|in a row/.test(t), bad, t);
   assert.ok(!/\{|undefined/.test(t), t);
+}
+
+// ---- most of the talk written by a model
+
+// what it wrote, as turns: the right one first, taking turns, sayable, and no number it wasn't told
+const tt = (text, o) => talkTurns(text, o).map((t) => `${t.who}${t.text}`);
+assert.deepEqual(tt('LEAD: On in two, 30 feet away. ANALYST: That will do.', { told: '30 feet' }), ['0On in two, 30 feet away.', '1That will do.']);
+assert.deepEqual(tt('LEAD: On in two, 31 feet away. ANALYST: That will do.', { told: '30 feet' }), []);
+assert.deepEqual(tt('ANALYST: That will do.'), []);
+assert.deepEqual(tt('ANALYST: That will do nicely.', { first: 1 }), ['1That will do nicely.']);
+assert.deepEqual(tt('That will do nicely', { first: 1 }), ['1That will do nicely.']);
+assert.deepEqual(tt('That will do nicely'), []);
+assert.deepEqual(tt('LEAD: In the rough. LEAD: And again in the rough.'), ['0In the rough.']);
+assert.deepEqual(tt('LEAD: One line here. ANALYST: Two lines here. LEAD: Three lines here.', { most: 2 }), ['0One line here.', '1Two lines here.']);
+assert.deepEqual(tt('What a lovely shot', { two: false }), ['0What a lovely shot.']);
+assert.deepEqual(tt('LEAD: Good. ANALYST: See https://x.com'), []);
+// (which stock lines stand when only the reply's written: to the lead's last call)
+assert.equal(keepOf([{ who: 0, gap: 0.3 }, { who: 1, gap: 0.2 }, { who: 0, gap: 0.2 }]), 1);
+assert.equal(keepOf([{ who: 0, gap: 0.3 }, { who: 1, gap: 0.05 }, { who: 0, gap: 0.3 }]), 3);
+s = commentaryScript({ event: 'shot', round: 'tail', id: 1, mood: 'funny', count: 2, level: 'all', facts: { ...drive, finish: 'Rough' }, random: first });
+assert.deepEqual(s.lines.map((l) => !!l.tail), [false, true, true]);
+
+// (Claude: the whole of it, in both voices, in place of the stock lines)
+const by = (source, text) => async (q) => { asked = q; return { text, source }; };
+const T = { mood: 'funny', count: 2, level: 'all', voices: ['supertonic:M1', 'supertonic:F1'], brain: 'auto', skill: 'average', random: first };
+let w = await commentaryTalk({ ...T, round: 'w1', event: 'intro', id: 1, facts: { hole: 1, par: 4, length: 380, first: true, course: 'Cassel Hills' }, write: by('claude', 'LEAD: Welcome to Cassel Hills. Hole 1, par 4, 416 yards. ANALYST: Clean card, clear skies in our hearts.') });
+assert.deepEqual(w.lines.map((l) => [l.at, l.who, l.voice]), [['now', 0, 'supertonic:M1'], ['now', 1, 'supertonic:F1']]);
+assert.equal(w.keep, 0);
+assert.match(asked.user, /Cassel Hills/);
+assert.match(asked.user, /get across: hole 1, par 4, 416 yards/);
+assert.match(asked.user, /an 18 handicap/);
+// (the next: told what was said lately, and the shot as it was)
+w = await commentaryTalk({ ...T, round: 'w1', event: 'shot', id: 2, facts: { ...approach, hole: 1, toPinAfter: 9 }, write: by('claude', 'LEAD: On the green, 30 feet away. ANALYST: Lovely.') });
+assert.equal(w.lines[0].at, 'rest');
+assert.match(asked.user, /Said lately:\n.*Cassel Hills/);
+assert.match(asked.user, /finished on the green, 30 feet from the hole/);
+assert.match(asked.user, /a very good shot/);
+// (a number out of its own head, or from the examples it was shown: the stock lines stand)
+assert.match((await commentaryTalk({ ...T, round: 'w1', event: 'shot', id: 3, facts: { ...approach, hole: 1 }, write: by('claude', 'LEAD: On the green, 77 feet away. ANALYST: Lovely.') })).why, /nothing sayable/);
+// (a model on this computer: only the reply, after the lead's stock call, which it's told)
+w = await commentaryTalk({ ...T, round: 'w2', event: 'holed', id: 1, facts: { hole: 1, par: 4, strokes: 5, index: 9, fromGreen: true, lastShot: 1 }, write: by('local', 'ANALYST: That could have been a great deal messier.') });
+assert.deepEqual([w.keep, w.lines.map((l) => [l.at, l.who, l.exchange])], [1, [['now', 1, true]]]);
+assert.match(asked.local.user, /LEAD has just said: /);
+assert.match(asked.local.system, /ANALYST first/);
+assert.ok(!/get across/.test(asked.local.user));
+// (the last hole's shots aren't this one's)
+await commentaryTalk({ ...T, round: 'w1', event: 'intro', id: 9, facts: { hole: 2, par: 3, length: 150 }, write: by('claude', 'LEAD: Hole 2, par 3.') });
+assert.ok(!/shot by shot/.test(asked.user));
+// (one commentator: one voice)
+w = await commentaryTalk({ ...T, count: 1, round: 'w3', event: 'shot', id: 1, facts: drive, write: by('claude', 'LEAD: That is miles down there.') });
+assert.deepEqual(w.lines.map((l) => l.who), [0]);
+// (nothing worth a word, nobody to ask, too slow)
+asked = null;
+assert.deepEqual(await commentaryTalk({ ...T, level: 'highlights', round: 'w4', event: 'shot', id: 1, facts: { ...drive, total: 190, finish: 'Rough' }, write: by('claude', 'LEAD: No.') }), {});
+assert.deepEqual(await commentaryTalk({ ...T, brain: 'plain', round: 'w4', event: 'shot', id: 2, facts: drive, write: by('claude', 'LEAD: No.') }), {});
+assert.deepEqual(await commentaryTalk({ ...T, round: 'w4', event: 'shot', id: 3, facts: { ...putt, result: 'holed' }, write: by('claude', 'LEAD: No.') }), {});
+assert.equal(asked, null);
+assert.match((await commentaryTalk({ ...T, round: 'w4', event: 'shot', id: 4, facts: drive, waitMs: 20, write: model('LEAD: Late.', 100) })).why, /too slow/);
+
+// (the way there: a model on this computer - a stand-in for Ollama - asked with the wait as the game sends it,
+// a fraction of a millisecond and all; then asked again without being looked for first)
+{
+  const http = await import('node:http');
+  const seenUrls = [];
+  const srv = http.createServer((q, r) => { seenUrls.push(q.url); q.resume(); q.on('end', () => { r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(q.url === '/api/tags' ? { models: [{ name: 'stand-in' }] } : { message: { content: 'ANALYST: That could have been a great deal messier.' } })); }); });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  delete process.env.OTG_CADDIE_LOCAL_MODEL;   // (one picked on the computer the test's run on)
+  process.env.OTG_CADDIE_LOCAL_URL = `http://127.0.0.1:${srv.address().port}`;
+  const { caddieWrite } = await import('../lib/caddie.js?standin');
+  const log = console.log;
+  console.log = () => {};
+  for (const id of [1, 2]) {
+    const got = await commentaryTalk({ ...T, brain: 'local', round: 'w5', event: 'shot', id, facts: { ...drive, hole: 1 }, waitMs: 14200.37, write: caddieWrite });
+    assert.deepEqual([got.source, got.lines?.[0].text], ['local', 'That could have been a great deal messier.'], got.why);
+  }
+  console.log = log;
+  assert.deepEqual(seenUrls, ['/api/tags', '/api/chat', '/api/chat']);
+  srv.closeAllConnections?.();
+  srv.close();
 }
 
 // ---- the crowd

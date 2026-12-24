@@ -45,8 +45,8 @@ import { BridgeProcess, BRIDGES } from './lib/bridges.js';
 import { UnrealRound } from './lib/unrealplay.js';
 import { HELPER, ensureTile, noteBuild, buildState, startExport, jobState, progress as helperProgress, cancelExport, watchParent, cleanStale, findBrowser, exportCourse, exportBusy } from './lib/helper.js';
 import { initQueue, queueState, addToQueue, removeFromQueue, retryInQueue, clearFinished } from './lib/queue.js';
-import { commentaryScript, commentaryColour } from './lib/commentary.js';
-import { initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
+import { commentaryScript, commentaryColour, commentaryTalk } from './lib/commentary.js';
+import { claudeNext, initCaddie, caddieStatus, caddieAsk, caddieHear, caddieSay, caddieWarm, caddiePull } from './lib/caddie.js';
 import { findRunning, portOwner, openBrowser } from './lib/startup.js';
 const BUILDING_TYPE_IDS = new Set([...BUILDING_TYPES.map((t) => t.id), REMOVED]);
 
@@ -943,12 +943,18 @@ const httpServer = http.createServer(async (req, res) => {
     // (the commentators' lines for what's just happened in the round: lib/commentary.js)
     if (p === '/api/helper/commentary/script' && req.method === 'POST') {
       const b = await readBody(req);
-      return json(res, commentaryScript({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, skill: b.skill, handicap: b.handicap }));
+      // (whole: Claude is likely to write all of it in a moment, the lead's call too - worth a short wait)
+      return json(res, { ...commentaryScript({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, skill: b.skill, handicap: b.handicap }), whole: claudeNext(b.brain) });
     }
     // (and a line of the moment, written by the caddie's model: there in a second or several, or not at all)
     if (p === '/api/helper/commentary/colour' && req.method === 'POST') {
       const b = await readBody(req);
       return json(res, await commentaryColour({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, skill: b.skill, handicap: b.handicap, brain: b.brain }));
+    }
+    // (or most of what they say written by it: a hole's introduction, a shot, the score - lines as the script's)
+    if (p === '/api/helper/commentary/talk' && req.method === 'POST') {
+      const b = await readBody(req);
+      return json(res, await commentaryTalk({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, skill: b.skill, handicap: b.handicap, brain: b.brain, ...(b.waitMs > 0 ? { waitMs: Math.round(Math.min(15000, Number(b.waitMs))) } : {}) }));
     }
     let m;
     if ((m = p.match(/^\/api\/courses\/([\w-]+)\/data$/))) {

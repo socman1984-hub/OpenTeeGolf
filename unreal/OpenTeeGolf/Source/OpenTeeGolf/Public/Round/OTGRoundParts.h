@@ -713,9 +713,19 @@ private:
 		EWhen When = EWhen::Now;
 		double Delay = 0, Since = 0;     // (seconds after its moment; when it was asked for)
 		float Volume = 0.5f;
+		bool bTail = false;              // (what's said back to the lead's call: a model's words may stand in for it)
+		bool bWhole = false;             // (Claude's likely to write the lead's call too: worth a moment's wait)
+		bool bWritten = false;           // (a model's own)
 	};
 	bool Wanted() const;
-	void Ask(const TCHAR* What, const TSharedRef<class FJsonObject>& Facts);
+	void Ask(const TCHAR* What, const TSharedRef<class FJsonObject>& Facts, int32 Id = 0);   // (Id: its talk's been asked for already)
+	void AskTalk(const TCHAR* What, const TSharedRef<class FJsonObject>& Body, int32 Id, double WaitMs);   // (what a model writes to say instead)
+	void TalkIn(int32 Id);               // (it's here, and the stock lines it stands in for)
+	bool Held(const FLine& L, double Now) const;   // (a stock line not made yet: a model's may be here in time)
+	TSharedRef<class FJsonObject> Telling(const TCHAR* What, const TSharedRef<class FJsonObject>& Facts, int32 Id) const;
+	TSharedRef<class FJsonObject> HoledFacts(int32 Strokes) const;
+	static bool ReadLine(const TSharedPtr<class FJsonValue>& V, FLine& Out);
+	void DropTalk();                     // (nothing written is waited for any more)
 	void MakeNext();
 	void Play(const FLine& L);
 	void PlayCrowd(const FCrowd& C);
@@ -743,7 +753,14 @@ private:
 // The last shot watched again (V, or the replay bar's buttons): the ball flown along its path once
 // more, the tracer and the flight camera as the first time, at full speed, half or a quarter - and
 // then saved if the player wants it (OTGShotRecord.h: a kilobyte or so). Nothing of the round changes:
+	int32 ScoreId = 0;                   // (the last ball holed: its score's still said if the next hole starts first)
+	int32 WelcomeId = 0;                 // (the round's first introduction: the voices may still be loading, so it may come late)
 // whatever was going on (waiting to hit, the hole just finished) waits, then goes on as it was.
+	EWhen LastPlayedWhen = EWhen::Now;   // (and which moment's it was)
+	bool bLastTail = false;
+	TSet<int32> TalkWaiting, ScriptsIn;  // (asks whose written talk is still to come; whose stock lines are here)
+	TMap<int32, TSharedPtr<class FJsonObject>> Talks;   // (written talk here before its moment)
+	int32 HolingId = 0, HolingStrokes = 0;   // (a ball that's going in: the score's talk, asked for as it's struck)
 // Watching a saved shot from the main menu is the same, in a round of its own that plays nothing
 // else: on its course, hole, tees and pin, in its weather (UOTGCourseSubsystem::PendingReplay).
 struct FOTGRoundReplay

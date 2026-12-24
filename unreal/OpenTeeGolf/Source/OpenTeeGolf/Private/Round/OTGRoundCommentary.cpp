@@ -15,6 +15,9 @@
 // told the round so far and writes a sentence about what's just happened. It's asked for with the stock
 // lines; if it's back before its place has gone by it's said in the analyst's stock line's place (or
 // after the lead's, with one commentator) - too late, it's dropped and the stock lines stand.
+// Or the model writes most of it (/api/helper/commentary/talk): introductions, what came of each shot, the
+// score. The stock lines are asked for all the same, and said if it's too late (Held, TalkIn). A ball that's
+// going in has its score's talk asked for as it's struck.
 // Each shot is judged by the player's level (the "Judge me as" setting, or their handicap): sent with it.
 // Under them, the crowd: applause for a good one, a roar for the big ones, a groan for the water - its
 // clip said with the lines (public/sounds/crowd, CC0 recordings), played on its own on its moment. A
@@ -81,15 +84,26 @@ void FOTGRoundCommentary::HoleStart(double LengthM)
 {
 	AOTGRound* R = Round;
 	if (!Wanted() || R->bRange || R->bQuietStart || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
-	// (a new hole: what was still to be said of the last is left unsaid)
-	Lines.Reset();
-	Event++;
+	// (a new hole: what was still to be said of the last is left unsaid - but its score, which comes a moment
+	// before, is heard first)
+	Lines.RemoveAll([this](const FLine& X) { return X.AskId != ScoreId; });
 	const FOTGHole& H = R->Hole();
 	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
 	F->SetNumberField(TEXT("hole"), H.Number);
 	F->SetNumberField(TEXT("par"), H.Par);
 	F->SetNumberField(TEXT("length"), LengthM);
 	F->SetBoolField(TEXT("first"), R->HolesStarted.Num() <= 1);
+	F->SetStringField(TEXT("course"), R->Data->CourseName);
+	// (a model on this computer loaded now, if one's to write: the first time takes it several seconds)
+	if (R->HolesStarted.Num() <= 1 && otg::prefs::CommentaryWriting() != TEXT("stock") && otg::prefs::CaddieBrain() != TEXT("plain"))
+		if (UOTGHelperSubsystem* HS = CommentaryHelper(R))
+		{
+			TSharedRef<FJsonObject> W = MakeShared<FJsonObject>();
+			W->SetStringField(TEXT("brain"), otg::prefs::CaddieBrain());
+			W->SetStringField(TEXT("voice"), otg::prefs::Voice(TEXT("CommentaryVoice1")));
+			HS->Request(TEXT("POST"), TEXT("/api/helper/caddie/warm"), CommentaryJson(W), [](int32, TSharedPtr<FJsonValue>, const FString&) {});
+		}
+	if (R->HolesStarted.Num() <= 1) WelcomeId = AskSeq + 1;
 	Ask(TEXT("intro"), F);
 }
 
@@ -117,6 +131,28 @@ void FOTGRoundCommentary::ShotStruck()
 	for (const std::string& Hit : Res.treeHits) if (Hit != "pole" && Hit != "leaves") bTree = true;
 	F->SetBoolField(TEXT("tree"), bTree);
 	FlyShot(F);
+	// (it's going in: what's said of the score can be written while it's on its way)
+	if (Res.result == "holed" && !R->bPractice && otg::prefs::CommentaryWriting() == TEXT("talk"))
+	{
+		HolingId = ++AskSeq;
+		HolingStrokes = R->Strokes;
+		AskTalk(TEXT("holed"), Telling(TEXT("holed"), HoledFacts(R->Strokes), HolingId), HolingId, 14000);
+	}
+}
+
+// (a ball holed by a shot played, or by auto-putt's counted putts: then there's no last shot to speak of)
+TSharedRef<FJsonObject> FOTGRoundCommentary::HoledFacts(int32 Strokes) const
+{
+	const AOTGRound* R = Round;
+	const bool bShot = R->bHasRes && R->Res.result == "holed";
+	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
+	F->SetNumberField(TEXT("hole"), R->Hole().Number);
+	F->SetNumberField(TEXT("par"), R->Hole().Par);
+	F->SetNumberField(TEXT("index"), R->Hole().Index);   // (where the player's level gives a stroke)
+	F->SetNumberField(TEXT("strokes"), Strokes);
+	F->SetBoolField(TEXT("fromGreen"), !bShot || R->Lie == otg::Surface::Green);
+	F->SetNumberField(TEXT("lastShot"), bShot ? Dist(R->PrevBall, R->Pin()) : 0.0);
+	return F;
 }
 
 void FOTGRoundCommentary::FlyShot(const TSharedRef<FJsonObject>& Facts, double FakeAir)
@@ -147,42 +183,66 @@ void FOTGRoundCommentary::Holed(int32 Strokes)
 {
 	AOTGRound* R = Round;
 	if (!Wanted() || R->bRange || R->bPractice || !R->Data->Holes.IsValidIndex(R->HoleIndex)) return;
-	// (holed by a shot played, or by auto-putt's counted putts: then there's no last shot to speak of)
-	const bool bShot = R->bHasRes && R->Res.result == "holed";
-	TSharedRef<FJsonObject> F = MakeShared<FJsonObject>();
-	F->SetNumberField(TEXT("hole"), R->Hole().Number);
-	F->SetNumberField(TEXT("par"), R->Hole().Par);
-	F->SetNumberField(TEXT("index"), R->Hole().Index);   // (where the player's level gives a stroke)
-	F->SetNumberField(TEXT("strokes"), Strokes);
-	F->SetBoolField(TEXT("fromGreen"), !bShot || R->Lie == otg::Surface::Green);
-	F->SetNumberField(TEXT("lastShot"), bShot ? Dist(R->PrevBall, R->Pin()) : 0.0);
 	bStopped = true;   // (the ball's in: anything waiting on its stopping can be said)
-	Ask(TEXT("holed"), F);
+	Ask(TEXT("holed"), HoledFacts(Strokes), HolingId && HolingStrokes == Strokes ? HolingId : 0);
+	HolingId = 0;
+}
+
+// What the helper's told of it: the same for the stock lines and for what a model writes
+TSharedRef<FJsonObject> FOTGRoundCommentary::Telling(const TCHAR* What, const TSharedRef<FJsonObject>& Facts, int32 Id) const
+{
+	const AOTGRound* R = Round;
+	TSharedRef<FJsonObject> B = MakeShared<FJsonObject>();
+	B->SetStringField(TEXT("event"), What);
+	B->SetStringField(TEXT("round"), FString::Printf(TEXT("%u"), R->GetUniqueID()));
+	B->SetStringField(TEXT("id"), FString::FromInt(Id));
+	B->SetStringField(TEXT("mood"), otg::prefs::CommentaryMood());
+	B->SetNumberField(TEXT("count"), otg::prefs::CommentaryCount());
+	B->SetStringField(TEXT("brain"), otg::prefs::CommentaryWriting() == TEXT("stock") ? FString(TEXT("plain")) : otg::prefs::CaddieBrain());
+	// (-commentarytest with the commentary off: every shot, to hear it)
+	B->SetStringField(TEXT("level"), bTesting && otg::prefs::Commentary() == TEXT("off") ? FString(TEXT("all")) : otg::prefs::Commentary());
+	// (several players: whose shot - named as the turn changes, and each one's round kept apart)
+	if (!bTesting && !R->bRange && R->Turns.Game && !R->Turns.Game->Single()) B->SetStringField(TEXT("name"), R->Turns.Game->SideLabel(R->Turns.SideIdx));
+	// (the level they're judged by: one picked for everyone, or the handicap of whoever's playing)
+	B->SetStringField(TEXT("skill"), otg::prefs::CommentarySkill());
+	if (R->Turns.Game && R->Turns.Game->Sides.IsValidIndex(R->Turns.SideIdx)) B->SetNumberField(TEXT("handicap"), R->Turns.Game->Sides[R->Turns.SideIdx].Handicap);
+	B->SetBoolField(TEXT("metric"), otg::units::Metric());
+	B->SetArrayField(TEXT("voices"), { MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice1"))), MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice2"))) });
+	B->SetObjectField(TEXT("facts"), Facts);
+	return B;
+}
+
+// One line as the helper gives it
+bool FOTGRoundCommentary::ReadLine(const TSharedPtr<FJsonValue>& V, FLine& Out)
+{
+	const TSharedPtr<FJsonObject>* L = nullptr;
+	if (!V.IsValid() || !V->TryGetObject(L) || !(*L)->TryGetStringField(TEXT("text"), Out.Text) || Out.Text.IsEmpty()) return false;
+	(*L)->TryGetStringField(TEXT("voice"), Out.Voice);
+	double N = 0;
+	if ((*L)->TryGetNumberField(TEXT("excite"), N)) Out.Excite = FMath::Clamp(int32(N), 0, 2);
+	if ((*L)->TryGetNumberField(TEXT("speed"), N)) Out.Speed = FMath::Clamp(float(N), 0.7f, 1.4f);
+	if ((*L)->TryGetNumberField(TEXT("gap"), N)) Out.Gap = FMath::Clamp(float(N), 0.f, 2.f);
+	FString At;
+	(*L)->TryGetStringField(TEXT("at"), At);
+	Out.When = At == TEXT("flight") ? EWhen::Flight : At == TEXT("rest") ? EWhen::Rest : EWhen::Now;
+	double W = 0;
+	(*L)->TryGetNumberField(TEXT("who"), W);
+	Out.Who = W > 0.5 ? 1 : 0;
+	(*L)->TryGetBoolField(TEXT("exchange"), Out.bExchange);
+	(*L)->TryGetBoolField(TEXT("tail"), Out.bTail);
+	return true;
 }
 
 // The helper asked for the lines; each then made into speech, in order, while the ball's in the air
-void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& Facts)
+void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& Facts, int32 AskedId)
 {
 	AOTGRound* R = Round;
 	UOTGHelperSubsystem* HS = CommentaryHelper(R);
 	if (!HS) return;
-	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
-	Body->SetStringField(TEXT("event"), What);
-	Body->SetStringField(TEXT("round"), FString::Printf(TEXT("%u"), R->GetUniqueID()));
-	const int32 Id = ++AskSeq;
-	Body->SetStringField(TEXT("id"), FString::FromInt(Id));
-	Body->SetStringField(TEXT("mood"), otg::prefs::CommentaryMood());
-	Body->SetNumberField(TEXT("count"), otg::prefs::CommentaryCount());
-	// (-commentarytest with the commentary off: every shot, to hear it)
-	Body->SetStringField(TEXT("level"), bTesting && otg::prefs::Commentary() == TEXT("off") ? FString(TEXT("all")) : otg::prefs::Commentary());
-	// (several players: whose shot - named as the turn changes, and each one's round kept apart)
-	if (!bTesting && !R->bRange && R->Turns.Game && !R->Turns.Game->Single()) Body->SetStringField(TEXT("name"), R->Turns.Game->SideLabel(R->Turns.SideIdx));
-	// (the level they're judged by: one picked for everyone, or the handicap of whoever's playing)
-	Body->SetStringField(TEXT("skill"), otg::prefs::CommentarySkill());
-	if (R->Turns.Game && R->Turns.Game->Sides.IsValidIndex(R->Turns.SideIdx)) Body->SetNumberField(TEXT("handicap"), R->Turns.Game->Sides[R->Turns.SideIdx].Handicap);
-	Body->SetBoolField(TEXT("metric"), otg::units::Metric());
-	Body->SetArrayField(TEXT("voices"), { MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice1"))), MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice2"))) });
-	Body->SetObjectField(TEXT("facts"), Facts);
+	const int32 Id = AskedId ? AskedId : ++AskSeq;
+	if (FCString::Strcmp(What, TEXT("holed")) == 0) ScoreId = Id;
+	const TSharedRef<FJsonObject> Body = Telling(What, Facts, Id);
+	const FString Writing = otg::prefs::CaddieBrain() == TEXT("plain") ? FString(TEXT("stock")) : otg::prefs::CommentaryWriting();
 	const int32 Ev = Event;
 	const double Asked = FPlatformTime::Seconds();
 	Asking++;
@@ -200,25 +260,15 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 			UE_LOG(LogOTGCommentary, Warning, TEXT("Commentary: no lines (%d: %s)"), Code, *Raw.Left(200));
 			return;
 		}
+		bool bWhole = false;
+		(*O)->TryGetBoolField(TEXT("whole"), bWhole);
 		for (const TSharedPtr<FJsonValue>& V : *Ls)
 		{
-			const TSharedPtr<FJsonObject>* L = nullptr;
 			FLine Line;
-			if (!V.IsValid() || !V->TryGetObject(L) || !(*L)->TryGetStringField(TEXT("text"), Line.Text) || Line.Text.IsEmpty()) continue;
-			(*L)->TryGetStringField(TEXT("voice"), Line.Voice);
-			double N = 0;
-			if ((*L)->TryGetNumberField(TEXT("excite"), N)) Line.Excite = FMath::Clamp(int32(N), 0, 2);
-			if ((*L)->TryGetNumberField(TEXT("speed"), N)) Line.Speed = FMath::Clamp(float(N), 0.7f, 1.4f);
-			if ((*L)->TryGetNumberField(TEXT("gap"), N)) Line.Gap = FMath::Clamp(float(N), 0.f, 2.f);
-			FString At;
-			(*L)->TryGetStringField(TEXT("at"), At);
-			Line.When = At == TEXT("flight") ? EWhen::Flight : At == TEXT("rest") ? EWhen::Rest : EWhen::Now;
+			if (!ReadLine(V, Line)) continue;
+			Line.bWhole = bWhole;
 			Line.Since = Asked;
 			Line.AskId = Id;
-			double Who = 0;
-			(*L)->TryGetNumberField(TEXT("who"), Who);
-			Line.Who = Who > 0.5 ? 1 : 0;
-			(*L)->TryGetBoolField(TEXT("exchange"), Line.bExchange);
 			C.Lines.Add(MoveTemp(Line));
 		}
 		// (the crowd's reaction, if it has one)
@@ -238,13 +288,25 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 				Cr.Since = Asked;
 				C.Crowd.Add(MoveTemp(Cr));
 			}
+		C.ScriptsIn.Add(Id);
+		C.TalkIn(Id);
 		C.MakeNext();
 	});
 
-	// A line of the moment, from the caddie's model - a shot's said as the ball stops, a holed ball's at once
 	const bool bShot = FCString::Strcmp(What, TEXT("shot")) == 0;
-	if ((!bShot && FCString::Strcmp(What, TEXT("holed")) != 0) || !otg::prefs::CommentaryColour() || otg::prefs::CaddieBrain() == TEXT("plain")) return;
-	Body->SetStringField(TEXT("brain"), otg::prefs::CaddieBrain());
+	// Most of it written by the caddie's model, the stock lines kept by in case (a range ball's are stock)
+	if (Writing == TEXT("talk") && FCString::Strcmp(What, TEXT("range")) != 0)
+	{
+		// (as long as it's any use: till the ball's down and the lead's said what came of it. One going in has its score's)
+		FString Result;
+		double Air = 0;
+		Facts->TryGetStringField(TEXT("result"), Result);
+		Facts->TryGetNumberField(TEXT("flightSeconds"), Air);
+		if (!AskedId && Result != TEXT("holed")) AskTalk(What, Body, Id, bShot ? 8000 + 1000 * Air : Id == WelcomeId ? 15000 : 8000);
+		return;
+	}
+	// A line of the moment, from the caddie's model - a shot's said as the ball stops, a holed ball's at once
+	if ((!bShot && FCString::Strcmp(What, TEXT("holed")) != 0) || Writing != TEXT("line")) return;
 	HS->Request(TEXT("POST"), TEXT("/api/helper/commentary/colour"), CommentaryJson(Body), [Weak, Ev, Id, bShot](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
 		AOTGRound* R = Weak.Get();
 		if (!R) return;
@@ -273,13 +335,98 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 	});
 }
 
+// What's said of it written by the caddie's model: here in a few seconds, or not at all
+void FOTGRoundCommentary::AskTalk(const TCHAR* What, const TSharedRef<FJsonObject>& Told, int32 Id, double WaitMs)
+{
+	AOTGRound* R = Round;
+	UOTGHelperSubsystem* HS = CommentaryHelper(R);
+	if (!HS || otg::prefs::CaddieBrain() == TEXT("plain")) return;
+	Told->SetNumberField(TEXT("waitMs"), WaitMs);
+	TalkWaiting.Add(Id);
+	const int32 Ev = Event;
+	TWeakObjectPtr<AOTGRound> Weak(R);
+	HS->Request(TEXT("POST"), TEXT("/api/helper/commentary/talk"), CommentaryJson(Told), [Weak, Ev, Id](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+		AOTGRound* R = Weak.Get();
+		if (!R) return;
+		FOTGRoundCommentary& C = R->Commentary;
+		C.TalkWaiting.Remove(Id);
+		if (C.Event != Ev) return;
+		const TSharedPtr<FJsonObject>* O = nullptr;
+		const TArray<TSharedPtr<FJsonValue>>* Ls = nullptr;
+		if (Code == 200 && Json.IsValid() && Json->TryGetObject(O) && (*O)->TryGetArrayField(TEXT("lines"), Ls) && Ls->Num()) C.Talks.Add(Id, *O);
+		else if (Raw.Contains(TEXT("\"why\""))) UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: nothing written, the stock lines stand (%s)"), *Raw.Right(200));
+		C.TalkIn(Id);
+		C.MakeNext();
+	});
+}
+
+// Written talk and the stock lines it stands in for both here: the one put in the other's place. All of it
+// if none of the stock lines has been said and there's time to make its first line; otherwise what
+// follows the lead's call, if that's still to come or only just said
+void FOTGRoundCommentary::TalkIn(int32 Id)
+{
+	const TSharedPtr<FJsonObject>* Found = Talks.Find(Id);
+	if (!Found || !ScriptsIn.Contains(Id)) return;
+	const TSharedPtr<FJsonObject> O = *Found;
+	Talks.Remove(Id);
+	const double Now = FPlatformTime::Seconds();
+	TArray<FLine> New;
+	const TArray<TSharedPtr<FJsonValue>>* Ls = nullptr;
+	if (O->TryGetArrayField(TEXT("lines"), Ls))
+		for (const TSharedPtr<FJsonValue>& V : *Ls)
+		{
+			FLine L;
+			if (!ReadLine(V, L)) continue;
+			L.Since = Now;
+			L.AskId = Id;
+			L.bWritten = true;
+			New.Add(MoveTemp(L));
+		}
+	double Keep = 0;
+	O->TryGetNumberField(TEXT("keep"), Keep);
+	const bool bSaid = LastPlayedAsk == Id && LastPlayedWhen != EWhen::Flight;
+	const auto Mine = [Id](const FLine& X) { return X.AskId == Id && X.When != EWhen::Flight; };
+	const FLine* Lead = Lines.FindByPredicate(Mine);
+	// (the whole of it: the ball still going, or the stock call not made either)
+	const bool bAll = Keep < 0.5 && !bSaid && Lead && (Lead->File.IsEmpty() || (Lead->When == EWhen::Rest && !bStopped));
+	if (Keep < 0.5 && !bAll) while (New.Num() && New[0].Who == 0) New.RemoveAt(0);
+	const bool bStill = Lines.ContainsByPredicate([&](const FLine& X) { return Mine(X) && !X.bTail; });
+	const bool bInTime = bAll || bStill || (bSaid && !bLastTail && Now < PlayUntil + 1.5);
+	if (!New.Num() || !bInTime)
+	{
+		if (New.Num()) UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: written too late (\"%s\")"), *New[0].Text);
+		return;
+	}
+	int32 At = Lines.IndexOfByPredicate([&](const FLine& X) { return Mine(X) && (bAll || X.bTail); });
+	Lines.RemoveAll([&](const FLine& X) { return Mine(X) && (bAll || X.bTail); });
+	if (At == INDEX_NONE) At = Lines.FindLastByPredicate([Id](const FLine& X) { return X.AskId == Id; }) + 1;
+	Lines.Insert(New, FMath::Clamp(At, 0, Lines.Num()));
+}
+
+// A stock line whose written one may yet be here in time: not made into speech until it has to be, so the
+// voice is free for the written one. The lead's call only waits for Claude, which writes that too
+bool FOTGRoundCommentary::Held(const FLine& L, double Now) const
+{
+	if (L.bWritten || L.When == EWhen::Flight || !TalkWaiting.Contains(L.AskId) || !(L.bTail || L.bWhole)) return false;
+	if (L.When == EWhen::Rest) return L.bTail ? !bStopped || Now < StoppedAt + 0.8 : !bStopped && Now < ShotAt + 4.0;
+	return Now < L.Since + (L.bTail ? 3.5 : 2.5);
+}
+
+void FOTGRoundCommentary::DropTalk()
+{
+	TalkWaiting.Reset();
+	ScriptsIn.Reset();
+	Talks.Reset();
+	HolingId = 0;
+}
+
 // The first line not yet made into speech, given to the helper (one at a time: it makes one at a time)
 void FOTGRoundCommentary::MakeNext()
 {
 	AOTGRound* R = Round;
 	UOTGHelperSubsystem* HS = CommentaryHelper(R);
 	if (!HS || bMaking) return;
-	FLine* Next = Lines.FindByPredicate([](const FLine& L) { return L.File.IsEmpty() && !L.bFailed; });
+	FLine* Next = Lines.FindByPredicate([this, Now = FPlatformTime::Seconds()](const FLine& L) { return L.File.IsEmpty() && !L.bFailed && !Held(L, Now); });
 	if (!Next) return;
 	TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("text"), Next->Text);
@@ -337,6 +484,8 @@ void FOTGRoundCommentary::Tick(float Dt)
 		if (bGone || !Wanted()) { Crowd.RemoveAt(i--); continue; }
 		if (bDue) { const FCrowd Play = Cr; Crowd.RemoveAt(i--); PlayCrowd(Play); }
 	}
+	// (a stock line that's waited long enough for the written one)
+	if (Lines.Num() && !bMaking) MakeNext();
 	if (!Lines.Num() || Now < PlayUntil) return;
 	FLine& L = Lines[0];
 	// (its moment after the line before: a reply comes quick, a punchline after a beat)
@@ -344,7 +493,7 @@ void FOTGRoundCommentary::Tick(float Dt)
 	// (too late to say: a flight's line with the ball down, a line the voice couldn't make, one that's waited
 	// its moment away - a slow voice on a slow computer. Counted from the line before, if that came since:
 	// an exchange under way is heard to its end)
-	const bool bLate = L.When == EWhen::Flight ? !bFlying : L.When == EWhen::Rest ? (bStopped && Now > FMath::Max(StoppedAt, PlayUntil) + 6.0) : Now > FMath::Max(L.Since, PlayUntil) + 12.0;
+	const bool bLate = L.When == EWhen::Flight ? !bFlying : L.When == EWhen::Rest ? (bStopped && Now > FMath::Max(StoppedAt, PlayUntil) + 6.0) : Now > FMath::Max(L.Since, PlayUntil) + (L.AskId == WelcomeId ? 40.0 : 12.0);
 	if (L.bFailed || bLate || !Wanted()) { Lines.RemoveAt(0); return; }
 	const bool bDue = L.When == EWhen::Flight ? Now > ShotAt + 1.0 : L.When == EWhen::Rest ? bStopped : true;
 	// (its turn: not over the caddie, and not while the player's talking to it)
@@ -380,9 +529,11 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	Sound->bIsUISound = true;
 	Sound->Play();
 	LastPlayedAsk = L.AskId;
+	LastPlayedWhen = L.When;
+	bLastTail = L.bTail || L.bWritten;
 	// (when it ends - higher is quicker too; the next line's own gap comes after)
 	PlayUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate) / Pitch[E];
-	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\" (%s, %.1f s after it was asked for)"), *L.Text, L.Who ? TEXT("the analyst") : TEXT("the lead"), FPlatformTime::Seconds() - L.Since);
+	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\" (%s%s, %.1f s after it was asked for)"), *L.Text, L.bWritten ? TEXT("written, ") : TEXT(""), L.Who ? TEXT("the analyst") : TEXT("the lead"), FPlatformTime::Seconds() - L.Since);
 }
 
 // -commentarytest: a few seconds into a round on a course, a hole's worth of made-up calls
@@ -485,6 +636,7 @@ void FOTGRoundCommentary::Hush()
 {
 	Event++;
 	Lines.Reset();
+	DropTalk();
 	Crowd.Reset();
 	bFlying = false;
 	// (the crowd dies away rather than stopping dead)
