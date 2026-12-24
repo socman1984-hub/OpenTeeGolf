@@ -62,7 +62,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 
 	if (MenuTab == 0)
 	{
-		const bool bHoles = !bRange && Data && Data->Holes.IsValidIndex(HoleIndex);
+		const bool bHoles = !bRange && !Replay.bWatch && Data && Data->Holes.IsValidIndex(HoleIndex);   // (watching replays from the menu: no hole being played)
 		if (bHoles)
 		{
 			const FOTGHole& H = Hole();

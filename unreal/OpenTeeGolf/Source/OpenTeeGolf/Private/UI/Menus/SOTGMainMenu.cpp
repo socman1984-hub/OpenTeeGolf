@@ -427,6 +427,36 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// (-menuhistory: opens on History; -historytest: made-up rounds there, each view photographed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menuhistory"))) Page = EPage::History;
 	if (FParse::Param(FCommandLine::Get(), TEXT("historytest"))) HistoryTest();
+	// (-watchtest=<course id>: History with its list scrolled to the end and the last round there picked -
+	// watchtest_list, logging that the list stayed - then a round on that course with the most holes watched
+	// from its second shot: FOTGRoundReplay::Tick goes on with it)
+	if (FString On; FParse::Value(FCommandLine::Get(), TEXT("watchtest="), On))
+	{
+		Page = EPage::History;
+		RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this, On](double, float) {
+			static int32 Step = 0;
+			static float Was = 0;
+			const TArray<otg::history::FSaved> L = otg::history::List();
+			switch (Step++)
+			{
+			case 1: if (HistoryListScroll) HistoryListScroll->ScrollToEnd(); break;
+			case 2: Was = HistoryListScroll ? HistoryListScroll->GetScrollOffset() : -1; if (L.Num()) HistoryPath = L.Last().Path; Rebuild(); if (HistoryScroll) HistoryScroll->SetScrollOffset(900); break;
+			case 3:
+				UE_LOG(LogTemp, Display, TEXT("watchtest: the list at %.0f, after picking a round %.0f"), Was, HistoryListScroll ? HistoryListScroll->GetScrollOffset() : -1.f);
+				if (GEngine) GEngine->Exec(nullptr, TEXT("OTG.Shot watchtest_list"));
+				break;
+			case 4:
+			{
+				const otg::history::FSaved* Best = nullptr;
+				for (const otg::history::FSaved& S : L) if (S.Rec->CourseId == On && S.Rec->Shots.Num() > 2 && (!Best || S.Rec->Holes.Num() > Best->Rec->Holes.Num())) Best = &S;
+				if (Best) WatchRoundShot(*Best->Rec, Best->Path, 1);
+				else UE_LOG(LogTemp, Warning, TEXT("watchtest: no round on %s"), *On);
+				return EActiveTimerReturnType::Stop;
+			}
+			}
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
 	// (-coursefilestest=<id>: the course's Share, Delete and Load shared photographed - SOTGMainMenuCourseFiles.cpp)
 	{
 		FString FilesTest;
@@ -1104,12 +1134,18 @@ void SOTGMainMenu::Rebuild()
 		Body->SetContent(PracticePage());
 		if (PracticeScroll && At > 0.f) PracticeScroll->SetScrollOffset(At);
 	}
-	else if (Page == EPage::Shots) Body->SetContent(ShotsPage());
+	else if (Page == EPage::Shots)
+	{
+		const float At = ShotsScroll ? ShotsScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(ShotsPage());
+		if (ShotsScroll && At > 0.f) ShotsScroll->SetScrollOffset(At);
+	}
 	else if (Page == EPage::History)
 	{
-		// (the round or the trends stay where they were scrolled to)
-		const float At = HistoryScroll ? HistoryScroll->GetScrollOffset() : 0.f;
+		// (the list, and the round or the trends, stay where they were scrolled to)
+		const float At = HistoryScroll ? HistoryScroll->GetScrollOffset() : 0.f, ListAt = HistoryListScroll ? HistoryListScroll->GetScrollOffset() : 0.f;
 		Body->SetContent(HistoryPage());
+		if (HistoryListScroll) HistoryListScroll->SetScrollOffset(ListAt);
 		if (HistoryScroll) HistoryScroll->SetScrollOffset(At);
 	}
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());

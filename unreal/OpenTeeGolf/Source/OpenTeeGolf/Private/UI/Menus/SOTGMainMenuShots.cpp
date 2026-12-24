@@ -4,6 +4,7 @@
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "Round/OTGShotRecord.h"
+#include "Round/OTGHistory.h"
 #include "UI/OTGUnits.h"
 #include "App/OTGKeys.h"
 #include "Rendering/DrawElements.h"
@@ -122,7 +123,15 @@ namespace
 	FString ShotSideOf(double Deg) { return FMath::Abs(Deg) < 0.05 ? FString(TEXT("0.0°")) : FString::Printf(TEXT("%s%.1f°"), Deg > 0 ? TEXT("R") : TEXT("L"), FMath::Abs(Deg)); }
 }
 
-void SOTGMainMenu::WatchShot(const FString& Path)
+void SOTGMainMenu::WatchRoundShot(const FOTGHistoryRound& R, const FString& RoundFile, int32 ShotIdx, bool bAll)
+{
+	FOTGShotRecord Rec;
+	if (!R.ToShotRecord(ShotIdx, Rec)) return;
+	const FString F = otg::history::Folder() / TEXT("Watch") / TEXT("shot.otgshot");
+	if (otg::shots::SaveAs(Rec, F)) WatchShot(F, RoundFile, ShotIdx, bAll);
+}
+
+void SOTGMainMenu::WatchShot(const FString& Path, const FString& RoundFile, int32 ShotIdx, bool bAll)
 {
 	FOTGShotRecord R;
 	UOTGCourseSubsystem* C = Courses();
@@ -143,6 +152,9 @@ void SOTGMainMenu::WatchShot(const FString& Path)
 	C->PendingSetup = S;
 	C->bHasPendingSetup = true;
 	C->PendingReplay = Path;
+	C->PendingReplayRound = RoundFile;
+	C->PendingReplayShot = ShotIdx;
+	C->bPendingReplayAll = bAll;
 	if (!C->PlayCourse(R.CourseId)) { C->PendingReplay.Empty(); C->bHasPendingSetup = false; }
 }
 
@@ -167,7 +179,7 @@ TSharedRef<SWidget> SOTGMainMenu::ShotsPage()
 	if (!Shots.Num())
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)[Head]
-			+ SVerticalBox::Slot().AutoHeight()[Card(Para(TEXT("No saved shots yet. Play a round: when a shot you like has finished, press the replay key to watch it again, then Save this shot. Each one takes about a kilobyte."))) ];
+			+ SVerticalBox::Slot().AutoHeight()[Card(Para(TEXT("No saved shots yet. Play a round: when a shot you like has finished, press the replay key to watch it again, then Save this shot. Or save them from any round on the History page. Each one takes about a kilobyte."))) ];
 
 	// the list: newest first
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
@@ -252,6 +264,13 @@ TSharedRef<SWidget> SOTGMainMenu::ShotsPage()
 		];
 	TSharedRef<SHorizontalBox> Btns = SNew(SHorizontalBox);
 	Btns->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Watch it on the course"), [this, Path]() { WatchShot(Path); }, 15, true)];
+	// (every one saved on its course, one after another, oldest first)
+	{
+		int32 Here = 0;
+		FString Oldest;
+		for (const otg::shots::FSaved& X : Shots) if (X.Rec.CourseId == R.CourseId) { Here++; Oldest = X.Path; }
+		if (Here > 1) Btns->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(FString::Printf(TEXT("Watch all %d saved on this course"), Here), [this, Oldest]() { WatchShot(Oldest, FString(), -1, true); }, 14)];
+	}
 	if (!bConfirmShotDelete) Btns->AddSlot().AutoWidth()[Button(TEXT("Delete"), [this]() { bConfirmShotDelete = true; Rebuild(); }, 14)];
 	else
 	{
@@ -266,7 +285,7 @@ TSharedRef<SWidget> SOTGMainMenu::ShotsPage()
 		+ SVerticalBox::Slot().FillHeight(1)
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(0.36f).Padding(0, 0, 12, 0)[SNew(SScrollBox) + SScrollBox::Slot()[List]]
+			+ SHorizontalBox::Slot().FillWidth(0.36f).Padding(0, 0, 12, 0)[SAssignNew(ShotsScroll, SScrollBox) + SScrollBox::Slot()[List]]
 			+ SHorizontalBox::Slot().FillWidth(0.64f)[SNew(SScrollBox) + SScrollBox::Slot()[Card(Detail)]]
 		];
 }

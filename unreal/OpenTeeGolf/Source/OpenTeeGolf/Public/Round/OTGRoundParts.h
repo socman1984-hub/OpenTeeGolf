@@ -747,7 +747,7 @@ struct FOTGRoundReplay
 	TArray<FString> RoundSaved;
 	bool bOn = false;                   // (playing now)
 	bool bPaused = false;               // (held where it is: the bar's Pause)
-	bool bWatch = false;                // (a saved shot watched from the menu: the round plays nothing else)
+	bool bWatch = false;                // (shots watched from the menu: the round plays only replays)
 	FOTGShotRecord Playing;             // (what's playing)
 	int32 PlayingRound = -1;            // (... one of RoundShots: which)
 	FString PlayingFile;                // (... a saved shot: its file)
@@ -781,7 +781,6 @@ struct FOTGRoundReplay
 	EListView ListView = EListView::Round;
 	FString ListRange = TEXT("all");    // (all, today, 7, 30, 90, 365: days back)
 	FString ListRound;                  // (Past: one round's history file; empty, every round in the range)
-	TSet<FString> PastSaved;            // (Past: shots saved from it - "<file>#<shot>")
 	FString ListPlayer;                 // (Round, Past: one player's shots; empty, everyone's)
 
 	// ---- watching shots one after another (the list's "Watch all in order", or a shot's "From
@@ -798,8 +797,12 @@ struct FOTGRoundReplay
 	FString QueueName;                  // ("6 Dec 2026, 17:06 · 2 holes", "This round"...)
 	double QueueNextIn = -1;            // (Play on by itself: the next in this long)
 
-	// watching a saved shot from the menu: set up as the round starts, and played once it's shown
-	bool BeginWatch(const FString& Path);
+	// watching a shot from the menu: set up as the round starts, and played once it's shown - one of a
+	// run: its round's shots (RoundFile, its history file, and ShotIdx in it) or, with none, the ones
+	// saved on this course - Back and Next go through them, and the list (H) has every other
+	bool BeginWatch(const FString& Path, const FString& RoundFile = FString(), int32 ShotIdx = -1, bool bAll = false);
+	void SetScene(const FOTGShotRecord& Rec);   // (bWatch: the hole, the pin and the weather as they were for it)
+	void SaveQueued();                  // (the one of the run that's playing, or just has)
 	void Tick(float Dt);
 	double WatchIn = -1;
 
@@ -824,7 +827,7 @@ private:
 	FOTGShotRecord Asked;               // (what's asked about, or will play)
 	int32 AskedRound = -1;
 	FString AskedFile;
-	bool bListOpen = false;
+	bool bListOpen = false, bListPaused = false;   // (bListPaused: watching from the menu, the replay held while the list's up)
 	// (what was going on, put aside while it plays)
 	otg::ShotResult KeptRes;
 	bool bKeptHasRes = false, bKeptCarry = false, bKeptScorecard = false;

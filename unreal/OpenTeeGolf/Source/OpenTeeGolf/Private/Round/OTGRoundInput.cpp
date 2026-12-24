@@ -263,7 +263,13 @@ void AOTGRound::Continue()
 	// (a replay's bar up: watching a saved shot, again; after the last shot's replay, closed)
 	if (!Replay.bOn && Hud && Hud->IsReplayBarShown())
 	{
-		if (Replay.InQueue()) { Replay.QueueStep(1); return; }   // (shots one after another: the next)
+		if (Replay.InQueue())   // (shots one after another: the next; past the last, back to the round - or, watching from the menu, it again)
+		{
+			if (Replay.QueueAt + 1 < Replay.Queue.Num()) Replay.QueueStep(1);
+			else if (Replay.bWatch) Replay.Again();
+			else Replay.BackToRound();
+			return;
+		}
 		if (Replay.bWatch) { Replay.StartLast(); return; }
 		Hud->HideReplayBar();
 		if (Phase == EPhase::Ready) return;

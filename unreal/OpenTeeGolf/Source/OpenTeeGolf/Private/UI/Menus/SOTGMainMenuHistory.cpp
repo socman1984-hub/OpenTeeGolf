@@ -634,7 +634,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[Many]
-				+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[List]]
+				+ SVerticalBox::Slot().FillHeight(1)[SAssignNew(HistoryListScroll, SScrollBox) + SScrollBox::Slot()[List]]
 			]
 			+ SHorizontalBox::Slot().FillWidth(0.68f)[SAssignNew(HistoryScroll, SScrollBox) + SScrollBox::Slot()[Card(Right)]]
 		];
@@ -941,6 +941,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 		TMap<int32, double> Gained;
 		otg::history::ShotsGained(R, P, Gained);
 		TSharedRef<SVerticalBox> ShotList = SNew(SVerticalBox);
+		const TArray<otg::shots::FSaved> Kept = otg::shots::List();   // (the Saved shots page's)
 		for (int32 i = 0; i < R.Shots.Num(); i++)
 		{
 			const FOTGHistoryShot& S = R.Shots[i];
@@ -959,8 +960,19 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 				+ SVerticalBox::Slot().AutoHeight()[Text(Ended, 10, Dim)];
 			if (!BallData.IsEmpty()) Lines->AddSlot().AutoHeight().Padding(0, 2, 0, 0)[Para(BallData, 10, HBlue)];
 			if (!ClubData.IsEmpty()) Lines->AddSlot().AutoHeight()[Para(ClubData, 10, HAmber)];
+			// (kept in Saved shots, or a button to)
+			FOTGShotRecord Rec;
+			const bool bRec = R.ToShotRecord(i, Rec);
+			TSharedRef<SWidget> Keep = SNullWidget::NullWidget;
+			if (bRec && !otg::shots::SavedAs(Rec, Kept).IsEmpty()) Keep = Text(TEXT("Saved"), 12, Accent, "Bold");
+			else if (bRec)
+				Keep = SNew(SBox).ToolTipText(FText::FromString(TEXT("Keep it in Saved shots, to watch again any time")))
+					[Button(TEXT("Save"), [this, RP, i]() { FOTGShotRecord X; if (RP->ToShotRecord(i, X)) otg::shots::Save(X); Rebuild(); }, 12)];
 			ShotList->AddSlot().AutoHeight().Padding(0, 0, 0, 3)
 			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1)
+				[
 				SNew(SButton).ButtonStyle(&RowStyle(bOn)).ContentPadding(FMargin(10, 5))
 				.OnClicked_Lambda([this, i]() { HistoryShot = HistoryShot == i ? -1 : i; Rebuild(); return FReply::Handled(); })
 				[
@@ -972,26 +984,18 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)[Text(G ? HSg(*G) : FString(), 12, G ? (*G >= 0 ? HGood : HBad) : Dim, "Bold")]
 				]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 0, 0)[SNew(SBox).WidthOverride(64).HAlign(HAlign_Center)[Keep]]
 			];
 		}
 		TSharedRef<SHorizontalBox> ShotBtns = SNew(SHorizontalBox);
 		if (R.Shots.IsValidIndex(HistoryShot) && R.Shots[HistoryShot].Hole == HistoryHole)
 		{
 			const int32 Pick = HistoryShot;
-			ShotBtns->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Watch it on the course"), [this, RP, Pick]() {
-				FOTGShotRecord Rec;
-				if (!RP->ToShotRecord(Pick, Rec)) return;
-				const FString F = otg::history::Folder() / TEXT("Watch") / TEXT("shot.otgshot");
-				if (otg::shots::SaveAs(Rec, F)) WatchShot(F);
-			}, 13, true)];
-			ShotBtns->AddSlot().AutoWidth()[Button(TEXT("Keep in Saved shots"), [this, RP, Pick]() {
-				FOTGShotRecord Rec;
-				if (RP->ToShotRecord(Pick, Rec)) otg::shots::Save(Rec);
-				HistoryShot = -1;
-				Rebuild();
-			}, 13)];
+			ShotBtns->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Watch"), [this, RP, Pick, Path]() { WatchRoundShot(*RP, Path, Pick); }, 13, true)];
+			ShotBtns->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Para(TEXT("Back and Next go through the round's other shots."), 11, Dim)];
 		}
-		else ShotBtns->AddSlot().AutoWidth()[Para(TEXT("Pick a shot to see it on the map, watch it again on the course or keep it in Saved shots."), 11, Dim)];
+		else ShotBtns->AddSlot().AutoWidth()[Para(TEXT("Pick a shot to see it on the map or watch it again on the course. Save keeps it in Saved shots."), 11, Dim)];
 		TSharedRef<SWidget> HolePick = otg::ui::Dropdown(HoleOpts, FString::FromInt(HistoryHole),
 			[RP](const FString& K) { const int32 h = FCString::Atoi(*K); const FOTGHistoryHole& X = RP->Holes[h]; return FString::Printf(TEXT("Hole %d  ·  par %d  ·  %s"), X.Number, X.Par, *otg::units::Distance(X.LengthM)); },
 			[this](const FString& K) { HistoryHole = FCString::Atoi(*K); HistoryShot = -1; Rebuild(); }, 13);
@@ -1003,7 +1007,10 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 			: TEXT("Every shot of the hole from above: the flight in each player's color, the roll paler, where it stopped a dot, the water and out of bounds a cross - drawn wider than it is, so the misses show. On the right, each shot's strokes gained."),
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth()[HolePick]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)[Text(H.Scores.IsValidIndex(P) && H.Scores[P].Strokes >= 0 ? FString::Printf(TEXT("%s: %d (%s)"), *Name, H.Scores[P].Strokes, *HToPar(H.Scores[P].Strokes - H.Par)) : FString(), 13, Soft)]]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)[Text(H.Scores.IsValidIndex(P) && H.Scores[P].Strokes >= 0 ? FString::Printf(TEXT("%s: %d (%s)"), *Name, H.Scores[P].Strokes, *HToPar(H.Scores[P].Strokes - H.Par)) : FString(), 13, Soft)]
+				+ SHorizontalBox::Slot().FillWidth(1)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Watch the whole round"), [this, RP, Path]() { WatchRoundShot(*RP, Path, 0, true); }, 13)]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Saved shots"), [this]() { GoToPage(EPage::Shots); }, 13)]]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)

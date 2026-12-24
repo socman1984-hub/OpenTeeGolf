@@ -81,7 +81,8 @@ private:
 	int32 HistoryConfirm = 0;    // (asking: 1 delete this round, 2 delete the ticked, 3 clear the range games)
 	bool bHistoryFullSwings = true;   // (Trends' launch monitor averages: full swings only)
 	TSet<FString> HistoryTicked;
-	TSharedPtr<class SScrollBox> HistoryScroll;
+	TSharedPtr<class SScrollBox> HistoryScroll, HistoryListScroll;   // (the round shown, and the list of them)
+	TSharedPtr<class SScrollBox> ShotsScroll, KeysScroll;            // (the saved shots' list, the key bindings: the same)
 	TSharedPtr<class SScrollBox> CaddieScroll;     // (its choices rebuild the page: it stays where it was scrolled to)
 	TSharedPtr<class SScrollBox> CommentaryScroll; // (the same)
 	TSharedPtr<class SScrollBox> PracticeScroll;   // (a dropdown's choice rebuilds the page: it stays where it was scrolled to)
@@ -246,7 +247,10 @@ public:
 	void EditCourse(const FString& Id) { OpenEditor(Id); }
 	void SetAddOn(const FString& Id, bool b);   // (an add-on's tick box)
 	void OpenGuide(int32 Lesson, int32 Step);   // (How to, on that lesson's step)
-	void WatchShot(const FString& Path);        // (a saved shot, on its course: Saved shots)
+	// (a shot watched on its course: a saved one, or one of a round's - RoundFile its history file, ShotIdx
+	// which - the others there to watch after it, by themselves if bAll)
+	void WatchShot(const FString& Path, const FString& RoundFile = FString(), int32 ShotIdx = -1, bool bAll = false);
+	void WatchRoundShot(const FOTGHistoryRound& R, const FString& RoundFile, int32 ShotIdx, bool bAll = false);
 private:
 	EPage Page = EPage::Play;
 	EPage EditBack = EPage::Play;   // (the page the editor was opened from, and goes back to)

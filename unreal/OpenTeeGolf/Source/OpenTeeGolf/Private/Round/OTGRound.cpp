@@ -650,14 +650,18 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	SetupWeather();
 	UE_LOG(LogOTGRound, Display, TEXT("Round on %s: %d holes, %d trunks and buildings to hit; %s, %d side(s), %s tees, %s pins"), *Data->CourseName, Data->Holes.Num(), int32(Collider.Count()),
 		*Turns.Game->F.Name, Turns.Game->Sides.Num(), *TeeName, *PinName);
+	// (watching replays from the menu: known before the hole starts, so the caddie, the commentary and the
+	// history stay out of it)
+	if (const UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>()) Replay.bWatch = !CS->PendingReplay.IsEmpty();
+		StartHole(First);
 	if (bRange && !RangeMode.Game && otg::addons::On(TEXT("coach"))) Coach.Start();   // (the swing coach: the player's progress read)
 	UpdatePracticeBar();
-	// (a saved shot to watch, from the menu's Saved shots: this round plays only that)
+	// (a shot to watch, from the menu's Saved shots or History: this round plays only replays)
 	if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && !CS->PendingReplay.IsEmpty())
 	{
 		const FString Path = CS->PendingReplay;
 		CS->PendingReplay.Empty();
-		Replay.BeginWatch(Path);
+		Replay.BeginWatch(Path, CS->PendingReplayRound, CS->PendingReplayShot, CS->bPendingReplayAll);
 	}
 }
 

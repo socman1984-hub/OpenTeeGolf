@@ -77,9 +77,12 @@ public:
 	bool bHasPendingSetup = false;
 	// (a tip shown once as the next round starts: the menu's How to sets it, starting a round from a lesson)
 	FString RoundTip;
-	// (a saved shot to watch - its file: the menu's Saved shots sets it, and the round that starts plays
-	// only that - FOTGRoundReplay::BeginWatch)
-	FString PendingReplay;
+	// (a shot to watch - its file: the menu's Saved shots and History set it, and the round that starts
+	// only plays replays - FOTGRoundReplay::BeginWatch. From History: the round's own file and which of its
+	// shots, so the rest of the round can be watched too; bAll: the ones after it play on by themselves)
+	FString PendingReplay, PendingReplayRound;
+	int32 PendingReplayShot = -1;
+	bool bPendingReplayAll = false;
 	// (target practice: the game the range opened last plays - unset, the plain range)
 	TOptional<FOTGTargetGame> RangeGame;
 };

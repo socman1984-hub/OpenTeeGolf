@@ -298,3 +298,19 @@ TArray<otg::shots::FSaved> otg::shots::List()
 	Out.Sort([](const FSaved& A, const FSaved& B) { return A.Rec.When > B.Rec.When; });
 	return Out;
 }
+
+FString otg::shots::SavedAs(const FOTGShotRecord& R, const TArray<FSaved>& In)
+{
+	// (a round's history has the time to the second, from the round's start: a few seconds' leeway - and the
+	// ball's speed and spin tell a shot from the mulligan after it)
+	for (const FSaved& S : In)
+	{
+		const FOTGShotRecord& X = S.Rec;
+		if (X.CourseId == R.CourseId && X.Hole == R.Hole && X.Stroke == R.Stroke
+			&& FMath::Abs((X.When - R.When).GetTotalSeconds()) < 6
+			&& FMath::Abs(X.Shot.SpeedMph - R.Shot.SpeedMph) < 0.05 && FMath::Abs(X.Shot.TotalSpin - R.Shot.TotalSpin) < 1
+			&& FVector3f::Dist(X.Start(), R.Start()) < 0.5f)
+			return S.Path;
+	}
+	return FString();
+}

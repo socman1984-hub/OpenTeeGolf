@@ -71,4 +71,7 @@ namespace otg::shots
 	struct FSaved { FString Path; int64 Bytes = 0; FOTGShotRecord Rec; };
 	// Every saved shot, newest first
 	OPENTEEGOLF_API TArray<FSaved> List();
+	// The file a shot is saved in, if it is (empty: not saved) - the same strike from the same spot at the
+	// same time, whether it was saved in the round or from its history
+	OPENTEEGOLF_API FString SavedAs(const FOTGShotRecord& R, const TArray<FSaved>& In);
 }
