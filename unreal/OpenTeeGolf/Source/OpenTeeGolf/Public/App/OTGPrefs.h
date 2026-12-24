@@ -488,13 +488,22 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
-	// Putting: how the green's slopes show (FOTGRoundSlopeGrid, the G key) - "grid" (lines coloured by the slope),
-	// "heat" (a heatmap over the whole green) or "off"; both with dots sliding downhill
+	// How the slopes show (FOTGRoundSlopeGrid, the G key) - "grid" (lines on the green, coloured by the slope),
+	// "all" (a heatmap over the hole's fairway and green), "heat" (over the green alone) or "off".
+	// HeatFairway: whether the heatmap covers the fairway too, or the greens alone. SlopeGridStep: whether G
+	// comes round to the grid after "off" (not once the heatmap's been picked in the settings instead of it)
+	inline bool HeatFairway()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("HeatFairway"), b, GGameUserSettingsIni);
+		return b;
+	}
 	inline FString GreenSlopes()
 	{
 		FString S;
 		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("GreenSlopes"), S, GGameUserSettingsIni);
-		return S == TEXT("heat") || S == TEXT("off") ? S : FString(TEXT("grid"));
+		if (S == TEXT("all") && !HeatFairway()) return TEXT("heat");
+		return S == TEXT("all") || S == TEXT("heat") || S == TEXT("off") ? S : FString(TEXT("grid"));
 	}
 	inline void SetGreenSlopes(const FString& S)
 	{
@@ -502,9 +511,49 @@ namespace otg::prefs
 		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("GreenSlopes"), *S, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	inline FString HeatFirst() { return HeatFairway() ? TEXT("all") : TEXT("heat"); }
+	// (what G goes to from there)
+	inline FString NextGreenSlopes(const FString& Now)
+	{
+		if (Now == TEXT("all")) return TEXT("heat");
+		if (Now == TEXT("heat")) return TEXT("off");
+		bool bGrid = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("SlopeGridStep"), bGrid, GGameUserSettingsIni);
+		return Now == TEXT("off") && bGrid ? FString(TEXT("grid")) : HeatFirst();
+	}
+	// (the settings' dropdown: "grid", "heat" for the heatmap, over what HeatFairway says, or "off")
+	inline FString PickGreenSlopes(const FString& Pick)
+	{
+		if (GConfig && Pick != TEXT("off")) GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("SlopeGridStep"), Pick == TEXT("grid"), GGameUserSettingsIni);
+		const FString S = Pick == TEXT("heat") ? HeatFirst() : Pick;
+		SetGreenSlopes(S);
+		return S;
+	}
+	inline FString GreenSlopesPicked(const FString& S) { return S == TEXT("all") ? FString(TEXT("heat")) : S; }
 	inline FString GreenSlopesLabel(const FString& S)
 	{
 		return S == TEXT("heat") ? TEXT("Heatmap") : S == TEXT("off") ? TEXT("Nothing") : TEXT("Grid");
+	}
+	inline void SetHeatFairway(bool b)
+	{
+		if (!GConfig) return;
+		const FString Was = GreenSlopes();
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("HeatFairway"), b, GGameUserSettingsIni);
+		SetGreenSlopes(GreenSlopesPicked(Was) == TEXT("heat") ? HeatFirst() : Was);
+	}
+	// How strong the heatmap's colours are, 0.1 to 1 (the opacity on the grass is its square: bright colours
+	// over dark grass look nearly solid well before half)
+	inline float HeatStrength()
+	{
+		float F = 0.4f;
+		if (GConfig) GConfig->GetFloat(TEXT("OpenTeeGolf"), TEXT("HeatStrength"), F, GGameUserSettingsIni);
+		return FMath::Clamp(F, 0.1f, 1.f);
+	}
+	inline void SetHeatStrength(float F)
+	{
+		if (!GConfig) return;
+		GConfig->SetFloat(TEXT("OpenTeeGolf"), TEXT("HeatStrength"), FMath::Clamp(F, 0.1f, 1.f), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
 	// Putting: the aim set for the green's break (AOTGRound::PuttAutoAim) - off, straight at the hole.

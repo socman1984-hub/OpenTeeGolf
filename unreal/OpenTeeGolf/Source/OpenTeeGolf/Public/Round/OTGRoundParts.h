@@ -321,7 +321,8 @@ struct FOTGRoundFlag
 };
 
 // The slope grid on the green (the G key; the web version's putting grid): lines draped over the
-// green coloured by its slope, or a heatmap of the whole green, with dots sliding downhill. The grid
+// green coloured by its slope with dots sliding downhill, or a heatmap of the green or the fairway too
+// (the dots again on a putt). The grid
 // unless the player picked otherwise (otg::prefs::GreenSlopes)
 struct FOTGRoundSlopeGrid
 {
@@ -330,10 +331,12 @@ struct FOTGRoundSlopeGrid
 	void UpdateSlopeGrid(float Dt);
 	void BuildSlopeGrid();
 	void HideSlopeGrid();
-	void BuildHeatmap();
-	void MapHeat(class UTexture2D* Picture, double X0 = 0, double Z1 = 0, const FVector2D& SizeM = FVector2D::ZeroVector);
-	void ToggleSlopeGrid();                  // (G: the grid, the heatmap, nothing)
-	void SetShow(const FString& S);          // ("grid", "heat" or "off": kept, but for the putt-putt's)
+	void ClearPutt();                        // (the grid and the dots)
+	void BuildHeatmap(int32 Part);           // (0 the hole's green, 1 its fairway)
+	void ShowHeat(int32 Parts);              // (0 none, 1 the green, 2 the fairway too: on the course and the minimaps)
+	void ToggleSlopeGrid();                  // (G: the fairway and green, the green, nothing - and the grid)
+	void SetShow(const FString& S);          // ("grid", "all", "heat" or "off": kept, but for the putt-putt's)
+	void Redraw() { GridFor = HeatFor = FVector::ZeroVector; }
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	TObjectPtr<UProceduralMeshComponent> GridMesh;
@@ -341,6 +344,12 @@ struct FOTGRoundSlopeGrid
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> GridMats;
 	TObjectPtr<UProceduralMeshComponent> HeatMesh;
 	TObjectPtr<UMaterialInstanceDynamic> HeatMat;
+	struct FHeatPicture { TObjectPtr<class UTexture2D> Tex; double X0 = 0, Z1 = 0; FVector2D SizeM = FVector2D::ZeroVector; };
+	FHeatPicture HeatPictures[2];            // (the same for the minimaps)
+	bool HeatMade[2] = { false, false };
+	int32 HeatShown = 0;                     // (as ShowHeat last had it)
+	float StrengthShown = -1;
+	FVector HeatFor = FVector::ZeroVector;   // (the pin it was made for)
 	struct FGridDot { double X, Z, Dx, Dz, Pct, Phase; };
 	TArray<FGridDot> Dots;
 	double GridSpacing = 1.0;

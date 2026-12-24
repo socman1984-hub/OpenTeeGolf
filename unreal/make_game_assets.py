@@ -4,7 +4,7 @@
 #
 #   M_Rain: rain streaks - see-through, lit by nothing, fading in and out along each streak (the
 #           round draws the streaks round the camera: AOTGRound, rain)
-#   M_GreenHeat: the slope heatmap over a green - the vertices' colour, see-through, lit as the
+#   M_GreenHeat: the slope heatmap over a green or fairway - the vertices' colour, see-through, lit as the
 #           ground is, clear round the cup (FOTGRoundSlopeGrid::BuildHeatmap)
 
 import os
@@ -49,6 +49,19 @@ def green_heat():
     cup.set_editor_property("parameter_name", "Cup")
     cup.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
     wp = E(unreal.MaterialExpressionWorldPosition, -700, 550)
+    wp.set_editor_property("world_position_shader_offset", unreal.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS)
+    # (drawn a little nearer the eye, along the way it looks, the farther off the more: far down a
+    # fairway a centimetre over the ground is lost in the ground's own drawing. It doesn't move on screen)
+    eye = E(unreal.MaterialExpressionCameraPositionWS, -700, 700)
+    to_eye = E(unreal.MaterialExpressionSubtract, -500, 700)
+    mel.connect_material_expressions(eye, "", to_eye, "A")
+    mel.connect_material_expressions(wp, "", to_eye, "B")
+    share = E(unreal.MaterialExpressionConstant, -500, 820)
+    share.set_editor_property("r", 0.004)
+    nearer = E(unreal.MaterialExpressionMultiply, -350, 700)
+    mel.connect_material_expressions(to_eye, "", nearer, "A")
+    mel.connect_material_expressions(share, "", nearer, "B")
+    mel.connect_material_property(nearer, "", mp.MP_WORLD_POSITION_OFFSET)
     node = E(unreal.MaterialExpressionCustom, -350, 300)
     node.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
     node.set_editor_property("code", "return A * Opacity * smoothstep(R - 0.4, R + 0.4, length(P.xy - Cup.xy));")

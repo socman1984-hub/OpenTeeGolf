@@ -661,7 +661,7 @@ void AOTGRound::GroundShaped(const TMap<int32, int32>& Changed, bool bFinal)
 		PlaceBall(Ball);
 		ShowAim();
 	}
-	SlopeGrid.GridFor = FVector::ZeroVector;
+	SlopeGrid.Redraw();
 }
 
 double AOTGRound::BallGroundAt(double X, double Z) const

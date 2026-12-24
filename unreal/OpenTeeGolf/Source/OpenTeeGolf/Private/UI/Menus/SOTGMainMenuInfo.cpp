@@ -327,10 +327,30 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					]
 				],
 				TAttribute<bool>::CreateLambda([]() { return otg::prefs::SeeThrough(); }));
-			// putting: how the green's slopes show (otg::prefs::GreenSlopes; the G key steps through them)
-			C.Add(TEXT("Green slopes"), TEXT("What shows a green's slopes while you line up a putt. Grid: lines around your putt, white where it's flat to red where it's steep. Heatmap: the whole green in color, blue where it's flat, then green, yellow, orange, and red at 4% and steeper. Both have dots sliding downhill. The Slope grid / heatmap key (G unless you changed it) switches while you play."),
-				SetDrop(Dropdown({ TEXT("grid"), TEXT("heat"), TEXT("off") }, otg::prefs::GreenSlopes(), [](const FString& V) { return otg::prefs::GreenSlopesLabel(V); },
-					[this](const FString& V) { otg::prefs::SetGreenSlopes(V); Rebuild(); }, 14)));
+			// how the slopes show (otg::prefs::GreenSlopes; the G key steps through them), over what, and how strong
+			C.Add(TEXT("Green slopes"), TEXT("What shows the slopes while you line up a shot. Grid: lines around your putt, white where it's flat to red where it's steep. Heatmap: the ground in color, blue where it's flat, then green, yellow, orange and red. On a putt both have dots sliding downhill. While you play, the Slope grid / heatmap key (G unless you changed it) steps through the heatmap and off, and the grid too if that's your pick here."),
+				SetDrop(Dropdown({ TEXT("grid"), TEXT("heat"), TEXT("off") }, otg::prefs::GreenSlopesPicked(otg::prefs::GreenSlopes()), [](const FString& V) { return otg::prefs::GreenSlopesLabel(V); },
+					[this](const FString& V) { otg::prefs::PickGreenSlopes(V); Rebuild(); }, 14)));
+			C.Add(TEXT("Heatmap covers"), TEXT("Fairway and green: the key shows both first, then the green only, then turns it off. Green only: the green, then off. Red is 4% and steeper on the green, and 12% on the fairway, where slopes are bigger."),
+				SetDrop(Dropdown({ TEXT("all"), TEXT("green") }, otg::prefs::HeatFairway() ? TEXT("all") : TEXT("green"),
+					[](const FString& V) { return V == TEXT("all") ? FString(TEXT("Fairway and green")) : FString(TEXT("Green only")); },
+					[this](const FString& V) { otg::prefs::SetHeatFairway(V == TEXT("all")); Rebuild(); }, 14)));
+			C.Add(TEXT("Heatmap strength"), TEXT("How solid the heatmap's colors are: lower shows more of the grass. You can change it during a round too, in the round's menu under Settings."),
+				SNew(SBox).WidthOverride(SetControlW)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+					[
+						SNew(SSlider)
+						.Value_Lambda([]() { return (otg::prefs::HeatStrength() - 0.1f) / 0.9f; })
+						.OnValueChanged_Lambda([](float X) { otg::prefs::SetHeatStrength(0.1f + 0.9f * X); })
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)
+					[
+						SNew(SBox).WidthOverride(48)[SNew(STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)
+							.Text_Lambda([]() { return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(otg::prefs::HeatStrength() * 100))); })]
+					]
+				]);
 			// putting: the aim turned for the green's break (the marker where a putt's aimed shows either way)
 			C.Add(TEXT("Putt auto-aim"), TEXT("On the green, your aim starts turned off the hole for the break, so a putt at a good pace (one that would stop about a foot and a half past) rolls in. Off, it starts straight at the hole. Either way the marker and line show where you're aimed, and the arrow keys still move it."),
 				SetTick([]() { return otg::prefs::PuttAutoAim(); }, [](bool b) { otg::prefs::SetPuttAutoAim(b); }));

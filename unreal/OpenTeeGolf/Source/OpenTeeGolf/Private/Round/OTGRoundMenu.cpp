@@ -16,6 +16,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SSlider.h"
 #include "TimerManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRoundMenu, Log, All);
@@ -181,8 +182,27 @@ void AOTGRound::ShowMenu(int32 Tab)
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },
 			[Again](const FString& M) { otg::prefs::SetBallMarker(M); Again(); }, 14));
 		Row(TEXT("Trees in the way"), Check(TEXT("See through them"), otg::prefs::SeeThrough(), [Again](bool b) { otg::prefs::SetSeeThrough(b); Again(); }, 14));
-		Row(TEXT("Green slopes"), Dropdown({ TEXT("grid"), TEXT("heat"), TEXT("off") }, SlopeGrid.Show, [](const FString& V) { return otg::prefs::GreenSlopesLabel(V); },
-			[Self, Again](const FString& V) { if (Self.IsValid()) Self->ShowGreenSlopes(V); Again(); }, 14));
+		Row(TEXT("Green slopes"), Dropdown({ TEXT("grid"), TEXT("heat"), TEXT("off") }, otg::prefs::GreenSlopesPicked(SlopeGrid.Show), [](const FString& V) { return otg::prefs::GreenSlopesLabel(V); },
+			[Self, Again](const FString& V) { if (Self.IsValid()) Self->ShowGreenSlopes(otg::prefs::PickGreenSlopes(V)); Again(); }, 14));
+		Row(TEXT("Heatmap covers"), Dropdown({ TEXT("all"), TEXT("green") }, otg::prefs::HeatFairway() ? TEXT("all") : TEXT("green"),
+			[](const FString& V) { return V == TEXT("all") ? FString(TEXT("Fairway and green")) : FString(TEXT("Green only")); },
+			[Self, Again](const FString& V) {
+				otg::prefs::SetHeatFairway(V == TEXT("all"));
+				if (Self.IsValid() && !Self->bMini) Self->ShowGreenSlopes(otg::prefs::GreenSlopes());
+				Again();
+			}, 14));
+		// (the heatmap follows as it's dragged)
+		Row(TEXT("Heatmap strength"), SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				SNew(SSlider).Value_Lambda([]() { return (otg::prefs::HeatStrength() - 0.1f) / 0.9f; })
+				.OnValueChanged_Lambda([](float X) { otg::prefs::SetHeatStrength(0.1f + 0.9f * X); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)
+			[
+				SNew(SBox).WidthOverride(48)[SNew(STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)
+					.Text_Lambda([]() { return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(otg::prefs::HeatStrength() * 100))); })]
+			]);
 		// (putting: aimed for the break, at once on the green while the putt's being lined up)
 		Row(TEXT("Putt auto-aim"), Check(TEXT("Aim for the green's break"), otg::prefs::PuttAutoAim(), [Self, Again](bool b) {
 			otg::prefs::SetPuttAutoAim(b);

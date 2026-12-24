@@ -38,8 +38,10 @@ public:
 	void Construct(const FArguments& Args);
 	// The photo over the landscape: its north-west corner (course x0, z1) and size (metres)
 	void SetCourse(UTexture2D* Photo, double X0, double Z1, double SizeM, TFunction<FString(double, double)> InSurfaceName);
-	// The green's slope heatmap over the photo: its north-west corner (course x0, z1) and size (metres); none, taken off
-	void SetHeat(UTexture2D* Picture, double InX0 = 0, double InZ1 = 0, const FVector2D& InSizeM = FVector2D::ZeroVector);
+	// A slope heatmap over the photo (Part 0 the green's, 1 the fairway's): its north-west corner (course x0, z1) and
+	// size (metres); none, taken off. And how strong they're drawn, 0 to 1
+	void SetHeatStrength(float A) { HeatStrength = A; }
+	void SetHeat(int32 Part, UTexture2D* Picture, double InX0 = 0, double InZ1 = 0, const FVector2D& InSizeM = FVector2D::ZeroVector);
 	void SetState(const FOTGMapState& S) { State = S; }
 	TFunction<void(double X, double Z)> OnAim;
 
@@ -66,9 +68,14 @@ private:
 
 	TWeakObjectPtr<UTexture2D> Photo;
 	FSlateBrush PhotoBrush;
-	TStrongObjectPtr<UTexture2D> Heat;
-	FSlateBrush HeatBrush;
-	FVector2D HeatAt = FVector2D::ZeroVector, HeatSizeM = FVector2D::ZeroVector;
+	struct FHeat
+	{
+		TStrongObjectPtr<UTexture2D> Picture;
+		FSlateBrush Brush;
+		FVector2D At = FVector2D::ZeroVector, SizeM = FVector2D::ZeroVector;
+	};
+	FHeat Heats[2];
+	float HeatStrength = 0.65f;
 	FSlateRoundedBoxBrush Dot = FSlateRoundedBoxBrush(FLinearColor::White, 8.f);
 	FSlateRoundedBoxBrush Ring = FSlateRoundedBoxBrush(FLinearColor::Transparent, 8.f, FLinearColor::White, 2.f);
 	double X0 = 0, Z1 = 0, SizeM = 1;
