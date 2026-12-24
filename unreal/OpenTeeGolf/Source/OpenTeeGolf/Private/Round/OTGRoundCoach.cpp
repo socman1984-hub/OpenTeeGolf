@@ -250,13 +250,21 @@ double FOTGRoundCoach::StockYd(const FString& Club) const
 	return otg::history::ClubCarryYd(Club);
 }
 
+// The launch monitor, when it's known not to measure something (null otherwise)
+static const UOTGLaunchMonitorSubsystem* Without(const AOTGRound* R, EOTGLMMeasure What)
+{
+	const UGameInstance* GI = R ? R->GetGameInstance() : nullptr;
+	const UOTGLaunchMonitorSubsystem* L = GI ? GI->GetSubsystem<UOTGLaunchMonitorSubsystem>() : nullptr;
+	return L && L->Measures(What) == EOTGLMAbility::No ? L : nullptr;
+}
+
 FString FOTGRoundCoach::DefaultDrill() const
 {
 	const FString Club = Round->Club;
 	const FReport Rep = Analyse(ClubSwings(Club));
 	if (const FFault* P = Rep.Priority())
 		for (const FString& Id : P->Drills)
-			if (const FDrill* D = FindDrill(Id)) if (ClubFits(*D, Club)) return Id;
+			if (const FDrill* D = FindDrill(Id)) if (ClubFits(*D, Club) && !(D->Metric == EMetric::Aoa && Without(Round, EOTGLMMeasure::AttackAngle))) return Id;
 	return TEXT("gate_start");
 }
 
@@ -485,7 +493,8 @@ void FOTGRoundCoach::UpdateBar()
 	const FString Hint = Mode == EMode::Off ? TEXT("Turn the coach on to have each swing read: face, path, strike - and the one thing to work on.")
 		: Mode == EMode::Drill ? TEXT("Ten balls a set; seven in the window moves the level up.") + Talk
 		: Mode == EMode::Test ? TEXT("Twelve balls, a different club and target each: scored out of 100 and kept.") + Talk
-		: TEXT("Hit five or more with a club for the coach to read it.") + Talk;
+		: TEXT("Hit five or more with a club for the coach to read it.") + Talk
+			+ (Without(R, EOTGLMMeasure::FaceAndPath) ? TEXT("\nYour launch monitor doesn't measure face and path: they're worked out from the ball's start and curve.") : TEXT(""));
 	const TSharedRef<SWidget> Bar = otg::ui::Box(SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[Row]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 6, 0, 0)[Text(Hint, 13, Soft)],
@@ -549,6 +558,9 @@ TSharedPtr<SWidget> FOTGRoundCoach::Panel()
 	}
 	else V.Headline = Rep.Line();
 	if (Rep.Shots && !Rep.bClubData) V.Note = TEXT("No club data from the launch monitor: face and path are worked out from the ball's start and curve.");
+	// (and before the first shot, from what it's known to measure)
+	else if (const UOTGLaunchMonitorSubsystem* L = Rep.Shots ? nullptr : Without(R, EOTGLMMeasure::FaceAndPath))
+		V.Note = FString::Printf(TEXT("Your %s doesn't measure face and path: the coach works them out from the ball's start and curve."), *L->GetInfo().Called());
 	if (Mine.Num() && Mine.Last().bTest) V.Note = TEXT("These are test shots: hit real ones for a real read.");
 	if (Mode == EMode::Drill)
 	{
@@ -565,6 +577,8 @@ TSharedPtr<SWidget> FOTGRoundCoach::Panel()
 			V.Cue = D->Cue;
 			V.Marks = Marks;
 			V.DrillNote = DrillNote;
+			if (const UOTGLaunchMonitorSubsystem* L = D->Metric == EMetric::Aoa ? Without(R, EOTGLMMeasure::AttackAngle) : nullptr)
+				V.DrillNote = FString::Printf(TEXT("Your %s doesn't measure attack angle, so this drill can't be graded: pick another."), *L->GetInfo().Called());
 			if (!ClubFits(*D, Club)) V.DrillNote = D->Clubs == TEXT("DR") ? TEXT("This drill is for the driver: change club.") : TEXT("This drill is for the irons and wedges: change club.");
 		}
 	}

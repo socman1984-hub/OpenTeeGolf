@@ -174,7 +174,7 @@ bool otg::coach::Value(EMetric M, const FSwing& S, const FRead& R, double BestMp
 FString FReport::Line() const
 {
 	if (const FFault* P = Priority()) return P->Title;
-	if (Shots < 5) return FString::Printf(TEXT("Hit %d more with the %s for the coach to read your swing"), 5 - Shots, *otg::history::ClubName(Club));
+	if (Shots < 5) return FString::Printf(TEXT("Hit %d more with the %s for the coach to read your swing"), 5 - Shots, Club.IsEmpty() ? TEXT("same club") : *otg::history::ClubName(Club));
 	if (Faults.Num()) return FString::Printf(TEXT("Nothing big yet: maybe %s - a few more shots will tell"), *Faults[0].Title.ToLower());
 	return FString::Printf(TEXT("Your %s is in good shape: a %s, on line"), *otg::history::ClubName(Club), *Shape);
 }

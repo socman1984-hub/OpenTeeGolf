@@ -34,7 +34,8 @@ void OTGBridgeLog(const FString& Line);
 class FOTGFrpController : public TSharedFromThis<FOTGFrpController>
 {
 public:
-	FOTGFrpController(const FString& InUrl, const FString& InSource, TSharedRef<FOTGLMOutbox> InOut);
+	// Source: what its shots are marked with. Name: the device's, until it says what it is
+	FOTGFrpController(const FString& InUrl, const FString& InSource, const FString& InName, TSharedRef<FOTGLMOutbox> InOut);
 	~FOTGFrpController();
 	void Start();
 	void Stop();
@@ -55,7 +56,7 @@ private:
 	void OnMessage(const FString& Text, int32 Gen);
 	void Status(TFunctionRef<void(FOTGLMDeviceState&)> Fn) { Out->Update(Fn); }
 
-	FString Url, Source;
+	FString Url, Source, DeviceName;
 	TSharedRef<FOTGLMOutbox> Out;
 	TSharedPtr<IWebSocket> Ws;
 	int32 Gen = 0, Tries = 0;
@@ -71,12 +72,18 @@ private:
 	TMap<FString, FShotParts> Shots;
 };
 
+// Which bridge program: the launch monitor it's for, and its file for each system (in bridges/)
+struct FOTGBridgeProgram
+{
+	FString Name, WindowsFile, LinuxFile;
+};
+
 class FOTGBridgeProcess
 {
 public:
-	// Kind r10 / square. Command: run this instead of the bridge program (a program and its first
+	// Command: run this instead of the bridge program (a program and its first
 	// arguments, for tests)
-	FOTGBridgeProcess(const FString& InKind, int32 InPort, const TArray<FString>& InArgs, const FString& InCommand, TSharedRef<FOTGLMOutbox> InOut);
+	FOTGBridgeProcess(const FOTGBridgeProgram& InProgram, int32 InPort, const TArray<FString>& InArgs, const FString& InCommand, TSharedRef<FOTGLMOutbox> InOut);
 	~FOTGBridgeProcess();
 	void Start();
 	void Stop();
@@ -84,15 +91,15 @@ public:
 	void Tick(double Now);
 	FString Url() const { return FString::Printf(TEXT("ws://127.0.0.1:%d/frp"), Port); }
 	const TArray<FString>& GetArgs() const { return Args; }
-	static FString NameOf(const FString& Kind);
-	static FString FindProgram(const FString& Kind, FString& Searched);
+	static FString FindProgram(const FOTGBridgeProgram& Program, FString& Searched);
 
 private:
 	void Launch();
 	void Kill();
 	void OnLine(const FString& Line);
 
-	FString Kind, Command;
+	FOTGBridgeProgram Program;
+	FString Command;
 	int32 Port;
 	TArray<FString> Args;
 	TSharedRef<FOTGLMOutbox> Out;

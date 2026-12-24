@@ -1,5 +1,5 @@
 // What the launch monitors hand the game: a shot (ball and club data, the web version's toShot in
-// server.js), the connection's status, and the Mevo+ setup. See OTGLaunchMonitorSubsystem.h.
+// server.js), the connection's status, what each one is and can do, and the Mevo+ setup. See OTGLaunchMonitorSubsystem.h.
 
 #pragma once
 
@@ -7,27 +7,44 @@
 #include "Misc/Optional.h"
 #include "OTGLaunchMonitorTypes.generated.h"
 
-// How shots arrive: FS Golf through OpenConnect (the OpenConnect listener always runs), the Mevo+
-// directly over its Wi-Fi, a Garmin R10 or Square Golf through their bridge programs, any Flight
-// Relay Protocol device, or rēlā (docs.rela.golf: a connector for many launch monitors, sending to
-// the OpenConnect listener), or a Rapsodo MLM2PRO through the community MLM2PRO Connector, which
-// also sends to the OpenConnect listener, or a ProTee VX through the community VX Connector
-// (github.com/zonkey-acoustic/vx-connector), which relays ProTee Labs' shots to the OpenConnect
-// listener on this PC, or a Garmin R50 through the community KG2L Universal R50 Connector
-// (github.com/chrisk8635/R50-Universal-Downloads), which relays the shots GSPro's GSPconnect.exe
-// gets from the R50 to the OpenConnect listener on this PC
-UENUM(BlueprintType)
-enum class EOTGConnection : uint8
+// Whether a launch monitor can do something (Unknown: it depends on the device behind it)
+enum class EOTGLMAbility : uint8 { Unknown, No, Yes };
+
+// What a launch monitor may or may not measure (UOTGLaunchMonitorSubsystem::Measures)
+enum class EOTGLMMeasure : uint8 { ClubSpeed, FaceAndPath, AttackAngle, Putts };
+
+// One of a launch monitor's own settings, for the page to draw. Every value is a number: a tick is 0
+// or 1, a choice its place in Choices
+struct FOTGLMSetting
 {
-	FSGolf UMETA(DisplayName = "FS Golf (OpenConnect)"),
-	Direct UMETA(DisplayName = "Mevo+ directly"),
-	R10 UMETA(DisplayName = "Garmin R10"),
-	Square UMETA(DisplayName = "Square Golf"),
-	Frp UMETA(DisplayName = "Flight Relay Protocol device"),
-	Rela UMETA(DisplayName = "rela (OpenConnect)"),
-	Rapsodo UMETA(DisplayName = "Rapsodo MLM2PRO (MLM2PRO Connector, OpenConnect)"),
-	ProTee UMETA(DisplayName = "ProTee VX (VX Connector, OpenConnect)"),
-	R50 UMETA(DisplayName = "Garmin R50 (R50 Connector, OpenConnect)"),
+	enum class EKind : uint8 { Number, Tick, Choice };
+	EKind Kind = EKind::Number;
+	FString Key, Label, Help;
+	double Min = 0, Max = 1, Step = 0.1;
+	TArray<FString> Choices;
+	bool bAtOnce = false;           // (saved as it's changed, not with the page's Save button)
+	bool bMore = false;             // (few need it: under the page's More settings)
+};
+
+// A launch monitor the player can choose (Private/Devices: a file each): what the page shows for it,
+// and what it can do
+struct FOTGLaunchMonitorInfo
+{
+	FString Id;                     // (saved, and what -lm= and OTG.LM.Connect take)
+	FString Name;
+	FString Short;                  // (what "your ..." calls it, when Name won't do)
+	TArray<FString> Steps;          // setting it up, one thing at a time
+	FString Note;                   // worth knowing before they start (may be empty)
+	FString Link, LinkText;         // the web page with its connector or its instructions
+	bool bExperimental = false;     // not tried with a real one yet, or likely to break
+	bool bAddress = false;          // it's at an address the player can change
+	bool bAddressRarely = false;    // (the usual one nearly always does: the page keeps it out of the way)
+	bool bCanDisconnect = false;    // the game makes the connection (not a program sending to it)
+	EOTGLMAbility ClubData = EOTGLMAbility::Unknown, Putts = EOTGLMAbility::Unknown, Camera = EOTGLMAbility::No; // (Camera: one the game can see)
+	FString CameraId, CameraOf, CameraHelp; // (the swing camera choice it's saved as; whose it is, "Mevo+"; how to line it up)
+	FString SettingsTitle;
+	TArray<FOTGLMSetting> Settings;
+	const FString& Called() const { return Short.IsEmpty() ? Name : Short; }
 };
 
 USTRUCT(BlueprintType)
@@ -96,7 +113,7 @@ USTRUCT(BlueprintType)
 struct FOTGLaunchMonitorStatus
 {
 	GENERATED_BODY()
-	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") EOTGConnection Connection = EOTGConnection::FSGolf;
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FString Connection = TEXT("fsgolf"); // (the launch monitor chosen: FOTGLaunchMonitorInfo::Id)
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") bool bConnected = false;
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") bool bReady = false;
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FString Device;
@@ -108,6 +125,7 @@ struct FOTGLaunchMonitorStatus
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FString PortError;         // the OpenConnect port couldn't be opened
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double Tilt = NAN;         // Mevo+ level (degrees)
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double Roll = NAN;
+	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double TiltTarget = 12;    // (the tilt to aim for)
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") double TempC = NAN;
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FString DeviceText;        // the device's last status line
 	UPROPERTY(BlueprintReadOnly, Category = "OpenTeeGolf") FDateTime LastShotAt;

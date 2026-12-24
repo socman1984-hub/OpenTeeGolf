@@ -5,7 +5,8 @@
 // (test/fake-bridge.js) - and compares every shot the game reports with what lib/mevo.js,
 // lib/frp.js and server.js's toShot make of the same messages.
 //
-//   node unreal/tests/launchmonitor/lm_check.mjs        (the editor target built; no editor open)
+//   node unreal/tests/launchmonitor/lm_check.mjs [mevo|rapsodo|protee|r50|rela|drop|frp|bridge|learn ...]
+//   (the editor target built; no editor open; no names: all of them)
 
 import { spawn } from 'node:child_process';
 import net from 'node:net';
@@ -331,13 +332,44 @@ async function relaRun() {
     check(Math.abs(oc[i]?.backSpin - back) < 1.5 && Math.abs(oc[i]?.sideSpin - side) < 1.5, `rela shot ${i + 1} flies by its total and axis (${back} back, ${side} side)`));
 }
 
-await mevoRun();
-await rapsodoRun();
-await proteeRun();
-await r50Run();
-await relaRun();
-await mevoDropRun();
-await frpRun();
-await bridgeRun();
+// ---------------------------------------------------------------- what a launch monitor measures
+// Learned from its shots when it isn't known: rela, with only the club's speed in them. Not known
+// after two shots, known after five.
+async function learnRun() {
+  console.log('Learning what a launch monitor measures');
+  const ocPort = await freePort();
+  let sent = false;
+  const send = () => {
+    if (sent) return;
+    sent = true;
+    const sock = net.connect(ocPort, '127.0.0.1', () => {
+      for (let i = 0; i < 5; i++)
+        setTimeout(() => sock.write(JSON.stringify({ DeviceID: 'rela', Units: 'Yards', ShotNumber: 31 + i, APIversion: '1', BallData: { Speed: 120, HLA: 1, VLA: 16, TotalSpin: 4700, SpinAxis: 3 }, ClubData: { Speed: 84 }, ShotDataOptions: { ContainsBallData: true, ContainsClubData: true, IsHeartBeat: false } })), i < 2 ? 300 + i * 500 : 5000 + i * 500);
+      setTimeout(() => sock.end(), 9000);
+    });
+    sock.on('data', () => {});
+    sock.on('error', () => {});
+  };
+  let shots = 0;
+  const { lines } = await runGame(['-lm=rela', `-ocport=${ocPort}`, `-execat="${Array.from({ length: 13 }, (_, i) => `${3 + i}:OTG.LM.List`).join('|')}"`], {
+    seconds: 17,
+    onLine: (l) => { if (/OpenConnect listener on port/.test(l)) setTimeout(send, 3000); },
+  });
+  const said = {};
+  for (const l of lines) {
+    if (/OTGSHOT/.test(l)) shots++;
+    const m = /rela measures: (.*)$/.exec(l);
+    if (m) said[shots] = m[1].trim();
+  }
+  check(said[2] === 'club speed yes, face and path depends, attack angle depends, putts depends', `after two shots: ${said[2]}`);
+  check(said[5] === 'club speed yes, face and path no, attack angle no, putts depends', `after five: ${said[5]}`);
+}
+
+// (all of them, or only the ones named: node lm_check.mjs mevo frp)
+const RUNS = { mevo: mevoRun, rapsodo: rapsodoRun, protee: proteeRun, r50: r50Run, rela: relaRun, drop: mevoDropRun, frp: frpRun, bridge: bridgeRun, learn: learnRun };
+const named = process.argv.slice(2);
+const unknown = named.filter((n) => !RUNS[n]);
+if (unknown.length) { console.log(`No such run: ${unknown.join(', ')} (${Object.keys(RUNS).join(', ')})`); process.exit(2); }
+for (const n of named.length ? named : Object.keys(RUNS)) await RUNS[n]();
 console.log(failures.length ? `\n${failures.length} check(s) failed` : '\nAll launch monitor checks passed');
 process.exit(failures.length ? 1 : 0);

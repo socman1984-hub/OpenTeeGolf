@@ -25,6 +25,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Course/OTGCourseData.h"
 #include "OTGLaunchMonitorSubsystem.h"
+#include "App/OTGKeys.h"
 #include "UI/OTGUi.h"
 #include "Round/OTGWeather.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -496,6 +497,11 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Gimmes"), [this]() { Setup.bAutoPutt = false; Setup.bGimmes = true; Remember(); Rebuild(); }, bGimmes)]
 				+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Auto-putt"), [this]() { Setup.bAutoPutt = true; Setup.bGimmes = false; Remember(); Rebuild(); }, Setup.bAutoPutt)])
 		];
+		// (a launch monitor that can't see putts: said here, before they're stood on a green)
+		if (const UGameInstance* GI = Setup.bAutoPutt ? nullptr : GameInstance())
+			if (const UOTGLaunchMonitorSubsystem* L = GI->GetSubsystem<UOTGLaunchMonitorSubsystem>(); L && L->Measures(EOTGLMMeasure::Putts) == EOTGLMAbility::No)
+				GameRows->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
+				[Para(FString::Printf(TEXT("Your %s doesn't measure putts. Pick Auto-putt to skip them, or putt with the swing meter (%s)."), *L->GetInfo().Called(), *otg::keys::Names(TEXT("swing"))), 12, Gold)];
 		if (bGimmes)
 		{
 			// (typed, whole numbers only: feet, or centimetres in metric - a metre's too coarse. The page isn't

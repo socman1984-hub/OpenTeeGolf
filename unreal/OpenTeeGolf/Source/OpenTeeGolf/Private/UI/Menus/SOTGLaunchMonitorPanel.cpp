@@ -50,16 +50,25 @@ UOTGLaunchMonitorSubsystem* SOTGLaunchMonitorPanel::LM() const
 	return GI ? GI->GetSubsystem<UOTGLaunchMonitorSubsystem>() : nullptr;
 }
 
+void SOTGLaunchMonitorPanel::ReadSettings()
+{
+	UOTGLaunchMonitorSubsystem* L = LM();
+	if (!L) return;
+	Address = L->GetAddress();
+	bSteps = !L->GetStatus().bConnected;   // (set up already: the steps fold away)
+	bAddress = bMore = false;
+	Draft.Reset();
+	for (const FOTGLMSetting& S : L->GetInfo().Settings) Draft.Add(S.Key, L->GetSetting(S.Key));
+}
+
 void SOTGLaunchMonitorPanel::Construct(const FArguments& Args)
 {
 	bWide = Args._Wide;
 	if (UOTGLaunchMonitorSubsystem* L = LM())
 	{
-		Draft = L->GetMevoSetup();
-		bArmOnTurn = L->GetArmOnTurn();
+		ReadSettings();
 		Shown = L->GetConnection();
 		bShownOff = L->IsDeviceOff();
-		Address = Shown == EOTGConnection::Frp ? L->GetFrpUrl() : L->GetMevoHost();
 	}
 	LiveBrush = MakeShared<FSlateBrush>();
 	LiveBrush->DrawAs = ESlateBrushDrawType::Image;
@@ -71,93 +80,112 @@ void SOTGLaunchMonitorPanel::Construct(const FArguments& Args)
 SOTGLaunchMonitorPanel::~SOTGLaunchMonitorPanel()
 {
 	// (the camera only streams while someone's looking)
-	if (UOTGLaunchMonitorSubsystem* L = LM(); L && L->IsMevoLiveViewOn()) L->SetMevoLiveView(false);
+	if (UOTGLaunchMonitorSubsystem* L = LM(); L && L->IsLiveViewOn()) L->SetLiveView(false);
+}
+
+// What the launch monitor measures, in a line or two
+static FString MeasuresLine(const UOTGLaunchMonitorSubsystem& L)
+{
+	TArray<FString> Yes, No;
+	bool bAsk = false;
+	auto Add = [&](EOTGLMMeasure M, const TCHAR* What) {
+		const EOTGLMAbility A = L.Measures(M);
+		if (A == EOTGLMAbility::Yes) Yes.Add(What);
+		else if (A == EOTGLMAbility::No) No.Add(What);
+		else bAsk = true;
+	};
+	Add(EOTGLMMeasure::ClubSpeed, TEXT("club speed"));
+	Add(EOTGLMMeasure::FaceAndPath, TEXT("face and path"));
+	Add(EOTGLMMeasure::AttackAngle, TEXT("attack angle"));
+	Add(EOTGLMMeasure::Putts, TEXT("putts"));
+	Yes.Insert(TEXT("the ball"), 0);
+	auto Listed = [](TArray<FString> L, const TCHAR* Last) {
+		if (L.Num() < 2) return L.Num() ? L[0] : FString();
+		const FString End = L.Pop();
+		return FString::Join(L, TEXT(", ")) + Last + End;
+	};
+	FString S = TEXT("Measures ") + Listed(Yes, TEXT(" and ")) + TEXT(".");
+	if (No.Num()) S += TEXT(" Doesn't measure ") + Listed(No, TEXT(" or ")) + TEXT(".");
+	if (bAsk) S += TEXT(" The rest shows here once you've hit a few shots.");
+	return S;
 }
 
 void SOTGLaunchMonitorPanel::Rebuild()
 {
 	UOTGLaunchMonitorSubsystem* L = LM();
 	if (!L) { Body->SetContent(Text(TEXT("No launch monitor connection"), 15, Soft)); return; }
-	const EOTGConnection C = L->GetConnection();
+	const FOTGLaunchMonitorInfo& Info = L->GetInfo();
 	// (each card's controls column: narrower in the pause menu)
 	const float CW = bWide ? SetControlW : 220.f;
 	TArray<TSharedRef<SWidget>> Cards;
 
-	// ---- how shots arrive, and where from
+	// ---- which one, and how it's doing (Tick keeps that current)
 	{
 		FSetCard K;
 		K.ControlW = CW;
-		const TPair<EOTGConnection, FString> Options[] = {
-			{ EOTGConnection::FSGolf, TEXT("FS Golf (OpenConnect)") }, { EOTGConnection::Direct, TEXT("Mevo+ directly") },
-			{ EOTGConnection::R10, TEXT("Garmin R10") }, { EOTGConnection::Square, TEXT("Square Golf") }, { EOTGConnection::Rela, TEXT("rēlā") }, { EOTGConnection::Rapsodo, TEXT("Rapsodo MLM2PRO") }, { EOTGConnection::ProTee, TEXT("ProTee VX") }, { EOTGConnection::R50, TEXT("Garmin R50") }, { EOTGConnection::Frp, TEXT("Other (FRP)") },
-		};
 		TArray<FString> Ids;
 		TMap<FString, FString> Names;
-		for (const auto& O : Options) { const FString Id = FString::FromInt(int32(O.Key)); Ids.Add(Id); Names.Add(Id, O.Value); }
-		K.Add(TEXT("Your launch monitor"), FString(),
-			SNew(SBox).WidthOverride(CW)[Dropdown(Ids, FString::FromInt(int32(C)), [Names](const FString& Id) { const FString* N = Names.Find(Id); return N ? *N : Id; },
+		for (const FOTGLaunchMonitorInfo& I : L->LaunchMonitors()) { Ids.Add(I.Id); Names.Add(I.Id, I.bExperimental ? I.Name + TEXT(" (experimental)") : I.Name); }
+		K.Add(TEXT("Launch monitor"), FString(),
+			SNew(SBox).WidthOverride(CW)[Dropdown(Ids, Info.Id, [Names](const FString& Id) { const FString* N = Names.Find(Id); return N ? *N : Id; },
 				[this](const FString& Id) {
-					const EOTGConnection X = EOTGConnection(FCString::Atoi(*Id));
-					if (UOTGLaunchMonitorSubsystem* M = LM())
-					{
-						M->SetConnection(X);
-						Address = X == EOTGConnection::Frp ? M->GetFrpUrl() : M->GetMevoHost();
-					}
+					if (UOTGLaunchMonitorSubsystem* M = LM()) M->SetConnection(Id);
+					ReadSettings();
 					Rebuild();
 				}, 14)]);
-		// where it is
-		auto Hint = [&]() -> FString {
-			switch (C)
-			{
-			case EOTGConnection::FSGolf: return FString::Printf(TEXT("In FS Golf, connect to this PC (OpenConnect, port %d)."), L->GetOpenConnectPort());
-			case EOTGConnection::Direct: return TEXT("Join this PC to the Mevo+'s Wi-Fi (FS M2-...); FS Golf must be closed.");
-			case EOTGConnection::R10: return TEXT("Pair the R10 in Windows Bluetooth settings; the game runs its bridge program.");
-			case EOTGConnection::Square: return TEXT("Turn the Square Golf on; the game runs its bridge program.");
-			case EOTGConnection::Rela: return FString::Printf(TEXT("In rēlā (docs.rela.golf), connect your launch monitor, and in Settings > Simulator Connection set the host to this PC (127.0.0.1 if rēlā runs here) and the port to %d. Then start it."), L->GetOpenConnectPort());
-			case EOTGConnection::Rapsodo: return FString::Printf(TEXT("Run the free MLM2PRO Connector, set up as its own instructions say (including the authorisation in the Rapsodo app, which expires: redo it when the Connector says so). In the Connector's settings send to this PC (127.0.0.1 if it runs here) and the port to %d, then connect the MLM2PRO (steady red light). Putts don't come from the MLM2PRO."), L->GetOpenConnectPort());
-			case EOTGConnection::ProTee: return L->GetOpenConnectPort() == 921
-				? TEXT("Experimental, through VX Connector (github.com/zonkey-acoustic/vx-connector): an unofficial program, not supported by ProTee, that a ProTee Labs update can stop working. Run it on this PC, right-click its tray icon and choose Switch to OpenAPI Compatible. Then in ProTee Labs, under Game Options, set Game to GSPro and click Connect (dismiss its warning that OpenAPI is no longer supported). The tray icon turns green when both are connected.")
-				: FString::Printf(TEXT("VX Connector only sends to port 921, and this game is listening on port %d: start the game without -ocport to use a ProTee VX."), L->GetOpenConnectPort());
-			case EOTGConnection::R50: return L->GetOpenConnectPort() == 921
-				? TEXT("Experimental and not yet tried with a real R50, through the KG2L Universal R50 Connector (github.com/chrisk8635/R50-Universal-Downloads): an unofficial, unsigned program, not supported by Garmin, that an R50 or GSPro update can stop working. It needs GSPro installed on this PC (it gets the shots through GSPro's GSPconnect.exe). Close GSPro, and on the R50 choose Connect > GSPro, with this PC on the same network as the R50 or on the R50's Wi-Fi hotspot. Run the connector on this PC, choose its muni mode, point it at GSPconnect.exe and press Start connector.")
-				: FString::Printf(TEXT("The R50 Connector's muni mode only sends to port 921, and this game is listening on port %d: start the game without -ocport to use a Garmin R50."), L->GetOpenConnectPort());
-			default: return TEXT("The device's Flight Relay Protocol address (ws://...).");
-			}
-		};
-		K.Wide(SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 1, 10, 0)[Caps(TEXT("How"), 11, Accent)]
-			+ SHorizontalBox::Slot().FillWidth(1)[Para(Hint(), 13, Soft)]);
-		if (C == EOTGConnection::Direct || C == EOTGConnection::Frp)
-			K.Wide(SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1).Padding(0, 0, 8, 0)
-				[
-					SNew(SEditableTextBox).Style(&SearchStyle()).Text(FText::FromString(Address)).Font(Font(14))
-					.OnTextChanged_Lambda([this](const FText& T) { Address = T.ToString(); })
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Connect"), [this, C]() { if (UOTGLaunchMonitorSubsystem* X = LM()) X->SetConnection(C, Address.TrimStartAndEnd()); Rebuild(); }, 14)]);
-		Cards.Add(K.Make(TEXT("Connection")));
-	}
-
-	// ---- what it's doing (Tick keeps it current)
-	{
-		FSetCard K;
 		TSharedRef<SHorizontalBox> Btns = SNew(SHorizontalBox);
 		Btns->AddSlot().AutoWidth()[Button(TEXT("Test shot"), [this]() { if (UOTGLaunchMonitorSubsystem* X = LM()) X->InjectShot(150, 12, 0, 2700, 0); }, 14)];
-		if (!(C == EOTGConnection::FSGolf || C == EOTGConnection::Rela || C == EOTGConnection::Rapsodo || C == EOTGConnection::ProTee || C == EOTGConnection::R50))
+		if (Info.bCanDisconnect)
 			Btns->AddSlot().AutoWidth().Padding(8, 0, 0, 0)[Button(L->IsDeviceOff() ? TEXT("Connect") : TEXT("Disconnect"), [this]() {
 				if (UOTGLaunchMonitorSubsystem* X = LM()) { if (X->IsDeviceOff()) X->ConnectDevice(); else X->DisconnectDevice(); }
 				Rebuild();
 			}, 14)];
 		K.Wide(SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[SAssignNew(StatusText, STextBlock).Font(Font(16, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SAssignNew(DetailText, STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true)], FMargin(0, 4, 0, 6));
-		Cards.Add(K.Make(TEXT("Status"), FString(), Btns));
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SAssignNew(DetailText, STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true)]);
+		K.Wide(SAssignNew(MeasuresText, STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true));
+		Cards.Add(K.Make(TEXT("Your launch monitor"), FString(), Btns));
 	}
 
-	// ---- the Mevo+ camera: live view for lining up the ball (armed or not)
-	bShownLive = L->IsMevoLiveViewOn();
+	// ---- setting it up: folded away once it's connected
+	{
+		FSetCard K;
+		if (bSteps)
+		{
+			if (!Info.Note.IsEmpty()) K.Wide(Para(Info.Note, 13, Info.bExperimental ? Gold : Soft));
+			TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+			for (int32 i = 0; i < Info.Steps.Num(); i++)
+				List->AddSlot().AutoHeight().Padding(0, i ? 8 : 0, 0, 0)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 0, 10, 0)[SNew(SBox).WidthOverride(16)[Text(FString::FromInt(i + 1), 14, Accent, "Bold")]]
+					+ SHorizontalBox::Slot().FillWidth(1)[Para(Info.Steps[i], 14, Ink)]
+				];
+			if (Info.Steps.Num()) K.Wide(List);
+			const bool bBox = Info.bAddress && (bAddress || !Info.bAddressRarely);
+			if (!Info.Link.IsEmpty() || (Info.bAddress && !bBox))
+			{
+				TSharedRef<SHorizontalBox> More = SNew(SHorizontalBox);
+				if (!Info.Link.IsEmpty()) More->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(Info.LinkText, [Url = Info.Link]() { FPlatformProcess::LaunchURL(*Url, nullptr, nullptr); }, 13)];
+				if (Info.bAddress && !bBox) More->AddSlot().AutoWidth()[Button(TEXT("Use another address"), [this]() { bAddress = true; Rebuild(); }, 13)];
+				K.Wide(More);
+			}
+			if (bBox)
+				K.Wide(SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1).Padding(0, 0, 8, 0)
+					[
+						SNew(SEditableTextBox).Style(&SearchStyle()).Text(FText::FromString(Address)).Font(Font(14))
+						.OnTextChanged_Lambda([this](const FText& T) { Address = T.ToString(); })
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Connect"), [this, Id = Info.Id]() { if (UOTGLaunchMonitorSubsystem* X = LM()) X->SetConnection(Id, Address.TrimStartAndEnd()); Rebuild(); }, 14)]);
+		}
+		Cards.Add(K.Make(TEXT("Setting it up"), FString(), Button(bSteps ? TEXT("Hide") : TEXT("Show the steps"), [this]() { bSteps = !bSteps; Rebuild(); }, 13)));
+	}
+
+	// ---- its camera, if the game can see it: live view for lining up the ball (armed or not)
+	bShownLive = L->IsLiveViewOn();
 	LiveText.Reset();
-	if (C == EOTGConnection::Direct && !L->IsDeviceOff())
+	if (Info.Camera == EOTGLMAbility::Yes && !L->IsDeviceOff())
 	{
 		FSetCard K;
 		if (bShownLive)
@@ -192,30 +220,52 @@ void SOTGLaunchMonitorPanel::Rebuild()
 				]
 				]);
 		}
-		Cards.Add(K.Make(TEXT("Camera"), TEXT("Place the ball inside the box, on the centre line, and aim the Mevo+ straight down your target line. The box is a guide only."),
+		Cards.Add(K.Make(TEXT("Camera"), Info.CameraHelp,
 			Button(bShownLive ? TEXT("Stop live view") : TEXT("Start live view"), [this]() {
-				if (UOTGLaunchMonitorSubsystem* X = LM()) X->SetMevoLiveView(!X->IsMevoLiveViewOn());
+				if (UOTGLaunchMonitorSubsystem* X = LM()) X->SetLiveView(!X->IsLiveViewOn());
 				Rebuild();
 			}, 13, bShownLive)));
 	}
 
-	// ---- the Mevo+ setup
-	if (C == EOTGConnection::Direct)
+	// ---- its own settings
+	if (Info.Settings.Num())
 	{
 		FSetCard K;
 		K.ControlW = bWide ? 160.f : 120.f;
-		K.Add(TEXT("Mevo+ to ball (m)"), FString(), Number(1.5, 6, 0.01, [this]() { return Draft.DistanceM; }, [this](double X) { Draft.DistanceM = X; }));
-		K.Add(TEXT("Mat height (in)"), FString(), Number(0, 10, 0.25, [this]() { return Draft.SurfaceIn; }, [this](double X) { Draft.SurfaceIn = X; }));
-		K.Add(TEXT("Driver tee height (in)"), FString(), Number(0, 4, 0.25, [this]() { return Draft.TeeHeightIn; }, [this](double X) { Draft.TeeHeightIn = X; }));
-		K.Add(TEXT("Tracking minimum"), FString(), Number(0.6, 1, 0.05, [this]() { return Draft.TrackPct; }, [this](double X) { Draft.TrackPct = X; }));
-		K.Add(TEXT("Balls"), FString(), SNew(SBox).WidthOverride(K.ControlW)[Dropdown(Draft.BallType == 1, TEXT("Standard"), TEXT("RCT"), [this](bool bRct) { Draft.BallType = bRct ? 1 : 0; Rebuild(); }, 14)]);
-		K.Add(TEXT("Arm only on my turn"), TEXT("Stays quiet between shots."),
-			SetTick([this]() { return bArmOnTurn; }, [this](bool b) { bArmOnTurn = b; if (UOTGLaunchMonitorSubsystem* X = LM()) X->SetArmOnTurn(bArmOnTurn); }));
-		K.Add(TEXT("Fast shots"), TEXT("Don't wait ~2 s when the spin read fails. When the Mevo+ reads the spin, a full swing is ready about 0.55 s after impact. When the read fails it takes about 2 s; with fast shots the ball takes off with the first reading (speed and angles final, spin estimated) and is corrected in flight. Chips and putts always wait."),
-			SetTick([this]() { return Draft.bFast; }, [this](bool b) { Draft.bFast = b; }));
-		K.Add(TEXT("Fast shots: wait up to (s)"), TEXT("How long to wait for the full reading before taking off with the first one (0.6-3 s; 0.7 is about right). 2 or more is the same as fast shots off."),
-			Number(0.6, 3, 0.1, [this]() { return FMath::Max(0.6, Draft.FastWait); }, [this](double X) { Draft.FastWait = X; }));
-		Cards.Add(K.Make(TEXT("Mevo+ setup"), TEXT("Changes here apply when you save them."), Button(TEXT("Save the setup"), [this]() { if (UOTGLaunchMonitorSubsystem* X = LM()) X->SetMevoSetup(Draft); }, 14, true)));
+		bool bSave = false;
+		for (const FOTGLMSetting& S : Info.Settings)
+		{
+			if (S.bMore && !bMore) continue;
+			// (most wait for the Save button; the rest are saved as they're changed)
+			const FString Key = S.Key;
+			auto Get = [this, Key]() { return Draft.FindRef(Key); };
+			auto Set = [this, Key, bAtOnce = S.bAtOnce](double X) {
+				Draft.Add(Key, X);
+				if (UOTGLaunchMonitorSubsystem* L2 = bAtOnce ? LM() : nullptr) L2->SetSettings({ { Key, X } });
+			};
+			bSave |= !S.bAtOnce;
+			switch (S.Kind)
+			{
+			case FOTGLMSetting::EKind::Tick:
+				K.Add(S.Label, S.Help, SetTick([Get]() { return Get() != 0; }, [Set](bool b) { Set(b ? 1 : 0); }));
+				break;
+			case FOTGLMSetting::EKind::Choice:
+			{
+				const int32 Now = FMath::Clamp(FMath::RoundToInt32(Get()), 0, FMath::Max(0, S.Choices.Num() - 1));
+				K.Add(S.Label, S.Help, SNew(SBox).WidthOverride(K.ControlW)[Dropdown(S.Choices, S.Choices.IsValidIndex(Now) ? S.Choices[Now] : FString(), nullptr,
+					[this, Set, Choices = S.Choices](const FString& V) { Set(FMath::Max(0, Choices.Find(V))); Rebuild(); }, 14)]);
+				break;
+			}
+			default:
+				K.Add(S.Label, S.Help, Number(S.Min, S.Max, S.Step, [Get, Min = S.Min]() { return FMath::Max(Min, Get()); }, Set));
+				break;
+			}
+		}
+		if (!bMore && Info.Settings.ContainsByPredicate([](const FOTGLMSetting& X) { return X.bMore; }))
+			K.Wide(SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth()[Button(TEXT("More settings"), [this]() { bMore = true; Rebuild(); }, 13)]);
+		TSharedRef<SWidget> Save = SNullWidget::NullWidget;
+		if (bSave) Save = Button(TEXT("Save the setup"), [this]() { if (UOTGLaunchMonitorSubsystem* X = LM()) X->SetSettings(Draft); }, 14, true);
+		Cards.Add(K.Make(Info.SettingsTitle, bSave ? TEXT("Changes here apply when you save them.") : TEXT(""), Save));
 	}
 
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
@@ -225,7 +275,7 @@ void SOTGLaunchMonitorPanel::Rebuild()
 			: StaticCastSharedRef<SWidget>(Text(TEXT("Launch monitor"), 22, Ink, "Bold"))
 	];
 	for (const TSharedRef<SWidget>& Cd : Cards) V->AddSlot().AutoHeight().Padding(0, 0, 0, bWide ? 14 : 10)[Cd];
-	Shown = C;
+	Shown = Info.Id;
 	bShownOff = L->IsDeviceOff();
 	Body->SetContent(V);
 }
@@ -233,7 +283,7 @@ void SOTGLaunchMonitorPanel::Rebuild()
 void SOTGLaunchMonitorPanel::UpdateLiveView()
 {
 	UOTGLaunchMonitorSubsystem* L = LM();
-	if (!L || !L->IsMevoLiveViewOn())
+	if (!L || !L->IsLiveViewOn())
 	{
 		if (LiveTex.IsValid())
 		{
@@ -243,9 +293,9 @@ void SOTGLaunchMonitorPanel::UpdateLiveView()
 		LiveSerial = 0;
 		return;
 	}
-	if (LiveText) LiveText->SetText(FText::FromString(L->GetMevoLiveViewText()));
+	if (LiveText) LiveText->SetText(FText::FromString(L->GetLiveViewText()));
 	int32 W = 0, H = 0;
-	if (!L->TakeMevoLiveViewFrame(LiveSerial, LivePixels, W, H) || W <= 0 || H <= 0 || LivePixels.Num() < int64(W) * H * 4) return;
+	if (!L->TakeLiveViewFrame(LiveSerial, LivePixels, W, H) || W <= 0 || H <= 0 || LivePixels.Num() < int64(W) * H * 4) return;
 	if (!LiveTex.IsValid() || LiveTex->GetSizeX() != W || LiveTex->GetSizeY() != H)
 	{
 		UTexture2D* T = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
@@ -266,7 +316,8 @@ void SOTGLaunchMonitorPanel::Tick(const FGeometry& Geometry, const double Time, 
 	SCompoundWidget::Tick(Geometry, Time, Dt);
 	UOTGLaunchMonitorSubsystem* L = LM();
 	if (!L || !StatusText) return;
-	if (L->GetConnection() != Shown || L->IsDeviceOff() != bShownOff || L->IsMevoLiveViewOn() != bShownLive) Rebuild();
+	if (L->GetConnection() != Shown) ReadSettings();   // (changed from outside the page)
+	if (L->GetConnection() != Shown || L->IsDeviceOff() != bShownOff || L->IsLiveViewOn() != bShownLive) Rebuild();
 	UpdateLiveView();
 	const FOTGLaunchMonitorStatus S = L->GetStatus();
 	FString Line = (S.Device.IsEmpty() ? FString(TEXT("Launch monitor")) : S.Device) + TEXT(": ") + S.Text;
@@ -277,8 +328,10 @@ void SOTGLaunchMonitorPanel::Tick(const FGeometry& Geometry, const double Time, 
 	if (!S.Error.IsEmpty()) D.Add(S.Error);
 	if (!S.PortError.IsEmpty()) D.Add(S.PortError);
 	if (!S.Mode.IsEmpty()) D.Add(FString::Printf(TEXT("Mode: %s"), *S.Mode));
-	if (FMath::IsFinite(S.Tilt)) D.Add(FString::Printf(TEXT("Level: tilt %.1f°, roll %.1f° (aim for %.0f° tilt, 0° roll)"), S.Tilt, S.Roll, Draft.TiltTarget));
+	if (FMath::IsFinite(S.Tilt)) D.Add(FString::Printf(TEXT("Level: tilt %.1f°, roll %.1f° (aim for %.0f° tilt, 0° roll)"), S.Tilt, S.Roll, S.TiltTarget));
 	if (!S.DeviceText.IsEmpty()) D.Add(FString::Printf(TEXT("It says: %s"), *S.DeviceText));
 	if (S.LastShotAt.GetTicks()) D.Add(FString::Printf(TEXT("Last shot: %s"), *(S.LastShotAt + (FDateTime::Now() - FDateTime::UtcNow())).ToString(TEXT("%H:%M:%S"))));
+	if (MeasuresText) MeasuresText->SetText(FText::FromString(MeasuresLine(*L)));
+	DetailText->SetVisibility(D.Num() ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 	DetailText->SetText(FText::FromString(FString::Join(D, TEXT("\n"))));
 }

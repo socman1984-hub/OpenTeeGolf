@@ -48,6 +48,7 @@
 #include "Course/OTGCourseData.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "OTGLaunchMonitorSubsystem.h"
+#include "TimerManager.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "UI/Hud/SOTGHud.h"
@@ -1057,6 +1058,18 @@ void AOTGRound::TellLaunchMonitor(bool bTurn)
 	if (UOTGLaunchMonitorSubsystem* LM = GetGameInstance()->GetSubsystem<UOTGLaunchMonitorSubsystem>())
 	{
 		LM->SetPlayer(Club, (bRange ? AimDist : DistToPin()) * M_TO_YD, HitterLeftHanded());
+		// (one that can't see putts: how to putt, the first time the putter's out; a moment later, or what
+		// the last shot did would take its place on the screen)
+		static TWeakObjectPtr<AOTGRound> Told;
+		if (bTurn && Club == TEXT("PT") && Told != this && !AutoPutting() && LM->Measures(EOTGLMMeasure::Putts) == EOTGLMAbility::No)
+		{
+			Told = this;
+			FTimerHandle Later;
+			GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Name = LM->GetInfo().Called()]() {
+				if (Phase == EPhase::Ready && Club == TEXT("PT")) HudView.Toast(FString::Printf(TEXT("Your %s doesn't measure putts: putt with the swing meter (%s)"), *Name, *otg::keys::Names(TEXT("swing"))), 7.f);
+				else Told = nullptr;   // (next time, then)
+			}), 2.5f, false);
+		}
 		LM->SetTurn(bTurn && Online.MayHit());   // (online, taking turns: only on this computer's player's)
 	}
 }

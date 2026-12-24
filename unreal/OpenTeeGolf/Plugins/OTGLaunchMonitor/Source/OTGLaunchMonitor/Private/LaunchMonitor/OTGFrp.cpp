@@ -143,8 +143,8 @@ bool OTGFrpToBallData(const TSharedPtr<FJsonObject>& Ball, const TSharedPtr<FJso
 
 // ------------------------------------------------------------------ the controller
 
-FOTGFrpController::FOTGFrpController(const FString& InUrl, const FString& InSource, TSharedRef<FOTGLMOutbox> InOut)
-	: Url(InUrl), Source(InSource), Out(InOut)
+FOTGFrpController::FOTGFrpController(const FString& InUrl, const FString& InSource, const FString& InName, TSharedRef<FOTGLMOutbox> InOut)
+	: Url(InUrl), Source(InSource), DeviceName(InName), Out(InOut)
 {
 	Status([](FOTGLMDeviceState& S) { S.State = TEXT("off"); S.Text = TEXT("Not connected"); });
 }
@@ -380,7 +380,7 @@ void FOTGFrpController::Handle(const TSharedPtr<FJsonObject>& Msg)
 		if (OTGFrpToBallData(Done.Ball, Done.Club, B))
 		{
 			const FOTGLMDeviceState St = Out->Read();
-			const FString Name = !St.Model.IsEmpty() ? St.Model : !Device.IsEmpty() ? Device : FOTGBridgeProcess::NameOf(Source);
+			const FString Name = !St.Model.IsEmpty() ? St.Model : !Device.IsEmpty() ? Device : DeviceName;
 			const FOTGShot Shot = OTGToShot(B, Source, Name, Done.Number);
 			if (Shot.SpeedMph > 0) Out->Shot(Shot);
 		}
@@ -390,20 +390,13 @@ void FOTGFrpController::Handle(const TSharedPtr<FJsonObject>& Msg)
 
 // ------------------------------------------------------------------ bridge programs
 
-FString FOTGBridgeProcess::NameOf(const FString& Kind)
-{
-	if (Kind == TEXT("r10")) return TEXT("Garmin R10");
-	if (Kind == TEXT("square")) return TEXT("Square Golf");
-	return TEXT("Launch monitor");
-}
-
-FString FOTGBridgeProcess::FindProgram(const FString& Kind, FString& Searched)
+FString FOTGBridgeProcess::FindProgram(const FOTGBridgeProgram& Program, FString& Searched)
 {
 	// (the platform's build of each: lib/bridges.js)
 #if PLATFORM_WINDOWS
-	const FString File = Kind == TEXT("r10") ? TEXT("tenover-frp-windows-x86_64.exe") : TEXT("allsquare-frp-windows-x86_64.exe");
+	const FString& File = Program.WindowsFile;
 #else
-	const FString File = Kind == TEXT("r10") ? TEXT("tenover-frp-linux-x86_64") : TEXT("allsquare-frp-linux-x86_64");
+	const FString& File = Program.LinuxFile;
 #endif
 	// Next to the game, in the game project, or in the web version's bridges folder (which
 	// downloads them on first use)
@@ -422,8 +415,8 @@ FString FOTGBridgeProcess::FindProgram(const FString& Kind, FString& Searched)
 	return FString();
 }
 
-FOTGBridgeProcess::FOTGBridgeProcess(const FString& InKind, int32 InPort, const TArray<FString>& InArgs, const FString& InCommand, TSharedRef<FOTGLMOutbox> InOut)
-	: Kind(InKind), Command(InCommand), Port(InPort), Args(InArgs), Out(InOut)
+FOTGBridgeProcess::FOTGBridgeProcess(const FOTGBridgeProgram& InProgram, int32 InPort, const TArray<FString>& InArgs, const FString& InCommand, TSharedRef<FOTGLMOutbox> InOut)
+	: Program(InProgram), Command(InCommand), Port(InPort), Args(InArgs), Out(InOut)
 {
 }
 
@@ -471,7 +464,7 @@ void FOTGBridgeProcess::Restart(const TArray<FString>& NewArgs)
 void FOTGBridgeProcess::Launch()
 {
 	if (!bRunning) return;
-	const FString Name = NameOf(Kind);
+	const FString& Name = Program.Name;
 	FString Exe, Params;
 	if (!Command.IsEmpty())
 	{
@@ -496,7 +489,7 @@ void FOTGBridgeProcess::Launch()
 	else
 	{
 		FString Searched;
-		Exe = FindProgram(Kind, Searched);
+		Exe = FindProgram(Program, Searched);
 		if (Exe.IsEmpty())
 		{
 			const FString Why = FString::Printf(TEXT("The %s bridge program isn't installed (looked in %s)"), *Name, *Searched);
@@ -578,7 +571,7 @@ void FOTGBridgeProcess::Tick(double Now)
 		Buf += FPlatformProcess::ReadPipe(ReadPipe);
 		for (const FString& Line : TArray<FString>{ Buf }) if (!Line.TrimStartAndEnd().IsEmpty()) OnLine(Line.TrimStartAndEnd());
 		Kill();
-		UE_LOG(LogOTGLM, Display, TEXT("%s: bridge stopped (%d), trying again shortly"), *NameOf(Kind), Code);
+		UE_LOG(LogOTGLM, Display, TEXT("%s: bridge stopped (%d), trying again shortly"), *Program.Name, Code);
 		OTGBridgeLog(FString::Printf(TEXT("bridge stopped (exit code %d), starting it again in 4 s"), Code));
 		const FOTGLMDeviceState S = Out->Read();
 		if (S.State != TEXT("error") && S.State != TEXT("searching"))
