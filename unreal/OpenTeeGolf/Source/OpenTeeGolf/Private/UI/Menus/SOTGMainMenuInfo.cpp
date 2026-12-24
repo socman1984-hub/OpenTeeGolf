@@ -6,6 +6,7 @@
 #include "UI/Builder/SOTGCourseBuilder.h"
 #include "UI/Editor/SOTGCourseEditor.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGQuality.h"
 #include "App/OTGVideoMemory.h"
 #include "App/OTGKeys.h"
 #include "App/OTGNetSubsystem.h"
@@ -171,7 +172,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		// ---- quality and speed
 		{
 			FSetCard C;
-			const int32 Level = GS->GetOverallScalabilityLevel();
+			const int32 Level = otg::quality::Level(*GS);
 			const bool bCartoon = otg::prefs::Cartoon();
 			TArray<FString> Q = { TEXT("cartoon"), TEXT("0"), TEXT("1"), TEXT("2"), TEXT("3") };
 			if (Level < 0 && !bCartoon) Q.Add(TEXT("custom"));
@@ -205,7 +206,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					// (a slow graphics card - Unreal's score under 25, where an average one is 100, and Low for
 					// everything: Simple (cartoon))
 					const float Gpu = GS->GetLastGPUBenchmarkResult();
-					otg::prefs::SetCartoon(Gpu > 0 && (Gpu < 25.f || GS->GetOverallScalabilityLevel() == 0));
+					otg::prefs::SetCartoon(Gpu > 0 && (Gpu < 25.f || otg::quality::Level(*GS) == 0));
 					UE_LOG(LogTemp, Display, TEXT("Pick for this PC: graphics card score %.0f, CPU %.0f: %s"), Gpu, GS->GetLastCPUBenchmarkResult(), otg::prefs::Cartoon() ? TEXT("Simple (cartoon)") : TEXT("as Unreal picked"));
 					Apply();
 				}, 14)]);

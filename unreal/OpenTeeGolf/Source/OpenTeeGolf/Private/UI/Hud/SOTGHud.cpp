@@ -26,6 +26,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "App/OTGPrefs.h"
+#include "App/OTGQuality.h"
 #include "App/OTGKeys.h"
 #include "UI/Hud/SOTGSecondScreen.h"
 #include "UI/Hud/SOTGSecondPanels.h"
@@ -1348,7 +1349,7 @@ void SOTGHud::Tick(const FGeometry& Geometry, const double Time, const float Dt)
 		if (UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr)
 		{
 			const TCHAR* Names[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic"), TEXT("Cinematic") };
-			const int32 Q = GS->GetOverallScalabilityLevel();
+			const int32 Q = otg::quality::Level(*GS);
 			Quality = Q >= 0 && Q < 5 ? Names[Q] : TEXT("Custom");
 			Res = GS->GetScreenResolution();
 		}
