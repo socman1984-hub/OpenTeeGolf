@@ -172,6 +172,9 @@ struct FOTGCourseWater
 	enum class EPond : uint8 { Bare, Natural, Swamp };   // (Bare: nothing scattered round it)
 	EPond PondKind(int32 Pond) const;
 	void ApplyPondTypes(bool bPlant);
+	void PondShine(const FVector& From);   // (each frame, From the camera)
+	TArray<float> PondShines;              // (EwsLakes', as last set)
+	double PondShineAt = 0;
 	static void TintEwsPond(AActor* Pond, const struct FOTGShoreline* Look);
 	TArray<TPair<int32, TWeakObjectPtr<AActor>>> PondWaters;   // (each pond, by its place in PondOutlines, and its water)
 	TArray<EPond> PondKinds;                                   // (as last applied)
