@@ -96,6 +96,11 @@ bool otg::vram::CanDraw(const UStaticMeshComponent* C)
 	return C && (!Released.Contains(C->GetStaticMesh()) || FNaniteAsk::Draws(C));
 }
 
+bool otg::vram::ByNanite(const UStaticMeshComponent* C)
+{
+	return C && FNaniteAsk::Draws(C);
+}
+
 void otg::vram::ReleaseUndrawn(const TArray<UStaticMesh*>& Meshes, const TArray<UStaticMeshComponent*>& Drawn)
 {
 	if (GIsEditor || !Drawn.Num() || FParse::Param(FCommandLine::Get(), TEXT("keepundrawn"))) return;   // (-keepundrawn: to compare)
