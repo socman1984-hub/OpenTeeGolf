@@ -119,7 +119,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 		Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
 		[
 			SNew(STextBlock).Font(Font(12)).ColorAndOpacity(Soft).AutoWrapText(true).Text(FText::FromString(R.IsTwentyOne()
-				? FString::Printf(TEXT("Shot %d of %d each  ·  rings on every green: 10, 5, 3 and 1  ·  over 21 goes back to 11"), FMath::Min(G.Shot / FMath::Max(1, R.NumPlayers()) + 1, R.Shots), R.Shots)
+				? FString::Printf(TEXT("Aiming at the %s green  ·  shot %d of %d each  ·  rings on every green: 10, 5, 3 and 1  ·  over 21 goes back to 11"), *Pin, FMath::Min(G.Shot / FMath::Max(1, R.NumPlayers()) + 1, R.Shots), R.Shots)
 				: R.IsBocce()
 				? FString::Printf(TEXT("End %d  ·  pin %s  ·  %s  ·  on the green to count"), G.End, *Pin, *R.Describe())
 				: R.IsLong()
@@ -138,19 +138,21 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 			Text(G.bOver ? G.Game.Title() + TEXT("  ·  game over") : FString::Printf(TEXT("%s  ·  shot %d of %d"), *G.Game.Title(), FMath::Min(G.Shot + 1, G.Game.Shots), G.Game.Shots), 15, Soft, "Bold")
 		];
 		TSharedRef<SGridPanel> Top = SNew(SGridPanel);
-		const TPair<FString, FString> Cells[] = {
+		TArray<TPair<FString, FString>> Cells = {
 			{ TEXT("Points"), FString::FromInt(G.Points) },
 			G.Game.IsKnock() ? TPair<FString, FString>(TEXT("Down"), FString::Printf(TEXT("%d/%d"), G.Down, G.Blocks))
 			: G.Game.UsesTargets() ? TPair<FString, FString>(G.CountLabel(), FString::FromInt(G.Down))
 			: TPair<FString, FString>(G.bOver ? TEXT("Out of") : TEXT("Target"), G.bOver ? FString::FromInt(G.Game.Shots * 10) : Target),
 			{ G.bNewBest ? TEXT("New best!") : TEXT("Best"), G.Best > 0 ? FString::FromInt(G.Best) : FString(TEXT("-")) },
 		};
-		for (int32 i = 0; i < UE_ARRAY_COUNT(Cells); i++)
+		// (knock-down, balloons, hoops, boats: how far to hit it, first)
+		if (!G.bOver && (G.Game.IsKnock() || G.Game.UsesTargets())) Cells.Insert({ TEXT("To hit"), Target }, 0);
+		for (int32 i = 0; i < Cells.Num(); i++)
 			Top->AddSlot(i, 0).Padding(0, 0, 22, 6)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Key, 11, Soft)]
-				+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Value, 22, i == 0 || (i == 2 && G.bNewBest) ? Gold : Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight()[Text(Cells[i].Value, 22, i == 0 || (i == Cells.Num() - 1 && G.bNewBest) ? Gold : Ink, "Bold")]
 			];
 		Body->AddSlot().AutoHeight()[Top];
 		// (each shot's points, in a row: the bullseyes gold)
@@ -179,7 +181,7 @@ void SOTGRangePanel::Show(const TArray<FOTGRangeShot>& Shots, const FString& Clu
 			: Game && Game->Game.Kind == TEXT("hoops")
 			? TEXT("Fly the ball through the hoops with your launch monitor, or press T for the test shot panel (Space for a quick one). The small ones score most, and more the further off they are. One shot can go through several.")
 			: Game && Game->Game.Kind == TEXT("boats")
-			? TEXT("Hit the boats sailing on the pond with your launch monitor, or press T for the test shot panel (Space for a quick one). The small ones score most. A ball that comes down in the water is gone.")
+			? TEXT("Hit the boats sailing on the pond (the yardage is over each one: carry it that far) with your launch monitor, or press T for the test shot panel (Space for a quick one). The small ones score most. A ball that comes down in the water is gone.")
 			: Game && Game->Game.IsTwentyOne()
 			? TEXT("Hit at any green's rings with your launch monitor, or press T for the test shot panel (Space for a quick one): 10, 5, 3 and 1 points. Make exactly 21 to win - go over and it's back to 11.")
 			: Game && Game->Game.IsKnock()

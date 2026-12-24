@@ -150,6 +150,7 @@ struct FOTGRoundHud
 	void UpdateHudInfo();
 	int8 UnitsShown = -1;              // (the units the hole box and wind box were last drawn in: 1 metric; -1 not yet)
 	void UpdatePinTag();               // (the pin's yardage and height over the flag, each frame)
+	void UpdateTargetTags();           // (the range's games: the yardage over each target, each frame)
 	void UpdateBallTag();              // (where the ball is, when it lies in grass long enough to hide it)
 	void UpdateMap();
 	// the green's front and back on the line from the ball to the pin (the minimap's "Front · Pin · Back"),

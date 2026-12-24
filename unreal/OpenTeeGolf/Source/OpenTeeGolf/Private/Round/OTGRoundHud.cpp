@@ -39,6 +39,8 @@
 #include "UI/Hud/SOTGHud.h"
 #include "UI/Hud/SOTGSecondPanels.h"
 #include "UI/Hud/SOTGRange.h"
+#include "Round/OTGRangeTargets.h"
+#include "Round/OTGKnockdown.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -177,6 +179,82 @@ void FOTGRoundHud::UpdatePinTag()
 	if (bPutt && Round->Phase == AOTGRound::EPhase::Ready)
 		if (const FString Plays = PuttPlaysText(D, P.y - From.y, FMath::Max(6.0, Round->Stimp() - 1.8 * FMath::Clamp(double(Round->Weather.PlayWet()), -1.0, 1.0))); !Plays.IsEmpty()) Elev += TEXT("\n") + Plays;
 	Round->Hud->SetPinTag(true, At, bPutt ? Round->Putt(D) : Round->Len(D), Elev, C);
+}
+
+// A game on the range: how far off each target is, over it - from the mat, over the ground - and which one the
+// aim is on (gold, its yardage in the range panel and the hole box too, so there's always a number to hit)
+void FOTGRoundHud::UpdateTargetTags()
+{
+	if (!Round->Hud || !Round->bRange || !Round->RangeMode.Game) return;
+	FOTGRoundRangeMode& RM = Round->RangeMode;
+	TArray<SOTGHud::FTargetTag> Tags;
+	const bool bWant = (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting) && !Round->bPaused && !Round->Replay.bOn && !RM.Score.bOver;
+	APlayerController* PC = bWant ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
+	if (!PC) { Round->Hud->SetTargetTags(Tags); return; }
+
+	// the targets: what's in the air or on the pond, the structure, or the greens played to
+	const FOTGTargetGame& G = *RM.Game;
+	const TArray<otg::range::FTarget>& Greens = otg::range::Targets();
+	TArray<AOTGRangeTargets::FSpot> Spots;
+	auto AddSpot = [&](double X, double Z, double Up, int32 Yards) {
+		const otg::V3 At = Round->OnGround(X, Z);
+		AOTGRangeTargets::FSpot& S = Spots.AddDefaulted_GetRef();
+		S.At = FVector2D(X, Z);
+		S.Top = FVector(X, At.y + Up, Z);
+		S.DistM = Yards / M_TO_YD;
+	};
+	if (G.UsesTargets()) { if (RM.Targets) Spots = RM.Targets->Spots(); }
+	else if (G.IsKnock()) { 
+		// (over the top of it, as much as still stands)
+		if (RM.Knock && RM.Knock->Num())
+			AddSpot(RM.KnockAt.X, RM.KnockAt.Y, FMath::Max(1.0, (RM.Knock->GetComponentsBoundingBox(true).Max.Z - Round->World(Round->OnGround(RM.KnockAt.X, RM.KnockAt.Y)).Z) / 100), RM.Score.TargetYards);
+	}
+	else if (G.IsTwentyOne()) { for (const otg::range::FTarget& T : Greens) AddSpot(T.X, T.Z, 2.5, T.Yards); }
+	else if (!G.IsLong() && Greens.IsValidIndex(RM.TargetIdx)) AddSpot(Greens[RM.TargetIdx].X, Greens[RM.TargetIdx].Z, 2.5, Greens[RM.TargetIdx].Yards);
+
+	const otg::V3 Tee = Round->TeeOf(Round->Hole(), Round->TeeName);
+	const FVector2D From(Tee.x, Tee.z), Way(FMath::Sin(Round->Heading), FMath::Cos(Round->Heading));
+	Spots.Sort([&](const AOTGRangeTargets::FSpot& A, const AOTGRangeTargets::FSpot& B) { return FVector2D::DistSquared(A.At, From) < FVector2D::DistSquared(B.At, From); });
+	// (the one aimed at: the nearest the aim's line, and of those about on it, the nearest its distance)
+	auto Far = [&From](const AOTGRangeTargets::FSpot& S) { return S.DistM >= 0 ? S.DistM : FVector2D::Distance(S.At, From); };
+	int32 Aimed = INDEX_NONE;
+	double Best = 1e18;
+	for (int32 i = 0; i < Spots.Num(); i++)
+	{
+		const FVector2D D = Spots[i].At - From;
+		const double Off = FMath::Abs(FVector2D::CrossProduct(D, Way)) + 0.25 * FMath::Abs(D.Size() - Round->AimDist) + (FVector2D::DotProduct(D, Way) < 0 ? 1e6 : 0);
+		if (Off < Best) { Best = Off; Aimed = i; }
+	}
+	if (Aimed != INDEX_NONE && Round->Phase == AOTGRound::EPhase::Ready && (G.UsesTargets() || G.IsTwentyOne()))
+	{
+		const int32 Yd = FMath::RoundToInt32(Far(Spots[Aimed]) * M_TO_YD);
+		if (Yd != RM.Score.TargetYards)
+		{
+			RM.Score.TargetYards = Yd;
+			RM.UpdateRange();
+			UpdateHudInfo();
+		}
+	}
+
+	FVector2D Vp(1, 1);
+	if (GEngine && GEngine->GameViewport) GEngine->GameViewport->GetViewportSize(Vp);
+	const FVector2D Local = Round->Hud->GetCachedGeometry().GetLocalSize();
+	const double K = Local.X > 1 && Vp.X > 1 ? Local.X / Vp.X : 1.0;
+	for (int32 i = 0; i < Spots.Num(); i++)
+	{
+		const AOTGRangeTargets::FSpot& S = Spots[i];
+		FVector2D Px;
+		if (!PC->ProjectWorldLocationToScreen(Round->World(otg::V3{ S.Top.X, S.Top.Y, S.Top.Z }), Px, true)) continue;
+		SOTGHud::FTargetTag T;
+		T.Screen = Px * K;
+		if (T.Screen.X < 0 || T.Screen.Y < 0 || T.Screen.X > Local.X || T.Screen.Y > Local.Y) continue;
+		T.Yards = Round->Len(Far(S));
+		T.bAimed = i == Aimed;
+		if (T.bAimed && G.UsesTargets())
+			T.Note = (S.UpM > 0 ? otg::units::Height(S.UpM) + TEXT(" up  ·  ") : FString()) + FString::Printf(TEXT("%d points"), S.Points);
+		Tags.Add(MoveTemp(T));
+	}
+	Round->Hud->SetTargetTags(Tags);
 }
 
 // The ball in the rough, deep rough or heather, waiting to be hit: the grass hides it, so a tag over it
@@ -362,14 +440,15 @@ void FOTGRoundHud::UpdateHudInfo()
 					: FString::Printf(TEXT("Ball %d of %d"), Ball, RM.Game->Shots);
 				if (RM.Game->IsBocce() && !S.bOver) L2 += FString::Printf(TEXT("  ·  end %d"), S.End);
 				if (RM.Game->IsTwentyOne() && !S.bOver && S.Totals.IsValidIndex(Hitter)) L2 += FString::Printf(TEXT("  ·  on %d"), S.Totals[Hitter]);
-				Round->Hud->SetInfo(RM.Game->Title(), L2, RM.Game->IsTwentyOne() ? FString::Printf(TEXT("%s  ·  first to exactly 21"), RC.Name) : RM.Game->IsLong()
+				Round->Hud->SetInfo(RM.Game->Title(), L2, RM.Game->IsTwentyOne() ? FString::Printf(TEXT("%s  ·  green at %s"), RC.Name, *Target) : RM.Game->IsLong()
 					? FString::Printf(TEXT("%s  ·  %s"), RC.Name, RM.Game->GridYd > 0 ? *FString::Printf(TEXT("grid %s wide"), *otg::units::Distance(RM.Game->GridYd / M_TO_YD)) : TEXT("no grid"))
 					: FString::Printf(TEXT("%s  ·  pin %s"), RC.Name, *Target));
 				return;
 			}
 			const FString Line2 = S.bOver ? FString::Printf(TEXT("Game over  ·  %d points"), S.Points)
 				: FString::Printf(TEXT("Shot %d of %d  ·  %d point%s"), FMath::Min(S.Shot + (Round->Phase == AOTGRound::EPhase::Resting ? 0 : 1), RM.Game->Shots), RM.Game->Shots, S.Points, S.Points == 1 ? TEXT("") : TEXT("s"));
-			Round->Hud->SetInfo(RM.Game->Title(), Line2, RM.Game->UsesTargets() ? FString::Printf(TEXT("%s  ·  %d %s"), RC.Name, S.Down, *S.CountLabel().ToLower())
+			Round->Hud->SetInfo(RM.Game->Title(), Line2, RM.Game->UsesTargets() ? FString::Printf(TEXT("%s  ·  %s at %s"), RC.Name,
+				RM.Game->Kind == TEXT("balloons") ? TEXT("balloon") : RM.Game->Kind == TEXT("hoops") ? TEXT("hoop") : TEXT("boat"), *Target)
 				: FString::Printf(TEXT("%s  ·  %s %s"), RC.Name, RM.Game->IsKnock() ? TEXT("at") : TEXT("target"), *Target));
 			return;
 		}

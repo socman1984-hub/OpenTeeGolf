@@ -48,6 +48,10 @@ public:
 	void NewShot();
 	// (for aiming a test shot: a target not met yet, course metres on the ground - false if none)
 	bool PickAim(FVector2D& Out) const;
+	// (for the yardage over each: every one still to be hit - where it is over the ground and the top of it, course
+	// metres, how high its middle is off the ground, 0 a boat, and its points)
+	struct FSpot { FVector2D At = FVector2D::ZeroVector; FVector Top = FVector::ZeroVector; double UpM = 0; int32 Points = 0; double DistM = -1; };   // (DistM: how far off it counts as - a green's own yardage; -1, measured)
+	TArray<FSpot> Spots() const;
 	FString Kind;
 	int32 Num() const { return Items.Num(); }
 

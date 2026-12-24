@@ -819,3 +819,21 @@ bool AOTGRangeTargets::PickAim(FVector2D& Out) const
 	Out = FVector2D(It.Now.X, It.Now.Z);
 	return true;
 }
+
+TArray<AOTGRangeTargets::FSpot> AOTGRangeTargets::Spots() const
+{
+	TArray<FSpot> Out;
+	if (!Data) return Out;
+	for (const FItem& It : Items)
+	{
+		if (It.bGone || It.SinkT >= 0) continue;
+		FSpot& S = Out.AddDefaulted_GetRef();
+		const bool bBoat = Kind == TEXT("boats");
+		S.At = FVector2D(It.Now.X, It.Now.Z);
+		// (a boat's masthead - MakeBoat; a balloon or hoop's top)
+		S.Top = It.Now + FVector(0, It.R * (bBoat ? 1.25 : 1.2), 0);
+		S.UpM = bBoat ? 0 : It.Now.Y - Data->GroundAt(It.Now.X, It.Now.Z);
+		S.Points = It.Points;
+	}
+	return Out;
+}

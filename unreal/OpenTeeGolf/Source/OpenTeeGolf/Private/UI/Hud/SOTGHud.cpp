@@ -331,6 +331,8 @@ void SOTGHud::Construct(const FArguments&)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[3], SVerticalBox)]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[4], SVerticalBox)]
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(24, 24, 24, 64)[SAssignNew(Stacks[5], SVerticalBox)]
+		// the yardage over each target of the range's games (placed each frame: SetTargetTags)
+		+ SOverlay::Slot()[SAssignNew(TargetTagLayer, SOverlay).Visibility(EVisibility::HitTestInvisible)]
 		// the pin's yardage and height, over the flag (placed each frame: SetPinTag)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top)
 		[
@@ -559,6 +561,88 @@ void SOTGHud::SetPinTag(bool bShow, const FVector2D& Screen, const FString& Yard
 	// (centred over the point, its bottom just above it)
 	const FVector2D Sz = PinTag->GetDesiredSize();
 	PinTag->SetRenderTransform(FSlateRenderTransform(FVector2f(Screen.X - Sz.X / 2, Screen.Y - Sz.Y - 6)));
+}
+
+void SOTGHud::SetTargetTags(const TArray<FTargetTag>& Tags)
+{
+	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
+	while (TargetTags.Num() < Tags.Num())
+	{
+		FTargetTagUi& U = TargetTags.AddDefaulted_GetRef();
+		TargetTagLayer->AddSlot(1000 - TargetTags.Num()).   // (the first placed on top: the others' lines pass behind it)
+		HAlign(HAlign_Left).VAlign(VAlign_Top)
+		[
+			SAssignNew(U.Box, SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SAssignNew(U.Back, SBorder).BorderImage(White).Padding(FMargin(8, 2))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(U.Yards, STextBlock)]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[SAssignNew(U.Note, STextBlock).Font(Font(12, "Bold")).ColorAndOpacity(FLinearColor(0.12f, 0.1f, 0.03f))]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SAssignNew(U.Stem, SBox).WidthOverride(2)[SNew(SBorder).BorderImage(White).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.8f))]
+			]
+		];
+	}
+	for (int32 i = Tags.Num(); i < TargetTags.Num(); i++) TargetTags[i].Box->SetVisibility(EVisibility::Collapsed);
+	// (the one aimed at placed first, then the nearest: each clear of those before it)
+	TArray<int32> Order;
+	for (int32 i = 0; i < Tags.Num(); i++) if (Tags[i].bAimed) Order.Add(i);
+	for (int32 i = 0; i < Tags.Num(); i++) if (!Tags[i].bAimed) Order.Add(i);
+	TArray<FBox2D> Placed;
+	// (the hole box and the range panel in the top corners: a tag that would cover one goes under it instead)
+	TArray<FBox2D> Panels;
+	const FGeometry& Geo = GetCachedGeometry();
+	for (const int32 s : { 0, 2 })
+	{
+		const FVector2D At = FVector2D(Geo.AbsoluteToLocal(Stacks[s]->GetCachedGeometry().GetAbsolutePosition()));
+		const FVector2D Size(Stacks[s]->GetCachedGeometry().GetLocalSize().X, FMath::Min(Stacks[s]->GetDesiredSize().Y, Stacks[s]->GetCachedGeometry().GetLocalSize().Y));
+		if (Size.X > 1 && Size.Y > 1) Panels.Add(FBox2D(At, At + Size));
+	}
+	for (int32 k = 0; k < Order.Num(); k++)
+	{
+		const FTargetTag& T = Tags[Order[k]];
+		FTargetTagUi& U = TargetTags[k];
+		U.Box->SetVisibility(EVisibility::HitTestInvisible);
+		U.Back->SetBorderBackgroundColor(T.bAimed ? FLinearColor(1.f, 0.72f, 0.16f, 0.95f) : FLinearColor(0.03f, 0.06f, 0.04f, 0.78f));
+		U.Yards->SetFont(Font(T.bAimed ? 20 : 15, "Bold"));
+		U.Yards->SetColorAndOpacity(T.bAimed ? FLinearColor(0.02f, 0.02f, 0.01f) : Ink);
+		U.Yards->SetText(FText::FromString(T.Yards));
+		U.Note->SetText(FText::FromString(T.Note));
+		U.Note->SetVisibility(T.Note.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
+		const FVector2D Sz = U.Back->GetDesiredSize();
+		constexpr double Gap = 3, Short = 8;
+		double Bottom = T.Screen.Y - Short;
+		for (bool bMoved = true; bMoved;)
+		{
+			bMoved = false;
+			for (const FBox2D& P : Placed)
+				if (T.Screen.X - Sz.X / 2 < P.Max.X + Gap && T.Screen.X + Sz.X / 2 > P.Min.X - Gap && Bottom > P.Min.Y - Gap + 0.01 && Bottom - Sz.Y < P.Max.Y + Gap)
+				{
+					Bottom = P.Min.Y - Gap;
+					bMoved = true;
+				}
+		}
+		auto Hits = [&](const FBox2D& P) { return T.Screen.X - Sz.X / 2 < P.Max.X + Gap && T.Screen.X + Sz.X / 2 > P.Min.X - Gap && Bottom > P.Min.Y - Gap + 0.01 && Bottom - Sz.Y < P.Max.Y + Gap - 0.01; };
+		for (const FBox2D& Corner : Panels)
+			if (Hits(Corner))
+			{
+				Bottom = Corner.Max.Y + Gap + Sz.Y;
+				for (bool bMoved = true; bMoved;)
+				{
+					bMoved = false;
+					for (const FBox2D& P : Placed) if (Hits(P)) { Bottom = P.Max.Y + Gap + Sz.Y; bMoved = true; }
+				}
+				break;
+			}
+		Placed.Add(FBox2D(FVector2D(T.Screen.X - Sz.X / 2, Bottom - Sz.Y), FVector2D(T.Screen.X + Sz.X / 2, Bottom)));
+		U.Stem->SetHeightOverride(float(FMath::Max(0.0, T.Screen.Y - Bottom)));
+		U.Box->SetRenderTransform(FSlateRenderTransform(FVector2f(T.Screen.X - Sz.X / 2, Bottom - Sz.Y)));
+	}
 }
 
 void SOTGHud::SetBallTag(bool bShow, const FVector2D& Screen)

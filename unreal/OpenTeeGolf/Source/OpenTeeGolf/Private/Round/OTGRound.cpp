@@ -1212,6 +1212,7 @@ void AOTGRound::Tick(float Dt)
 	Keep.Tick();
 	if (!bHeld) RoundTime += Dt;   // (the test commands' clock: from when the round is shown)
 	HudView.UpdatePinTag();
+	HudView.UpdateTargetTags();
 	HudView.UpdateBallTag();
 	HudView.FollowViewForWind();
 	for (int32 i = 0; i < ExecAt.Num();)

@@ -67,6 +67,10 @@ public:
 	// The pin's yardage and how far above or below it is, over the flag: Screen in the HUD's own units
 	// (bShow false: hidden - the flag off screen or behind the camera)
 	void SetPinTag(bool bShow, const FVector2D& Screen, const FString& Yards, const FString& Elevation, const FLinearColor& ElevColour);
+	// The range's games: the yardage over each target (Screen: its top, the HUD's units) - the one aimed at
+	// gold, with a second line; tags that would cover each other are moved up, a line down to their target
+	struct FTargetTag { FVector2D Screen = FVector2D::ZeroVector; FString Yards, Note; bool bAimed = false; };
+	void SetTargetTags(const TArray<FTargetTag>& Tags);   // (the nearest first; none: hidden)
 	// where the ball is when the grass hides it: a tag over it, a line down to it (Screen: the ball)
 	void SetBallTag(bool bShow, const FVector2D& Screen);
 	// or a ring round it (Screen: its middle, RadiusPx: its size on the screen, the HUD's units)
@@ -197,6 +201,9 @@ private:
 	// the course's name, the lie, the pin's tag
 	TSharedPtr<STextBlock> CourseText, LieText, LieFx, PinYards, PinElev;
 	TSharedPtr<SBorder> LieDot;
+	struct FTargetTagUi { TSharedPtr<SVerticalBox> Box; TSharedPtr<SBorder> Back; TSharedPtr<STextBlock> Yards, Note; TSharedPtr<SBox> Stem; };
+	TArray<FTargetTagUi> TargetTags;
+	TSharedPtr<SOverlay> TargetTagLayer;
 	TSharedPtr<SBox> LieRow, PinTag, BallTag, BallRing;
 	TSharedPtr<SVerticalBox> CaddieBox;
 	TSharedPtr<STextBlock> Caddie1, Caddie2;
