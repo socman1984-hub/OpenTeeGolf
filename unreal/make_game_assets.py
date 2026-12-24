@@ -65,7 +65,8 @@ def green_heat():
     mel.connect_material_property(nearer, "", mp.MP_WORLD_POSITION_OFFSET)
     node = E(unreal.MaterialExpressionCustom, -350, 300)
     node.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
-    node.set_editor_property("code", "return A * Opacity * smoothstep(R - 0.4, R + 0.4, length(P.xy - Cup.xy));")
+    node.set_editor_property("code", "return smoothstep(0.42, 0.58, A) * Opacity * smoothstep(R - 0.4, R + 0.4, length(P.xy - Cup.xy));")
+    # (A: how far inside the turf's edge, 0.5 on it, a metre from 0 to 1 - cut there, over 15 cm as the ground's is)
     inputs = []
     args = (("A", colour, "A"), ("Opacity", op, ""), ("Cup", cup, ""), ("R", cup, "A"), ("P", wp, ""))
     for name, _, _ in args:

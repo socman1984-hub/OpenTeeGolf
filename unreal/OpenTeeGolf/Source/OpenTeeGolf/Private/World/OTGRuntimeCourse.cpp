@@ -663,6 +663,19 @@ static bool RoundBunkers(TMap<FString, otg::FPicture>& Masks, double LandCm, UOT
 // off it, and the fairway's ring round the green fills the strip at the green's edge that the green
 // and the collar each only half cover (cleared, it showed the rough there as a dark line).
 // -fairwaypads: as exported.
+bool AOTGRuntimeCourse::InsideM(const TCHAR* Surface, const FVector& World, double& OutM) const
+{
+	const otg::FPicture* P = MaskPixels.Find(Surface);
+	if (!P || P->W < 2 || P->H < 2 || P->Channels != 1 || LandCm <= 0 || !Data) return false;
+	const FVector L = World - Data->LevelOrigin;
+	const double U = L.X / LandCm * P->W - 0.5, V = L.Y / LandCm * P->H - 0.5;
+	const int32 I = FMath::Clamp(FMath::FloorToInt(U), 0, P->W - 2), J = FMath::Clamp(FMath::FloorToInt(V), 0, P->H - 2);
+	const double Fu = FMath::Clamp(U - I, 0.0, 1.0), Fv = FMath::Clamp(V - J, 0.0, 1.0);
+	auto At = [&](int32 a, int32 b) { return P->Pixels[b * P->W + a] / 255.0; };
+	OutM = (FMath::Lerp(FMath::Lerp(At(I, J), At(I + 1, J), Fu), FMath::Lerp(At(I, J + 1), At(I + 1, J + 1), Fu), Fv) - 0.5) * 6.0;
+	return true;
+}
+
 static bool FringePads(TMap<FString, otg::FPicture>& Masks, double LandCm, UOTGCourseData* D)
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("fairwaypads"))) return false;

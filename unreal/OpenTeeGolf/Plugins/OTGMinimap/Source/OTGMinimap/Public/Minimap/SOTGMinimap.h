@@ -42,6 +42,9 @@ public:
 	// size (metres); none, taken off. And how strong they're drawn, 0 to 1
 	void SetHeatStrength(float A) { HeatStrength = A; }
 	void SetHeat(int32 Part, UTexture2D* Picture, double InX0 = 0, double InZ1 = 0, const FVector2D& InSizeM = FVector2D::ZeroVector);
+	// The heatmap's key, over the bar at the bottom while there's a heatmap: its colours by the slope, % on the
+	// green, and how many times that they stand for on the fairway. No colours: no key
+	void SetHeatKey(const TArray<TPair<double, FLinearColor>>& Colours, double InFairwayTimes) { HeatKey = Colours; FairwayTimes = InFairwayTimes; }
 	void SetState(const FOTGMapState& S) { State = S; }
 	TFunction<void(double X, double Z)> OnAim;
 
@@ -76,6 +79,10 @@ private:
 	};
 	FHeat Heats[2];
 	float HeatStrength = 0.65f;
+	TArray<TPair<double, FLinearColor>> HeatKey;
+	double FairwayTimes = 3;
+	double KeyHeight() const;                           // (0 while it isn't shown)
+	double Foot() const { return 34 + KeyHeight(); }    // (the bar along the bottom, and the key: no map there)
 	FSlateRoundedBoxBrush Dot = FSlateRoundedBoxBrush(FLinearColor::White, 8.f);
 	FSlateRoundedBoxBrush Ring = FSlateRoundedBoxBrush(FLinearColor::Transparent, 8.f, FLinearColor::White, 2.f);
 	double X0 = 0, Z1 = 0, SizeM = 1;

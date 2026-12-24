@@ -488,58 +488,50 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
-	// How the slopes show (FOTGRoundSlopeGrid, the G key) - "grid" (lines on the green, coloured by the slope),
-	// "all" (a heatmap over the hole's fairway and green), "heat" (over the green alone) or "off".
-	// HeatFairway: whether the heatmap covers the fairway too, or the greens alone. SlopeGridStep: whether G
-	// comes round to the grid after "off" (not once the heatmap's been picked in the settings instead of it)
+	// The slopes (FOTGRoundSlopeGrid). PuttSlopes: what shows by itself while a putt's lined up - "grid" (lines on
+	// the green, coloured by the slope), "heat" (the heatmap) or "off". Anywhere else nothing does until the G key's
+	// pressed, and what it brings up isn't kept for the next round. HeatFairway: whether the heatmap covers the
+	// fairway too, or the greens alone
 	inline bool HeatFairway()
 	{
 		bool b = true;
 		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("HeatFairway"), b, GGameUserSettingsIni);
 		return b;
 	}
-	inline FString GreenSlopes()
-	{
-		FString S;
-		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("GreenSlopes"), S, GGameUserSettingsIni);
-		if (S == TEXT("all") && !HeatFairway()) return TEXT("heat");
-		return S == TEXT("all") || S == TEXT("heat") || S == TEXT("off") ? S : FString(TEXT("grid"));
-	}
-	inline void SetGreenSlopes(const FString& S)
-	{
-		if (!GConfig) return;
-		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("GreenSlopes"), *S, GGameUserSettingsIni);
-		GConfig->Flush(false, GGameUserSettingsIni);
-	}
-	inline FString HeatFirst() { return HeatFairway() ? TEXT("all") : TEXT("heat"); }
-	// (what G goes to from there)
-	inline FString NextGreenSlopes(const FString& Now)
-	{
-		if (Now == TEXT("all")) return TEXT("heat");
-		if (Now == TEXT("heat")) return TEXT("off");
-		bool bGrid = true;
-		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("SlopeGridStep"), bGrid, GGameUserSettingsIni);
-		return Now == TEXT("off") && bGrid ? FString(TEXT("grid")) : HeatFirst();
-	}
-	// (the settings' dropdown: "grid", "heat" for the heatmap, over what HeatFairway says, or "off")
-	inline FString PickGreenSlopes(const FString& Pick)
-	{
-		if (GConfig && Pick != TEXT("off")) GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("SlopeGridStep"), Pick == TEXT("grid"), GGameUserSettingsIni);
-		const FString S = Pick == TEXT("heat") ? HeatFirst() : Pick;
-		SetGreenSlopes(S);
-		return S;
-	}
-	inline FString GreenSlopesPicked(const FString& S) { return S == TEXT("all") ? FString(TEXT("heat")) : S; }
-	inline FString GreenSlopesLabel(const FString& S)
-	{
-		return S == TEXT("heat") ? TEXT("Heatmap") : S == TEXT("off") ? TEXT("Nothing") : TEXT("Grid");
-	}
 	inline void SetHeatFairway(bool b)
 	{
 		if (!GConfig) return;
-		const FString Was = GreenSlopes();
 		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("HeatFairway"), b, GGameUserSettingsIni);
-		SetGreenSlopes(GreenSlopesPicked(Was) == TEXT("heat") ? HeatFirst() : Was);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline FString PuttSlopes()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("PuttSlopes"), S, GGameUserSettingsIni);
+		return S == TEXT("heat") || S == TEXT("off") ? S : FString(TEXT("grid"));
+	}
+	inline void SetPuttSlopes(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("PuttSlopes"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline FString PuttSlopesLabel(const FString& S)
+	{
+		return S == TEXT("heat") ? TEXT("Heatmap") : S == TEXT("off") ? TEXT("Nothing") : TEXT("Grid");
+	}
+	// The heatmap's key by the minimap: what slope each colour is
+	inline bool HeatKey()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("HeatKey"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetHeatKey(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("HeatKey"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 	// How strong the heatmap's colours are, 0.1 to 1 (the opacity on the grass is its square: bright colours
 	// over dark grass look nearly solid well before half)

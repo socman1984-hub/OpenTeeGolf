@@ -48,7 +48,7 @@ namespace
 SOTGMinimap::FFrame SOTGMinimap::Turned(const FVector2D& Size) const
 {
 	FFrame F;
-	F.C = FVector2D(Size.X / 2, (Size.Y - 34) / 2);
+	F.C = FVector2D(Size.X / 2, (Size.Y - Foot()) / 2);
 	F.Mid = (State.Tee + State.Pin) / 2;
 	// (the hole up the map: the tee at the bottom, the green at the top)
 	const FVector2D D(State.Pin.X - State.Tee.X, State.Tee.Y - State.Pin.Y); // (screen: x right, y down; course z up)
@@ -61,7 +61,7 @@ SOTGMinimap::FFrame SOTGMinimap::Turned(const FVector2D& Size) const
 SOTGMinimap::FFrame SOTGMinimap::Target(const FVector2D& Size) const
 {
 	FFrame F = Turned(Size);
-	const double H = FMath::Max(Size.Y - 34, 1.0), W = FMath::Max(Size.X, 1.0);
+	const double H = FMath::Max(Size.Y - Foot(), 1.0), W = FMath::Max(Size.X, 1.0);
 	// (the farthest out it frames by itself: the whole hole, tee to green, as from the tee)
 	const double KHole = H * 0.8 / ((State.Pin - State.Tee).Size() + 40);
 	// the ball and the pin, with room round the green, turned with the hole (in metres)
@@ -141,6 +141,12 @@ void SOTGMinimap::SetHeat(int32 Part, UTexture2D* Picture, double InX0, double I
 	H.SizeM = InSizeM;
 }
 
+double SOTGMinimap::KeyHeight() const
+{
+	const bool bGreen = Heats[0].Picture.IsValid(), bFairway = Heats[1].Picture.IsValid();
+	return HeatKey.Num() < 2 || !(bGreen || bFairway) ? 0 : 20 + (bGreen ? 15 : 0) + (bFairway ? 15 : 0);
+}
+
 int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const
 {
 	const FVector2D Size = G.GetLocalSize();
@@ -182,7 +188,7 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 		const FVector2D T = Measure->Measure(Text, LabelFont);
 		const FVector2D Box(T.X + 12, T.Y + 6);
 		P.X = FMath::Clamp(P.X, Box.X / 2 + 3, Size.X - Box.X / 2 - 3);
-		P.Y = FMath::Clamp(P.Y, Box.Y / 2 + 3, Size.Y - 34 - Box.Y / 2 - 3);
+		P.Y = FMath::Clamp(P.Y, Box.Y / 2 + 3, Size.Y - Foot() - Box.Y / 2 - 3);
 		FSlateDrawElement::MakeBox(Out, L + 3, G.ToPaintGeometry(Box, FSlateLayoutTransform(P - Box / 2)), &Dot, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.72f));
 		FSlateDrawElement::MakeText(Out, L + 4, G.ToPaintGeometry(T, FSlateLayoutTransform(P - T / 2)), Text, LabelFont, ESlateDrawEffect::None, C);
 	};
@@ -193,7 +199,7 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 		const FVector2D Box(T.X + 6, T.Y + 2);
 		FVector2D Mid = At + Side * (9 + Box.X / 2);
 		Mid.X = FMath::Clamp(Mid.X, Box.X / 2 + 2, Size.X - Box.X / 2 - 2);
-		Mid.Y = FMath::Clamp(Mid.Y, Box.Y / 2 + 2, Size.Y - 34 - Box.Y / 2 - 2);
+		Mid.Y = FMath::Clamp(Mid.Y, Box.Y / 2 + 2, Size.Y - Foot() - Box.Y / 2 - 2);
 		FSlateDrawElement::MakeBox(Out, L + 3, G.ToPaintGeometry(Box, FSlateLayoutTransform(Mid - Box / 2)), &Dot, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.6f));
 		FSlateDrawElement::MakeText(Out, L + 4, G.ToPaintGeometry(T, FSlateLayoutTransform(Mid - T / 2)), Text, TinyFont, ESlateDrawEffect::None, C);
 	};
@@ -262,6 +268,29 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 		Line(M - FVector2D(6, 0), M + FVector2D(6, 0), C, 2.f, 0, L + 6);
 		if (bIn) Line(M - FVector2D(0, 6), M + FVector2D(0, 6), C, 2.f, 0, L + 6);
 	}
+	// the heatmap's key: its colours from flat to the steepest, the green's slopes over them, the fairway's under
+	if (const double KeyH = KeyHeight(); KeyH > 0)
+	{
+		const double Top = Size.Y - Foot(), Left = 62, Wide = FMath::Max(Size.X - Left - 24, 20.0), Most = HeatKey.Last().Key;
+		FSlateDrawElement::MakeBox(Out, L + 5, G.ToPaintGeometry(FVector2D(Size.X, KeyH), FSlateLayoutTransform(FVector2D(0, Top))), White, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.6f));
+		const bool bGreen = Heats[0].Picture.IsValid();
+		const double BandY = Top + 5 + (bGreen ? 15 : 0), BandH = 9;
+		TArray<FSlateGradientStop> Stops;
+		for (const auto& S : HeatKey) Stops.Add(FSlateGradientStop(FVector2D(S.Key / Most * Wide, 0), S.Value));
+		FSlateDrawElement::MakeGradient(Out, L + 6, G.ToPaintGeometry(FVector2D(Wide, BandH), FSlateLayoutTransform(FVector2D(Left, BandY))), Stops, Orient_Vertical, ESlateDrawEffect::None);
+		// (0, a quarter, half, three quarters and all of the way; a narrow map: only every other one)
+		auto Numbers = [&](const TCHAR* Name, double Times, double Mid) {
+			auto Put = [&](const FString& Text, double X, bool bMiddle) {
+				const FVector2D T = Measure->Measure(Text, TinyFont);
+				FSlateDrawElement::MakeText(Out, L + 6, G.ToPaintGeometry(T, FSlateLayoutTransform(FVector2D(bMiddle ? X - T.X / 2 : X, Mid - T.Y / 2))), Text, TinyFont, ESlateDrawEffect::None, FLinearColor(1, 1, 1, 0.95f));
+			};
+			Put(Name, 8, false);
+			for (int32 i = 0; i <= 4; i += Wide < 130 ? 2 : 1)
+				Put(FString::SanitizeFloat(Most * Times * i / 4, 0) + (i == 4 ? TEXT("%+") : TEXT("%")), Left + Wide * i / 4, true);
+		};
+		if (bGreen) Numbers(TEXT("Green"), 1, BandY - 8);
+		if (Heats[1].Picture.IsValid()) Numbers(TEXT("Fairway"), FairwayTimes, BandY + BandH + 8);
+	}
 	// the bar along the bottom
 	FSlateDrawElement::MakeBox(Out, L + 5, G.ToPaintGeometry(FVector2D(Size.X, 34), FSlateLayoutTransform(FVector2D(0, Size.Y - 34))), White, ESlateDrawEffect::None, FLinearColor(0, 0, 0, 0.6f));
 	FString Bar = FString::Printf(TEXT("To pin %s  ·  click to aim"), *Fmt(Dist(State.Ball, State.Pin)));
@@ -294,7 +323,7 @@ void SOTGMinimap::AimFrom(const FGeometry& Geometry, const FPointerEvent& Event)
 {
 	if (!State.bValid) return;
 	const FVector2D Local = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
-	if (Local.Y > Geometry.GetLocalSize().Y - 34) return;
+	if (Local.Y > Geometry.GetLocalSize().Y - Foot()) return;
 	const FVector2D P = ToCourse(Frame(Geometry.GetLocalSize()), Local);
 	if (OnAim) OnAim(P.X, P.Y);
 }
@@ -329,7 +358,7 @@ FReply SOTGMinimap::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& 
 	}
 	const FVector2D Local = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
 	const bool bOnButton = ZoomButton(true).ContainsPoint(Local) || ZoomButton(false).ContainsPoint(Local);
-	if (State.bValid && !bOnButton && Local.Y <= Geometry.GetLocalSize().Y - 34) Hover = ToCourse(Frame(Geometry.GetLocalSize()), Local);
+	if (State.bValid && !bOnButton && Local.Y <= Geometry.GetLocalSize().Y - Foot()) Hover = ToCourse(Frame(Geometry.GetLocalSize()), Local);
 	else Hover.Reset();
 	return FReply::Handled();
 }

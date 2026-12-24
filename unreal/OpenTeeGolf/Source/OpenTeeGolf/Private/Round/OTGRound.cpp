@@ -215,12 +215,13 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		// (golf bocce on this course's par 3, if it was opened for that: played as the range's games are)
 		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && CS->RangeGame && CS->RangeGame->IsBocce()) RangeMode.Game = CS->RangeGame;
 	}
-	SlopeGrid.Show = otg::prefs::GreenSlopes();
+	SlopeGrid.Show = SlopeGrid.Away = TEXT("off");   // (nothing till a putt, or the G key)
+	SlopeGrid.Putting.Reset();
 	if (bMini)
 	{
 		// (calm, no slope grid, a short flag)
 		Setup_.Weather = TEXT("calm");
-		SlopeGrid.Show = TEXT("off");
+		SlopeGrid.Putting = TEXT("off");
 		FlagTopCm = 105;
 	}
 	Data->FillPlayCourse(Course);

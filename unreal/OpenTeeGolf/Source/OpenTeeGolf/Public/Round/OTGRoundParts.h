@@ -329,20 +329,22 @@ struct FOTGRoundFlag
 
 // The slope grid on the green (the G key; the web version's putting grid): lines draped over the
 // green coloured by its slope with dots sliding downhill, or a heatmap of the green or the fairway too
-// (the dots again on a putt). The grid
-// unless the player picked otherwise (otg::prefs::GreenSlopes)
+// (the dots again on a putt). Nothing
+// shows as a round starts; on a putt the grid does, unless the player picked otherwise (otg::prefs::PuttSlopes),
+// till it's hit; the rest is the G key's
 struct FOTGRoundSlopeGrid
 {
 	AOTGRound* Round = nullptr;
 
 	void UpdateSlopeGrid(float Dt);
-	void BuildSlopeGrid();
+	void BuildSlopeGrid(bool bWhole);        // (over the whole green, or round the putt)
 	void HideSlopeGrid();
 	void ClearPutt();                        // (the grid and the dots)
 	void BuildHeatmap(int32 Part);           // (0 the hole's green, 1 its fairway)
 	void ShowHeat(int32 Parts);              // (0 none, 1 the green, 2 the fairway too: on the course and the minimaps)
-	void ToggleSlopeGrid();                  // (G: the fairway and green, the green, nothing - and the grid)
-	void SetShow(const FString& S);          // ("grid", "all", "heat" or "off": kept, but for the putt-putt's)
+	void ToggleSlopeGrid();                  // (G: the heatmap of the fairway and green, of the green, the grid where it can be seen, nothing)
+	void SetShow(const FString& S);          // ("grid", "all", "heat" or "off", for putts on a putt, else for everywhere else)
+	FString Wanted() const;                  // (what's to show where the ball is now)
 	void Redraw() { GridFor = HeatFor = FVector::ZeroVector; }
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
@@ -356,11 +358,14 @@ struct FOTGRoundSlopeGrid
 	bool HeatMade[2] = { false, false };
 	int32 HeatShown = 0;                     // (as ShowHeat last had it)
 	float StrengthShown = -1;
+	int32 KeyShown = -1;                     // (the minimaps' key: 1 on, 0 off, -1 not told yet)
 	FVector HeatFor = FVector::ZeroVector;   // (the pin it was made for)
 	struct FGridDot { double X, Z, Dx, Dz, Pct, Phase; };
 	TArray<FGridDot> Dots;
 	double GridSpacing = 1.0;
-	FString Show = TEXT("grid");
+	FString Show = TEXT("off");              // (as Wanted last had it)
+	FString Away = TEXT("off");              // (what the G key has on off the green, and carried on to it)
+	FString Putting;                         // (what it has on for putts; empty: not pressed on one yet)
 	FVector GridFor = FVector::ZeroVector;   // (the ball and pin it was drawn for: drawn again if either moves)
 };
 

@@ -78,6 +78,9 @@ public:
 	// Mow): the grass and turf read them too
 	const TMap<FName, TObjectPtr<UTexture2D>>& Pictures() const { return Textures; }
 	double LandSizeCm() const { return LandCm; }
+	// How far inside a surface's drawn edge a place in the level is, m (under 0 outside it; no more than 3
+	// either way): the ground's own mask, a distance field with the edge at its middle. False: no such mask
+	bool InsideM(const TCHAR* Surface, const FVector& World, double& OutM) const;
 
 	// The grass designer's view (SOTGGrassDesigner): the kinds growing now, others grown at once
 	// (not saved), saved for the course (grass.json in its folder), the Megascans plants the game
