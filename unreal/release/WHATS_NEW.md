@@ -12,8 +12,9 @@ and GitHub put them in order by label. The newest version should have a title on
 - [News] **A new license.** The game is now under the Mozilla Public License 2.0, which suits a game made with Unreal Engine. The course helper stays under the GNU GPL v3. It's all still free and open source.
 - [New] **Buildings, fences, roads and train tracks.** Press R during a round and open the new Structures tab to place houses, barns, shops and more, or draw a fence, a road or a track. The course editor's Buildings, roads tab does the same on the map. The ball bounces off what you build.
 - [New] **Randomize a building's look.** Each press gives it new walls, roof, windows and colors. You can also set its style and size, turn it, move it, or change it into another kind of building.
+- [New] **Change the buildings a course came with.** On the Structures tab, click the clubhouse or any house on the course. Take it out goes at once, and Put it back returns it. Make it mine swaps it for one of yours in the same place, which you can move, turn, size and restyle.
 - [New] **Finish a round another day.** Pick Save and quit in the round's menu, then Resume round at the top of the Play page. The game keeps one unfinished round at a time. Online rounds, the range, practice and putt-putt aren't saved this way.
-- [New] **Slope heatmap.** Press G for colors on the fairway and green, again for the green only, and again to turn it off. Blue is flat and red is steepest. You can set how strong the colors are in Settings or the round's menu.
+- [New] **Slope heatmap.** Press G for colors on the fairway and green, again for the green only, and again to turn it off. It is off when you start a round, and only the grid comes up by itself, on putts, until you hit. Blue is flat and red is steepest. A key on the minimap shows the slope each color means, in percent. Settings and the round's menu set how strong the colors are, hide the key, and pick what comes up on putts: the grid, the heatmap or nothing. If you had turned the grid off before, turn it off again there.
 - [New] **Pick the clubs you carry.** The new Players > Clubs page has everything from a mini driver to wedges. Share one bag or give each player their own. The caddie, the range's games and the club keys use only those clubs.
 - [New] **Practice your misses.** Practice my misses, in History or on the final scorecard, sets up as many as three of the shots that cost you most, with five tries at each. Practice shot in History does it for any one shot. These tries don't count in your history.
 - [New] **Your landing spread on the minimap.** After five measured full swings with a club, an outline shows where your shots with it tend to land. It turns orange over sand, water or out of bounds, and the caddie uses it when picking a club.
@@ -37,10 +38,11 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Improved] **Big courses load much faster.** PGA National took nearly 13 minutes and now takes about 3. The loading bar moves more evenly too.
 - [Improved] **Less video memory.** About 5.9 GB instead of 7.3 GB on a test course at 1080p and Epic quality. If your card still runs short, Settings > Game > Display > Video memory lowers it further.
 - [Improved] **A little faster on wooded courses.** Distant trees hidden behind something are no longer drawn, and the rest get simpler a little sooner.
-- [Improved] **A simpler launch monitor page.** It shows only what your monitor needs. The swing coach now goes only by numbers your monitor really sends.
 - [Improved] **Real trees in the woods around the course.** The woods just past the course's edge use the same detailed trees as the course, on every quality but Low.
+- [Improved] **A simpler launch monitor page.** It shows only what your monitor needs. The swing coach now goes only by numbers your monitor really sends.
 - [Improved] **Add terrain files in the game.** The Course builder page has an Add terrain file button, and says whether each file covers the course you've picked.
 - [Improved] **Better mountains and swamps.** Mountains have sharp ridges and real-looking rock instead of smooth, blurry green domes. Swamp ponds have fuller reeds and duckweed that move in the wind.
+- [Improved] **Slopes show in Free View.** Fly round the hole with the heatmap or grid on. G works there too.
 - [Improved] **Key bindings are easier to find.** They're under Settings > Key bindings.
 - [Fixed] **Square Golf Home stopping after one shot.** Its lights went off and the game said it wasn't ready. The game now sets it ready again after every shot.
 - [Fixed] **Flat, flooded courses in Sweden and Finland.** They were given Norway's height data, which has nothing there. Build the course again to get its real ground.
@@ -51,7 +53,6 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Fixed] **Black squares on the trees around the course.** From the air, the woods past the course's edge looked like smooth green balloons with square holes. They have leaves now.
 - [Fixed] **The designer's brush missing the mouse over water.** Over a pond or creek, the ring sat well away from the cursor. It now stays under it, so lily pads go where you point.
 - [Fixed] **White ponds and gold blobs in the distance.** Far-off ponds looked like flat white shapes, and distant tall grass could show as gold blobs.
-- [Improved] **Slopes show in Free View.** Fly round the hole with the heatmap or grid on. G works there too.
 - [Fixed] **Test and pick slowing the game down.** It could raise the render resolution to 100%. It now keeps yours or lowers it.
 - [Fixed] **Graphics quality showing Custom (mixed).** This happened when only the render resolution was different. It names the quality you picked now.
 - [Fixed] **History's list jumping back to the top.** It stays where you scrolled it when you pick a round.
