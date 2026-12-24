@@ -713,6 +713,9 @@ private:
 		float Speed = 1.f;               // (how quick the voice says it)
 		float Gap = 0.3f;                // (seconds after the line before ends: a quick reply, or a beat)
 		bool bExchange = false;          // (a turn of a written exchange: a model's line never takes its place)
+		bool bTail = false;              // (what's said back to the lead's call: a model's words may stand in for it)
+		bool bWhole = false;             // (Claude's likely to write the lead's call too: worth a moment's wait)
+		bool bWritten = false;           // (a model's own)
 		bool bFailed = false;
 	};
 	// (the crowd's reaction: a clip played under the commentators on its moment - lib/commentary.js crowdFor)
@@ -722,9 +725,6 @@ private:
 		EWhen When = EWhen::Now;
 		double Delay = 0, Since = 0;     // (seconds after its moment; when it was asked for)
 		float Volume = 0.5f;
-		bool bTail = false;              // (what's said back to the lead's call: a model's words may stand in for it)
-		bool bWhole = false;             // (Claude's likely to write the lead's call too: worth a moment's wait)
-		bool bWritten = false;           // (a model's own)
 	};
 	bool Wanted() const;
 	void Ask(const TCHAR* What, const TSharedRef<class FJsonObject>& Facts, int32 Id = 0);   // (Id: its talk's been asked for already)
@@ -753,7 +753,14 @@ private:
 	double CrowdUntil = 0;
 	int32 Event = 0;                     // (which shot or hole: lines come back for an older one are dropped)
 	int32 Asking = 0;                    // (scripts asked for and not yet back)
+	int32 ScoreId = 0;                   // (the last ball holed: its score's still said if the next hole starts first)
+	int32 WelcomeId = 0;                 // (the round's first introduction: the voices may still be loading, so it may come late)
 	int32 AskSeq = 0, LastPlayedAsk = 0; // (each thing asked about numbered; whose line was last said)
+	EWhen LastPlayedWhen = EWhen::Now;   // (and which moment's it was)
+	bool bLastTail = false;
+	TSet<int32> TalkWaiting, ScriptsIn;  // (asks whose written talk is still to come; whose stock lines are here)
+	TMap<int32, TSharedPtr<class FJsonObject>> Talks;   // (written talk here before its moment)
+	int32 HolingId = 0, HolingStrokes = 0;   // (a ball that's going in: the score's talk, asked for as it's struck)
 	bool bMaking = false;                // (a line with the helper's voice now)
 	bool bFlying = false, bStopped = false;
 	double ShotAt = 0, StoppedAt = 0, PlayUntil = 0;
@@ -762,14 +769,7 @@ private:
 // The last shot watched again (V, or the replay bar's buttons): the ball flown along its path once
 // more, the tracer and the flight camera as the first time, at full speed, half or a quarter - and
 // then saved if the player wants it (OTGShotRecord.h: a kilobyte or so). Nothing of the round changes:
-	int32 ScoreId = 0;                   // (the last ball holed: its score's still said if the next hole starts first)
-	int32 WelcomeId = 0;                 // (the round's first introduction: the voices may still be loading, so it may come late)
 // whatever was going on (waiting to hit, the hole just finished) waits, then goes on as it was.
-	EWhen LastPlayedWhen = EWhen::Now;   // (and which moment's it was)
-	bool bLastTail = false;
-	TSet<int32> TalkWaiting, ScriptsIn;  // (asks whose written talk is still to come; whose stock lines are here)
-	TMap<int32, TSharedPtr<class FJsonObject>> Talks;   // (written talk here before its moment)
-	int32 HolingId = 0, HolingStrokes = 0;   // (a ball that's going in: the score's talk, asked for as it's struck)
 // Watching a saved shot from the main menu is the same, in a round of its own that plays nothing
 // else: on its course, hole, tees and pin, in its weather (UOTGCourseSubsystem::PendingReplay).
 struct FOTGRoundReplay
