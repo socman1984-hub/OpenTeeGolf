@@ -38,6 +38,7 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Improved] **Less video memory.** About 5.9 GB instead of 7.3 GB on a test course at 1080p and Epic quality. If your card still runs short, Settings > Game > Display > Video memory lowers it further.
 - [Improved] **A little faster on wooded courses.** Distant trees hidden behind something are no longer drawn, and the rest get simpler a little sooner.
 - [Improved] **A simpler launch monitor page.** It shows only what your monitor needs. The swing coach now goes only by numbers your monitor really sends.
+- [Improved] **Real trees in the woods around the course.** The woods just past the course's edge use the same detailed trees as the course, on every quality but Low.
 - [Improved] **Add terrain files in the game.** The Course builder page has an Add terrain file button, and says whether each file covers the course you've picked.
 - [Improved] **Better mountains and swamps.** Mountains have sharp ridges and real-looking rock instead of smooth, blurry green domes. Swamp ponds have fuller reeds and duckweed that move in the wind.
 - [Improved] **Key bindings are easier to find.** They're under Settings > Key bindings.

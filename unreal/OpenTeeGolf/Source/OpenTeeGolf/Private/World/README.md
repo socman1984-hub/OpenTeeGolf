@@ -228,6 +228,11 @@ plants grow. It is not drawn directly on slopes.
 
 `OTG.FarLand.TreeDetail` (0.6) is how far off the distant woods keep their finer models: 1 looks a
 little finer and costs about 0.4 ms more on a wooded course.
+`OTG.FarLand.RealTrees` is how far from a hole, in metres, those woods are the course's own tree models
+(`TakeNearWoods`): -1 goes by the foliage quality (Epic 1500, High 800, Medium 400, Low none).
+`OTG.FarLand.RealTreesMax` (60000) caps them. Without Nanite they are all simple crowns.
+They cast no shadows: `OTG.FarLand.RealTreesShadow 1` gives them more depth from the air, but costs 1 ms on
+Majestic Springs' first tee, where it can't be seen, and 5 to 7 ms from the air.
 Set `OTG.FarLand.Detail 0` before opening the course to compare the photos alone. Set it to
 `1` and reload for the default look. `unreal/make_assets.ps1` generates all three materials.
 For a focused rebuild, run `build_course.py` in Unreal's Python commandlet with

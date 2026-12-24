@@ -38,6 +38,8 @@
 #include "EngineUtils.h"
 #include "World/OTGKiteDemo.h"
 #include "World/OTGPalette.h"
+#include "App/OTGVideoMemory.h"
+#include "Scalability.h"
 #include "HAL/IConsoleManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
@@ -56,6 +58,12 @@ static TAutoConsoleVariable<int32> CVarTreeVariation(TEXT("OTG.FarLand.TreeVaria
 	TEXT("Vary woodland species, foliage and tree size in stands (read on course load)"));
 static TAutoConsoleVariable<float> CVarTreeDetail(TEXT("OTG.FarLand.TreeDetail"), .6f,
 	TEXT("How far off the distant woods keep their finer models: 1 as first made, lower switches sooner and draws faster (read on course load)"));
+static TAutoConsoleVariable<float> CVarRealTrees(TEXT("OTG.FarLand.RealTrees"), -1.f,
+	TEXT("How far from a hole, in metres, the woods beyond the course are the course's own tree models, not simple crowns: -1 by the foliage quality, 0 none (read on course load)"));
+static TAutoConsoleVariable<int32> CVarRealTreesMax(TEXT("OTG.FarLand.RealTreesMax"), 60000,
+	TEXT("At most this many of them, the nearest first (read on course load)"));
+static TAutoConsoleVariable<int32> CVarRealTreesShadow(TEXT("OTG.FarLand.RealTreesShadow"), 0,
+	TEXT("Whether they cast shadows: more depth from the air, for 1 ms on the tee and 5 to 7 in the air (read on course load)"));
 static TAutoConsoleVariable<int32> CVarPeakDetail(TEXT("OTG.FarLand.Peaks"), 1,
 	TEXT("Refine exposed mountain ridges beyond the course (read on course load)"));
 static TAutoConsoleVariable<int32> CVarSceneryTiles(TEXT("OTG.FarLand.SceneryTiles"), 1,
@@ -1491,6 +1499,112 @@ namespace
 	}
 }
 
+namespace
+{
+	struct FRealWoods { TArray<FTransform> Xfs; TArray<float> Tints; };
+
+	float RealTreesReach()
+	{
+		const float Set = CVarRealTrees.GetValueOnGameThread();
+		if (Set >= 0.f) return Set;
+		constexpr float ByQuality[] = {0.f, 400.f, 800.f, 1500.f};
+		return ByQuality[FMath::Clamp(Scalability::GetQualityLevels().FoliageQuality, 0, 3)];
+	}
+
+	// Takes the crowns near a hole out of the distant woods, and gives them back as the course's own tree
+	// models, by mesh. The last part of the reach thins out, so there's no line where the simple ones start.
+	TMap<UStaticMesh*, FRealWoods> TakeNearWoods(FCrownGroups& Groups, const FOTGForestMix& Forest, const UOTGCourseData& D, double Reach, int32 Most)
+	{
+		TMap<UStaticMesh*, FRealWoods> Out;
+		if (Reach <= 0. || Most <= 0) return Out;
+		// The holes, a point every 60 m at most, in land metres (east, south)
+		TArray<FVector2D> Play;
+		FBox2D Box(ForceInit);
+		for (const FOTGHole& H : D.Holes)
+		{
+			auto Land = [&](const FVector& P) { return FVector2D(P.X-D.HeightX0, D.HeightZ1-P.Z); };
+			const FVector2D Green = Land(H.GreenCenter);
+			for (const auto& Tee : H.Tees)
+			{
+				const FVector2D From = Land(Tee.Value);
+				const int32 Steps = FMath::Clamp(FMath::CeilToInt32(FVector2D::Distance(From,Green)/60.), 1, 20);
+				for (int32 K = 0; K <= Steps; ++K)
+				{
+					const FVector2D P = FMath::Lerp(From,Green,double(K)/Steps);
+					if (Play.ContainsByPredicate([&](const FVector2D& Q) { return FVector2D::DistSquared(P,Q) < 25.*25.; })) continue;
+					Play.Add(P);
+					Box += P;
+				}
+			}
+		}
+		if (Play.IsEmpty()) return Out;
+		Box = Box.ExpandBy(Reach);
+		struct FNear { float Dist; int32 Shape, Index; };
+		TArray<FNear> Near;
+		for (int32 Shape = 0; Shape < FOTGForestMix::NumShapes; ++Shape)
+			for (int32 I = 0; I < Groups[Shape].Num(); ++I)
+			{
+				const FVector2D P = FVector2D(Groups[Shape][I].GetLocation()-D.LevelOrigin)*.01;
+				if (!Box.IsInside(P)) continue;
+				double Best = FMath::Square(Reach*(.75+.25*Hash01(P.X,P.Y,91.)));
+				bool bNear = false;
+				for (const FVector2D& Q : Play)
+					if (const double R = FVector2D::DistSquared(P,Q); R < Best) { Best = R; bNear = true; }
+				if (bNear) Near.Add({float(FMath::Sqrt(Best)),Shape,I});
+			}
+		if (Near.Num() > Most)
+		{
+			// (a shorter reach, thinned out at its end as the full one is, rather than a sudden stop)
+			Near.Sort([](const FNear& A, const FNear& B) { return A.Dist < B.Dist; });
+			const double Fits = Near[Most].Dist;
+			Near.SetNum(Most);
+			Near.RemoveAllSwap([&](const FNear& N)
+			{
+				const FVector2D P = FVector2D(Groups[N.Shape][N.Index].GetLocation()-D.LevelOrigin)*.01;
+				return N.Dist > Fits*(.75+.25*Hash01(P.X,P.Y,91.));
+			});
+		}
+		TBitArray<> Taken[FOTGForestMix::NumShapes];
+		for (int32 Shape = 0; Shape < FOTGForestMix::NumShapes; ++Shape) Taken[Shape].Init(false,Groups[Shape].Num());
+		for (const FNear& N : Near)
+		{
+			int32 Shape = N.Shape;
+			for (int32 K = 0; K < FOTGForestMix::NumShapes && Forest.Models[Shape].IsEmpty(); ++K)
+				Shape = (Shape+1) % FOTGForestMix::NumShapes;
+			const auto& Pool = Forest.Models[Shape];
+			if (Pool.IsEmpty()) return Out;
+			const FTransform& Crown = Groups[N.Shape][N.Index];
+			const FVector At = Crown.GetLocation()-D.LevelOrigin;
+			const FVector2D P = FVector2D(At)*.01;
+			// (the crowns are 15 m tall at a scale of 1; the model as in BuildHillWoods)
+			const double Height = 15.*Crown.GetScale3D().Z;
+			int32 Best = FMath::Min(Pool.Num()-1,int32(Hash01(P.X,P.Y,37.)*Pool.Num()));
+			for (int32 K = 0; K < Pool.Num(); ++K)
+				if (FMath::Abs(Pool[K].HeightM-Height)+3. < FMath::Abs(Pool[Best].HeightM-Height)) Best = K;
+			const auto& Model = Pool[Best];
+			const double Scale = FMath::Clamp(Height/FMath::Max(.01,Model.HeightM),.32,1.55);
+			const double Width = Scale*(.83+.31*Hash01(P.X,P.Y,12.));
+			FRealWoods& Batch = Out.FindOrAdd(Model.Mesh);
+			Batch.Xfs.Emplace(Crown.GetRotation(),Crown.GetLocation()-FVector(0,0,17),FVector(Width,Width,Scale));
+			if (Model.bTint)
+			{
+				const float T = Forest.At(P,At.Z*.01).Warmth, Light = .89f+.20f*Hash01(P.X,P.Y,82.);
+				Batch.Tints.Append({(.62f+.58f*T)*Light-1.f,(.83f+.29f*T)*Light-1.f,(1.16f-.38f*T)*Light-1.f,0.f});
+			}
+			Taken[N.Shape][N.Index] = true;
+		}
+		for (int32 Shape = 0; Shape < FOTGForestMix::NumShapes; ++Shape)
+		{
+			TArray<FTransform> Left;
+			Left.Reserve(Groups[Shape].Num());
+			for (int32 I = 0; I < Groups[Shape].Num(); ++I)
+				if (!Taken[Shape][I]) Left.Add(Groups[Shape][I]);
+			Groups[Shape] = MoveTemp(Left);
+		}
+		return Out;
+	}
+}
+
 // Read the local colour before applying the course turf palette. A light
 // green lawn can support a low border, but needs darker neighbouring crowns
 // for trees. Pale paving, roofs and the dark paths in the export stay bare.
@@ -2659,6 +2773,31 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 			if (Horizons[0] && Horizons[1]) SetHorizons(Woods);
 			for (int32 Shape = 0; Shape < FOTGForestMix::NumShapes; ++Shape)
 			{
+			// The nearer ones as real trees, where Nanite draws every model they'd be
+			bool bNanite = true;
+			for (const auto& Pool : Forest.Models)
+				for (const auto& Model : Pool) bNanite &= otg::vram::ByNanite(Course->Trees.MeshComps.FindRef(Model.Mesh));
+			if (bNanite)
+			{
+				const double Reach = RealTreesReach(), T0 = FPlatformTime::Seconds();
+				int32 Real = 0;
+				for (const auto& Group : TakeNearWoods(Groups,Forest,*Course->Data,Reach,CVarRealTreesMax.GetValueOnGameThread()))
+				{
+					const UHierarchicalInstancedStaticMeshComponent* Source = Course->Trees.MeshComps.FindRef(Group.Key);
+					auto* Set = Course->Instances(Group.Key,Group.Value.Xfs,900000,1050000,4);
+					for (int32 I = 0; I < Source->GetNumMaterials(); ++I) Set->SetMaterial(I,Source->GetMaterial(I));
+					Set->SetCastShadow(CVarRealTreesShadow.GetValueOnGameThread() != 0);
+					Set->SetVisibleInRayTracing(false);
+					if (!Group.Value.Tints.IsEmpty())
+					{
+						for (int32 I = 0; I < Group.Value.Xfs.Num(); ++I)
+							Set->SetCustomData(I,MakeArrayView(Group.Value.Tints.GetData()+4*I,4),false);
+						Set->MarkRenderStateDirty();
+					}
+					Real += Group.Value.Xfs.Num();
+				}
+				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Distant woodland: %d real trees within %.0f m of a hole (%.0f ms)"), Real, Reach, (FPlatformTime::Seconds()-T0)*1000.);
+			}
 				if (Groups[Shape].IsEmpty()) continue;
 				auto* Mesh = otg::crowns::Build(Course,Woods,otg::crowns::EProfile(Shape));
 				if (!Mesh) continue;

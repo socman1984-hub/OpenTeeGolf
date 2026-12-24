@@ -30,4 +30,6 @@ namespace otg::vram
 	// It can't be undone while a mesh is loaded: CanDraw says whether a component can still be drawn.
 	OPENTEEGOLF_API void ReleaseUndrawn(const TArray<UStaticMesh*>& Meshes, const TArray<UStaticMeshComponent*>& Drawn);
 	OPENTEEGOLF_API bool CanDraw(const UStaticMeshComponent* C);
+	// Whether Nanite draws it: on a card without Nanite, tens of thousands of a detailed tree would be far too slow
+	OPENTEEGOLF_API bool ByNanite(const UStaticMeshComponent* C);
 }
