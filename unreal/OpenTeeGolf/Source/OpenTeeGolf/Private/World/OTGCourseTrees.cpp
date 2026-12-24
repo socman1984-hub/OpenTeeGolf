@@ -104,8 +104,14 @@ static void MakeWoods(TMap<FString, otg::FPicture>& Masks, double LandCm, const 
 	Masks.Add(TEXT("woods"), MoveTemp(P));
 }
 
+// Made again, only the models whose trees changed are: a building put on a tree takes that tree's kind out
+// and back, not five thousand trees (it stopped the game for four seconds)
 void FOTGCourseTrees::BuildTrees()
 {
+	const double T0 = FPlatformTime::Seconds();
+	// (the ones faded now, whole again first: those kept are kept as they were planted)
+	SeeThroughKey = TEXT("again");
+	SeeThrough(FVector::ZeroVector, FVector::ZeroVector, 0);
 	Course->TreesStood = Course->Data->TreesStand();
 	// (where each tree stands, for the woods: MakeWoods)
 	TArray<FVector3f> Stands;
@@ -125,9 +131,13 @@ void FOTGCourseTrees::BuildTrees()
 				TreeRecs.Add(R);
 			}
 	}
-	for (UHierarchicalInstancedStaticMeshComponent* C : TreeComps) if (C) { Course->Parts.Remove(C); C->DestroyComponent(); }
+	const auto OldComps = MoveTemp(TreeComps);
+	const auto OldMeshComps = MoveTemp(MeshComps);
+	const auto OldSigs = MoveTemp(TreeSigs);
 	TreeComps.Reset();
 	MeshComps.Reset();
+	TreeSigs.Reset();
+	ON_SCOPE_EXIT { for (UHierarchicalInstancedStaticMeshComponent* C : OldComps) if (C && !TreeComps.Contains(C)) { Course->Parts.Remove(C); C->DestroyComponent(); } };
 	SeeThroughMeshes.Reset();
 	SeeThroughHidden.Reset();
 	SeeThroughKey.Empty();
@@ -136,8 +146,8 @@ void FOTGCourseTrees::BuildTrees()
 	const TArray<FTreeModel> Broad = TreeModels(BroadleafFolders, UE_ARRAY_COUNT(BroadleafFolders), true);
 	const TArray<FTreeModel> Cones = TreeModels(ConiferFolders, UE_ARRAY_COUNT(ConiferFolders), false);
 	TArray<FTreeModel> PineModels, Spruces, Beeches, Hornbeams;
-	for (const FTreeModel& M : Cones) (M.Mesh->GetName().Contains(TEXT("pine"), ESearchCase::IgnoreCase) ? PineModels : Spruces).Add(M);
-	for (const FTreeModel& M : Broad) (M.Mesh->GetName().Contains(TEXT("Hornbeam"), ESearchCase::IgnoreCase) ? Hornbeams : Beeches).Add(M);
+	for (const FTreeModel& M : Cones) (M.Name.Contains(TEXT("pine"), ESearchCase::IgnoreCase) ? PineModels : Spruces).Add(M);
+	for (const FTreeModel& M : Broad) (M.Name.Contains(TEXT("Hornbeam"), ESearchCase::IgnoreCase) ? Hornbeams : Beeches).Add(M);
 	if (!PineModels.Num()) PineModels = Spruces;
 	if (!Spruces.Num()) Spruces = PineModels;
 	if (!Beeches.Num()) Beeches = Broad;
@@ -155,7 +165,7 @@ void FOTGCourseTrees::BuildTrees()
 			for (const TCHAR* Path : otgkite::TreeMeshes(Model))
 				if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, Path)) KiteModels.FindOrAdd(Model).Add({ M, M->GetBoundingBox().GetSize().Z });
 	}
-	struct FGroup { TArray<FTransform> Xfs; TArray<FLinearColor> Tints; bool bTinted = false; };
+	struct FGroup { TArray<FTransform> Xfs; TArray<FLinearColor> Tints; bool bTinted = false; uint64 Sig = 0; };
 	TMap<UStaticMesh*, FGroup> ByMesh;
 	DrawnTrees.Reset();
 	// (E: the tree's own changes from the designer, if it has any - its species, model, leaf colour)
@@ -170,6 +180,7 @@ void FOTGCourseTrees::BuildTrees()
 		Near.Sort([H](const FTreeModel& A, const FTreeModel& B) { return FMath::Abs(A.Height - H) < FMath::Abs(B.Height - H); });
 		Near.SetNum(FMath::Min(3, Near.Num()));
 		const FTreeModel& M = Near[int32(Hash01(X, Y, 3.1) * Near.Num()) % Near.Num()];
+		if (!M.Get()) return;
 		// (scaled to its height within reason - further when the designer made it bigger or smaller)
 		const double S = FMath::Clamp(H / FMath::Max(1.0, M.Height), 0.7 * FMath::Min(1.0, Scale), 1.4 * FMath::Max(1.0, Scale)) * (0.92 + 0.16 * Hash01(X, Y, 5.3));
 		const double Yaw = Hash01(X, Y, 2.9) * 360;
@@ -201,6 +212,8 @@ void FOTGCourseTrees::BuildTrees()
 			T.A=0;
 		}
 		G.Tints.Add(T);
+		const double Sig[] = { Foot.X, Foot.Y, Foot.Z, Yaw, S, T.R, T.G, T.B };
+		G.Sig = CityHash64WithSeed(reinterpret_cast<const char*>(Sig), sizeof(Sig), G.Sig);
 		G.bTinted |= Course->Scenery.IsValid() || (E && E->HasColour());
 		FOTGCourseTrees::FDrawn& D = DrawnTrees.AddDefaulted_GetRef();
 		Stands.Add(FVector3f(float(X), float(Y), float(M.Height * S)));
@@ -239,24 +252,51 @@ void FOTGCourseTrees::BuildTrees()
 	// (the Simple (cartoon) quality: plain shapes from the ball's trees - OTGCourseToon.cpp)
 	if (otg::prefs::Cartoon()) { BuildToonTrees(); return; }
 	bTreesAsModels = DrawnTrees.Num() > 0;
-	int32 Standins = 0;
+	int32 Standins = 0, Kept = 0;
 	TSet<UStaticMesh*> Colourable;
+	auto TakesColour = [](UMaterialInterface* M) { return M && M->GetBaseMaterial() && M->GetBaseMaterial()->GetName() == TEXT("M_TreeLeaves"); };
+	// (the stand-in materials by name, looked up once: a search of the game's assets for each material of
+	// each model was most of the time here)
+	TMap<FString, FAssetData> StandinNamed;
+	auto Standin = [&StandinNamed](const FString& Name) -> UMaterialInterface* {
+		if (!StandinNamed.Num())
+		{
+			for (const FAssetData& A : AssetsUnder(Runtime, UMaterialInterface::StaticClass())) StandinNamed.FindOrAdd(A.AssetName.ToString(), A);
+			StandinNamed.FindOrAdd(FString());   // (looked, if there were none)
+		}
+		const FAssetData* A = StandinNamed.Find(TEXT("MI_Standin_") + Name);
+		return A ? Cast<UMaterialInterface>(A->GetAsset()) : nullptr;
+	};
 	for (auto& P : ByMesh)
 	{
+		TreeSigs.Add(P.Key, P.Value.Sig);
+		TreeCount += P.Value.Xfs.Num();
+		const TArray<FStaticMaterial>& Mats = P.Key->GetStaticMaterials();
+		// (its trees the same as before: left as they are)
+		const uint64* Was = OldSigs.Find(P.Key);
+		if (UHierarchicalInstancedStaticMeshComponent* Have = Was && *Was == P.Value.Sig ? OldMeshComps.FindRef(P.Key).Get() : nullptr; IsValid(Have) && Have->GetInstanceCount() == P.Value.Xfs.Num())
+		{
+			TreeComps.Add(Have);
+			MeshComps.Add(P.Key, Have);
+			for (int32 i = 0; i < Mats.Num(); i++)
+				if (UMaterialInterface* Sub = Have->GetMaterial(i); Sub && Sub != Mats[i].MaterialInterface) { Standins++; if (TakesColour(Sub)) Colourable.Add(P.Key); }
+			if (CanSeeThrough(Have)) SeeThroughMeshes.Add(P.Key);
+			Kept++;
+			continue;
+		}
 		// (every tree its own data from the start: 0-2 its leaf colour, 3 see-through)
 		UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(P.Key, P.Value.Xfs, TreeCull[0], TreeCull[1], 4);
 		TreeComps.Add(C);
 		MeshComps.Add(P.Key, C);
 		// (the Fab trees' own materials need a master the game hasn't got: their stand-ins)
-		const TArray<FStaticMaterial>& Mats = P.Key->GetStaticMaterials();
 		for (int32 i = 0; i < Mats.Num(); i++)
 			if (Mats[i].MaterialInterface)
-				if (UMaterialInterface* Sub = Find<UMaterialInterface>(TEXT("MI_Standin_") + Mats[i].MaterialInterface->GetName()))
+				if (UMaterialInterface* Sub = Standin(Mats[i].MaterialInterface->GetName()))
 				{
 					C->SetMaterial(i, Sub);
 					Standins++;
 					// (the game's leaves: they take a tree's own colour - M_TreeLeaves)
-					if (Sub->GetBaseMaterial() && Sub->GetBaseMaterial()->GetName() == TEXT("M_TreeLeaves")) Colourable.Add(P.Key);
+					if (TakesColour(Sub)) Colourable.Add(P.Key);
 				}
 		if (CanSeeThrough(C)) SeeThroughMeshes.Add(P.Key);
 		// (trees given their own leaf colour: the leaves' material reads it per tree - M_TreeLeaves)
@@ -267,14 +307,13 @@ void FOTGCourseTrees::BuildTrees()
 					C->SetCustomData(i, TArray<float>({ P.Value.Tints[i].R, P.Value.Tints[i].G, P.Value.Tints[i].B, 0.f }), false);
 			C->MarkRenderStateDirty();
 		}
-		TreeCount += P.Value.Xfs.Num();
 	}
 	for (FOTGCourseTrees::FDrawn& D : DrawnTrees) D.bColourable = Colourable.Contains(D.Mesh);
 	// (their ordinary meshes and far pictures, never drawn with Nanite, out of video memory - the models not
 	// planted here too: a season's or the tree designer's change may plant them later)
 	{
 		TArray<UStaticMesh*> Meshes;
-		for (const TArray<FTreeModel>* From : { &Broad, &Cones }) for (const FTreeModel& M : *From) Meshes.Add(M.Mesh);
+		for (const TArray<FTreeModel>* From : { &Broad, &Cones }) for (const FTreeModel& M : *From) if (UStaticMesh* Loaded = M.IfLoaded()) Meshes.Add(Loaded);
 		TArray<UStaticMeshComponent*> Drawn;
 		for (auto& P : MeshComps)
 			if (Meshes.Contains(P.Key))
@@ -284,7 +323,7 @@ void FOTGCourseTrees::BuildTrees()
 			}
 		otg::vram::ReleaseUndrawn(Meshes, Drawn);
 	}
-	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Trees: %d from %d models (%d stand-in materials, %d models see-through)%s"), TreeCount, ByMesh.Num(), Standins, SeeThroughMeshes.Num(), Design.IsDefault() ? TEXT("") : TEXT(", as the course's tree designer has them"));
+	UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Trees: %d from %d models (%d stand-in materials, %d models see-through)%s; %d models left as they were (%.0f ms)"), TreeCount, ByMesh.Num(), Standins, SeeThroughMeshes.Num(), Design.IsDefault() ? TEXT("") : TEXT(", as the course's tree designer has them"), Kept, (FPlatformTime::Seconds() - T0) * 1000);
 }
 
 // Boulders (boulders.json: [x, y, z, size cm, yaw, flat, kind]): the game's six stones (as the

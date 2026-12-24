@@ -254,6 +254,7 @@ struct FOTGCourseTrees
 	double PickMarkedAt = -1;
 	TObjectPtr<UInstancedStaticMeshComponent> ForestBeads;
 	TMap<UStaticMesh*, TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> MeshComps;   // (each tree model's instances)
+	TMap<UStaticMesh*, uint64> TreeSigs;   // (what each stands for: where its trees are, their size, turn and colour)
 	TSet<UStaticMesh*> SeeThroughMeshes;   // (the tree models whose materials can draw them see-through)
 	TMap<int32, FTransform> SeeThroughHidden;   // (DrawnTrees index -> its transform, while it's hidden)
 	FString SeeThroughKey;
