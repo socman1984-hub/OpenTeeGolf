@@ -268,7 +268,7 @@ void FOTGOpenConnectServer::Handle(FClient& C, const FString& Json)
 	}
 	FString Id;
 	if (Msg->TryGetStringField(TEXT("DeviceID"), Id) && !Id.IsEmpty() && Id != Device) { Device = Id; Publish(); }
-	// OpenGolfSim's own messages (rela set to "OpenGolfSim" rather than "GSPro"): {"type":"device",
+	// OpenGolfSim's own messages (rela set to "OpenGolfSim"): {"type":"device",
 	// "status":"ready"|"busy"} and {"type":"shot","unit":"imperial"|"metric","shot":{ballSpeed,
 	// verticalLaunchAngle, horizontalLaunchAngle, spinSpeed, spinAxis}}; nothing is answered. The first
 	// one marks the connector as speaking that dialect, and it's told the club again in it.

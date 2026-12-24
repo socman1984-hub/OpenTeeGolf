@@ -72,16 +72,18 @@ ProTee VX              Experimental. Through VX Connector (github.com/zonkey-aco
                        an unofficial program, not supported by ProTee, that a ProTee Labs update
                        can stop working. Run it on this PC, right-click its tray icon and choose
                        Switch to OpenAPI Compatible. Then in ProTee Labs, under Game Options, set
-                       Game to GSPro and click Connect (dismiss its warning that OpenAPI is no
-                       longer supported). The tray icon turns green when both are connected.
+                       Game to the one VX Connector's instructions name and click Connect (dismiss
+                       its warning that OpenAPI is no longer supported). The tray icon turns green
+                       when both are connected.
 Garmin R50             Experimental, not yet tried with a real R50. Through the KG2L Universal R50
                        Connector (github.com/chrisk8635/R50-Universal-Downloads), an unofficial,
-                       unsigned program, not supported by Garmin, that an R50 or GSPro update can
-                       stop working. It needs GSPro installed on this PC (it gets the shots
-                       through GSPro's GSPconnect.exe). Close GSPro, and on the R50 choose
-                       Connect > GSPro, with this PC on the same network as the R50 or on the
-                       R50's Wi-Fi hotspot. Run the connector on this PC, choose its muni mode
-                       (port 921), point it at GSPconnect.exe and press Start connector.
+                       unsigned program, not supported by Garmin, that an update of the R50 or of
+                       the simulator it relies on can stop working. Its instructions say which
+                       simulator program to install on this PC: keep that closed. On the R50 choose
+                       Connect and pick that simulator, with this PC on the same network as the R50
+                       or on the R50's Wi-Fi hotspot. Run the connector on this PC, choose its muni
+                       mode (port 921), point it at the program its instructions name and press
+                       Start connector.
 Other (FRP)            Any launch monitor that speaks the Flight Relay Protocol: enter its address.
 
 The status turns green when the launch monitor is ready. No launch monitor? Press T on the course

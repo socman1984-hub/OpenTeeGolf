@@ -82,8 +82,9 @@ Pick yours in the game's **Launch monitor** panel.
 * **Rapsodo MLM2PRO:** through the free MLM2PRO Connector.
 * **Garmin Approach R50 (experimental, not yet tried with a real R50):** through the community
   [KG2L Universal R50 Connector](https://github.com/chrisk8635/R50-Universal-Downloads), an
-  unofficial, unsigned program that needs GSPro installed. Close GSPro, choose Connect > GSPro on
-  the R50, and run the connector in its muni mode (port 921).
+  unofficial, unsigned program that needs another simulator program installed (its instructions
+  say which). Keep that simulator closed, choose Connect on the R50 and pick it there, and run the
+  connector in its muni mode (port 921).
 * **Other launch monitors:** any that [rēlā](https://docs.rela.golf) supports (SkyTrak,
   GC2, Nova and more: in rēlā send to this PC, port 921), and any device or bridge that speaks the
   open [Flight Relay Protocol](https://github.com/flightrelay/spec).
