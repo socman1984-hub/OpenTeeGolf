@@ -1,4 +1,4 @@
-// The round's keys, as the player has them (the main menu's Keys page): each action - a club up, aim
+// The round's keys, as the player has them (the main menu's Key bindings page): each action - a club up, aim
 // left, the scorecard ... - with up to two keys, kept in GameUserSettings.ini ([OpenTeeGolf.Keys],
 // an action's id = its keys' names, comma separated; not there: the game's own). The round's player
 // controller binds them as a round starts (AOTGPlayerController), and the HUD's line of keys reads them.
@@ -34,6 +34,12 @@ namespace otg::keys
 	OPENTEEGOLF_API void ResetAll();
 	OPENTEEGOLF_API bool IsDefault(const FString& Id);
 
+	// An action's gamepad button (the gamepad add-on; none while it's off, or taken off by the player). The
+	// sticks aren't here: the right one swings (OTGRoundStick.cpp), the left one aims
+	OPENTEEGOLF_API FKey Pad(const FString& Id);
+	OPENTEEGOLF_API void SetPad(const FString& Id, const FKey& Key);   // (EKeys::Invalid: none)
+	OPENTEEGOLF_API bool IsPadButton(const FKey& Key);   // (one an action can have)
+
 	// "Up / W", "Space" ... ("none" with no key)
 	OPENTEEGOLF_API FString Names(const FString& Id);
 	OPENTEEGOLF_API FString KeyName(const FKey& Key);
@@ -43,4 +49,11 @@ namespace otg::keys
 	// The HUD's line of keys: on the course, and at the driving range
 	OPENTEEGOLF_API FString HudLine();
 	OPENTEEGOLF_API FString RangeLine();
+	// The same line for a gamepad: what its sticks and buttons do. The HUD shows it while the gamepad is what's
+	// being played with (AOTGPlayerController says which was touched last), the keys' line otherwise
+	enum class EPlace { Course, Range, Watching };
+	OPENTEEGOLF_API FString PadLine(EPlace Where);
+	OPENTEEGOLF_API bool PadInUse();
+	OPENTEEGOLF_API void SetPadInUse(bool b);
+	OPENTEEGOLF_API const TArray<FKey>& PadButtons();   // (every one an action can have)
 }

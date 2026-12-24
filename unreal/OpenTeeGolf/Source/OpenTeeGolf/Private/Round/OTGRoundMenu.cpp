@@ -166,6 +166,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 		}
 		Row(Online.bOn ? TEXT("Sloped lies (always on online)") : TEXT("Sloped lies"), Check(TEXT("Slopes change the shot"), otg::prefs::SlopedLies() || Online.bOn,
 			[Again](bool b) { otg::prefs::SetSlopedLies(b); Again(); }, 14), !Online.bOn);
+		if (otg::addons::On(TEXT("gamepad")))
+			Row(TEXT("Stick swing"), Dropdown({ TEXT("easy"), TEXT("normal"), TEXT("hard") }, otg::prefs::StickForgive(), [](const FString& V) { return otg::prefs::StickForgiveLabel(V); },
+				[Again](const FString& V) { otg::prefs::SetStickForgive(V); Again(); }, 14));
 		Row(TEXT("Course conditions"), Dropdown({ TEXT("weather"), TEXT("soft"), TEXT("normal"), TEXT("firm") }, otg::prefs::Ground(),
 			[](const FString& V) { return V == TEXT("soft") ? FString(TEXT("Soft")) : V == TEXT("normal") ? FString(TEXT("Normal")) : V == TEXT("firm") ? FString(TEXT("Firm")) : FString(TEXT("As the weather left it")); },
 			[Again](const FString& V) { otg::prefs::SetGround(V); Again(); }, 14));

@@ -63,6 +63,22 @@ public:
 	void TickSwing(float Dt);
 	struct FSwingMeter { int32 Stage = 0; double Marker = 0, Power = -1, Target = -1; bool bRising = true; };
 	FSwingMeter Swing;
+	bool MaySwing(bool bSay);          // (the player's own turn, with nothing else on the screen; bSay: a toast says why not)
+	double SwingTarget() const;        // (the power the shot needs, on the bar)
+	// (the ball struck: the power, how far off - 1 a full miss, + right - and the speed kept)
+	void StrikeSwing(double Power, double Miss, double Speed, const TCHAR* Source);
+	// The stick swing (OTGRoundStick.cpp): the gamepad's right stick pulled back and pushed through, given
+	// every frame as it is (X right, Y forward, -1 to 1)
+	void StickSwing(double X, double Y, float Dt);
+	void DropStick();                  // (the swing dropped, and none begun till the stick's been in the middle)
+	struct FStickSwing
+	{
+		struct FAt { double T, X, Y, Marker; };
+		bool bOn = false, bArmed = false;
+		double T = 0, Marker = 0, Target = -1, Still = 0;
+		TArray<FAt> Past;
+	};
+	FStickSwing Stick;
 	void Continue();                   // skip the flight / the next hole / back to the menu
 	void ToggleScorecard();
 	void Mulligan();
@@ -174,6 +190,9 @@ public:
 	const FOTGWeather& GetWeather() const { return Weather; }
 	void TogglePause();                // (Esc, or the Menu button: the round's menu - OTGRoundMenu.cpp)
 	bool IsPaused() const { return bPaused; }
+	double RoundSeconds() const { return RoundTime; }   // (these three: testing, -sticktest)
+	double AimHeading() const { return Heading; }
+	const FString& ClubNow() const { return Club; }
 	void QuitToMenu();
 
 	// ---- the round's menu (OTGRoundMenu.cpp): the hole, settings, the launch monitor

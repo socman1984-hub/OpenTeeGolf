@@ -132,29 +132,36 @@ namespace
 	constexpr double SwingPuttFull = 0.6;      // (a putt: the pace it needs is 60% of the bar)
 }
 
+bool AOTGRound::MaySwing(bool bSay)
+{
+	// (as a test shot: only on the player's own turn, with nothing else on the screen)
+	if (Replay.bWatch) return false;
+	if (FString Why; Replay.BlocksShots(&Why)) { if (bSay) HudView.Toast(Why, 2.f); return false; }
+	if ((Phase == EPhase::Ready || (bRange && Phase == EPhase::Resting)) && !bPaused && Online.MayHit()) return true;
+	if (bSay) HudView.Toast(TEXT("Swing: wait for your turn"), 1.5f);
+	return false;
+}
+
+double AOTGRound::SwingTarget() const
+{
+	if (Club == TEXT("PT")) return SwingPuttFull;
+	const FClub& C = Clubs[ClubIndex(Club)];
+	const double Need = C.CarryYd > 0 ? (bRange ? AimDist : DistToPin()) * M_TO_YD / C.CarryYd : 1.0;
+	return Need < 0.98 ? FMath::Max(0.05, Need) : 1.0;
+}
+
 void AOTGRound::SwingKey()
 {
+	if (Stick.bOn) return;
 	if (Swing.Stage == 0)
 	{
-		// (as a test shot: only on the player's own turn, with nothing else on the screen)
-		if (Replay.bWatch) return;
-		if (FString Why; Replay.BlocksShots(&Why)) { HudView.Toast(Why, 2.f); return; }
+		if (!MaySwing(true)) return;
 		Replay.Stop();
-		if (bRange && Phase == EPhase::Resting && !bPaused) RangeMode.NewBall();
-		if (Phase != EPhase::Ready || bPaused || !Online.MayHit())
-		{
-			HudView.Toast(TEXT("Swing: wait for your turn"), 1.5f);
-			return;
-		}
+		if (bRange && Phase == EPhase::Resting) RangeMode.NewBall();
+		if (Phase != EPhase::Ready) return;
 		Swing = FSwingMeter();
 		Swing.Stage = 1;
-		if (Club == TEXT("PT")) Swing.Target = SwingPuttFull;
-		else
-		{
-			const FClub& C = Clubs[ClubIndex(Club)];
-			const double Need = C.CarryYd > 0 ? (bRange ? AimDist : DistToPin()) * M_TO_YD / C.CarryYd : 1.0;
-			Swing.Target = Need < 0.98 ? FMath::Max(0.05, Need) : 1.0;
-		}
+		Swing.Target = SwingTarget();
 		return;
 	}
 	if (Swing.Stage == 1)
@@ -166,15 +173,20 @@ void AOTGRound::SwingKey()
 	}
 	// the strike: how far from the line the marker was (a tenth of the bar off: a full miss)
 	const double P = Swing.Power;
-	double Miss = FMath::Abs(Swing.Marker) <= 0.02 ? 0.0 : FMath::Clamp(Swing.Marker / 0.1, -1.5, 1.5);
-	if (P > 1) Miss *= 1 + (P - 1) * 10;   // (an overswing: twice as wild at the top)
+	const double Miss = FMath::Abs(Swing.Marker) <= 0.02 ? 0.0 : FMath::Clamp(Swing.Marker / 0.1, -1.5, 1.5);
 	Swing.Stage = 0;
 	if (Hud) Hud->SetSwingMeter(false, 0, -1, -1, 2, FString());
+	StrikeSwing(P, Miss, 1.0, TEXT("swing meter"));
+}
+
+void AOTGRound::StrikeSwing(double P, double Miss, double Kept, const TCHAR* Source)
+{
 	if (Phase != EPhase::Ready || bPaused || !Online.MayHit()) return;
+	if (P > 1) Miss *= 1 + (P - 1) * 10;   // (an overswing: twice as wild at the top)
 	FOTGBallData B;
 	if (Club == TEXT("PT"))
 	{
-		B.Speed = PuttMps(0.4) * 2.23694 * P / SwingPuttFull;
+		B.Speed = PuttMps(0.4) * 2.23694 * P / SwingPuttFull * Kept;
 		B.VLA = 1.5;
 		B.HLA = Miss * 2.0 + FMath::FRandRange(-0.15, 0.15);
 		B.TotalSpin = 0;
@@ -184,14 +196,14 @@ void AOTGRound::SwingKey()
 	{
 		const FClub& C = Clubs[ClubIndex(Club)];
 		const double Scale = P > 1 ? 1 + (P - 1) * 0.4 : FMath::Sqrt(FMath::Max(0.05, P));
-		B.Speed = C.Mph * Scale * FMath::FRandRange(0.99, 1.01);
+		B.Speed = C.Mph * Scale * Kept * FMath::FRandRange(0.99, 1.01);
 		B.VLA = C.Vla * FMath::FRandRange(0.97, 1.03);
 		B.HLA = Miss * 5.0 + FMath::FRandRange(-0.6, 0.6);
 		B.TotalSpin = C.Spin * FMath::Lerp(0.75, 1.0, FMath::Min(P, 1.0)) * FMath::FRandRange(0.95, 1.05);
 		B.SpinAxis = Miss * 12.0 + FMath::FRandRange(-1.5, 1.5);
 	}
-	UE_LOG(LogOTGRound, Display, TEXT("Swing meter: power %.2f, off the line %.2f - %.1f mph, launch %.1f, start %.1f, axis %.1f"), P, Miss, B.Speed.Get(0), B.VLA.Get(0), B.HLA.Get(0), B.SpinAxis.Get(0));
-	OnShot(OTGToShot(B, TEXT("test"), TEXT("swing meter")));
+	UE_LOG(LogOTGRound, Display, TEXT("%s: power %.2f, off the line %.2f - %.1f mph, launch %.1f, start %.1f, axis %.1f"), Source, P, Miss, B.Speed.Get(0), B.VLA.Get(0), B.HLA.Get(0), B.SpinAxis.Get(0));
+	OnShot(OTGToShot(B, TEXT("test"), Source));
 }
 
 void AOTGRound::TickSwing(float Dt)

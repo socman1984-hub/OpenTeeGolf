@@ -20,8 +20,9 @@ namespace
 		SLATE_BEGIN_ARGS(SOTGKeyCatcher) {}
 		SLATE_END_ARGS()
 
-		void Construct(const FArguments&, TFunction<void(const FKey&)> InOnKey, TFunction<void()> InOnCancel)
+		void Construct(const FArguments&, TFunction<void(const FKey&)> InOnKey, TFunction<void()> InOnCancel, bool bInPad = false)
 		{
+			bPad = bInPad;
 			OnKey = MoveTemp(InOnKey);
 			OnCancel = MoveTemp(InOnCancel);
 			ChildSlot
@@ -29,7 +30,7 @@ namespace
 				SNew(SBox).MinDesiredWidth(150)
 				[
 					SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(0.20f, 0.52f, 0.26f, 0.95f)).Padding(FMargin(12, 6)).HAlign(HAlign_Center)
-					[Text(TEXT("Press a key   (Esc: cancel)"), 13, Ink, "Bold")]
+					[Text(bPad ? TEXT("Press a gamepad button   (Esc: cancel)") : TEXT("Press a key   (Esc: cancel)"), 13, Ink, "Bold")]
 				]
 			];
 		}
@@ -42,9 +43,9 @@ namespace
 		}
 		virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& Ev) override
 		{
-			if (bDone) return FReply::Handled();
-			bDone = true;
 			const FKey K = Ev.GetKey();
+			if (bDone || (bPad && K != EKeys::Escape && !otg::keys::IsPadButton(K))) return FReply::Handled();
+			bDone = true;
 			if (K == EKeys::Escape) { if (OnCancel) OnCancel(); }
 			else if (OnKey) OnKey(K);
 			return FReply::Handled();
@@ -53,13 +54,14 @@ namespace
 	private:
 		TFunction<void(const FKey&)> OnKey;
 		TFunction<void()> OnCancel;
-		bool bDone = false;
+		bool bDone = false, bPad = false;
 	};
 }
 
 TSharedRef<SWidget> SOTGMainMenu::KeysPage()
 {
 	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+	const bool bPads = otg::addons::On(TEXT("gamepad"));   // (a gamepad button each)
 	for (const otg::keys::FAction& A : otg::keys::Actions())
 	{
 		if (!A.On()) continue;   // (its add-on is off)
@@ -107,9 +109,32 @@ TSharedRef<SWidget> SOTGMainMenu::KeysPage()
 			}
 			H->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[W];
 		}
+		// (its gamepad button)
+		const FKey Pad = otg::keys::Pad(Id);
+		if (bPads)
+		{
+			TSharedRef<SWidget> W = SNullWidget::NullWidget;
+			if (KeyAction == Id && KeySlot == otg::keys::MaxKeys)
+				W = SNew(SOTGKeyCatcher, [this, Id](const FKey& K) { otg::keys::SetPad(Id, K); KeyAction.Reset(); Rebuild(); }, [this]() { KeyAction.Reset(); Rebuild(); }, true);
+			else
+			{
+				TSharedRef<SHorizontalBox> K = SNew(SHorizontalBox);
+				K->AddSlot().AutoWidth()[SNew(SBox).MinDesiredWidth(150)[Button(Pad.IsValid() ? otg::keys::KeyName(Pad) : FString(TEXT("+ add a button")), [this, Id]() { KeyAction = Id; KeySlot = otg::keys::MaxKeys; Rebuild(); }, 14)]];
+				if (Pad.IsValid())
+					K->AddSlot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBox).ToolTipText(FText::FromString(TEXT("Take this button off")))
+						[Ghost(TEXT("x"), [this, Id]() { otg::keys::SetPad(Id, EKeys::Invalid); KeyAction.Reset(); Rebuild(); }, 12)]
+					];
+				W = K;
+			}
+			H->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[W];
+		}
 		// (a key on another action too: both happen when it's pressed)
 		TArray<FString> Notes;
-		for (const FKey& K : Keys)
+		TArray<FKey> Every = Keys;
+		if (Pad.IsValid()) Every.AddUnique(Pad);
+		for (const FKey& K : Every)
 		{
 			const TArray<FString> Also = otg::keys::AlsoOn(K, Id);
 			if (Also.Num()) Notes.Add(FString::Printf(TEXT("%s also: %s"), *otg::keys::KeyName(K), *FString::Join(Also, TEXT(", "))));
@@ -121,6 +146,7 @@ TSharedRef<SWidget> SOTGMainMenu::KeysPage()
 	}
 	FSetCard Always;
 	Always.Wide(Para(TEXT("A click on the ground or the map aims. In the free view W A S D, Q / E and Space fly and the right mouse button looks round. Esc opens the menu whatever the menu's key is."), 13, Soft), FMargin(0, 4));
+	if (bPads) Always.Wide(Para(TEXT("On a gamepad the right stick swings: pull it back and push it through. The left stick aims. In the free view the left stick flies, the right one looks round and the D-pad goes up and down."), 13, Soft), FMargin(0, 4));
 	FSetCard Round;
 	Round.Wide(Rows, FMargin(0));
 	return SetPage(SetHeader(TEXT("Key bindings"), TEXT("The keys used while you play. Click a key, then press the one you want there. Each action can have two") + FString(bPads ? TEXT(", and a gamepad button") : TEXT("")) + TEXT(". They take effect from the next round you start."),

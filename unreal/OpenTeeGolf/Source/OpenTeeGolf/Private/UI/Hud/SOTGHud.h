@@ -113,7 +113,8 @@ public:
 	void ShowReplayList(const FString& Title, const FString& Small, const TArray<FReplayRow>& Rows, TFunction<void()> OnClose, TSharedPtr<SWidget> Filters = nullptr);
 	void HideReplayList();
 	bool IsReplayListShown() const;
-	void SetKeysLine(const FString& Line);
+	void SetKeysLine(const FString& Line);   // (watching a saved shot)
+	FText KeysNow, PadNow;                   // (the bottom line for the keyboard, and for a gamepad: otg::keys::PadInUse picks)
 	struct FChoice { FString Label; TFunction<void()> OnPick; bool bOn = false; };
 	void ShowShotSettings(bool bShow);
 	bool IsShotSettingsShown() const;

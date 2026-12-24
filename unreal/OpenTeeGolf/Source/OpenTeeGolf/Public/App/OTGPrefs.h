@@ -38,6 +38,25 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The stick swing (the gamepad add-on; OTGRoundStick.cpp): how far off its tempo and path may be before
+	// the shot shows it - "easy", "normal" or "hard"
+	inline FString StickForgive()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("StickForgive"), S, GGameUserSettingsIni);
+		return S == TEXT("easy") || S == TEXT("hard") ? S : FString(TEXT("normal"));
+	}
+	inline void SetStickForgive(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("StickForgive"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline FString StickForgiveLabel(const FString& S)
+	{
+		return S == TEXT("easy") ? TEXT("Forgiving") : S == TEXT("hard") ? TEXT("Demanding") : TEXT("Standard");
+	}
+
 	// How each hole starts (AOTGRound's FOTGRoundFlyover): "flyover" (the camera flies down the hole from
 	// the tee to the green - the course's own flyover where its designer made one - then to the ball),
 	// "overview" (the hole from high behind the tee for a few seconds, as the game always did) or "none"

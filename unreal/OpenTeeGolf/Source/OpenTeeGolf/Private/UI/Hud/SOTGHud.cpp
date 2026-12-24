@@ -79,6 +79,8 @@ public:
 
 void SOTGHud::Construct(const FArguments&)
 {
+	KeysNow = FText::FromString(otg::keys::HudLine());
+	PadNow = FText::FromString(otg::keys::PadLine(otg::keys::EPlace::Course));
 	// the parts the player places (LayoutHud): the hole, the lie, the club...
 	HoleBox = Box(SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 2)[SAssignNew(CourseText, STextBlock).Font(Font(13, "Bold")).ColorAndOpacity(Gold).Visibility(EVisibility::Collapsed)]
@@ -420,7 +422,7 @@ void SOTGHud::Construct(const FArguments&)
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Bottom).Padding(0, 0, 16, 0)
 			[
 				SAssignNew(Keys, STextBlock).Font(Font(12)).ColorAndOpacity(FLinearColor(1, 1, 1, 0.7f)).ShadowOffset(FVector2D(1, 1)).AutoWrapText(true)
-				.Text(FText::FromString(otg::keys::HudLine()))   // (the player's keys: OTGKeys.h)
+				.Text_Lambda([this]() { return otg::keys::PadInUse() ? PadNow : KeysNow; })   // (the player's keys, or their gamepad's buttons: OTGKeys.h)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)
 			[
@@ -1126,7 +1128,8 @@ bool SOTGHud::IsReplayListShown() const
 
 void SOTGHud::SetKeysLine(const FString& Line)
 {
-	Keys->SetText(FText::FromString(Line));
+	KeysNow = FText::FromString(Line);
+	PadNow = FText::FromString(otg::keys::PadLine(otg::keys::EPlace::Watching));
 }
 
 // Where each part shows, in the shot data settings: a dropdown each (the main menu's Settings has the same)
@@ -1288,7 +1291,8 @@ void SOTGHud::SetPractice(const TSharedRef<SWidget>& Content, const FString& Key
 	MapBox->SetWidthOverride(FOptionalSize());
 	MapBox->SetHeightOverride(FOptionalSize());
 	MapBox->SetContent(Content);
-	Keys->SetText(FText::FromString(KeysText));
+	KeysNow = FText::FromString(KeysText);
+	PadNow = FText::FromString(otg::keys::PadLine(otg::keys::EPlace::Range));
 	bPractice = true;   // (the range's panel is the course screen's alone: no minimap on the second)
 	LayoutHud();   // (its slot fills the column: LayoutHud; SyncSecond with it)
 }

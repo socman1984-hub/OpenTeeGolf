@@ -28,7 +28,8 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | `FOTGRoundHoleVote` | `OTGRoundMenu.cpp` | Online: skipping or going to another hole asked of everyone (`hv_*` messages), done only once all say yes. |
 
 The round's own code is spread by purpose: `OTGRound.cpp` (setup, the hole, every frame),
-`OTGRoundShot.cpp` (shots), `OTGRoundInput.cpp` (the keys), `OTGRoundCommands.cpp` (the `OTG.Round.*`
+`OTGRoundShot.cpp` (shots), `OTGRoundInput.cpp` (the keys), `OTGRoundStick.cpp` (the gamepad's
+stick swing: the `gamepad` add-on; `-range -sticktest` plays made-up swings through it and logs each), `OTGRoundCommands.cpp` (the `OTG.Round.*`
 console commands), the designer hooks in `OTGRoundExtras.cpp`, the in-round menu (top right, or Esc: this round, settings,
 the launch monitor - skip, go to, finish a hole, whose turn) in `OTGRoundMenu.cpp`, and practice on a course (any
 hole, the ball dropped anywhere, every shot from that spot or on from where it finished) in `OTGRoundPractice.cpp`. The tracer is its own plugin
