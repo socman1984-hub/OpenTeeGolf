@@ -7,7 +7,7 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 (about the game itself). Keep a title to a few words and the rest to two or three short sentences. The game
 and GitHub put them in order by label. The newest version should have a title on every line.
 
-## 0.46.0 - not out yet
+## 0.46.0 - 24 December 2026
 - [News] **The game is now called Big Splash Golf.** It was OpenTeeGolf, a name already used elsewhere. Your courses, players, settings and rounds stay where they are, and it still updates itself. The website and downloads are at https://socman1984-hub.github.io/BigSplashGolf/
 - [News] **A new license.** The game is now under the Mozilla Public License 2.0, which suits a game made with Unreal Engine. The course helper stays under the GNU GPL v3. It's all still free and open source.
 - [New] **Buildings, fences, roads and train tracks.** Press R during a round and open the new Structures tab to place houses, barns, shops and more, or draw a fence, a road or a track. The course editor's Buildings, roads tab does the same on the map. The ball bounces off what you build.
