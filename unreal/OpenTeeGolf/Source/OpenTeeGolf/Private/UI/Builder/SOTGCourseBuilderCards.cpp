@@ -2,6 +2,7 @@
 // the courses built.
 
 #include "UI/Builder/SOTGCourseBuilder.h"
+#include "App/OTGAddOns.h"
 
 #include "UI/OTGUi.h"
 #include "Course/OTGTextures.h"
@@ -150,7 +151,7 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		}
 		V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Btns];
 		if (B && B->bInGame) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Soft).WrapTextAt(400)
-			.Text(FText::FromString(TEXT("To change it, pick it on the Play page and choose Edit this course.")))];
+			.Text_Lambda([]() { return FText::FromString(otg::addons::On(TEXT("editor")) ? TEXT("To change it, pick it on the Play page and choose Edit this course.") : TEXT("To change it, turn on Course editing on the Add-ons page.")); })];
 		if (Queued) V->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[Text(TEXT("In the queue: ") + Queued->Message, 12, Soft)];
 		// (its aerial photos from each source: the one in use, and another to pick - SOTGCourseBuilderPhotos.cpp)
 		V->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[PhotoPicker(Id, B && B->bInGame)];

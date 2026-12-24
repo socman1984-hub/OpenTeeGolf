@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "App/OTGAddOns.h"
 #include "Misc/ConfigCacheIni.h"
 
 namespace otg::prefs
@@ -286,6 +287,7 @@ namespace otg::prefs
 	// Caddie page sets them
 	inline bool CaddieTalk()
 	{
+		if (!addons::On(TEXT("caddie"))) return false;
 		bool b = true;
 		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CaddieTalk"), b, GGameUserSettingsIni);
 		return b;
@@ -306,6 +308,7 @@ namespace otg::prefs
 	// comes - then only when asked)
 	inline bool CaddieAuto()
 	{
+		if (!addons::On(TEXT("caddie"))) return false;
 		bool b = false;
 		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CaddieAuto"), b, GGameUserSettingsIni);
 		return b;
@@ -327,6 +330,7 @@ namespace otg::prefs
 	// "serious", "funny" or "mean"
 	inline FString Commentary()
 	{
+		if (!addons::On(TEXT("commentary"))) return TEXT("off");
 		FString S;
 		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("Commentary"), S, GGameUserSettingsIni);
 		return S == TEXT("highlights") || S == TEXT("all") ? S : FString(TEXT("off"));
@@ -553,6 +557,7 @@ namespace otg::prefs
 	}
 	inline bool SecondScreen()
 	{
+		if (!addons::On(TEXT("secondscreen"))) return false;
 		if (FParse::Param(FCommandLine::Get(), TEXT("secondscreentest"))) return true;   // (testing)
 		return SecondGet(TEXT("On"), TEXT("off")) == TEXT("on");
 	}
@@ -572,6 +577,7 @@ namespace otg::prefs
 	// "off" - never set: both. With the second screen off, "second" and "both" show on the main screen
 	inline FString HudScreen(const FString& Part)
 	{
+		if (!addons::On(TEXT("secondscreen"))) return TEXT("both");   // (a part sent to the other screen, or to neither, is back)
 		FString S;
 		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf.HudScreen"), *Part, S, GGameUserSettingsIni);
 		return S == TEXT("main") || S == TEXT("second") || S == TEXT("off") ? S : FString(TEXT("both"));

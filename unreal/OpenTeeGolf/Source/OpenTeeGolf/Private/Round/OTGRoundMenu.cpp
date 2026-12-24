@@ -135,6 +135,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 			{
 				TSharedRef<SButton> Ed = Button(TEXT("Edit this hole's flyover"), Closed([](AOTGRound& R) { R.EditFlyover(); }), 15);
 				Ed->SetEnabled(!Online.bOn);
+				if (!otg::addons::On(TEXT("editor"))) Ed->SetVisibility(EVisibility::Collapsed);
 				Line->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Ed];
 			}
 			Line->AddSlot().AutoWidth()[Button(TEXT("Quit to the main menu"), Do([](AOTGRound& R) { R.QuitToMenu(); }), 15)];
@@ -143,7 +144,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 	}
 	else if (MenuTab == 1)
 	{
-		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Text(TEXT("Changes take effect at once."), 13, Soft)];
+		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[Text(TEXT("Changes take effect at once. The keys are changed from the main menu: Settings, then Key bindings."), 13, Soft)];
 		Section(TEXT("Holes"));
 		Row(TEXT("Start of each hole"), Dropdown({ TEXT("flyover"), TEXT("overview"), TEXT("none") }, otg::prefs::HoleIntro(),
 			[](const FString& V) {
@@ -193,9 +194,11 @@ void AOTGRound::ShowMenu(int32 Tab)
 			if (Self.IsValid() && Self->Phase == EPhase::Ready) Self->AutoClub();
 			Again();
 		}, 14));
+		// (the swing coach answers through the caddie too, so who answers and the voice are there for either)
+		const bool bCaddieOn = otg::addons::On(TEXT("caddie")), bAnswers = bCaddieOn || otg::addons::On(TEXT("coach"));
 		// (who answers when the caddie's asked: the main menu's Caddie page has the same, and how to set
 		// each up; the next question goes to the one picked)
-		Row(TEXT("The caddie's answers"), Dropdown({ TEXT("auto"), TEXT("claude"), TEXT("local"), TEXT("plain") }, otg::prefs::CaddieBrain(),
+		if (bAnswers) Row(bCaddieOn ? TEXT("The caddie's answers") : TEXT("The coach's answers"), Dropdown({ TEXT("auto"), TEXT("claude"), TEXT("local"), TEXT("plain") }, otg::prefs::CaddieBrain(),
 			[](const FString& V) {
 				return V == TEXT("claude") ? FString(TEXT("Claude")) : V == TEXT("local") ? FString(TEXT("A model on this computer"))
 					: V == TEXT("plain") ? FString(TEXT("The game's own words")) : FString(TEXT("Best there is"));
@@ -205,20 +208,20 @@ void AOTGRound::ShowMenu(int32 Tab)
 				if (Self.IsValid()) Self->CaddieWarm();
 				Again();
 			}, 14));
-		Row(TEXT("Before each shot"), Check(TEXT("The caddie gives its thoughts unasked"), otg::prefs::CaddieAuto(), [Self, Again](bool b) {
+		if (bCaddieOn) Row(TEXT("Before each shot"), Check(TEXT("The caddie gives its thoughts unasked"), otg::prefs::CaddieAuto(), [Self, Again](bool b) {
 			otg::prefs::SetCaddieBool(TEXT("CaddieAuto"), b);
 			if (Self.IsValid() && b && Self->Phase == AOTGRound::EPhase::Ready) Self->CaddieShotReady();   // (this shot's at once)
 			Again();
 		}, 14));
 		// (off: the answers only on screen; on again, the voice readied for the next one)
-		Row(TEXT("The caddie's voice"), Check(TEXT("Say the answers out loud"), otg::prefs::CaddieSpeak(), [Self, Again](bool b) {
+		if (bAnswers) Row(bCaddieOn ? TEXT("The caddie's voice") : TEXT("The coach's voice"), Check(TEXT("Say the answers out loud"), otg::prefs::CaddieSpeak(), [Self, Again](bool b) {
 			otg::prefs::SetCaddieBool(TEXT("CaddieSpeak"), b);
 			if (Self.IsValid()) { if (b) Self->CaddieWarm(); else Self->CaddieHush(); }
 			Again();
 		}, 14));
 		// (which voice: the helper's list, once it's said what there is - the quicker ones marked fast.
 		// What's being said stops; the next answer is in the new voice, readied now)
-		if (CaddieVoices().Num() && otg::prefs::CaddieSpeak())
+		if (bAnswers && CaddieVoices().Num() && otg::prefs::CaddieSpeak())
 		{
 			TArray<FString> Ids = { FString() };
 			TMap<FString, FString> VoiceNames;
@@ -234,7 +237,7 @@ void AOTGRound::ShowMenu(int32 Tab)
 		}
 		// (the commentators: how much they say, how many, and in what mood - their voices are on the main
 		// menu's Commentary page. A change takes effect from the next shot; turned off, they stop at once)
-		if (!bRange && !bMini)
+		if (!bRange && !bMini && otg::addons::On(TEXT("commentary")))
 		{
 			Section(TEXT("Commentary"));
 			Row(TEXT("Commentary"), Dropdown({ TEXT("off"), TEXT("highlights"), TEXT("all") }, otg::prefs::Commentary(),
@@ -274,7 +277,8 @@ void AOTGRound::ShowMenu(int32 Tab)
 			Line->AddSlot().AutoWidth()[Button(TEXT("Weather and time of day"), Closed([](AOTGRound& R) { R.ToggleWeatherPanel(); }), 15)];
 			Body->AddSlot().AutoHeight().Padding(0, 3)[Line];
 		}
-		Note(TEXT("Everything else - the display, sound, keys, the caddie's voice and setting up Claude or a local model - is in the main menu's Settings."));
+		Note(bCaddieOn ? TEXT("Everything else - the display, sound, keys, the caddie's voice and setting up Claude or a local model - is in the main menu's Settings.")
+			: TEXT("Everything else - the display, sound and keys - is in the main menu's Settings."));
 	}
 	else if (MenuTab == 3)
 	{

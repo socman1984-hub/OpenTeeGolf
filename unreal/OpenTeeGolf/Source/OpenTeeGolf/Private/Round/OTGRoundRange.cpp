@@ -1,6 +1,7 @@
 // The driving range (see OTGRound.h): each shot's numbers in the range panel, where the club's last
 // shots stopped, and a new ball on the mat.
 
+#include "App/OTGAddOns.h"
 #include "Round/OTGRound.h"
 #include "Round/OTGKnockdown.h"
 #include "Round/OTGRangeTargets.h"
@@ -82,7 +83,7 @@ void FOTGRoundRangeMode::RangeShotDone()
 	S.RestX = Round->Res.rest.x;
 	S.RestZ = Round->Res.rest.z;
 	RangeShots.Add(S);
-	if (!Game) Round->Coach.OnShot();   // (the swing coach: the shot read)
+	if (!Game && otg::addons::On(TEXT("coach"))) Round->Coach.OnShot();   // (the swing coach: the shot read)
 	// where it went: on a target green, near one, or off the range
 	const otg::Surface Rest = Round->Course.SurfaceAt(Round->Res.rest.x, Round->Res.rest.z);
 	const otg::range::FTarget* Near = nullptr;

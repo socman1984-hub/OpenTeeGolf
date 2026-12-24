@@ -2,6 +2,7 @@
 // picked the tees, pins, holes, weather, players and game.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGNetSubsystem.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
@@ -624,6 +625,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(20, 0, 0, 0)
 		[
 			SNew(SBox).IsEnabled(Course != nullptr && Info && !Info->ExportDir.IsEmpty())
+			.Visibility(PageOn(EPage::Online) ? EVisibility::Visible : EVisibility::Collapsed)
 			.ToolTipText(FText::FromString(TEXT("Play this course with friends at their own computers: you host, they join with your address")))
 			[
 				SNew(SButton).ButtonStyle(&ButtonStyle(false)).ContentPadding(FMargin(22, 14)).OnClicked_Lambda([this]() { Page = EPage::Online; Rebuild(); return FReply::Handled(); })

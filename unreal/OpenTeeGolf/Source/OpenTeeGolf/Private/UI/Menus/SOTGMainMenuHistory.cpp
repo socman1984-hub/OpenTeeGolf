@@ -8,6 +8,7 @@
 // The charts are drawn here (Slate leaf widgets), as the Saved shots page's sketch.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGAddOns.h"
 #include "Round/OTGGameHistory.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Round/OTGHistory.h"
@@ -542,7 +543,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 		+ SHorizontalBox::Slot().FillWidth(1)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Rounds"), [this]() { HistoryView = 0; Rebuild(); }, HistoryView == 0)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Chip(TEXT("Trends and stats"), [this]() { HistoryView = 1; Rebuild(); }, HistoryView == 1)]
-		+ SHorizontalBox::Slot().AutoWidth()[Chip(TEXT("Range games"), [this]() { HistoryView = 2; HistoryConfirm = 0; Rebuild(); }, HistoryView == 2)];
+		+ SHorizontalBox::Slot().AutoWidth()[otg::addons::On(TEXT("games")) ? StaticCastSharedRef<SWidget>(Chip(TEXT("Range games"), [this]() { HistoryView = 2; HistoryConfirm = 0; Rebuild(); }, HistoryView == 2)) : SNullWidget::NullWidget];
 
 	// the list: newest first, each with a tick box (to delete several)
 	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);

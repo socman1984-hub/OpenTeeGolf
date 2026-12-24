@@ -294,12 +294,14 @@ namespace
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16, 0, 0, 0)[Action];
 	}
 	// a settings page: its heading over its cards, scrolled, no wider than reads well
-	TSharedRef<SWidget> SetPage(const TSharedRef<SWidget>& Header, const TArray<TSharedRef<SWidget>>& Cards, float MaxW = 1100.f)
+	TSharedRef<SWidget> SetPage(const TSharedRef<SWidget>& Header, const TArray<TSharedRef<SWidget>>& Cards, float MaxW = 1100.f, TSharedPtr<SScrollBox>* Scroll = nullptr)
 	{
 		TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 		V->AddSlot().AutoHeight().Padding(0, 0, 0, 16)[Header];
 		for (const TSharedRef<SWidget>& C : Cards) V->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[C];
-		return SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SBox).MaxDesiredWidth(MaxW)[V]];
+		TSharedRef<SScrollBox> Box = SNew(SScrollBox) + SScrollBox::Slot().HAlign(HAlign_Left).Padding(FMargin(0, 0, 16, 16))[SNew(SBox).MaxDesiredWidth(MaxW)[V]];
+		if (Scroll) *Scroll = Box;   // (for a page that's rebuilt to stay where it was scrolled to)
+		return Box;
 	}
 	// the side list of a page's parts: each a row, the one shown lit
 	TSharedRef<SWidget> SideNav(const TArray<TPair<FString, FString>>& Items, int32 On, TFunction<void(int32)> Pick)

@@ -1,6 +1,7 @@
 // See SOTGCourseBuilder.h: the page, the search, picking a course, building it.
 
 #include "UI/Builder/SOTGCourseBuilder.h"
+#include "App/OTGAddOns.h"
 
 #include "UI/OTGUi.h"
 #include "Course/OTGTextures.h"
@@ -124,14 +125,15 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
 				[
 					// (the words above the buttons: beside them a narrow column cut them off)
-					Box(SNew(SVerticalBox)
+					// (part of the Course editing add-on)
+					SNew(SBox).Visibility_Lambda([]() { return otg::addons::On(TEXT("editor")) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })[Box(SNew(SVerticalBox)
 						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[Text(TEXT("Grass and trees for your courses"), 13, Soft)]
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Grass biomes"), [this]() { if (OnStudio) OnStudio(false); }, 12)]
 							+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 0)[Button(TEXT("Forests"), [this]() { if (OnStudio) OnStudio(true); }, 12)]
-						], FMargin(12, 8), Solid)
+						], FMargin(12, 8), Solid)]
 				]
 				// a course that's gone, rebuilt from an old aerial photo: pinned and clicked on a page
 				// the helper serves (public/lost.html), opened in the player's browser; the build comes

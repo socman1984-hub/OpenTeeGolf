@@ -123,7 +123,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 	UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
 	if (!GS) return SetPage(SetHeader(TEXT("Settings"), TEXT("Settings aren't available here.")), {});
 	auto Apply = [this, GS]() { GS->ApplySettings(false); GS->SaveSettings(); Rebuild(); };
-	const TArray<TPair<FString, FString>> Parts = {
+	TArray<TPair<FString, FString>> Parts = {
 		{ TEXT("Display"), TEXT("Screen, quality, speed") },
 		{ TEXT("Sound"), TEXT("Speakers and microphone") },
 		{ TEXT("Playing"), TEXT("Units, greens, the ball, help") },
@@ -229,10 +229,11 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 	{
 		// the speakers or headphones the game plays through, and the microphone the caddie listens on
 		// (otg::audio; "" for either: Windows' default)
-		About = TEXT("Where the game's sound plays, and the microphone the caddie listens on.");
+		const bool bMic = PageOn(EPage::Caddie);   // (only the caddie listens)
+		About = bMic ? TEXT("Where the game's sound plays, and the microphone the caddie listens on.") : TEXT("Where the game's sound plays.");
 		FSetCard C;
 		C.Add(TEXT("Speakers"), TEXT("Windows' default follows whatever Windows is set to."), SetDrop(SpeakerPicker()));
-		C.Add(TEXT("Microphone"), TEXT("The one the caddie listens on when you talk to it."), SetDrop(MicPicker()));
+		if (bMic) C.Add(TEXT("Microphone"), TEXT("The one the caddie listens on when you talk to it."), SetDrop(MicPicker()));
 		Cards.Add(C.Make(TEXT("Sound devices")));
 	}
 	else if (SettingsCat == 2)
@@ -319,7 +320,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			// the caddie: the club for each shot from the player's own distances (it changes at the next shot)
 			C.Add(TEXT("Club suggestions"), TEXT("The caddie picks the club for each shot from how far you hit yours, with the lie, wind and slope counted. Until you've hit a club a few times it goes by a typical player's distances, scaled to yours."),
 				SetTick([]() { return otg::prefs::Caddie(); }, [](bool b) { otg::prefs::SetCaddie(b); }));
-			Cards.Add(C.Make(TEXT("Help while you play"), FString(), Ghost(TEXT("Talking to the caddie  >"), [this]() { GoToPage(EPage::Caddie); }, 13)));
+			Cards.Add(C.Make(TEXT("Help while you play"), FString(), PageOn(EPage::Caddie) ? StaticCastSharedRef<SWidget>(Ghost(TEXT("Talking to the caddie  >"), [this]() { GoToPage(EPage::Caddie); }, 13)) : SNullWidget::NullWidget));
 		}
 	}
 	else if (SettingsCat == 3)
@@ -371,6 +372,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			Button(TEXT("Put them all back"), [this]() { otg::prefs::ResetHudPlaces(); SOTGHud::SetShotPlace(TEXT("bottom")); Rebuild(); }, 13)));
 		// the second screen: a window on another monitor with the parts sent there, each dragged where
 		// the player likes (SOTGSecondScreen) - every choice a dropdown
+		if (otg::addons::On(TEXT("secondscreen")))
 		{
 			FSetCard S;
 			S.Add(TEXT("Second screen"), TEXT("A second window, on another monitor, showing the shot data, the minimap, the launch monitor and the rest - whichever you send there below. In a round, drag each part where you like on it: it stays there next time."),
@@ -459,7 +461,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		}
 	}
 
+	// (and the way to the keys, a page of their own)
+	const int32 KeysAt = Parts.Emplace(TEXT("Key bindings"), TEXT("The keys you play with"));
 	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 20, 0)[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[SideNav(Parts, SettingsCat, [this](int32 i) { SettingsCat = i; Rebuild(); })]]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 20, 0)[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[SideNav(Parts, SettingsCat, [this, KeysAt](int32 i) { if (i == KeysAt) { GoToPage(EPage::Keys); return; } SettingsCat = i; Rebuild(); })]]
 		+ SHorizontalBox::Slot().FillWidth(1)[SetPage(SetHeader(Parts[SettingsCat].Key, About), Cards, 1150.f)];
 }

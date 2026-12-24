@@ -367,7 +367,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 	}
 
 	// ---- the commentators: a page of their own
-	V->AddSlot().AutoHeight().Padding(0, 14, 0, 0).HAlign(HAlign_Left)[Ghost(TEXT("The commentators and the crowd have their own page: Commentary  >"), [this]() { GoToPage(EPage::Commentary); }, 13)];
+	if (PageOn(EPage::Commentary)) V->AddSlot().AutoHeight().Padding(0, 14, 0, 0).HAlign(HAlign_Left)[Ghost(TEXT("The commentators and the crowd have their own page: Commentary  >"), [this]() { GoToPage(EPage::Commentary); }, 13)];
 	return Done();
 }
 
@@ -474,8 +474,8 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 		W->AddSlot().AutoHeight()[CadCheck(TEXT("Lines about your round, written as you play"), []() { return otg::prefs::CommentaryColour(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CommentaryColour"), b); Rebuild(); })];
 		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(bPlain
 			? TEXT("Needs a model: with \"the game's own words\" chosen for the caddie's answers, the commentators keep to their stock lines.")
-			: TEXT("Whoever answers the caddie is told how the round has gone and writes a sentence about what's just happened: the third fairway missed, what a putt does to the score. Asked on the shots worth a word and about two in three of the rest; with Claude, that's a small request each time. If it isn't written before its moment has passed, a stock line is said instead."), 12, Dim)];
-		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Ghost(TEXT("Who answers is chosen on the Caddie page  >"), [this]() { GoToPage(EPage::Caddie); }, 12)];
+			: TEXT("Whoever answers the caddie is told your level and how the round has gone, and writes a sentence about what's just happened: the third fairway missed, what a putt does to the score. Asked on the shots worth a word and about two in three of the rest; with Claude, that's a small request each time. If it isn't written before its moment has passed, a stock line is said instead."), 12, Dim)];
+		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)[Ghost(PageOn(EPage::Caddie) ? TEXT("Who answers is chosen on the Caddie page  >") : TEXT("To choose who answers, turn on the Talking caddie add-on  >"), [this]() { GoToPage(EPage::Caddie); }, 12)];
 		Section(TEXT("Written as you play"), W);
 	}
 

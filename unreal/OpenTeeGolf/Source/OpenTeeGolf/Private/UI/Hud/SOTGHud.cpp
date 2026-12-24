@@ -1154,6 +1154,7 @@ TSharedRef<SWidget> SOTGHud::LayoutSettings()
 		[this](const FString& Pl) { ShotWhere = Pl; SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13));
 	// the second screen: on or off, and which screen each part shows on (Settings > Screen layout has
 	// the monitor too)
+	if (!otg::addons::On(TEXT("secondscreen"))) return V;
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("The second screen (a window on another monitor; drag its parts there)"), 13, Gold, "Bold")];
 	Row(TEXT("Second screen"), otg::ui::Dropdown(otg::prefs::SecondScreen(), TEXT("Off"), TEXT("On"),
 		[this](bool b) { otg::prefs::SetSecondScreen(b); LayoutHud(); BuildTiles(); BuildShotSettings(); }, 13));

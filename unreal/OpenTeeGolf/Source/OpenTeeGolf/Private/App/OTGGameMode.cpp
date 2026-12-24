@@ -22,6 +22,7 @@
 #include "UI/Hud/SOTGSecondScreen.h"
 #include "UnrealClient.h"
 #include "App/OTGKeys.h"
+#include "App/OTGAddOns.h"
 #include "Round/OTGShotRecord.h"
 #include "ContentStreaming.h"
 #include "Containers/Ticker.h"
@@ -55,6 +56,8 @@ namespace
 		FConsoleCommandDelegate::CreateLambda([]() { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin()) M->Start(); }));
 	FAutoConsoleCommand MenuPageCmd(TEXT("OTG.Menu.Page"), TEXT("OTG.Menu.Page play|players|lm"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num()) M->ShowPage(A[0]); }));
+	FAutoConsoleCommand MenuAddOnCmd(TEXT("OTG.Menu.AddOn"), TEXT("OTG.Menu.AddOn <id> 0|1: an add-on's tick box on the Add-ons page (caddie, coach...: OTGAddOns.cpp)"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num() == 2) M->SetAddOn(A[0], A[1] == TEXT("1")); }));
 	FAutoConsoleCommand MenuEditCmd(TEXT("OTG.Menu.Edit"), TEXT("OTG.Menu.Edit <course id>: the course editor"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num()) M->EditCourse(A[0]); }));
 	FAutoConsoleCommand MenuWatchCmd(TEXT("OTG.Menu.WatchShot"), TEXT("OTG.Menu.WatchShot [file]: a saved shot watched on its course (no file: the newest)"),

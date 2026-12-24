@@ -1,6 +1,7 @@
 // The main menu's Practice and Players pages (see SOTGMainMenu.h).
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGAddOns.h"
 #include "Round/OTGKnockdown.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
@@ -47,6 +48,12 @@ using namespace otg::ui;
 #include "UI/Menus/SOTGMenuStyle.h"
 
 // ------------------------------------------------------------------ Practice
+
+// (a mode there now: the games - everything but the range itself and a course - are an add-on)
+static bool ModeOn(const FString& Name)
+{
+	return Name == TEXT("Driving range") || Name == TEXT("On a course") || otg::addons::On(TEXT("games"));
+}
 
 // (a course's par 3s - hole numbers - read from its data the first time it's asked for)
 const TArray<int32>& SOTGMainMenu::Par3sOf(const FString& Id)
@@ -138,7 +145,8 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePlan()
 			[
 				SNew(SBox).IsEnabled(bool(Open))
 				[
-					Button(TEXT("Start: ") + Mode, [this, Open, Mode, Arg]() {
+					Button(ModeOn(Mode) ? TEXT("Start: ") + Mode : FString(TEXT("Turn on range games")), [this, Open, Mode, Arg]() {
+						if (!ModeOn(Mode)) { AskForAddOn(TEXT("games")); return; }
 						// (target practice: the plan's target, ten shots, scored where the ball stops)
 						if (Mode == TEXT("Target practice")) { TargetGame.Shots = 10; TargetGame.bWhereStops = true; TargetGame.Targets = Arg.IsEmpty() ? FString(TEXT("ladder")) : Arg; }
 						if (Open) Open();
@@ -423,6 +431,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 	for (int32 i = 0; i < PracticeModes.Num(); i++)
 	{
 		const FPracticeMode& M = PracticeModes[i];
+		if (!ModeOn(M.Name)) continue;
 		const bool bReady = bool(M.Open);
 		const TFunction<void()> Open = M.Open;
 		const FLinearColor Tint = i % 2 ? FLinearColor(0.10f, 0.30f, 0.30f, 1.f) : FLinearColor(0.12f, 0.32f, 0.16f, 1.f);

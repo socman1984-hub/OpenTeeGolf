@@ -2,6 +2,7 @@
 // public/index.html and players-menu.js.)
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGAddOns.h"
 #include "Round/OTGShotRecord.h"
 #include "TimerManager.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
@@ -276,6 +277,7 @@ void SOTGMainMenu::AskForCards()
 
 void SOTGMainMenu::Construct(const FArguments&)
 {
+	otg::addons::Init();   // (before anything below is written to the settings)
 	// (the first start: render at 75% - see Settings > Render resolution)
 	if (UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr)
 	{
@@ -330,10 +332,11 @@ void SOTGMainMenu::Construct(const FArguments&)
 			if (!GEngine) return EActiveTimerReturnType::Continue;
 			const TArray<TFunction<void()>> Views = bAll
 				? TArray<TFunction<void()>>{ [this]() { GoToPage(EPage::Play); }, [this]() { GoToPage(EPage::Online); }, [this]() { GoToPage(EPage::Practice); }, [this]() { GoToPage(EPage::Shots); },
-					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Clubs); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); } }
+					[this]() { GoToPage(EPage::History); }, [this]() { GoToPage(EPage::Players); }, [this]() { GoToPage(EPage::Clubs); }, [this]() { GoToPage(EPage::Guide); }, [this]() { GoToPage(EPage::WhatsNew); }, [this]() { GoToPage(EPage::AddOns); }, [this]() { GoToPage(EPage::Build); } }
 				: TArray<TFunction<void()>>{ [this]() { SettingsCat = 0; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 1; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 2; GoToPage(EPage::Settings); },
 					[this]() { SettingsCat = 3; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 4; GoToPage(EPage::Settings); }, [this]() { SettingsCat = 5; GoToPage(EPage::Settings); },
-					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); }, [this]() { GoToPage(EPage::Commentary); } };
+					[this]() { GoToPage(EPage::LaunchMonitor); }, [this]() { GoToPage(EPage::Keys); }, [this]() { GoToPage(EPage::Caddie); }, [this]() { GoToPage(EPage::Commentary); },
+					[]() {}, []() {} };   // (the last again, once the voices have been checked)
 			++Step;
 			if (Step < 0) return EActiveTimerReturnType::Continue;
 			const int32 I = Step / 2;
@@ -1018,6 +1021,7 @@ TSharedRef<SWidget> SOTGMainMenu::NoSceneryWindow()
 void SOTGMainMenu::GoToPage(EPage P)
 {
 	Page = P;
+	AddOnWanted.Reset();
 	KeyAction.Reset();
 	if (P == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	if (P == EPage::Caddie || P == EPage::Commentary) bCaddieAsked = false;   // (looked at afresh each visit)
@@ -1026,17 +1030,21 @@ void SOTGMainMenu::GoToPage(EPage P)
 
 void SOTGMainMenu::Rebuild()
 {
+	// (a page whose add-on is off, from a link or the console: the Add-ons page, saying so)
+	if (!PageOn(Page)) { AddOnWanted = PageAddOn(Page); Page = EPage::AddOns; }
 	// the tabs: each a group of pages, the one shown lit
 	struct FGroup { const TCHAR* Name; TArray<TPair<const TCHAR*, EPage>> Pages; };
-	const FGroup Groups[] = {
+	FGroup Groups[] = {
 		{ TEXT("Play"), { { TEXT("On this computer"), EPage::Play }, { TEXT("Online"), EPage::Online } } },
-		{ TEXT("Practice"), { { TEXT("Range, games and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
+		{ TEXT("Practice"), { { otg::addons::On(TEXT("games")) ? TEXT("Range, games and courses") : TEXT("Range and courses"), EPage::Practice }, { TEXT("Saved shots"), EPage::Shots } } },
 		{ TEXT("History"), { { TEXT("History"), EPage::History } } },
 		{ TEXT("Course builder"), { { TEXT("Course builder"), EPage::Build } } },
 		{ TEXT("Players"), { { TEXT("Players"), EPage::Players }, { TEXT("Clubs"), EPage::Clubs } } },
-		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Keys"), EPage::Keys }, { TEXT("Caddie"), EPage::Caddie }, { TEXT("Commentary"), EPage::Commentary } } },
+		{ TEXT("Settings"), { { TEXT("Game"), EPage::Settings }, { TEXT("Launch monitor"), EPage::LaunchMonitor }, { TEXT("Key bindings"), EPage::Keys }, { TEXT("Caddie"), EPage::Caddie }, { TEXT("Commentary"), EPage::Commentary } } },
+		{ TEXT("Add-ons"), { { TEXT("Add-ons"), EPage::AddOns }, { TEXT("Mods"), EPage::Mods } } },
 		{ TEXT("Help"), { { TEXT("How to"), EPage::Guide }, { TEXT("What's new"), EPage::WhatsNew } } },
 	};
+	for (FGroup& G : Groups) G.Pages.RemoveAll([this](const TPair<const TCHAR*, EPage>& X) { return !PageOn(X.Value); });
 	// (the course's studio and editor count as the page they were opened from)
 	const EPage Shown = Page == EPage::Studio ? EPage::Build : Page == EPage::Edit ? EditBack : Page;
 	int32 OnGroup = INDEX_NONE;
@@ -1047,7 +1055,7 @@ void SOTGMainMenu::Rebuild()
 	for (int32 G = 0; G < UE_ARRAY_COUNT(Groups); ++G)
 	{
 		const bool bOn = G == OnGroup;
-		const EPage To = GroupLast.Contains(G) ? GroupLast[G] : Groups[G].Pages[0].Value;
+		const EPage To = GroupLast.Contains(G) && PageOn(GroupLast[G]) ? GroupLast[G] : Groups[G].Pages[0].Value;
 		Tabs->AddSlot().AutoWidth().Padding(0, 0, 6, 0)
 		[
 			SNew(SButton).ButtonStyle(&TabStyle()).ContentPadding(FMargin(16, 8, 16, 0))
@@ -1107,7 +1115,12 @@ void SOTGMainMenu::Rebuild()
 	else if (Page == EPage::Players) Body->SetContent(PlayersPage());
 	else if (Page == EPage::Clubs) Body->SetContent(ClubsPage());
 	else if (Page == EPage::Settings) Body->SetContent(SettingsPage());
-	else if (Page == EPage::Keys) Body->SetContent(KeysPage());
+	else if (Page == EPage::Keys)
+	{
+		const float At = KeysScroll ? KeysScroll->GetScrollOffset() : 0.f;
+		Body->SetContent(KeysPage());
+		if (KeysScroll && At > 0.f) KeysScroll->SetScrollOffset(At);
+	}
 	else if (Page == EPage::Caddie)
 	{
 		// (a choice rebuilds the page: it stays where it was scrolled to)
@@ -1121,6 +1134,8 @@ void SOTGMainMenu::Rebuild()
 		Body->SetContent(CommentaryPage());
 		if (CommentaryScroll && At > 0.f) CommentaryScroll->SetScrollOffset(At);
 	}
+	else if (Page == EPage::AddOns) Body->SetContent(AddOnsPage());
+	else if (Page == EPage::Mods) Body->SetContent(ModsPage());
 	else if (Page == EPage::WhatsNew) Body->SetContent(WhatsNewPage());
 	else if (Page == EPage::Online) Body->SetContent(OnlinePage());
 	else if (Page == EPage::Guide) Body->SetContent(GuidePage());
@@ -1161,7 +1176,8 @@ void SOTGMainMenu::Rebuild()
 TSharedRef<SWidget> SOTGMainMenu::EditLink(const FOTGCourseInfo* Info)
 {
 	if (!Info || Info->ExportDir.IsEmpty()) return SNullWidget::NullWidget;
-	if (Net() && Net()->InSession()) return Para(TEXT("Editing is off while you're in an online game"), 12, Dim);
+	const bool bEditor = otg::addons::On(TEXT("editor"));
+	if (Net() && Net()->InSession()) return !bEditor ? SNullWidget::NullWidget : Para(TEXT("Editing is off while you're in an online game"), 12, Dim);
 	UGameInstance* G = GameInstance();
 	UOTGHelperSubsystem* H = G ? G->GetSubsystem<UOTGHelperSubsystem>() : nullptr;
 	if (H && H->HasSource(Info->Id))
@@ -1171,14 +1187,15 @@ TSharedRef<SWidget> SOTGMainMenu::EditLink(const FOTGCourseInfo* Info)
 		// its trees, grass and looks are kept)
 		const bool bQueued = H->ActiveFor(Id) != nullptr;
 		return SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Edit this course"), [this, Id]() { OpenEditor(Id); }, 13)]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0).VAlign(VAlign_Center)
+			+ SHorizontalBox::Slot().AutoWidth()[bEditor ? StaticCastSharedRef<SWidget>(Ghost(TEXT("Edit this course"), [this, Id]() { OpenEditor(Id); }, 13)) : SNullWidget::NullWidget]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(bEditor ? 8 : 0, 0, 0, 0).VAlign(VAlign_Center)
 			[
 				bQueued ? StaticCastSharedRef<SWidget>(Para(TEXT("Updating (see the Course builder)"), 12, Dim))
 					: StaticCastSharedRef<SWidget>(SNew(SBox).ToolTipText(FText::FromString(TEXT("Fetch its OpenStreetMap data, heights and photos again, then put it in the game again. Your trees, grass and looks are kept.")))
 						[Ghost(TEXT("Update its map data"), [this, Id]() { if (UGameInstance* G2 = GameInstance()) if (UOTGHelperSubsystem* H2 = G2->GetSubsystem<UOTGHelperSubsystem>()) H2->Update(Id); Rebuild(); }, 13)])
 			];
 	}
+	if (!bEditor) return SNullWidget::NullWidget;
 	return SNew(SBox).ToolTipText(FText::FromString(TEXT("The editor works from what a course was built from (its OpenStreetMap data and photos), kept in Documents\\OpenTeeGolf\\CourseSources. Courses built in the game are there; this one was made elsewhere (the web version).")))
 		[Para(TEXT("Made with the web version: edit it there"), 12, Dim)];
 }
@@ -1212,7 +1229,7 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 	if (Name == TEXT("howto")) { OpenGuide(GuideLesson, GuideStep); return; }
 	// (settings<N>: Settings at its Nth part - settings3 the camera)
 	if (Name.StartsWith(TEXT("settings")) && Name.Len() > 8 && FChar::IsDigit(Name[8])) { SettingsCat = FCString::Atoi(*Name.Mid(8)); ShowPage(TEXT("settings")); return; }
-	Page = Name == TEXT("clubs") ? EPage::Clubs : Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("commentary") ? EPage::Commentary : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
+	Page = Name == TEXT("clubs") ? EPage::Clubs : Name == TEXT("addons") ? EPage::AddOns : Name == TEXT("mods") ? EPage::Mods : Name == TEXT("online") ? EPage::Online : Name == TEXT("players") ? EPage::Players : Name == TEXT("lm") ? EPage::LaunchMonitor : Name == TEXT("settings") ? EPage::Settings : Name == TEXT("keys") ? EPage::Keys : Name == TEXT("caddie") ? EPage::Caddie : Name == TEXT("commentary") ? EPage::Commentary : Name == TEXT("build") ? EPage::Build : Name == TEXT("practice") ? EPage::Practice : Name == TEXT("news") ? EPage::WhatsNew : Name == TEXT("shots") ? EPage::Shots : Name == TEXT("history") ? EPage::History : EPage::Play;
 	if (Page == EPage::Players) { Draft = Profiles; ConfirmRemove = -1; }
 	Rebuild();
 }

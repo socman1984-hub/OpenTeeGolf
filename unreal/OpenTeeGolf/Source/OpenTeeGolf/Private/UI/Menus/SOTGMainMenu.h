@@ -12,7 +12,7 @@
 // SOTGMainMenuPlay.cpp (the courses and the round's setup), SOTGMainMenuPractice.cpp (Practice and
 // Players), SOTGMainMenuInfo.cpp (Settings and What's new), SOTGMainMenuOnline.cpp (Online, and the
 // window that asks what to do with a different version of the host's course), SOTGMainMenuGuide.cpp
-// (How to: making a course and changing it, step by step), SOTGMainMenuShots.cpp (Saved shots), SOTGMainMenuClubs.cpp (Clubs, beside Players); their shared look:
+// (How to: making a course and changing it, step by step), SOTGMainMenuShots.cpp (Saved shots), SOTGMainMenuAddOns.cpp (Add-ons), SOTGMainMenuClubs.cpp (Clubs, beside Players); their shared look:
 // SOTGMenuStyle.h.
 
 #pragma once
@@ -51,7 +51,16 @@ public:
 	void SetPracticeMode(const FString& Name, TFunction<void()> Open);
 
 private:
-	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary, Clubs };
+	enum class EPage : uint8 { Play, Practice, Build, Edit, Studio, Players, LaunchMonitor, Settings, Keys, WhatsNew, Online, Guide, Shots, History, Caddie, Commentary, AddOns, Mods, Clubs };
+	// Add-ons (SOTGMainMenuAddOns.cpp): the optional parts of the game, each on or off (OTGAddOns.h).
+	// PageAddOn: the one a page belongs to (null: always there); a link to a page that's off lands on
+	// Add-ons, saying which it needs
+	TSharedRef<SWidget> AddOnsPage();
+	TSharedRef<SWidget> ModsPage();
+	const TCHAR* PageAddOn(EPage P) const;
+	bool PageOn(EPage P) const;
+	void AskForAddOn(const FString& Id);
+	FString AddOnWanted;
 	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
 	// player and course, with the space they take, deleted one or many at a time; a round's scorecard,
 	// numbers and shots; a player's trends over their rounds
@@ -235,6 +244,7 @@ private:
 	void CourseFilesTest(const FString& Id);
 public:
 	void EditCourse(const FString& Id) { OpenEditor(Id); }
+	void SetAddOn(const FString& Id, bool b);   // (an add-on's tick box)
 	void OpenGuide(int32 Lesson, int32 Step);   // (How to, on that lesson's step)
 	void WatchShot(const FString& Path);        // (a saved shot, on its course: Saved shots)
 private:

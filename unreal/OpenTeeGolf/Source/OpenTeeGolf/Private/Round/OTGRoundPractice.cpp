@@ -20,7 +20,7 @@ using namespace otg::ui;
 void AOTGRound::UpdatePracticeBar()
 {
 	if (!Hud) return;
-	if (bRange && !RangeMode.Game) { Coach.UpdateBar(); return; }   // (the range: the swing coach's bar)
+	if (bRange && !RangeMode.Game) { if (otg::addons::On(TEXT("coach"))) Coach.UpdateBar(); return; }   // (the range: the swing coach's bar)
 	if (!bPractice || RangeMode.Game || !Data || !Data->Holes.IsValidIndex(HoleIndex)) { Hud->SetPracticeBar(nullptr); return; }   // (none in a game)
 	TWeakObjectPtr<AOTGRound> Self(this);
 	auto Do = [Self](TFunction<void(AOTGRound&)> F) { return [Self, F]() { if (Self.IsValid()) F(*Self); }; };

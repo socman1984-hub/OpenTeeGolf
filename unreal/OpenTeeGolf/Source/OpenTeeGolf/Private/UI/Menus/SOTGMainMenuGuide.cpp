@@ -8,6 +8,7 @@
 // written with this computer's own paths.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "App/OTGAddOns.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "App/OTGNetSubsystem.h"
 #include "App/OTGHelperSubsystem.h"
@@ -177,6 +178,8 @@ void SOTGMainMenu::OpenGuide(int32 Lesson, int32 Step)
 
 void SOTGMainMenu::GuideDo(int32 What)
 {
+	// (the editor and the designer are an add-on: off, the page that turns it on)
+	if ((EHowToDo(What) == EHowToDo::Editor || EHowToDo(What) == EHowToDo::Round) && !otg::addons::On(TEXT("editor"))) { AskForAddOn(TEXT("editor")); return; }
 	switch (EHowToDo(What))
 	{
 	case EHowToDo::Builder: Page = EPage::Build; Rebuild(); break;

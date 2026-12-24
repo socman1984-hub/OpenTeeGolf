@@ -1,6 +1,7 @@
 // See OTGKeys.h.
 
 #include "App/OTGKeys.h"
+#include "App/OTGAddOns.h"
 
 #include "Misc/ConfigCacheIni.h"
 
@@ -27,7 +28,7 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("replays"), TEXT("Replays on this course"), { EKeys::H } },
 		{ TEXT("flyover"), TEXT("Watch the hole's flyover (again: skip it)"), { EKeys::O } },
 		{ TEXT("unplayable"), TEXT("Unplayable: drop (+1 stroke)"), { EKeys::U } },
-		{ TEXT("caddie_talk"), TEXT("Talk to the caddie (hold)"), { EKeys::C }, true, true },
+		{ TEXT("caddie_talk"), TEXT("Talk to the caddie (hold)"), { EKeys::C }, true, true, TEXT("caddie") },
 		{ TEXT("menu"), TEXT("Menu (and out of the free view)"), { EKeys::Escape }, false, true },
 		{ TEXT("shot_panel"), TEXT("Test shot panel"), { EKeys::T } },
 		{ TEXT("shot_data"), TEXT("Shot data settings"), { EKeys::I } },   // (I, not D: D aims right)
@@ -35,7 +36,7 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("camera"), TEXT("Camera settings"), { EKeys::M } },   // (M, not X: X is the swing meter)
 		{ TEXT("slope_grid"), TEXT("Slope grid"), { EKeys::G }, false, true },
 		{ TEXT("weather"), TEXT("Weather and time of day"), { EKeys::L }, false, true },
-		{ TEXT("designer"), TEXT("Course designer"), { EKeys::R }, false, true },
+		{ TEXT("designer"), TEXT("Course designer"), { EKeys::R }, false, true, TEXT("editor") },
 		{ TEXT("perf"), TEXT("Frame rate"), { EKeys::P }, false, true },
 	};
 	return L;
@@ -49,7 +50,7 @@ const otg::keys::FAction* otg::keys::Find(const FString& Id)
 TArray<FKey> otg::keys::Get(const FString& Id)
 {
 	const FAction* A = Find(Id);
-	if (!A) return {};
+	if (!A || !A->On()) return {};
 	FString S;
 	if (!GConfig || !GConfig->GetString(Section, *Id, S, GGameUserSettingsIni)) return A->Defaults;
 	TArray<FString> Names;

@@ -626,8 +626,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	SetupWeather();
 	UE_LOG(LogOTGRound, Display, TEXT("Round on %s: %d holes, %d trunks and buildings to hit; %s, %d side(s), %s tees, %s pins"), *Data->CourseName, Data->Holes.Num(), int32(Collider.Count()),
 		*Turns.Game->F.Name, Turns.Game->Sides.Num(), *TeeName, *PinName);
-	StartHole(First);
-	if (bRange && !RangeMode.Game) Coach.Start();   // (the swing coach: the player's progress read)
+	if (bRange && !RangeMode.Game && otg::addons::On(TEXT("coach"))) Coach.Start();   // (the swing coach: the player's progress read)
 	UpdatePracticeBar();
 	// (a saved shot to watch, from the menu's Saved shots: this round plays only that)
 	if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && !CS->PendingReplay.IsEmpty())

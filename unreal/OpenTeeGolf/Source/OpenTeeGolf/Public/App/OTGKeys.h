@@ -20,6 +20,8 @@ namespace otg::keys
 		TArray<FKey> Defaults;
 		bool bHeld = false;    // (works while held: aiming, faster)
 		bool bInFreeView = false;   // (works in the free view too)
+		const TCHAR* AddOn = nullptr;   // (the add-on it belongs to - OTGAddOns.h: off, it has no key and the Keys page leaves it out)
+		bool On() const;
 	};
 
 	// Every action, in the Keys page's order
