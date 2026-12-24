@@ -217,6 +217,18 @@ int32 FOTGGame::Next(TFunctionRef<double(const otg::V3&)> DistToPin) const
 	return Best;
 }
 
+int32 FOTGGame::Upcoming(int32 Playing, TFunctionRef<double(const otg::V3&)> DistToPin) const
+{
+	int32 Best = -1;
+	for (int32 i : Order)
+	{
+		if (i == Playing || Sides[i].bHoled) continue;
+		if (Sides[i].Strokes == 0) return i;
+		if (Best < 0 || DistToPin(Sides[i].Ball) > DistToPin(Sides[Best].Ball)) Best = i;
+	}
+	return Best;
+}
+
 int32 FOTGGame::Hitter(const FOTGSide& S) const
 {
 	if (F.Shared == TEXT("scramble")) return S.Members[S.Attempts.Num() % S.Members.Num()];

@@ -128,7 +128,7 @@ public:
 	// Players together: everyone in order of play, top left under the hole, whoever is hitting ringed.
 	// OnPick set: each name a button - a click makes it that player's turn (taking turns)
 	struct FPlayerRow { FString Name, Note; FLinearColor Colour; bool bUp = false; };
-	void SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick = nullptr);
+	void SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick = nullptr, const FString& UpNext = FString());   // (UpNext: "Sam, 142 yd", or empty)
 	void Banner(const FString& Title, const FString& Small, float Seconds);
 	void Toast(const FString& Text, float Seconds);
 	// The swing meter (AOTGRound::SwingKey): the marker along the bar (-0.15 past the strike line .. 1.1

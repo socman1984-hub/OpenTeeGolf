@@ -157,7 +157,8 @@ void FOTGRoundHud::UpdatePinTag()
 	if (!Round->Hud) return;
 	// (and once the ball's down, its distance from the pin counted as it rolls - with the camera keeping both in view)
 	const bool bRolling = Round->Phase == AOTGRound::EPhase::Flying && Round->Res.hasCarryPoint && Round->AnimT >= Round->Res.carryPoint.t && otg::prefs::CameraPin();
-	const bool bWant = !Round->bRange && !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting || bRolling) && !Round->bPaused;
+	const bool bWant = !Round->bRange && !Round->bMini && (Round->Phase == AOTGRound::EPhase::Ready || Round->Phase == AOTGRound::EPhase::Resting || bRolling) && !Round->bPaused
+		&& otg::prefs::PinTagPlace() != TEXT("off");
 	APlayerController* PC = bWant ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
 	FVector2D Px;
 	const otg::V3 P = Round->Pin();
@@ -538,9 +539,11 @@ void FOTGRoundHud::UpdateHudInfo()
 				const bool bUp = i == Round->Turns.SideIdx && Round->Phase != AOTGRound::EPhase::Done;
 				const int32 Played = G.Sides[i].Scores.IsValidIndex(Round->HoleIndex) ? G.Sides[i].Scores[Round->HoleIndex] : -1;
 				const int32 Stk = bUp ? Round->Strokes : S.Strokes;
-				const FString Note = S.bHoled || Played > 0 ? FString::Printf(TEXT("holed in %d"), Played > 0 ? Played : Stk)
+				const bool bIn = S.bHoled || S.bPicked || Played > 0;
+				FString Note = S.bHoled || Played > 0 ? FString::Printf(TEXT("holed in %d"), Played > 0 ? Played : Stk)
 					: S.bPicked ? FString(TEXT("picked up"))
 					: Stk > 0 ? FString::Printf(TEXT("%d stroke%s"), Stk, Stk == 1 ? TEXT("") : TEXT("s")) : FString(TEXT("on the tee"));
+				if (!bIn) Note = (bUp ? Round->Turns.ToPin(Round->Ball, Round->Lie) : Round->Turns.ToPin(S.Ball, S.Lie)) + TEXT("  ·  ") + Note;
 				Rows.Add({ G.SideLabel(i), Note, S.Colour, bUp });
 			}
 		// (taking turns: a click on a name makes it that player's turn - AOTGRound::PickTurn)
@@ -550,7 +553,7 @@ void FOTGRoundHud::UpdateHudInfo()
 			TWeakObjectPtr<AOTGRound> Self(Round);
 			Pick = [Self](int32 Side) { if (Self.IsValid()) Self->PickTurn(Side); };
 		}
-		Round->Hud->SetPlayers(Rows, Pick);
+		Round->Hud->SetPlayers(Rows, Pick, Round->Turns.UpNext());
 	}
 	if (!Round->Turns.Game->Single())
 	{

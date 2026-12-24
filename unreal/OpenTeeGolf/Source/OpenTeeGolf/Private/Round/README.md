@@ -73,6 +73,17 @@ it at address and until the camera goes after the ball; flyovers, replays, the
 free view and broadcast cameras stay centered. The round menu's Camera tab has
 "Line it up by eye". `OTG.Round.LineUp [percent]` does the same from the console.
 
+## The yardage at the flag, and who's up next
+
+Settings > Screen layout > The yardage at the flag (`otg::prefs::PinTagPlace`) puts
+the pin's box above the flag, to its left or right, or hides it. It is kept with the
+other HUD places, so "Put them all back" resets it. `OTG.Hud.Place pintag
+<above|left|right|off>` does the same from the console.
+
+With players taking turns, the list shows each ball's distance to the pin and
+`FOTGRoundTurns::UpNext` names who plays after this shot: the likely player (furthest
+of the others) until the ball stops, then whoever's turn it really is.
+
 ## Camera and club suggestions
 
 Camera settings offer broadcast coverage on replays, live and replays,

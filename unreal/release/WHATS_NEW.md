@@ -23,8 +23,10 @@ and GitHub put them in order by label. The newest version should have a title on
 - [New] **Broadcast camera.** Long-lens and greenside cameras, on replays only or on live shots too. Full broadcast adds instant replays and a highlights reel at the end of the round, except online. It's off until you pick it in Settings > Game > Camera.
 - [New] **Choose the course's monitor.** Pick your projector in Settings > Game > Display > Monitor and the game opens on it every time.
 - [New] **Line the picture up with your ball.** If you don't hit from the middle of the screen, Settings > Game > Camera > Ball on the screen moves the picture left or right.
+- [New] **Move the yardage off the flag.** The small box with the distance and height to the pin can sit left or right of the flag, or be hidden. It's under Settings > Game > Screen layout, or press I in a round.
 - [New] **Seasons and more life on the course.** Broadleaf trees change color through the year, except in hot, dry places. You'll also see groundskeepers, distant golfers, trails in the morning dew, puddles after heavy rain, and footprints in bunkers.
 - [New] **Save your best shots from History.** Use the Save button beside a shot, or press K while watching its replay. The Saved shots page can play all the ones from a course in a row.
+- [Improved] **See who's up next.** With two or more players, the list shows how far each one is from the pin and who plays after this shot.
 - [Improved] **Yardages on the range's games.** Every target shows how far away it is. The one you're aimed at is gold, and its yardage is beside your club too.
 - [Improved] **Commentators judge you by your level.** Set Judge me as, from beginner to tour pro or by your handicap, in Settings > Commentary or the round's menu.
 - [Improved] **Commentary that changes every round.** If you've set up Claude for the caddie, it can write the commentators' lines as you play. A model on this computer can write the second commentator's replies. Written by AI sets how much, or none.

@@ -1,6 +1,8 @@
 // See SOTGHud.h.
 
 #include "UI/Hud/SOTGHud.h"
+
+#include "Engine/Texture2D.h"   // (SOTGMinimap.h's pictures: whole here, built on its own)
 #include "Widgets/Images/SImage.h"
 
 #include "UI/OTGUi.h"
@@ -559,9 +561,15 @@ void SOTGHud::SetPinTag(bool bShow, const FVector2D& Screen, const FString& Yard
 	PinElev->SetText(FText::FromString(Elevation));
 	PinElev->SetColorAndOpacity(ElevColour);
 	PinElev->SetVisibility(Elevation.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible);
-	// (centred over the point, its bottom just above it)
+	// (centred over the point, its bottom just above it - or beside it, clear of the flag, and never off the screen's edge)
 	const FVector2D Sz = PinTag->GetDesiredSize();
-	PinTag->SetRenderTransform(FSlateRenderTransform(FVector2f(Screen.X - Sz.X / 2, Screen.Y - Sz.Y - 6)));
+	const FString Place = otg::prefs::PinTagPlace();
+	constexpr double Beside = 70, Edge = 8;
+	FVector2D At(Screen.X - Sz.X / 2, Screen.Y - Sz.Y - 6);
+	if (Place == TEXT("left")) At = FVector2D(Screen.X - Beside - Sz.X, Screen.Y - Sz.Y / 2);
+	else if (Place == TEXT("right")) At = FVector2D(Screen.X + Beside, Screen.Y - Sz.Y / 2);
+	if (Place != TEXT("above")) At.X = FMath::Clamp(At.X, Edge, FMath::Max(Edge, GetCachedGeometry().GetLocalSize().X - Sz.X - Edge));
+	PinTag->SetRenderTransform(FSlateRenderTransform(FVector2f(At)));
 }
 
 void SOTGHud::SetTargetTags(const TArray<FTargetTag>& Tags)
@@ -1238,6 +1246,8 @@ TSharedRef<SWidget> SOTGHud::LayoutSettings()
 			[bOnOff](const FString& Pl) { return bOnOff ? FString(Pl == TEXT("off") ? TEXT("Hidden") : TEXT("Shown")) : HudPlaceLabel(Pl); },
 			[this, Id](const FString& Pl) { otg::prefs::SetHudPlace(Id, Pl); LayoutHud(); BuildShotSettings(); }, 13));
 	}
+	Row(TEXT("The yardage at the flag"), otg::ui::Dropdown(otg::prefs::PinTagPlaces(), otg::prefs::PinTagPlace(), [](const FString& Pl) { return otg::prefs::PinTagLabel(Pl); },
+		[this](const FString& Pl) { otg::prefs::SetHudPlace(TEXT("pintag"), Pl); BuildShotSettings(); }, 13));
 	Row(TEXT("The shot data"), otg::ui::Dropdown(ShotPlaces(), ShotWhere, [](const FString& Pl) { return ShotPlaceLabel(Pl); },
 		[this](const FString& Pl) { ShotWhere = Pl; SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13));
 	// the second screen: on or off, and which screen each part shows on (Settings > Screen layout has
@@ -1433,10 +1443,11 @@ void SOTGHud::SetStandings(const FString& Title, const TArray<FOTGStanding>& Row
 	StandBox2->SetVisibility(Rows.Num() ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 }
 
-void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick)
+void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> OnPick, const FString& UpNext)
 {
 	FString Key = OnPick ? TEXT("pick:") : TEXT("");
 	for (const FPlayerRow& R : Rows) Key += R.Name + TEXT("|") + R.Note + (R.bUp ? TEXT("*") : TEXT(""));
+	Key += TEXT("next:") + UpNext;
 	if (Key == PlayersKey || !PlayerList.IsValid()) return;
 	PlayersKey = Key;
 	for (const TSharedPtr<SVerticalBox>& L : { PlayerList, PlayerList2 })
@@ -1471,6 +1482,13 @@ void SOTGHud::SetPlayers(const TArray<FPlayerRow>& Rows, TFunction<void(int32)> 
 			]
 		];
 	}
+	if (Rows.Num() && !UpNext.IsEmpty())
+		L->AddSlot().AutoHeight().Padding(8, 5, 0, 1)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[Text(TEXT("Up next"), 13, Gold, "Bold")]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(UpNext, 15, Ink, "Bold")]
+		];
 	if (bPick && Rows.Num()) L->AddSlot().AutoHeight().Padding(2, 3, 0, 0)[Text(TEXT("Click a name to make it their turn"), 11, Soft)];
 	L->SetVisibility(!Rows.Num() ? EVisibility::Collapsed : bPick ? EVisibility::SelfHitTestInvisible : EVisibility::HitTestInvisible);
 	}

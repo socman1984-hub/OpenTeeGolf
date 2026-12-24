@@ -633,6 +633,23 @@ namespace otg::prefs
 		GConfig->SetString(TEXT("OpenTeeGolf.Hud"), *Part, *Place, GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	// Where the box with the pin's yardage and height shows (SOTGHud::SetPinTag): "above" the flag, to its
+	// "left" or "right" so the flag's clear to aim at, or "off". Put back with the HUD's other parts
+	inline const TArray<FString>& PinTagPlaces()
+	{
+		static const TArray<FString> L = { TEXT("above"), TEXT("left"), TEXT("right"), TEXT("off") };
+		return L;
+	}
+	inline FString PinTagPlace()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf.Hud"), TEXT("pintag"), S, GGameUserSettingsIni);
+		return PinTagPlaces().Contains(S) ? S : PinTagPlaces()[0];
+	}
+	inline FString PinTagLabel(const FString& P)
+	{
+		return P == TEXT("left") ? TEXT("Left of the flag") : P == TEXT("right") ? TEXT("Right of the flag") : P == TEXT("off") ? TEXT("Hidden") : TEXT("Above the flag");
+	}
 	inline void ResetHudPlaces()
 	{
 		if (!GConfig) return;

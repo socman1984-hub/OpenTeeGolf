@@ -466,6 +466,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 				[bOnOff](const FString& Pl) { return bOnOff ? FString(Pl == TEXT("off") ? TEXT("Hidden") : TEXT("Shown")) : SOTGHud::HudPlaceLabel(Pl); },
 				[this, Id](const FString& Pl) { otg::prefs::SetHudPlace(Id, Pl); Rebuild(); }, 14)));
 		}
+		C.Add(TEXT("The yardage at the flag"), TEXT("The small box with the distance and height to the pin. To the left or right, it leaves the flag clear to aim at."),
+			SetDrop(Dropdown(otg::prefs::PinTagPlaces(), otg::prefs::PinTagPlace(), [](const FString& Pl) { return otg::prefs::PinTagLabel(Pl); },
+				[this](const FString& Pl) { otg::prefs::SetHudPlace(TEXT("pintag"), Pl); Rebuild(); }, 14)));
 		C.Add(TEXT("The shot data (ball speed, carry...)"), FString(), SetDrop(Dropdown(SOTGHud::ShotPlaces(), SOTGHud::ShotPlace(), [](const FString& Pl) { return SOTGHud::ShotPlaceLabel(Pl); },
 			[this](const FString& Pl) { SOTGHud::SetShotPlace(Pl); Rebuild(); }, 14)));
 		Cards.Add(C.Make(TEXT("The round's screen"), FString(),

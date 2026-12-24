@@ -157,6 +157,9 @@ public:
 	// Who plays next: anyone still to tee off (in the order of honour), then whoever's furthest from
 	// the hole; -1 when everyone has holed out
 	int32 Next(TFunctionRef<double(const otg::V3&)> DistToPin) const;
+	// Who's likely up after the side now playing: the others in the same order (it may still turn out to be
+	// the same side, if its ball stops furthest away); -1 with none left to play
+	int32 Upcoming(int32 Playing, TFunctionRef<double(const otg::V3&)> DistToPin) const;
 	int32 Hitter(const FOTGSide& S) const;       // which of the side's players hits now
 	// A scramble side's shot from one of its players: the chosen one once everyone's hit
 	TOptional<FOTGAttempt> ScrambleAttempt(FOTGSide& S, const FOTGAttempt& A, TFunctionRef<double(const otg::V3&)> DistToPin);

@@ -74,6 +74,8 @@ struct FOTGRoundTurns
 
 	TUniquePtr<FOTGGame> Game;
 	int32 SideIdx = 0, NextSide = 0;
+	FString UpNext() const;            // ("Sam, 142 yd": who plays after this shot, for the HUD - empty with no one to name)
+	FString ToPin(const otg::V3& Ball, otg::Surface Lie) const;   // (how far a ball is from the pin: a putt's length on the green)
 	TArray<TObjectPtr<UStaticMeshComponent>> OtherBalls; // (one per side)
 };
 

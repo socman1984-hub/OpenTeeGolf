@@ -122,6 +122,39 @@ bool FOTGRoundTurns::RoundAfterShot()
 	return true;
 }
 
+FString FOTGRoundTurns::ToPin(const otg::V3& Ball, otg::Surface Lie) const
+{
+	const double D = Round->PinDist(Ball);
+	return Lie == otg::Surface::Green ? Round->Putt(D) : Round->Len(D);
+}
+
+// Who plays after this shot. While it's still to be hit or in the air that's the likely one (whoever's
+// furthest of the others); once the ball has stopped, whoever's turn it really is
+FString FOTGRoundTurns::UpNext() const
+{
+	using EPhase = AOTGRound::EPhase;
+	if (!Game || Game->Single() || Round->Online.bTogether || Round->Phase == EPhase::Holed || Round->Phase == EPhase::Done || !Game->Sides.IsValidIndex(SideIdx)) return FString();
+	auto Named = [this](int32 I) { return FString::Printf(TEXT("%s, %s"), *Game->SideLabel(I), *ToPin(Game->Sides[I].Ball, Game->Sides[I].Lie)); };
+	if (Round->Phase == EPhase::Between) return Game->Sides.IsValidIndex(NextSide) ? Named(NextSide) : FString();
+	const FOTGSide& S = Game->Sides[SideIdx];
+	const bool bScramble = Game->F.Shared == TEXT("scramble");
+	// (a scramble's team-mates, all from the one spot)
+	if (bScramble && S.Attempts.Num() + 1 < S.Members.Num())
+		return FString::Printf(TEXT("%s, %s"), *Game->Players[S.Members[S.Attempts.Num() + 1]].Name, *ToPin(S.Ball, S.Lie));
+	const int32 Other = Game->Upcoming(SideIdx, [this](const otg::V3& B) { return Round->PinDist(B); });
+	// (stopped, with nothing left to settle: still furthest away, and everyone's teed off - the same side again)
+	const bool bStopped = Round->Phase == EPhase::Resting && !Round->Penalty.bOn && !Round->bAutoPuttDue && !bScramble;
+	if (Other >= 0 && !(bStopped && Game->Sides[Other].Strokes > 0 && Round->PinDist(Round->Ball) > Round->PinDist(Game->Sides[Other].Ball))) return Named(Other);
+	// (a team sharing a ball: the partner, wherever this shot leaves it)
+	if (S.Members.Num() > 1)
+	{
+		const int32 Then = bScramble ? 0 : (S.Shots + 1 + Game->TeeTurn) % S.Members.Num();
+		const FString& Name = Game->Players[S.Members[Then]].Name;
+		return bStopped ? FString::Printf(TEXT("%s, %s"), *Name, *ToPin(Round->Ball, Round->Lie)) : Name;
+	}
+	return bStopped && Other >= 0 ? FString::Printf(TEXT("%s again, %s"), *Game->SideLabel(SideIdx), *ToPin(Round->Ball, Round->Lie)) : FString();
+}
+
 // The next player steps up: their ball, the view behind it, whose turn it is
 void FOTGRoundTurns::BeginTurn(int32 I, bool bSameSpot)
 {
