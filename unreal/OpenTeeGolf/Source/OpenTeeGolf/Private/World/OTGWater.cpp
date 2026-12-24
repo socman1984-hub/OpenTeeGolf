@@ -99,9 +99,10 @@ namespace
 	// The short, flat creek can sit above both banks. Fit its surface to
 	// the lower rim, keeping a continuous pool over the centre of the bed.
 	// Only the local drawing spline changes, never the exported heights.
-	void FitCreek(const FOTGCourseGround& Ground, double SampleCm, TArray<FVector>& Pts, TArray<double>& W)
+	// False: left as it was (it falls, or its banks are over it already): ReachBanks widens those.
+	bool FitCreek(const FOTGCourseGround& Ground, double SampleCm, TArray<FVector>& Pts, TArray<double>& W)
 	{
-		if (Pts.Num()<2 || Pts[0].Z-Pts.Last().Z>1.) return;
+		if (Pts.Num()<2 || Pts[0].Z-Pts.Last().Z>1.) return false;
 		const double Level=Pts[0].Z+LiftCm;
 		double Rim=Level, Floor=Level-25.;
 		for (int32 I=1; I<Pts.Num(); ++I)
@@ -123,7 +124,7 @@ namespace
 			}
 		}
 		const double Drop=Level-FMath::Max(Rim,Floor);
-		if (Drop<=0.) return;
+		if (Drop<=0.) return false;
 		for (FVector& P : Pts) P.Z-=Drop;
 
 		// PlanCreeks cuts a round hollow beyond each endpoint. Taper the
@@ -138,6 +139,61 @@ namespace
 		for (double& Width : W) Width+=2.*SampleCm;
 		Pts.Insert(First,0); W.Insert(110.,0);
 		Pts.Add(Last); W.Add(110.);
+		return true;
+	}
+
+	// A small creek's water widened to where its banks rise through it, along the curve as it's drawn.
+	// PlanCreeks' rounded banks climb out of the water a metre or so past the mapped channel, on a bend
+	// more: at the mapped width the sheet stopped short of them, its edge hanging over a strip of bare bed.
+	// Never so wide that it comes out on the far side of a bank. Returns the points widened
+	int32 ReachBanks(const FOTGCourseGround& Ground, USplineComponent* S, const FVector& Origin)
+	{
+		constexpr double Step=20., Most=350., Tuck=40.;   // (how far past the channel to look, and on under the turf)
+		const int32 N=S->GetNumberOfSplinePoints();
+		TArray<double> Need, Room;
+		Need.Init(0.,N);
+		Room.Init(TNumericLimits<double>::Max(),N);
+		for (int32 I=0; I+1<N; ++I)
+		{
+			const double D0=S->GetDistanceAlongSplineAtSplinePoint(I), D1=S->GetDistanceAlongSplineAtSplinePoint(I+1);
+			const int32 Steps=FMath::Max(1,FMath::CeilToInt((D1-D0)/100.));
+			for (int32 J=0; J<=Steps; ++J)
+			{
+				const double D=FMath::Lerp(D0,D1,double(J)/Steps);
+				const FVector C=S->GetLocationAtDistanceAlongSpline(D,ESplineCoordinateSpace::World)-Origin;
+				const FVector2D Right=FVector2D(S->GetRightVectorAtDistanceAlongSpline(D,ESplineCoordinateSpace::World)).GetSafeNormal();
+				const double Half=50.*S->GetScaleAtDistanceAlongSpline(D).Y;
+				for (const double Side : {-1.,1.})
+				{
+					// (the bank: the first ground over the water. No bank in reach - a pond's mouth: as it was)
+					double Bank=-1., Out=Half*.5;
+					for (; Out<=Half+Most+Tuck; Out+=Step)
+					{
+						const FVector2D P=FVector2D(C)+Right*(Side*Out);
+						const bool bOver=Ground.GroundAt(P.X,P.Y)>C.Z+2.;
+						if (Bank<0. && bOver) Bank=Out;
+						else if (Bank>=0. && !bOver) break;
+					}
+					if (Bank<0.) Out=Half+Step;
+					for (const int32 K : {I,I+1})
+					{
+						Need[K]=FMath::Max(Need[K],Bank+Tuck);
+						Room[K]=FMath::Min(Room[K],Out-Step);
+					}
+				}
+			}
+		}
+		int32 Widened=0;
+		for (int32 I=0; I<N; ++I)
+		{
+			const FVector Scale=S->GetScaleAtSplinePoint(I);
+			const double Width=FMath::Min(Need[I],Room[I])/50.;
+			if (Width<=Scale.Y) continue;
+			S->SetScaleAtSplinePoint(I,FVector(1,Width,1),false);
+			++Widened;
+		}
+		S->UpdateSpline();
+		return Widened;
 	}
 
 	TArray<FBody> ReadBodies(const FString& Dir)
@@ -744,9 +800,10 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 				R->River.Absorption.A = 1.f;
 				R->River.FlowSpeed = Shore->Wetland() || Shore->Resort() ? .39f : .76f;
 			}
+			bool bFitted = false;
 			if (Shore && !bWide)
 			{
-				FitCreek(Course->Ground,Course->Data->MetresPerSample*100.,Pts,W);
+				bFitted = FitCreek(Course->Ground,Course->Data->MetresPerSample*100.,Pts,W);
 				R->SegmentLength=.5f;
 			}
 			if (bRiver)
@@ -770,6 +827,9 @@ bool FOTGCourseWater::BuildTidewright(TArray<bool>& OutGone)
 				S->SetScaleAtSplinePoint(i, FVector(1, FMath::Max(1.0, W[i] / 100.0 * RiverWiden), 1), false);
 			}
 			S->UpdateSpline();
+			if (Shore && !bWide && !bFitted)
+				if (const int32 Widened = ReachBanks(Course->Ground, S, O))
+					UE_LOG(LogOTGWater, Display, TEXT("  creek at %.0f %.0f: %d of %d points widened to the banks"), Pts[0].X, Pts[0].Y, Widened, Pts.Num());
 			R->RebuildRiver();
 			TArray<FRiverRock> Breakers;
 			// Small channels get banks too, with their existing calm water.

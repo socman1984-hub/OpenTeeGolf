@@ -45,6 +45,7 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Fixed] **Cart paths and dry grass turned into bunkers.** The course builder makes far fewer of these mistakes when it looks for bunkers in the aerial photo. Build a course again to use it.
 - [Fixed] **The ball going through wooden fences.** It hits them now. These fences have moved from the Bridges tab to the Structures tab.
 - [Fixed] **Faint rings in the grass.** They showed where the fairway meets the green and along some fairway edges.
+- [Fixed] **A gap between creeks and their banks.** The water stopped short and left a strip of bare bed showing. It now reaches both banks, and more reeds, grass and stones grow along the edge.
 - [Fixed] **Black squares on the trees around the course.** From the air, the woods past the course's edge looked like smooth green balloons with square holes. They have leaves now.
 - [Fixed] **White ponds and gold blobs in the distance.** Far-off ponds looked like flat white shapes, and distant tall grass could show as gold blobs.
 - [Improved] **Slopes show in Free View.** Fly round the hole with the heatmap or grid on. G works there too.
