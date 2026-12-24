@@ -209,7 +209,13 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 					}, 14)));
 			C.Add(TEXT("Pick for this PC"), TEXT("Runs a quick test of your graphics card and processor and sets the quality to suit."),
 				SNew(SBox).HAlign(HAlign_Left)[Button(TEXT("Test and pick"), [GS, Apply]() {
+					// (the test sets the render resolution too, 100% on a good card: lower if it says so, never
+					// higher than chosen)
+					float N, Keep, Found, Lo, Hi;
+					GS->GetResolutionScaleInformationEx(N, Keep, Lo, Hi);
 					GS->RunHardwareBenchmark();
+					GS->GetResolutionScaleInformationEx(N, Found, Lo, Hi);
+					GS->SetResolutionScaleValueEx(FMath::Min(Keep, Found));
 					GS->ApplyHardwareBenchmarkResults();
 					// (a slow graphics card - Unreal's score under 25, where an average one is 100, and Low for
 					// everything: Simple (cartoon))

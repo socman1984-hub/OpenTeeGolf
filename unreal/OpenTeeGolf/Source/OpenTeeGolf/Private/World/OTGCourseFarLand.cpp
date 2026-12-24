@@ -54,6 +54,8 @@ static TAutoConsoleVariable<int32> CVarUndergrowth(TEXT("OTG.FarLand.Undergrowth
 	TEXT("Forest soil and hillside understory on detailed courses (read on course load)"));
 static TAutoConsoleVariable<int32> CVarTreeVariation(TEXT("OTG.FarLand.TreeVariation"), 1,
 	TEXT("Vary woodland species, foliage and tree size in stands (read on course load)"));
+static TAutoConsoleVariable<float> CVarTreeDetail(TEXT("OTG.FarLand.TreeDetail"), .6f,
+	TEXT("How far off the distant woods keep their finer models: 1 as first made, lower switches sooner and draws faster (read on course load)"));
 static TAutoConsoleVariable<int32> CVarPeakDetail(TEXT("OTG.FarLand.Peaks"), 1,
 	TEXT("Refine exposed mountain ridges beyond the course (read on course load)"));
 static TAutoConsoleVariable<int32> CVarSceneryTiles(TEXT("OTG.FarLand.SceneryTiles"), 1,
@@ -2664,6 +2666,8 @@ bool FOTGCourseFarLand::BuildRealFarLand()
 				Trees->SetCastShadow(false);
 				Trees->SetVisibleInRayTracing(false);
 				Trees->bUseAsOccluder = false;
+				// (hundreds of thousands of trees without Nanite: each step to a simpler model sooner)
+				Trees->SetLODDistanceScale(FMath::Clamp(CVarTreeDetail.GetValueOnGameThread(), .1f, 4.f));
 			}
 		}
 		BuildHillRock();

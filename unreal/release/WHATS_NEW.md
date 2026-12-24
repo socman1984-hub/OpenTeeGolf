@@ -23,6 +23,8 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 - Save your best shots from History: each shot has a Save button beside it, and K saves the replay you're watching. The Saved shots page can play all the ones saved on a course, one after another.
 - History's list of rounds stays where you scrolled it when you pick one.
 - Changing the keys is easier to find: Settings > Key bindings.
+- A little faster on courses with wooded hills round them: distant trees hidden behind something are no longer drawn, and the rest get simpler a little sooner.
+- Fixed: Test and pick in Settings could raise the render resolution to 100% and slow the game down. It keeps yours now, or lowers it.
 
 ## 0.45.1 - 21 December 2026
 - Fixed: the X key both started the swing meter and opened the round's Camera tab. The Camera tab is on M now, and X is the swing meter's alone. Either can be changed on the Keys page.

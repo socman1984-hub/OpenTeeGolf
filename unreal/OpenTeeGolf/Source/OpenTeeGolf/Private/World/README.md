@@ -226,6 +226,8 @@ down the cliffs. `T_rock_color` adds stone at 263 m and 59 m, with tilted beds
 and downhill gullies over it. The photo sets how pale the rock is and where
 plants grow. It is not drawn directly on slopes.
 
+`OTG.FarLand.TreeDetail` (0.6) is how far off the distant woods keep their finer models: 1 looks a
+little finer and costs about 0.4 ms more on a wooded course.
 Set `OTG.FarLand.Detail 0` before opening the course to compare the photos alone. Set it to
 `1` and reload for the default look. `unreal/make_assets.ps1` generates all three materials.
 For a focused rebuild, run `build_course.py` in Unreal's Python commandlet with
