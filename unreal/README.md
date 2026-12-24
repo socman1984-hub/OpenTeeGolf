@@ -1,6 +1,6 @@
-# OpenTeeGolf in Unreal Engine 5: prototype
+# Big Splash Golf in Unreal Engine 5: prototype
 
-A test of how an OpenTeeGolf course looks in Unreal Engine 5. The game builds the course as usual and
+A test of how a Big Splash Golf course looks in Unreal Engine 5. The game builds the course as usual and
 exports it; `build_course.py` turns the export into an Unreal level: the real terrain, the course's
 surfaces, Unreal's own trees and grass, the water, paths and buildings, and every tee and pin.
 
@@ -19,10 +19,10 @@ when it's opened (section 5). Nothing is built in the Unreal Editor, and courses
 
 By hand:
 
-1. Start OpenTeeGolf and play a course built from OpenStreetMap (not a practice area). Wait until
+1. Start Big Splash Golf and play a course built from OpenStreetMap (not a practice area). Wait until
    you're on the first tee.
 2. Press **Ctrl+Shift+U**. Messages show progress (a couple of minutes: it writes every tree model).
-3. The files are in `exports/<course id>/` in the OpenTeeGolf folder (not in git):
+3. The files are in `exports/<course id>/` in the Big Splash Golf folder (not in git):
 
 | File | What it is |
 |---|---|
@@ -85,15 +85,15 @@ By hand:
 
 ## 4. Play a round (first step)
 
-OpenTeeGolf does the golf, Unreal shows it: the server takes the shots from the launch monitor,
+Big Splash Golf does the golf, Unreal shows it: the server takes the shots from the launch monitor,
 works out each one's flight, bounce and roll with the game's own physics and keeps the score
 (`lib/unrealplay.js`); `play_course.py`, running in the editor, flies the ball along each shot's
 path with a tracer and the camera following, then waits behind the ball, aimed at the pin.
 
-1. Start OpenTeeGolf as usual (a version with this; restart it after updating). Connect the launch
+1. Start Big Splash Golf as usual (a version with this; restart it after updating). Connect the launch
    monitor on its setup page as for the game.
 2. Build the course in the level (above), from an export of the same course.
-3. In `play_course.py`: `SERVER` is OpenTeeGolf's address (`http://127.0.0.1:8080` on the same PC),
+3. In `play_course.py`: `SERVER` is Big Splash Golf's address (`http://127.0.0.1:8080` on the same PC),
    `COURSE` the course's id, `START_HOLE` where to start.
 4. **Tools > Execute Python Script > `play_course.py`**. The round starts on the first tee; hit.
    Each shot plays out, the ball is played from where it finishes (out of bounds: stroke and
@@ -110,7 +110,7 @@ several players, a scorecard on screen, and playing as a game (Play in Editor / 
 
 ## 5. The standalone game (in progress)
 
-`unreal/OpenTeeGolf/` is the start of OpenTeeGolf as a game of its own: courses made in the web
+`unreal/OpenTeeGolf/` is the start of Big Splash Golf as a game of its own: courses made in the web
 version, built by the game itself when they're opened, played without a browser or the editor.
 Everything the golf needs runs inside the game, in C++.
 
@@ -129,7 +129,7 @@ Everything the golf needs runs inside the game, in C++.
   where the web game's own course puts it.
 - Courses at run time: the game lists every folder with a `play.json` in its courses folder
   (`Documents\OpenTeeGolf\Courses`; Settings > Courses folder, `CoursesFolder=` under
-  `[OpenTeeGolf]` in `GameUserSettings.ini`, or `-courses=<folder>` on the command line). Opening one
+  `[Big Splash Golf]` in `GameUserSettings.ini`, or `-courses=<folder>` on the command line). Opening one
   reads its play data (`UOTGCourseData::LoadFromExport`) and opens the template level
   `/Game/OpenTeeGolf/Game/L_Course` (sky, sun, fog, clouds), where `AOTGRuntimeCourse` builds the
   course a step a frame behind a loading screen (`SOTGLoading`): the photo, masks and mowing map as
@@ -555,7 +555,7 @@ Everything the golf needs runs inside the game, in C++.
   game's assets and the tree meshes, never `/Game/Courses`), with the version from `package.json`, the
   window icon `Build/Windows/Application.ico`). It then adds the Garmin R10 and Square Golf
   bridges (`bridges/`, beside the game, where it looks for them) with their licences, a player
-  README and the game's notices (`release/README.txt`, `release/NOTICE.md`) and the licence,
+  README and the game's notices (`release/README.txt`, `release/NOTICE.md`) and the licence (`LICENSE`, MPL 2.0),
   into `dist/OpenTeeGolf-Unreal-<version>-win-x64.zip`. Unzip anywhere and run `OpenTeeGolf.exe`
   (a PC without the Visual C++ runtime needs Microsoft's redistributable; the player README says
   where). The Shipping game keeps its saves in `%LOCALAPPDATA%\OpenTeeGolf\Saved`. Before sharing

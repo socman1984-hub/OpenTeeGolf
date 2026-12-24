@@ -260,7 +260,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 		else
 		{
 			// (the Claude connection comes with the game: missing only from a damaged install)
-			if (!Has(TEXT("claudeSdk"))) W->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[CadLine(CadBad, TEXT("Part of the game is missing: its Claude connection. Run the OpenTeeGolf installer again to repair it."))];
+			if (!Has(TEXT("claudeSdk"))) W->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[CadLine(CadBad, TEXT("Part of the game is missing: its Claude connection. Run the Big Splash Golf installer again to repair it."))];
 			W->AddSlot().AutoHeight()[CadLine(Has(TEXT("claudeCredentials")) ? CadGood : CadBad, Has(TEXT("claudeCredentials")) ? (Str(TEXT("claudeWhy")).IsEmpty() ? FString(TEXT("A key was found.")) : Str(TEXT("claudeWhy")))
 				: FString(TEXT("No key found on this computer.")))];
 			W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Para(TEXT("Claude answers through Anthropic's API, which is paid for by use - separate from a Claude subscription (Free, Pro or Max don't cover it). With the model the caddie uses, expect a few cents a round at most.\n\n1.  Press the button below and make a Claude Console account (it's a different account from the Claude chat app's, though the same email works).\n2.  In the Console, open Settings, then Billing, and buy a little credit: the smallest amount lasts a long time here.\n3.  Still in Settings, open Limits and set a monthly spend limit you're comfortable with, so nothing can run away.\n4.  Open API keys and choose Create key. Give it any name. The key is a long line of letters starting \"sk-ant\". It's shown only this once: press Copy before you close that window.\n5.  In Windows, open the Start menu, type \"environment variables\" and open \"Edit environment variables for your account\" (not the \"system\" one).\n6.  In the top half, under \"User variables\", press New. Variable name: ANTHROPIC_API_KEY   Variable value: paste the key. Press OK, then OK again.\n7.  Close the game completely and start it again, then come back to this page.\n\nIt worked when the line above turns green and says Ready, and Ask a test question (above) says Claude answered. Still red? Check the name is spelt exactly ANTHROPIC_API_KEY and that the game was restarted.\n\nTreat the key like a password: don't share it or post it. The game never asks for it, shows it or saves it - it stays in Windows. To stop using Claude, delete the key in the Console."), 13, Soft)];
@@ -358,7 +358,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Voices marked fast start speaking sooner; the natural ones sound a little more human. In a round, the menu's Settings has the same choice."), 12, Dim)];
 		}
 		if (!bHear || !bSay)
-			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Both come with the game and run on this computer, free. Run the OpenTeeGolf installer again to repair them.")), 12, Dim)];
+			W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(FString::Printf(TEXT("Both come with the game and run on this computer, free. Run the Big Splash Golf installer again to repair them.")), 12, Dim)];
 		W->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadCheck(TEXT("Listen for \"Hey Caddie\" (the microphone stays on during a round)"), []() { return otg::prefs::CaddieWake(); }, [this](bool b) { otg::prefs::SetCaddieWake(b); Rebuild(); })];
 		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("With this on, everything the microphone picks up is written out on this computer and dropped unless it began with \"Hey Caddie\". Only the question you ask goes any further. Off: the microphone is open only while the talk key is held."), 12, Dim)];
 		W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[CadCheck(TEXT("Say the answers out loud"), []() { return otg::prefs::CaddieSpeak(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CaddieSpeak"), b); Rebuild(); })];
@@ -408,7 +408,7 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 	}
 	if (!Has(TEXT("say")))
 	{
-		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(CadBad, TEXT("Part of the game is missing: the voices, so there's nobody to commentate. They come with the game and run on this computer, free - run the OpenTeeGolf installer again to repair them."))];
+		V->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[CadLine(CadBad, TEXT("Part of the game is missing: the voices, so there's nobody to commentate. They come with the game and run on this computer, free - run the Big Splash Golf installer again to repair them."))];
 		return Done();
 	}
 

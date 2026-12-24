@@ -103,7 +103,7 @@ export function initPhotoRefs(ed) {
       <h4>What the game can't build yet (${state.wishlist.length})</h4>
       <ul class="ref-notes">${state.wishlist.map((w) => `<li><b>${esc(w.what)}</b>${w.where ? ` (${esc(w.where)})` : ''}${w.why ? `: ${esc(w.why)}` : ''}</li>`).join('')}</ul>
       <div class="btn-row"><button id="r-copy">Copy for Discord</button><button id="r-wipe" title="Empty this list">Clear</button></div>
-      <div class="muted small">Copy the list and paste it in the OpenTeeGolf Discord, so the developers can see what to add.</div>
+      <div class="muted small">Copy the list and paste it in the Big Splash Golf Discord, so the developers can see what to add.</div>
       <textarea id="r-text" class="hidden" readonly rows="6"></textarea>` : '';
     if ($('r-copy')) $('r-copy').onclick = copyWishlist;
     if ($('r-wipe')) $('r-wipe').onclick = async () => { if (confirm('Empty the list of things the game can\'t build yet?')) { await api('/wishlist', { method: 'DELETE' }); refresh(); } };

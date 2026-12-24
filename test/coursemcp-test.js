@@ -333,7 +333,7 @@ await tool('log_cannot_build', { course: ID, items: [{ what: 'Stacked stone reta
 let wl = mcp.editors.state(ID).wishlist;
 assert.ok(wl.count >= 1);
 assert.match(wl.parts[0], /Stacked stone retaining wall/);
-assert.match(wl.parts[0], /^\*\*OpenTeeGolf photo wish list: Test Links/);
+assert.match(wl.parts[0], /^\*\*Big Splash Golf photo wish list: Test Links/);
 assert.deepEqual(mcp.editors.clearWishlist(ID), { ok: true });
 assert.equal(mcp.editors.state(ID).wishlist.count, 0);
 

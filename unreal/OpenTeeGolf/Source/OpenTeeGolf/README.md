@@ -1,4 +1,4 @@
-# OpenTeeGolf: the game module
+# Big Splash Golf: the game module
 
 The game: rounds of golf on courses built at run time from the web version's exports. The code is
 in folders by area. Each area has a README, under `Private/<area>/README.md`:

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 __PUBLISHER__. All Rights Reserved.
+// Copyright (c) 2026 the OpenTeeGolf authors. MPL-2.0 (unreal/LICENSING.md).
 
 #include "Misc/AutomationTest.h"
 #include "TidewrightSimulation.h"

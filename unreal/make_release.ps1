@@ -31,7 +31,7 @@ $was = Get-Content $gameIni -Raw
 $ini = [regex]::Replace($was, '(?m)^ProjectVersion=[^\r\n]*', "ProjectVersion=$version")
 # (written only when it changes: Unreal's Zen storage server can hold the file open, and a write then fails)
 if ($ini -ne $was) { Set-Content -Path $gameIni -Value $ini -NoNewline -Encoding utf8 }
-Write-Host "OpenTeeGolf $version"
+Write-Host "Big Splash Golf $version"
 
 # ---- the game's own assets, then the game (Shipping: no console, no logging, optimised)
 & (Join-Path $Here 'make_assets.ps1')
@@ -59,7 +59,8 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item -Recurse (Join-Path $out 'Windows\*') $stage
 # (and the release notes, which the game's What's new page reads from next to OpenTeeGolf.exe)
 Copy-Item (Join-Path $Here 'release\README.txt'), (Join-Path $Here 'release\NOTICE.md'), (Join-Path $Here 'release\WHATS_NEW.md') $stage
-Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $stage 'LICENSE-OpenTeeGolf.txt')
+# (the game's licence, MPL 2.0; the course helper's, GPL v3, goes in Helper\ with it)
+Copy-Item (Join-Path $Here 'LICENSE') (Join-Path $stage 'LICENSE-OpenTeeGolf.txt')
 
 # The Garmin R10 and Square Golf bridges, next to the game (it looks for them in bridges\ there):
 # the pinned releases, downloaded and checked by the web version's lib/bridges.js
@@ -116,14 +117,14 @@ $repo = (git -C $Root remote get-url origin) -replace '^.*github\.com[:/]', '' -
 & python (Join-Path $Here 'release_manifest.py') $stage $version $repo
 if ($LASTEXITCODE -ne 0) { throw 'Writing the file list failed.' }
 
-# ---- the installer (Inno Setup: OpenTeeGolf-Setup-<version>.exe, the game without its scenery,
+# ---- the installer (Inno Setup: BigSplashGolf-Setup-<version>.exe, the game without its scenery,
 # which it downloads on its first start). This local one has no download addresses yet - fine for
 # testing (-updateurl); publish_release.py builds the real one with them.
 $iscc = Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'
 if (Test-Path $iscc) {
   & $iscc /Q "/DVersion=$version" "/DSource=$stage" "/DOutDir=$dist" (Join-Path $Here 'installer\OpenTeeGolf.iss')
   if ($LASTEXITCODE -ne 0) { throw "Building the installer failed ($LASTEXITCODE)" }
-  Write-Host "Built $(Join-Path $dist "OpenTeeGolf-Setup-$version.exe")"
+  Write-Host "Built $(Join-Path $dist "BigSplashGolf-Setup-$version.exe")"
 } else { Write-Warning 'No Inno Setup 6 (jrsoftware.org): no installer' }
 
 # ---- the zip (Windows' own tar: much faster than Compress-Archive on a few GB; not Git's, which

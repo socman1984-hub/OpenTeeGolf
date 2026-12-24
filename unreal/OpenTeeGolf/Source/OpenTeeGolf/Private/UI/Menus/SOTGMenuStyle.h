@@ -178,7 +178,7 @@ namespace
 	}
 	// where players talk, and every release's notes (opened in the browser)
 	const TCHAR* DiscordUrl = TEXT("https://discord.gg/YNsyWkCayd");
-	const TCHAR* ReleasesUrl = TEXT("https://github.com/socman1984-hub/OpenTeeGolf/releases");
+	const TCHAR* ReleasesUrl = TEXT("https://github.com/socman1984-hub/BigSplashGolf/releases");
 	void OpenUrl(const TCHAR* Url) { FPlatformProcess::LaunchURL(Url, nullptr, nullptr); }
 	// the Discord button: its own blurple
 	TSharedRef<SWidget> DiscordButton(int32 Size = 14)

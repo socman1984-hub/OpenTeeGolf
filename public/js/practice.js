@@ -97,7 +97,7 @@ const holeData = (number, par, tee, pin, aims = []) => {
   };
 };
 const courseFile = (name, holes, extra = {}) => ({
-  CourseName: name, Location: 'Practice', Designer: 'OpenTeeGolf', Holes: holes, Hazards: [],
+  CourseName: name, Location: 'Practice', Designer: 'Big Splash Golf', Holes: holes, Hazards: [],
   DefaultStimp: 10, CourseLat: LAT, CourseLong: LON, altitude: 0, Mowing: { fairway: 'stripes', green: 'checker' }, ...extra,
 });
 
@@ -465,7 +465,7 @@ function decoratePutt(scene, course, holes, spot) {
   boards.receiveShadow = true;
   g.add(boards);
   g.add(fence(H), flowers(H, holes));
-  const welcome = board(['PUTT-PUTT', 'OpenTeeGolf'], 3.2, 1.2, 1.2, '#d84a3a');
+  const welcome = board(['PUTT-PUTT', 'Big Splash Golf'], 3.2, 1.2, 1.2, '#d84a3a');
   welcome.position.copy(T(-0.75, H(-0.75, -5.5), -5.5));
   welcome.rotation.y = Math.PI;
   g.add(welcome);

@@ -93,7 +93,7 @@ bool FOTGOpenConnectServer::Listen()
 		if (bNew)
 		{
 			Log(Why);
-			if (E == SE_EADDRINUSE) { UE_LOG(LogOTGLM, Warning, TEXT("Port %d is already in use. Close any other simulator or connector using it so OpenTeeGolf can receive shots through OpenConnect."), Port); }
+			if (E == SE_EADDRINUSE) { UE_LOG(LogOTGLM, Warning, TEXT("Port %d is already in use. Close any other simulator or connector using it so Big Splash Golf can receive shots through OpenConnect."), Port); }
 			else { UE_LOG(LogOTGLM, Warning, TEXT("%s"), *Why); }
 		}
 		return false;
@@ -122,7 +122,7 @@ uint32 FOTGOpenConnectServer::Run()
 	ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	double NextTry = 0;
 	LogFile.Reset(IFileManager::Get().CreateFileWriter(*FPaths::Combine(FPaths::ProjectLogDir(), TEXT("port921-log.txt")), FILEWRITE_AllowRead));
-	Log(FString::Printf(TEXT("OpenTeeGolf port %d log (FS Golf, rela, the MLM2PRO Connector, VX Connector, the R50 Connector), %s"), Port, *FDateTime::Now().ToString(TEXT("%Y-%m-%d"))));
+	Log(FString::Printf(TEXT("Big Splash Golf port %d log (FS Golf, rela, the MLM2PRO Connector, VX Connector, the R50 Connector), %s"), Port, *FDateTime::Now().ToString(TEXT("%Y-%m-%d"))));
 	Publish();
 	while (bRunning)
 	{

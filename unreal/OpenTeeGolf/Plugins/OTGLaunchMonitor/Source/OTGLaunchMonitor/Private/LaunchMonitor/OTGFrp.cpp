@@ -66,7 +66,7 @@ void OTGBridgeLogOpen()
 	OTGBridgeLogClose();
 	const FString Path = FPaths::Combine(FPaths::ProjectLogDir(), TEXT("bridge-log.txt"));
 	BridgeLogFile.Reset(IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_AllowRead));
-	OTGBridgeLog(FString::Printf(TEXT("OpenTeeGolf launch monitor log, %s"), *FDateTime::Now().ToString(TEXT("%Y-%m-%d"))));
+	OTGBridgeLog(FString::Printf(TEXT("Big Splash Golf launch monitor log, %s"), *FDateTime::Now().ToString(TEXT("%Y-%m-%d"))));
 }
 
 void OTGBridgeLogClose()
@@ -264,7 +264,7 @@ void FOTGFrpController::OnConnected(int32 G)
 	TArray<TSharedPtr<FJsonValue>> Versions;
 	Versions.Add(MakeShared<FJsonValueString>(TEXT("0.1.0")));
 	O->SetArrayField(TEXT("version"), Versions);
-	O->SetStringField(TEXT("name"), TEXT("OpenTeeGolf"));
+	O->SetStringField(TEXT("name"), TEXT("Big Splash Golf"));
 	Send(Json(O));
 }
 

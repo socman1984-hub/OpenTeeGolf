@@ -601,10 +601,10 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 	{
 		TSharedRef<SVerticalBox> Wv = SNew(SVerticalBox);
 		if (!WishCount)
-			Wv->AddSlot().AutoHeight()[Note(TEXT("Nothing yet. When your assistant sees something in a photo the game can't build (a stone bridge, a windmill), it's listed here to paste in the OpenTeeGolf Discord."))];
+			Wv->AddSlot().AutoHeight()[Note(TEXT("Nothing yet. When your assistant sees something in a photo the game can't build (a stone bridge, a windmill), it's listed here to paste in the Big Splash Golf Discord."))];
 		else
 		{
-			Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Things your assistant saw that the game can't build yet. Copy it and paste it in the OpenTeeGolf Discord, so the developers know what to add."))];
+			Wv->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Note(TEXT("Things your assistant saw that the game can't build yet. Copy it and paste it in the Big Splash Golf Discord, so the developers know what to add."))];
 			// (as it will read there, less Discord's ** for bold)
 			for (int32 n = 0; n < WishParts.Num(); n++)
 			{
@@ -620,7 +620,7 @@ TSharedRef<SWidget> SOTGCourseEditor::AssistantPanel()
 				const int32 Of = WishParts.Num(), N = n + 1;
 				Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(Label, [this, Part, N, Of]() {
 					FPlatformApplicationMisc::ClipboardCopy(*Part);
-					WishNote = Of == 1 ? TEXT("Copied. Paste it in the OpenTeeGolf Discord (the Join the Discord button, top right).")
+					WishNote = Of == 1 ? TEXT("Copied. Paste it in the Big Splash Golf Discord (the Join the Discord button, top right).")
 						: FString::Printf(TEXT("Copied part %d of %d. Paste it in the Discord as its own message, then copy the next."), N, Of);
 					Changed();
 				}, 11, true)];

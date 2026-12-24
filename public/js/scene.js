@@ -5202,7 +5202,7 @@ function golfBallMaterial() {
   c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
   c.fillStyle = '#1a1a1a'; c.fillRect(0, H / 2 - 3, W, 6);
   c.font = 'bold 30px system-ui, sans-serif'; c.textAlign = 'center';
-  c.fillStyle = '#c8202a'; c.fillText('OpenTee', W * 0.25, H / 2 - 12);
+  c.fillStyle = '#c8202a'; c.fillText('Big Splash', W * 0.25, H / 2 - 12);
   c.fillStyle = '#1a1a1a'; c.fillText('1', W * 0.75, H / 2 - 12);
   const map = new THREE.CanvasTexture(cc); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
   const normalMap = new THREE.CanvasTexture(nc); normalMap.colorSpace = THREE.NoColorSpace;

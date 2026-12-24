@@ -705,9 +705,9 @@ static bool GolfTurfMaps(const FString& Name, UTexture* Out[3])
 // OpenTeeGolf's cuts (make_grass_textures.py). These are also the material's
 // defaults, so the cooker includes them even when a course picks another grass.
 static const TCHAR* OwnCuts[][2] = {
-	{ TEXT("tee"), TEXT("OpenTeeGolf tee box") }, { TEXT("fairway"), TEXT("OpenTeeGolf fairway") },
-	{ TEXT("fringe"), TEXT("OpenTeeGolf fringe") }, { TEXT("green"), TEXT("OpenTeeGolf putting green") },
-	{ TEXT("rough"), TEXT("OpenTeeGolf rough") }, { TEXT("native"), TEXT("OpenTeeGolf deep rough") },
+	{ TEXT("tee"), TEXT("Big Splash Golf tee box") }, { TEXT("fairway"), TEXT("Big Splash Golf fairway") },
+	{ TEXT("fringe"), TEXT("Big Splash Golf fringe") }, { TEXT("green"), TEXT("Big Splash Golf putting green") },
+	{ TEXT("rough"), TEXT("Big Splash Golf rough") }, { TEXT("native"), TEXT("Big Splash Golf deep rough") },
 	{ TEXT("bentgrass"), TEXT("Creeping bentgrass (fine cut)") }, { TEXT("bermuda"), TEXT("Bermudagrass (short cut)") },
 	{ TEXT("ryegrass"), TEXT("Perennial ryegrass (fairway)") }, { TEXT("fescue"), TEXT("Fine fescue (rough)") } };
 

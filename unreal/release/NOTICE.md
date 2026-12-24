@@ -1,7 +1,9 @@
-# Third-party software, assets and data in the OpenTeeGolf Unreal game
+# Third-party software, assets and data in the Big Splash Golf Unreal game
 
-OpenTeeGolf's own code is by the OpenTeeGolf authors (see `LICENSE-OpenTeeGolf.txt` for the
-project's licence). This game is built with Unreal Engine and includes the following.
+Big Splash Golf's own code is by the Big Splash Golf authors. The game's is under the Mozilla Public License
+2.0 (`LICENSE-OpenTeeGolf.txt`); the course helper in `Helper`, a separate program, is under the GNU
+GPL v3 or later (`Helper/LICENSE`). The source code of both is at https://github.com/socman1984-hub/BigSplashGolf
+(each release's under its version tag). This game is built with Unreal Engine and includes the following.
 
 ## Engine
 
@@ -21,8 +23,8 @@ project's licence). This game is built with Unreal Engine and includes the follo
 
 | Plugin | Licence |
 | --- | --- |
-| Tidewright Water 0.6.0: the ponds, lakes, rivers and sea, included in compiled form | No licence stated in the plugin |
-| Hearthline Homes 0.1.0: the houses round the course, included in compiled form with its materials and textures | No licence stated in the plugin (its README: "All Rights Reserved", publisher not named) |
+| Tidewright Water 0.6.0: the ponds, lakes, rivers and sea, included in compiled form | Part of Big Splash Golf (MPL-2.0) |
+| Hearthline Homes 0.1.0: the houses round the course, included in compiled form with its materials and textures | Part of Big Splash Golf (MPL-2.0) |
 
 ## Programs included
 
@@ -36,14 +38,14 @@ project's licence). This game is built with Unreal Engine and includes the follo
 | Asset | Terms |
 | --- | --- |
 | Trees and plants from [Fab](https://www.fab.com) (European Beech, European Hornbeam, the Megaplant Library; Quixel Megascans, including its grasses: wild grass, grass clumps, tall grass, wheat grass, rough meadow grass, tundra grass) | Fab Standard License: included in this game in compiled form only. They may not be extracted or redistributed on their own. |
-| [Ultra Dynamic Sky](https://www.fab.com) by Everett Gunther, from Fab: the sky, sun, clouds, fog, rain, lightning and the weather's sounds | Fab Standard License: included in this game in compiled form only. It may not be extracted or redistributed on its own. It isn't in OpenTeeGolf's source code; a game built from the source without it uses the Meridian Sky plugin instead. |
-| [Easy Waterscape](https://www.fab.com) by William Faucher, from Fab: the sea and the biggest ponds | Fab Standard License: included in this game in compiled form only. It may not be extracted or redistributed on its own. It isn't in OpenTeeGolf's source code; a game built from the source without it uses the Tidewright Water plugin instead. |
+| [Ultra Dynamic Sky](https://www.fab.com) by Everett Gunther, from Fab: the sky, sun, clouds, fog, rain, lightning and the weather's sounds | Fab Standard License: included in this game in compiled form only. It may not be extracted or redistributed on its own. It isn't in Big Splash Golf's source code; a game built from the source without it uses the Meridian Sky plugin instead. |
+| [Easy Waterscape](https://www.fab.com) by William Faucher, from Fab: the sea and the biggest ponds | Fab Standard License: included in this game in compiled form only. It may not be extracted or redistributed on its own. It isn't in Big Splash Golf's source code; a game built from the source without it uses the Tidewright Water plugin instead. |
 | Engine sky, clouds and basic shapes | Part of Unreal Engine (see above) |
 | The mown turf's texture: [ambientCG Grass005](https://ambientcg.com/view?id=Grass005) | CC0 1.0 (public domain; credited anyway) |
 
 ## Course data
 
-Each course pack is built from data the web version of OpenTeeGolf downloads for that course:
+Each course pack is built from data the web version of Big Splash Golf downloads for that course:
 
 | Data | Source | Terms |
 | --- | --- | --- |

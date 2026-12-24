@@ -420,7 +420,7 @@ TSharedRef<SWidget> SOTGMainMenu::OnlinePage()
 	];
 	JoinRows->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
 	[
-		Hint(FString::Printf(TEXT("The game code on the host's Online page, or their address (with their port if it isn't %d: 192.168.1.20:7790). In the same house, use the address. You both need the same version of OpenTeeGolf."), UOTGNetSubsystem::DefaultPort))
+		Hint(FString::Printf(TEXT("The game code on the host's Online page, or their address (with their port if it isn't %d: 192.168.1.20:7790). In the same house, use the address. You both need the same version of Big Splash Golf."), UOTGNetSubsystem::DefaultPort))
 	];
 	JoinRows->AddSlot().AutoHeight().Padding(0, 16, 0, 0).HAlign(HAlign_Left)
 	[

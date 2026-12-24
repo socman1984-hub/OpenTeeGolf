@@ -1,4 +1,4 @@
-// OpenTeeGolf game loop: course setup, receiving shots, rules and HUD.
+// Big Splash Golf game loop: course setup, receiving shots, rules and HUD.
 import { buildCourse, TEE_TYPES, pointInPoly } from './course.js';
 import { smoothLine, keptRoads } from './roads.js';
 import { keptBuildings } from './buildingtypes.js';
@@ -59,7 +59,7 @@ const updates = { info: null, busy: false };
 async function checkUpdates(force = false) {
   const r = await fetch(`/api/version${force ? '?check=1' : ''}`).then((x) => x.json()).catch(() => null);
   if (!r) return null;
-  $('app-version').textContent = `OpenTeeGolf ${r.version}`;
+  $('app-version').textContent = `Big Splash Golf ${r.version}`;
   updates.info = r;
   const u = r.update;
   if (u?.available && (force || store.get('golfsim.skipVersion') !== u.latest)) showUpdate(r);
@@ -67,7 +67,7 @@ async function checkUpdates(force = false) {
 }
 function showUpdate(r) {
   const u = r.update;
-  $('update-title').textContent = `OpenTeeGolf ${u.latest} is available`;
+  $('update-title').textContent = `Big Splash Golf ${u.latest} is available`;
   $('update-sub').textContent = `You have ${r.version}${u.published ? ` · released ${new Date(u.published).toLocaleDateString()}` : ''}`;
   // Release notes, as plain text (commit titles)
   const notes = (u.notes || '').replace(/\*\*/g, '').replace(/^#+\s*/gm, '').trim();
@@ -91,7 +91,7 @@ $('check-updates').onclick = async (e) => {
 $('update-now').onclick = async () => {
   const u = updates.info?.update;
   if (!u || updates.busy) return;
-  if (!confirm(`Update OpenTeeGolf to ${u.latest}?\n\nIt downloads about ${Math.round((u.asset?.size || 0) / 1e6)} MB, then the game restarts. Your courses and settings are kept.`)) return;
+  if (!confirm(`Update Big Splash Golf to ${u.latest}?\n\nIt downloads about ${Math.round((u.asset?.size || 0) / 1e6)} MB, then the game restarts. Your courses and settings are kept.`)) return;
   updates.busy = true;
   $('update-now').disabled = $('update-later').disabled = true;
   $('update-progress').classList.remove('hidden');
@@ -236,7 +236,7 @@ function cardFor(c) {
       ue.href = '#';
       ue.className = 'edit-link';
       ue.textContent = 'Export to Unreal';
-      ue.title = 'Export this course and build it for the OpenTeeGolf Unreal game (a minute or two)';
+      ue.title = 'Export this course and build it for the Big Splash Golf Unreal game (a minute or two)';
       ue.onclick = (e) => { e.preventDefault(); e.stopPropagation(); exportToUnreal(c); };
       links.appendChild(ue);
     }
@@ -924,7 +924,7 @@ async function exportToUnreal(c) {
   ue.el.classList.add('finished');
   ue.el.querySelector('.ue-title').textContent = `${c.name} is ready for Unreal`;
   helperReport('done', `Exported in ${mmss(Math.round((Date.now() - ue.t0) / 1000))}`, true);
-  ue.el.querySelector('.ue-now').textContent = `Exported in ${mmss(Math.round((Date.now() - ue.t0) / 1000))}. Open the OpenTeeGolf Unreal game and pick it under Play (restart the game if it's already open). It's kept in Documents\\OpenTeeGolf\\Courses.`;
+  ue.el.querySelector('.ue-now').textContent = `Exported in ${mmss(Math.round((Date.now() - ue.t0) / 1000))}. Open the Big Splash Golf Unreal game and pick it under Play (restart the game if it's already open). It's kept in Documents\\OpenTeeGolf\\Courses.`;
   ueButtons([['Back to the menu', ueClose, true]]);
   ueDraw();
 }
@@ -970,7 +970,7 @@ async function startPractice(kind) {
     await buildScene(S.course, { farland: spot.farland });
     spot.decorate(scene, S.course);
     await buildCollisions(spot.solids);
-    $('credits').textContent = 'A practice area made by OpenTeeGolf · the mountains are made up';
+    $('credits').textContent = 'A practice area made by Big Splash Golf · the mountains are made up';
   }
   S.practice = { kind, clock: 0, shots: [], club: kind === 'range' || kind === 'blast' ? 'DR' : null };
   S.round = null;
@@ -2506,13 +2506,13 @@ function connectEvents() {
 const LM_NAMES = { r10: 'Garmin R10', square: 'Square Golf', frp: 'Launch monitor' };
 const LM_HELP = {
   direct: 'Join this PC to the <b>Mevo+ Wi-Fi</b> (network <b>FS M2-…</b>; the password is the device\'s 9-digit serial), and close FS Golf. '
-    + 'OpenTeeGolf connects to the radar itself and switches between full swing, chipping and putting modes on its own.',
+    + 'Big Splash Golf connects to the radar itself and switches between full swing, chipping and putting modes on its own.',
   fsgolf: 'Open the <b>FS Golf</b> PC app, connect it to your Mevo+, and choose its OpenConnect simulator connection (address 127.0.0.1, port 921). '
     + 'Tee and mat height are set in FS Golf.',
   r10: 'Turn the R10 on and pair it once in <b>Windows Settings &rarr; Bluetooth &amp; devices</b>, and close the Garmin Golf app on your phone. '
-    + 'OpenTeeGolf finds it over Bluetooth through the open-source <a href="https://github.com/divotmaker/10over" target="_blank" rel="noopener">10over</a> bridge (downloaded the first time).',
+    + 'Big Splash Golf finds it over Bluetooth through the open-source <a href="https://github.com/divotmaker/10over" target="_blank" rel="noopener">10over</a> bridge (downloaded the first time).',
   square: 'Turn the Square on (no pairing needed) and close the Square Golf app. '
-    + 'OpenTeeGolf finds it over Bluetooth through the open-source <a href="https://github.com/divotmaker/allsquare" target="_blank" rel="noopener">allsquare</a> bridge (downloaded the first time). '
+    + 'Big Splash Golf finds it over Bluetooth through the open-source <a href="https://github.com/divotmaker/allsquare" target="_blank" rel="noopener">allsquare</a> bridge (downloaded the first time). '
     + 'It reconnects in putting mode when you pick up the putter.',
   frp: 'For any launch monitor or bridge that speaks the open <a href="https://github.com/flightrelay/spec" target="_blank" rel="noopener">Flight Relay Protocol</a>, '
     + 'such as <a href="https://github.com/divotmaker/flighthook" target="_blank" rel="noopener">flighthook</a>: enter its address.',

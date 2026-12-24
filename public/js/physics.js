@@ -15,7 +15,7 @@ const RPM = OF.RAD_PER_RPM;
 const DT = OF.DT;
 
 // How each course surface plays (OpenFairway's contact settings: see openfairway.js). Green and
-// fairway are OpenFairway's own presets; the others are OpenTeeGolf's, set so each plays its own
+// fairway are OpenFairway's own presets; the others are Big Splash Golf's, set so each plays its own
 // way. Longer grass cushions the landing (restitutionScale), grabs the ball as it lands
 // (impactRetentionScale, landingKeepScale), stops it rolling sooner (rollingFriction,
 // grassViscosity) and lets backspin bite less (spinbackResponseScale). A drive into the rough rolls

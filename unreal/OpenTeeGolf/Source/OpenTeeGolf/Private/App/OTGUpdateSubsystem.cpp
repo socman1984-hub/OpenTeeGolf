@@ -57,7 +57,7 @@ void UOTGUpdateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	State = EOTGUpdateState::Idle;
 	StartedAt = FPlatformTime::Seconds();
 	LookForScenery();
-	UE_LOG(LogOTGUpdate, Display, TEXT("OpenTeeGolf %s, %d files (%s)"), *Installed.Version, Installed.Files.Num(), OverrideUrl.IsEmpty() ? *Installed.Repo : *OverrideUrl);
+	UE_LOG(LogOTGUpdate, Display, TEXT("Big Splash Golf %s, %d files (%s)"), *Installed.Version, Installed.Files.Num(), OverrideUrl.IsEmpty() ? *Installed.Repo : *OverrideUrl);
 	Check(false);
 }
 
@@ -536,16 +536,16 @@ FString UOTGUpdateSubsystem::StatusLine() const
 	switch (State)
 	{
 	case EOTGUpdateState::Off: return TEXT("Updates work in the installed game (from its release zip).");
-	case EOTGUpdateState::Idle: return FString::Printf(TEXT("OpenTeeGolf %s"), *Installed.Version);
+	case EOTGUpdateState::Idle: return FString::Printf(TEXT("Big Splash Golf %s"), *Installed.Version);
 	case EOTGUpdateState::Checking: return TEXT("Checking for updates...");
-	case EOTGUpdateState::UpToDate: return FString::Printf(TEXT("OpenTeeGolf %s is up to date."), *Installed.Version);
+	case EOTGUpdateState::UpToDate: return FString::Printf(TEXT("Big Splash Golf %s is up to date."), *Installed.Version);
 	case EOTGUpdateState::Available:
 		return bInstalling ? FString::Printf(TEXT("The scenery isn't downloaded yet (%s)."), *Size(Bytes))
-			: FString::Printf(TEXT("Update available: OpenTeeGolf %s  ·  %s"), *Remote.Version, *Size(Bytes));
+			: FString::Printf(TEXT("Update available: Big Splash Golf %s  ·  %s"), *Remote.Version, *Size(Bytes));
 	case EOTGUpdateState::Downloading:
 		return FString::Printf(TEXT("%s  %d%%  (%s of %s)"), bInstalling ? TEXT("Downloading the scenery...") : TEXT("Downloading the update..."),
 			Bytes > 0 ? int32(100 * Done / Bytes) : 0, *Size(Done), *Size(Bytes));
-	case EOTGUpdateState::Ready: return bInstalling ? TEXT("The scenery is downloaded: restart to finish installing.") : FString::Printf(TEXT("OpenTeeGolf %s is downloaded: restart to finish updating."), *Remote.Version);
+	case EOTGUpdateState::Ready: return bInstalling ? TEXT("The scenery is downloaded: restart to finish installing.") : FString::Printf(TEXT("Big Splash Golf %s is downloaded: restart to finish updating."), *Remote.Version);
 	case EOTGUpdateState::Failed: return FString::Printf(TEXT("Couldn't update: %s"), *Message);
 	}
 	return FString();

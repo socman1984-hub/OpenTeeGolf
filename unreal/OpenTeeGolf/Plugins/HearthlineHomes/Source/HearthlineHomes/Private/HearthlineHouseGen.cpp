@@ -1,4 +1,4 @@
-// Copyright __PUBLISHER__. All Rights Reserved.
+// Copyright the OpenTeeGolf authors. MPL-2.0 (unreal/LICENSING.md).
 #include "HearthlineHouseGen.h"
 #include "HearthlineHouse.h"
 #include "HearthlinePlanting.h"

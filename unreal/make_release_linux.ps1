@@ -33,7 +33,7 @@ $gameIni = Join-Path $Here 'OpenTeeGolf\Config\DefaultGame.ini'
 $ini = Get-Content $gameIni -Raw
 $ini = [regex]::Replace($ini, '(?m)^ProjectVersion=.*$', "ProjectVersion=$version")
 Set-Content -Path $gameIni -Value $ini -NoNewline -Encoding utf8
-Write-Host "OpenTeeGolf $version for Linux"
+Write-Host "Big Splash Golf $version for Linux"
 
 # ---- the game (Shipping)
 if (-not $SkipBuild) {
@@ -58,7 +58,8 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item -Recurse (Join-Path $out 'Linux\*') $stage
 Copy-Item (Join-Path $Here 'release\README.txt'), (Join-Path $Here 'release\NOTICE.md'), (Join-Path $Here 'release\WHATS_NEW.md') $stage
-Copy-Item (Join-Path $Root 'LICENSE') (Join-Path $stage 'LICENSE-OpenTeeGolf.txt')
+# (the game's licence, MPL 2.0; the course helper's, GPL v3, goes in Helper\ with it)
+Copy-Item (Join-Path $Here 'LICENSE') (Join-Path $stage 'LICENSE-OpenTeeGolf.txt')
 
 # ---- the Garmin R10 and Square Golf bridges: their Linux builds (lib/bridges.js: pinned, checked)
 Push-Location $Root

@@ -189,11 +189,14 @@ void UOTGNetSubsystem::OpenRouterPort()
 {
 	RouterState = EOTGRouterPort::Asking;
 	Opened = otg::net::FPortResult();
+	// (testing, for pictures of the Online page: -publicip=<address> is shown as the internet address, with
+	// the router's port as if open - nothing asked of the router or the internet, and no real address shown)
+	if (FString Shown; FParse::Value(FCommandLine::Get(), TEXT("publicip="), Shown)) { RouterState = EOTGRouterPort::Open; return; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("norouter"))) { RouterState = EOTGRouterPort::Failed; Opened.Why = TEXT("Not asked (-norouter)"); return; }
 	const int32 Gen = Generation, Port = HostPort;
 	TWeakObjectPtr<UOTGNetSubsystem> Self(this);
 	Async(EAsyncExecution::Thread, [Self, Gen, Port]() {
-		const otg::net::FPortResult R = otg::net::OpenPort(Port, TEXT("OpenTeeGolf"));
+		const otg::net::FPortResult R = otg::net::OpenPort(Port, TEXT("Big Splash Golf"));
 		AsyncTask(ENamedThreads::GameThread, [Self, Gen, Port, R]() {
 			UOTGNetSubsystem* N = Self.Get();
 			if (!N || N->Generation != Gen || !N->IsHost())
@@ -232,10 +235,11 @@ void UOTGNetSubsystem::FindPublicAddress()
 {
 	PublicState = EOTGPublicAddress::Looking;
 	PublicAddr.Reset();
+	if (FParse::Value(FCommandLine::Get(), TEXT("publicip="), PublicAddr)) { PublicState = EOTGPublicAddress::Found; return; }
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Req = FHttpModule::Get().CreateRequest();
 	Req->SetURL(TEXT("https://api.ipify.org"));
 	Req->SetVerb(TEXT("GET"));
-	Req->SetHeader(TEXT("User-Agent"), TEXT("OpenTeeGolf"));
+	Req->SetHeader(TEXT("User-Agent"), TEXT("BigSplashGolf"));
 	Req->SetTimeout(8);
 	const int32 Gen = Generation;
 	TWeakObjectPtr<UOTGNetSubsystem> Self(this);
@@ -637,7 +641,7 @@ void UOTGNetSubsystem::HandleJson(FPeer& P, const TSharedRef<FJsonObject>& M)
 				P.bCloseWhenSent = true;
 			};
 			const FString V = M->GetStringField(TEXT("version"));
-			if (V != GameVersion()) return Refuse(FString::Printf(TEXT("The host has OpenTeeGolf %s and you have %s: you both need the same version (update from the menu)."), *GameVersion(), *V));
+			if (V != GameVersion()) return Refuse(FString::Printf(TEXT("The host has Big Splash Golf %s and you have %s: you both need the same version (update from the menu)."), *GameVersion(), *V));
 			if (bRoundOn) return Refuse(TEXT("They've started their round: join before the next one."));
 			FOTGNetPlayer Pl;
 			Pl.Id = NextId++;

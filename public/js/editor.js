@@ -546,7 +546,7 @@ async function save() {
     plants: { off: [...plantsOff], extra: [...plantsExtra], amount: plantAmount },
     photoShift: Array.isArray(courseData.PhotoShift) ? courseData.PhotoShift : null,
     lat: courseData.CourseLat, lon: courseData.CourseLong, altitudeM: (courseData.altitudeV2 || 0) * 0.3048,
-    designer: courseData.Designer || 'OpenTeeGolf course builder',
+    designer: courseData.Designer || 'Big Splash Golf course builder',
     holes: sorted.map((h) => ({
       number: h.number, par: h.par, index: h.index,
       tees: Object.fromEntries(Object.entries(h.tees).map(([k, p]) => [k, P(p)])),

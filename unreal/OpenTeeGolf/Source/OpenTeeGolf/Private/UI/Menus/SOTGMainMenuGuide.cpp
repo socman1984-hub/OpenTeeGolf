@@ -20,7 +20,7 @@ using namespace otg::ui;
 
 namespace
 {
-	const TCHAR* HowToUrl = TEXT("https://socman1984-hub.github.io/OpenTeeGolf/course-guide.html");
+	const TCHAR* HowToUrl = TEXT("https://socman1984-hub.github.io/BigSplashGolf/course-guide.html");
 	const TCHAR* HowToTip = TEXT("How to: press R to open the course designer, and R again to close it");
 
 	// the screens a step can be on, drawn as sketches; a part of one, in 0..1 of its width and height
@@ -112,7 +112,7 @@ namespace
 				{ TEXT("If the course editor is open"), TEXT("It's simplest to close the course editor while the assistant works. If you leave it open it notices what the assistant did: it won't save over that, and its AI assistant tab has Load it again."), EHowToScreen::Editor, 0 },
 				{ TEXT("Ask it"), TEXT("Pick a course and press Copy a request, then paste it to your assistant, or ask in your own words: one hole, only the trees, a photo you found. It goes hole by hole and asks before it uses each tool. A whole course is a lot of pictures, so on a smaller plan it may stop partway: what it has done is kept, and you can ask it to carry on from the next hole."), EHowToScreen::Assistant, 1, EHowToDo::CopyAsk },
 				{ TEXT("See it in the game"), TEXT("Open the course in the course editor and go to its AI assistant tab. Every change is listed there with why it was made, and ringed on the map: pink for what the assistant added or changed, red where it took something out, so you can tell it from what was there before. Show takes you to one. Press Save to put the changes in the playable course. Or pick the course here and open it now."), EHowToScreen::Play, 2, EHowToDo::Editor },
-				{ TEXT("Take it back, or pass it on"), TEXT("Everything the assistant changes is kept as a change set, one for each time it worked on the course. Take back on the editor's AI assistant tab puts the course back as it was before one (or ask the assistant to undo it). When a photo shows something the game can't build yet, it writes that down: ask it for the wish list and paste it in the OpenTeeGolf Discord, so the developers know what to add."), EHowToScreen::Assistant, 1 },
+				{ TEXT("Take it back, or pass it on"), TEXT("Everything the assistant changes is kept as a change set, one for each time it worked on the course. Take back on the editor's AI assistant tab puts the course back as it was before one (or ask the assistant to undo it). When a photo shows something the game can't build yet, it writes that down: ask it for the wish list and paste it in the Big Splash Golf Discord, so the developers know what to add."), EHowToScreen::Assistant, 1 },
 			} },
 		};
 		return L;

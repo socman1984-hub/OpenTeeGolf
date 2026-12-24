@@ -1,6 +1,8 @@
 # Third-party software and data
 
-OpenTeeGolf is free software under the GNU General Public License v3 (see `LICENSE`).
+Big Splash Golf is free software. The Unreal game (`unreal/`) is under the Mozilla Public License 2.0 (see
+`unreal/LICENSING.md`, which also lists what it doesn't cover); the course helper and web version
+(everything else) are under the GNU General Public License v3 or later (see `LICENSE`).
 
 ## Software
 
@@ -26,8 +28,8 @@ OpenTeeGolf is free software under the GNU General Public License v3 (see `LICEN
 | The speech models, downloaded on first use: [Whisper base.en](https://huggingface.co/onnx-community/whisper-base.en) (OpenAI) and [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) (hexgrad) | MIT, Apache-2.0 |
 | The fast voices' model, downloaded the first time one is picked: [Supertonic](https://huggingface.co/onnx-community/Supertonic-TTS-ONNX) (Supertone), run by Transformers.js | OpenRAIL-M, with the use restrictions in its licence |
 | [Node.js](https://nodejs.org) (bundled in the Windows release zip) | MIT and others, see `node/LICENSE` in the zip |
-| Tidewright Water 0.6.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/Tidewright`): the ponds, lakes, rivers and sea in the Unreal game (`OTGWater.cpp`) | No licence stated in the plugin |
-| Hearthline Homes 0.1.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/HearthlineHomes`): the houses round the course in the Unreal game (`OTGHouses.cpp`); its textures generated for the plugin | No licence stated in the plugin (its README: "All Rights Reserved", publisher not named) |
+| Tidewright Water 0.6.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/Tidewright`): the ponds, lakes, rivers and sea in the Unreal game (`OTGWater.cpp`) | Part of Big Splash Golf (MPL-2.0) |
+| Hearthline Homes 0.1.0, an Unreal Engine plugin (`unreal/OpenTeeGolf/Plugins/HearthlineHomes`): the houses round the course in the Unreal game (`OTGHouses.cpp`); its textures generated for the plugin | Part of Big Splash Golf (MPL-2.0) |
 
 ## Unreal Engine packs in the released game (not in this repository)
 
@@ -70,14 +72,14 @@ Cut from Freesound's previews, faded, levelled and made mono WAVs; CC0 needs no 
 | `trees/maple_leaves.png`, `trees/willow_leaves.png`, `trees/birch_leaves.png` | Twigs made with `scripts/leaf-twigs.py` from [ambientCG LeafSet010](https://ambientcg.com/view?id=LeafSet010), [LeafSet013](https://ambientcg.com/view?id=LeafSet013) and [LeafSet014](https://ambientcg.com/view?id=LeafSet014) | CC0 1.0 |
 | `trees/ash_bark_*.jpg`, `trees/spruce_bark_*.jpg` | [ambientCG Bark001](https://ambientcg.com/view?id=Bark001), [Bark006](https://ambientcg.com/view?id=Bark006) | CC0 1.0 |
 | `trees/maple_bark_*.jpg`, `trees/poplar_bark_*.jpg`, `trees/pine_bark_*.jpg` | [Poly Haven Trident Maple Bark](https://polyhaven.com/a/trident_maple_bark), [Bark Willow 02](https://polyhaven.com/a/bark_willow_02), [Pine Bark](https://polyhaven.com/a/pine_bark) | CC0 1.0 |
-| `trees/palm_leaves.png`, `trees/palm_bark_*.jpg` | Drawn by `scripts/palm-textures.py` (no source images) | Part of OpenTeeGolf (GPL-3.0-or-later) |
+| `trees/palm_leaves.png`, `trees/palm_bark_*.jpg` | Drawn by `scripts/palm-textures.py` (no source images) | Part of Big Splash Golf (GPL-3.0-or-later) |
 | `trees/{liveoak,magnolia,sycamore,cypress,baldcypress}_leaves.png` (foliage) | Twigs made with `scripts/scan-leaves.py` from [ambientCG LeafSet001](https://ambientcg.com/view?id=LeafSet001), [LeafSet022](https://ambientcg.com/view?id=LeafSet022), [LeafSet025](https://ambientcg.com/view?id=LeafSet025) and [LeafSet019](https://ambientcg.com/view?id=LeafSet019); the moss and flowers drawn by `scripts/tree-textures.py` | CC0 1.0 (scans) |
 | `trees/sycamore_bark_*.jpg`, `trees/liveoak_bark_*.jpg`, `trees/baldcypress_bark_*.jpg`, `trees/cypress_bark_*.jpg`, `trees/magnolia_bark_*.jpg`, `trees/mesquite_bark_*.jpg` | [Poly Haven Bark Platanus](https://polyhaven.com/a/bark_platanus), [Jolcham Oak Bark 01](https://polyhaven.com/a/jolcham_oak_bark_01), [Metasequoia Bark](https://polyhaven.com/a/metasequoia_bark), [Japanese Cedar Bark](https://polyhaven.com/a/japanese_cedar_bark), [Chinese Hackberry Bark](https://polyhaven.com/a/chinese_hackberry_bark), [Bark Willow](https://polyhaven.com/a/bark_willow) | CC0 1.0 |
-| `trees/{mesquite,paloverde,saguaro}_leaves.png`, `trees/{paloverde,saguaro}_bark_*.jpg` | Drawn by `scripts/tree-textures.py` (no source images) | Part of OpenTeeGolf (GPL-3.0-or-later) |
-| `trees/{redmaple,tuliptree,loblolly}_{leaves.png,bark_*.jpg}` | Drawn by `scripts/tree-textures.py` (no source images) | Part of OpenTeeGolf (GPL-3.0-or-later) |
-| `trees/{redcedar,douglasfir,ponderosa,beech}_{leaves.png,bark_*.jpg}` | Drawn by `scripts/tree-textures.py` (no source images) | Part of OpenTeeGolf (GPL-3.0-or-later) |
-| `trees/{dogwood,crapemyrtle,elm,hemlock,juniper,olive,holly}_{leaves.png,bark_*.jpg}` | Drawn by `scripts/tree-textures.py` (no source images) | Part of OpenTeeGolf (GPL-3.0-or-later) |
-| `plants/plants.png` (shrubs, ferns, ornamental grasses, flowers, desert plants) | Drawn by `scripts/plant-textures.py` (no source images) | Part of OpenTeeGolf (GPL-3.0-or-later) |
+| `trees/{mesquite,paloverde,saguaro}_leaves.png`, `trees/{paloverde,saguaro}_bark_*.jpg` | Drawn by `scripts/tree-textures.py` (no source images) | Part of Big Splash Golf (GPL-3.0-or-later) |
+| `trees/{redmaple,tuliptree,loblolly}_{leaves.png,bark_*.jpg}` | Drawn by `scripts/tree-textures.py` (no source images) | Part of Big Splash Golf (GPL-3.0-or-later) |
+| `trees/{redcedar,douglasfir,ponderosa,beech}_{leaves.png,bark_*.jpg}` | Drawn by `scripts/tree-textures.py` (no source images) | Part of Big Splash Golf (GPL-3.0-or-later) |
+| `trees/{dogwood,crapemyrtle,elm,hemlock,juniper,olive,holly}_{leaves.png,bark_*.jpg}` | Drawn by `scripts/tree-textures.py` (no source images) | Part of Big Splash Golf (GPL-3.0-or-later) |
+| `plants/plants.png` (shrubs, ferns, ornamental grasses, flowers, desert plants) | Drawn by `scripts/plant-textures.py` (no source images) | Part of Big Splash Golf (GPL-3.0-or-later) |
 | `water_normal.jpg` | [three.js](https://github.com/mrdoob/three.js/blob/r186/examples/textures/waternormals.jpg) example textures | MIT |
 
 The ambientCG and Poly Haven textures were resized to 1K and recompressed; CC0 needs no attribution, but credit is given here anyway.
@@ -87,7 +89,7 @@ The ambientCG and Poly Haven textures were resized to 1K and recompressed; CC0 n
 | File | Source | License |
 | --- | --- | --- |
 | `turf_color.jpg`, `turf_normal.jpg`, `turf_roughness.jpg` (the mown turf) | [ambientCG Grass005](https://ambientcg.com/view?id=Grass005), at its full 2K, recompressed | CC0 1.0 |
-| `creekbed_*.png`, `creekmud_*.png` | Made by `unreal/make_bed_texture.py` | Part of OpenTeeGolf (GPL-3.0-or-later) |
+| `creekbed_*.png`, `creekmud_*.png` | Made by `unreal/make_bed_texture.py` | Part of Big Splash Golf (MPL-2.0) |
 
 ## Sounds (in `public/audio/`)
 
@@ -101,7 +103,7 @@ The loops were trimmed by [Creek Water Studio](https://github.com/bjlin-meshy/cr
 
 ## Data downloaded at run time
 
-OpenTeeGolf ships no maps, photos or course data. Each copy downloads data from these services for
+Big Splash Golf ships no maps, photos or course data. Each copy downloads data from these services for
 its own player and caches it on that computer. If you share built courses or cached files, you
 are responsible for following these terms.
 

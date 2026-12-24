@@ -535,7 +535,7 @@ TSharedRef<FJsonObject> FOTGCourseSource::SaveBody() const
 	C->SetStringField(TEXT("CourseName"), Name);
 	C->SetStringField(TEXT("Location"), Location);
 	FString Designer;
-	if (!CourseJson.IsValid() || !CourseJson->TryGetStringField(TEXT("Designer"), Designer) || Designer.IsEmpty()) Designer = TEXT("OpenTeeGolf course builder");
+	if (!CourseJson.IsValid() || !CourseJson->TryGetStringField(TEXT("Designer"), Designer) || Designer.IsEmpty()) Designer = TEXT("Big Splash Golf course builder");
 	C->SetStringField(TEXT("Designer"), Designer);
 	double Lat = 0, Lon = 0;
 	if (CourseJson.IsValid()) { CourseJson->TryGetNumberField(TEXT("CourseLat"), Lat); CourseJson->TryGetNumberField(TEXT("CourseLong"), Lon); }

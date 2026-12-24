@@ -225,7 +225,7 @@ assert.equal(lookAtPhotos(dir, { name: 'Test Links' }, ctx, { ids: ['nope'], ask
 // ---- the wish list as text
 const wl = wishlistText(dir, { name: 'Test Links', location: 'Ohio' }, '0.44.1');
 assert.equal(wl.count, 2); assert.equal(wl.parts.length, 1);
-assert.match(wl.parts[0], /^\*\*OpenTeeGolf photo wish list: Test Links\*\* \(Ohio\)\nGame 0\.44\.1 · 2 photos looked at · \d{4}-\d\d-\d\d\n/);
+assert.match(wl.parts[0], /^\*\*Big Splash Golf photo wish list: Test Links\*\* \(Ohio\)\nGame 0\.44\.1 · 2 photos looked at · \d{4}-\d\d-\d\d\n/);
 assert.match(wl.parts[0], /\d\. \*\*Stone bridge\*\* \(over the creek short of the green\): no bridges of stone/);
 assert.match(wl.parts[0], /\*\*Hole sign\*\* \(by the tee\): no signs <https:\/\/example\.test\/course\/hole-1>/);
 // (a long list is cut into messages Discord will take)

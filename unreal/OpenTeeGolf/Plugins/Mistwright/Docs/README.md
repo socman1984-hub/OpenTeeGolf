@@ -3,7 +3,7 @@
 Placeable fog for Unreal Engine 5.8: fog volumes you can fly through, soft fog cards, ground-hugging mist, presets and
 wind. Everything shares one animated world-space noise, so separate pieces of fog line up and read as one body.
 
-Copyright __PUBLISHER__. All Rights Reserved.
+Copyright the OpenTeeGolf authors. MPL-2.0 (unreal/LICENSING.md).
 
 ## Contents
 

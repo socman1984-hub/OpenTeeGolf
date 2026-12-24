@@ -395,7 +395,7 @@ void AOTGMiniGolf::BuildSurroundings()
 	// gate posts with a sign over the way in
 	for (const double S : { -1.0, 1.0 }) Box(W(GateX + S * 1.65, 0.6, LawnMin.Y), FVector(12, 12, 120), FRotator::ZeroRotator, Paint);
 	// (and the course's name, big, over the far fence: seen down every hole)
-	Sign(GateX, LawnMax.Y + 1.6, GateX, LawnMin.Y, { TEXT("PUTT-PUTT"), TEXT("Nine holes  ·  OpenTeeGolf") }, 4.2, 1.4, 1.4, Hex(0xd84a3a));
+	Sign(GateX, LawnMax.Y + 1.6, GateX, LawnMin.Y, { TEXT("PUTT-PUTT"), TEXT("Nine holes  ·  Big Splash Golf") }, 4.2, 1.4, 1.4, Hex(0xd84a3a));
 
 	// trees: a ring round the lawn, thicker further out, and woods on the hills; broadleaves (a
 	// trunk and a few round crowns) and firs (stacked cones)

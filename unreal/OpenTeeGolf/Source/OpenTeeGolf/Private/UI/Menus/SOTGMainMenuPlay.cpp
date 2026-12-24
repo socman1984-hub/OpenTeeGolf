@@ -311,7 +311,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[Text(TEXT("Build your first course"), 34, Ink, "Bold")]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
 			[
-				SNew(SBox).MaxDesiredWidth(640)[Para(TEXT("OpenTeeGolf plays real golf courses. Find one on the world map and the game builds it for you: the holes, greens, bunkers, trees and water, from open map data and aerial photos."), 16)]
+				SNew(SBox).MaxDesiredWidth(640)[Para(TEXT("Big Splash Golf plays real golf courses. Find one on the world map and the game builds it for you: the holes, greens, bunkers, trees and water, from open map data and aerial photos."), 16)]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 24, 0, 0).HAlign(HAlign_Left)
 			[

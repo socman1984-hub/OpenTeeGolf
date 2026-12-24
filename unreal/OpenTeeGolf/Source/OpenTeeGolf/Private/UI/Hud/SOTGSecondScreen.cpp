@@ -252,7 +252,7 @@ void SOTGSecondScreen::Construct(const FArguments&)
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 				[
 					SAssignNew(Waiting, SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(TEXT("OpenTeeGolf"), 30, Ink, "Bold")]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(TEXT("Big Splash Golf"), 30, Ink, "Bold")]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 6, 0, 0)[Text(TEXT("The shot data, the minimap, the round's history and the launch monitor show here during a round."), 15, Soft)]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 4, 0, 0)[Text(TEXT("Pick what goes here with the menu at the top right; drag each part where you like, and lock it there."), 13, Soft)]
 				]
@@ -738,7 +738,7 @@ void SOTGSecondScreen::Sync()
 	// keys keep going to the course's; the mouse still drags its parts)
 	TheWindow = SNew(SWindow)
 		.Type(EWindowType::Normal)
-		.Title(FText::FromString(TEXT("OpenTeeGolf - second screen")))
+		.Title(FText::FromString(TEXT("Big Splash Golf - second screen")))
 		.ScreenPosition(FVector2D(R.Left, R.Top))
 		.ClientSize(FVector2D(R.Right - R.Left, R.Bottom - R.Top))
 		.AdjustInitialSizeAndPositionForDPIScale(false)

@@ -40,7 +40,7 @@ function reader(onText, onClose) {
   };
 }
 
-export function fakeFrp({ port = 0, device = 'Fake-FRP-0001', model = 'Fake Monitor', manufacturer = 'OpenTeeGolf', battery = 87 } = {}) {
+export function fakeFrp({ port = 0, device = 'Fake-FRP-0001', model = 'Fake Monitor', manufacturer = 'Big Splash Golf', battery = 87 } = {}) {
   const sockets = new Set();
   const got = []; // every message received from controllers
   let shotNumber = 0;

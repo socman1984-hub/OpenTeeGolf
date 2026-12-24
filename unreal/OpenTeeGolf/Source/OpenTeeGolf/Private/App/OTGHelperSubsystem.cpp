@@ -698,7 +698,7 @@ bool UOTGHelperSubsystem::AssistantProgram(FString& Node, FString& Script, FStri
 FString UOTGHelperSubsystem::AssistantSetupText(int32 What, const FString& CourseName) const
 {
 	if (What == 2)
-		return FString::Printf(TEXT("Make %s in OpenTeeGolf look more like the real course. Find photos of it, go through it a hole at a time, and fix the trees, tall grass, buildings and water where the photos show a difference. Record anything the game can't build, and tell me what you changed."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
+		return FString::Printf(TEXT("Make %s in Big Splash Golf look more like the real course. Find photos of it, go through it a hole at a time, and fix the trees, tall grass, buildings and water where the photos show a difference. Record anything the game can't build, and tell me what you changed."), CourseName.IsEmpty() ? TEXT("my course") : *CourseName);
 	FString Node, Script, Courses;
 	if (!AssistantProgram(Node, Script, Courses)) return FString();
 	// (forward slashes: Node and both apps take them on Windows, and JSON needs no escaping)

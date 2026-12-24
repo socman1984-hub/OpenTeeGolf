@@ -1,4 +1,4 @@
-// OpenTeeGolf server
+// Big Splash Golf server
 //  - Serves the web app (http://localhost:8080)
 //  - Lists the courses made with the builder (courses/<name>/<name>.course.json)
 //  - Course builder: search OpenStreetMap, check a course's mapping, build it; course editor saves
@@ -59,7 +59,7 @@ const OPEN_BROWSER = !HELPER && !process.argv.includes('--no-browser');
 if (!HELPER) {
   const running = await findRunning(HTTP_PORT);
   if (running) {
-    console.log(`OpenTeeGolf ${running.version} is already running at http://localhost:${running.port}${OPEN_BROWSER ? ' - opening it in your browser.' : '.'}`);
+    console.log(`Big Splash Golf ${running.version} is already running at http://localhost:${running.port}${OPEN_BROWSER ? ' - opening it in your browser.' : '.'}`);
     console.log('You can close this window.');
     if (OPEN_BROWSER) openBrowser(`http://localhost:${running.port}`);
     process.exit(0);
@@ -359,7 +359,7 @@ ocServer.on('error', (err) => {
   // Say so in the game too, and keep trying so closing the other program is enough
   const ocError = err.code === 'EADDRINUSE' ? `Port ${OC_PORT} is in use by another program` : `Can't listen on port ${OC_PORT}: ${err.code || err.message}`;
   if (ocError !== lmState.ocError) {
-    if (err.code === 'EADDRINUSE') console.error(`\n!! Port ${OC_PORT} is already in use. Close any other simulator or connector using it so OpenTeeGolf can receive Mevo+ shots.\n`);
+    if (err.code === 'EADDRINUSE') console.error(`\n!! Port ${OC_PORT} is already in use. Close any other simulator or connector using it so Big Splash Golf can receive Mevo+ shots.\n`);
     else console.error('OpenConnect server error:', err);
     setLm({ ocError });
   }
@@ -1687,7 +1687,7 @@ httpServer.on('error', (err) => {
 });
 httpServer.listen(HTTP_PORT, HELPER ? '127.0.0.1' : undefined);
 httpServer.on('listening', () => {
-  console.log(`OpenTeeGolf ${VERSION} running at http://localhost:${HTTP_PORT}${HELPER ? ' (helper for the Unreal game)' : ''}`);
+  console.log(`Big Splash Golf ${VERSION} running at http://localhost:${HTTP_PORT}${HELPER ? ' (helper for the Unreal game)' : ''}`);
   if (OPEN_BROWSER) openBrowser(`http://localhost:${HTTP_PORT}`);
   // (the world's golf courses for the builder's map: the snapshot at once, then checked for new ones)
   if (HELPER) {

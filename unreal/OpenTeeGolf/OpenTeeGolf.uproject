@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"EngineAssociation": "5.8",
 	"Category": "",
-	"Description": "OpenTeeGolf: the golf simulator as a standalone Unreal Engine game",
+	"Description": "Big Splash Golf: the golf simulator as a standalone Unreal Engine game",
 	"Modules": [
 		{
 			"Name": "OpenTeeGolf",

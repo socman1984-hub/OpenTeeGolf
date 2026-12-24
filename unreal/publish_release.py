@@ -12,7 +12,7 @@ What goes up:
   uploads only what changed, and the game downloads only that;
 - manifest.json: every file with its size, SHA-1 and download address (an earlier release's, for
   files that haven't changed);
-- the installer, OpenTeeGolf-Setup-<version>.exe (Inno Setup, unreal/installer/OpenTeeGolf.iss),
+- the installer, BigSplashGolf-Setup-<version>.exe (Inno Setup, unreal/installer/OpenTeeGolf.iss),
   and a starter zip: the game without its scenery (pakchunk1 on: too big for one file on
   GitHub). Installed or unzipped and started, the game finds the scenery listed and missing and
   downloads it.
@@ -176,7 +176,7 @@ def main():
         sys.exit("No Inno Setup 6 (jrsoftware.org): the installer can't be built")
     subprocess.run([iscc, "/Q", "/DVersion=" + version, "/DSource=" + stage, "/DOutDir=" + up,
                     os.path.join(HERE, "installer", "OpenTeeGolf.iss")], check=True)
-    setup = os.path.join(up, "OpenTeeGolf-Setup-%s.exe" % version)
+    setup = os.path.join(up, "BigSplashGolf-Setup-%s.exe" % version)
     if os.path.getsize(setup) >= 2 * 1024 ** 3:
         sys.exit("The installer is over 2 GB")
 
@@ -195,7 +195,7 @@ def main():
             fh.write(original)
         print("(dry run: nothing published; the files are in %s)" % up)
         return
-    notes = ("OpenTeeGolf for Unreal Engine %s.\n\nNew here: download OpenTeeGolf-Setup-%s.exe and run it (no admin needed; "
+    notes = ("Big Splash Golf for Unreal Engine %s.\n\nNew here: download BigSplashGolf-Setup-%s.exe and run it (no admin needed; "
              "Windows may say it protected your PC: More info, Run anyway). Or download %s.zip, unzip it anywhere and run "
              "OpenTeeGolf.exe. On its first start the game downloads its scenery (about 4.5 GB) and restarts.\n\n"
              "Already have it: the game updates itself (it checks when it starts)." % (version, version, name))
@@ -249,13 +249,13 @@ def main():
         sys.exit("%s: files still not whole on GitHub after three tries - the manifest isn't published" % t)
     # the companion first (published as a pre-release, so its addresses work), then the release
     for extra_tag, extra_up, extra in extras:
-        create(extra_tag, "--title", "OpenTeeGolf for Unreal %s (more files)" % version, "--notes",
-           "Files of OpenTeeGolf for Unreal %s that didn't fit on its release (GitHub holds 1000 a release). Download the game from %s." % (version, tag),
+        create(extra_tag, "--title", "Big Splash Golf for Unreal %s (more files)" % version, "--notes",
+           "Files of Big Splash Golf for Unreal %s that didn't fit on its release (GitHub holds 1000 a release). Download the game from %s." % (version, tag),
            "--prerelease", "--latest=false", "--draft")
         upload(extra_tag, extra_up, extra)
         gh("release", "edit", extra_tag, "--draft=false", "--prerelease", "--latest=false", capture=False)
     # (a draft while its files go up: the game's updater skips drafts, so it never finds a release half there)
-    create(tag, "--title", "OpenTeeGolf for Unreal %s" % version, "--notes", notes, "--latest=false", "--draft")
+    create(tag, "--title", "Big Splash Golf for Unreal %s" % version, "--notes", notes, "--latest=false", "--draft")
     # (manifest.json last, so the game's updater never reads one whose files aren't up yet)
     upload(tag, up, [f for f in files if f != "manifest.json"])
     gh("release", "upload", tag, os.path.join(up, "manifest.json"), "--clobber", capture=False)

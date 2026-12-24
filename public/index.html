@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OpenTeeGolf</title>
+  <title>Big Splash Golf</title>
   <link rel="stylesheet" href="/style.css">
   <script type="importmap">
     { "imports": { "three": "/vendor/three/build/three.webgpu.js", "three/webgpu": "/vendor/three/build/three.webgpu.js", "three/tsl": "/vendor/three/build/three.tsl.js", "three/addons/": "/vendor/three/examples/jsm/", "jolt-physics": "/vendor/jolt/jolt-physics.wasm-compat.js", "ez-tree": "/vendor/ez-tree/ez-tree.es.js" } }
@@ -22,8 +22,8 @@
           </span>
           <div class="brand-text">
             <div class="menu-title">
-              <h1>OpenTeeGolf</h1>
-              <span class="beta-badge" title="OpenTeeGolf is in alpha: expect bugs and rough edges">Alpha</span>
+              <h1>Big Splash Golf</h1>
+              <span class="beta-badge" title="Big Splash Golf is in alpha: expect bugs and rough edges">Alpha</span>
             </div>
             <p class="sub" id="courses-dir">Free, open-source golf simulator for the Mevo+</p>
           </div>
@@ -31,14 +31,14 @@
         <nav class="head-links">
           <a href="/builder.html" class="head-link">+ Build a course</a>
           <a href="/mevo.html" class="head-link">Mevo+ setup</a>
-          <a class="discord-link" href="https://discord.gg/YNsyWkCayd" target="_blank" rel="noopener" title="Join the OpenTeeGolf Discord: questions, setups, course requests">
+          <a class="discord-link" href="https://discord.gg/YNsyWkCayd" target="_blank" rel="noopener" title="Join the Big Splash Golf Discord: questions, setups, course requests">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.6-13.7ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>
             Join the Discord
           </a>
         </nav>
       </header>
 
-      <p class="beta-note"><b>Alpha.</b> Expect bugs and rough edges, and things may change between versions. Please report problems on the <a href="https://discord.gg/YNsyWkCayd" target="_blank" rel="noopener">Discord</a> or <a href="https://github.com/socman1984-hub/OpenTeeGolf/issues" target="_blank" rel="noopener">GitHub</a>.</p>
+      <p class="beta-note"><b>Alpha.</b> Expect bugs and rough edges, and things may change between versions. Please report problems on the <a href="https://discord.gg/YNsyWkCayd" target="_blank" rel="noopener">Discord</a> or <a href="https://github.com/socman1984-hub/BigSplashGolf/issues" target="_blank" rel="noopener">GitHub</a>.</p>
       <div id="update-bar" class="update-bar hidden" role="status">
         <div class="update-head"><b id="update-title"></b><span id="update-sub" class="muted"></span></div>
         <details id="update-notes" class="update-notes hidden"><summary>What's new</summary><pre id="update-notes-text"></pre></details>
@@ -203,7 +203,7 @@
         </aside>
       </div>
 
-      <footer class="menu-foot muted"><span id="app-version"></span> · <a href="#" id="check-updates">Check for updates</a> · <a href="https://socman1984-hub.github.io/OpenTeeGolf/" target="_blank" rel="noopener">Website</a> · <a href="https://discord.gg/YNsyWkCayd" target="_blank" rel="noopener">Discord</a> · <a href="https://github.com/socman1984-hub/OpenTeeGolf" target="_blank" rel="noopener">GitHub</a></footer>
+      <footer class="menu-foot muted"><span id="app-version"></span> · <a href="#" id="check-updates">Check for updates</a> · <a href="https://socman1984-hub.github.io/BigSplashGolf/" target="_blank" rel="noopener">Website</a> · <a href="https://discord.gg/YNsyWkCayd" target="_blank" rel="noopener">Discord</a> · <a href="https://github.com/socman1984-hub/BigSplashGolf" target="_blank" rel="noopener">GitHub</a></footer>
     </div>
   </div>
 
@@ -218,13 +218,13 @@
   <!-- HUD -->
   <div id="hud" class="hidden">
     <div id="practice-card" class="panel hidden">
-      <div class="pc-title"><span id="pc-title">Practice</span><span class="beta-badge" title="OpenTeeGolf is in alpha: expect bugs and rough edges">Alpha</span></div>
+      <div class="pc-title"><span id="pc-title">Practice</span><span class="beta-badge" title="Big Splash Golf is in alpha: expect bugs and rough edges">Alpha</span></div>
       <div id="pc-sub" class="pc-sub"></div>
       <div id="pc-stats" class="hole-play"></div>
       <table id="pc-shots" class="pc-shots"></table>
     </div>
     <div id="hole-card" class="panel">
-      <div class="hole-num">Hole <span id="h-num">1</span><span class="beta-badge" title="OpenTeeGolf is in alpha: expect bugs and rough edges">Alpha</span></div>
+      <div class="hole-num">Hole <span id="h-num">1</span><span class="beta-badge" title="Big Splash Golf is in alpha: expect bugs and rough edges">Alpha</span></div>
       <div class="hole-meta"><span>Par <b id="h-par">4</b></span><span id="h-len"></span><span>HCP <b id="h-hcp"></b></span></div>
       <div class="hole-play"><div><small>Shot</small><b id="h-stroke">1</b></div><div><small>To pin</small><b id="h-topin">—</b></div><div><small>Lie</small><b id="h-lie">Tee</b></div></div>
       <div class="hole-total">Round: <b id="h-total">E</b></div>

@@ -46,7 +46,7 @@ BUILD = os.path.join(ROOT, "data", "osm-build")
 EXTRACTS = os.path.join(BUILD, "extracts")
 OUT = os.path.join(BUILD, "out")
 GEOFABRIK = "https://download.geofabrik.de/"
-UA = "OpenTeeGolf map tiles (https://github.com/socman1984-hub/OpenTeeGolf)"
+UA = "Big Splash Golf map tiles (https://github.com/socman1984-hub/BigSplashGolf)"
 
 TILE = 0.05        # degrees
 CELL = 10          # tiles a pack is wide and high (0.5 degrees)

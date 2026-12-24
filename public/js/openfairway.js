@@ -6,7 +6,7 @@
 // (https://github.com/digitalhand/uopengolf, Plugins/OpenFairwayPhysics, revision
 // 51d5fffdd9db9eaafc927823a2d76007e64d5191; MIT, Copyright (c) 2026 uopengolf contributors), itself
 // a port of ogolf-physics' addons/openfairway. See NOTICE.md. Equations and calibrated constants
-// are the plugin's gameplay defaults; the comments here say where OpenTeeGolf differs.
+// are the plugin's gameplay defaults; the comments here say where Big Splash Golf differs.
 //
 // Vectors are [x, y, z] arrays in a right-handed frame with y up, in SI units (m, m/s, rad/s).
 // The functions are frame-free otherwise, so physics.js works in course space directly.

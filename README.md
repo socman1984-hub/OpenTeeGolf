@@ -1,8 +1,10 @@
-# OpenTeeGolf
+# Big Splash Golf
 
-> **⚠️ ALPHA:** OpenTeeGolf is new and still changing fast. Expect bugs and rough edges, and
+*Formerly OpenTeeGolf. Same game: your courses, rounds and settings carry over.*
+
+> **⚠️ ALPHA:** Big Splash Golf is new and still changing fast. Expect bugs and rough edges, and
 > please report problems on the [Discord](https://discord.gg/YNsyWkCayd) or as a
-> [GitHub issue](https://github.com/socman1984-hub/OpenTeeGolf/issues).
+> [GitHub issue](https://github.com/socman1984-hub/BigSplashGolf/issues).
 
 A free, open-source golf simulator built in **Unreal Engine 5**. It turns **any golf course mapped
 in OpenStreetMap** into a playable 3D course, with real terrain, woods, water and live weather, for
@@ -10,19 +12,24 @@ the **FlightScope Mevo+** and other launch monitors. Ball flight, bounce and rol
 [OpenFairway](https://github.com/digitalhand/uopengolf/tree/main/Plugins/OpenFairwayPhysics),
 calibrated to launch monitor data.
 
-OpenTeeGolf is licensed under the **GNU GPL v3** (see [LICENSE](LICENSE)). You can use, study,
-change and share it, and any version you share must stay open source under the same license.
+Big Splash Golf is open source: you can use, study, change and share it. It has two licenses:
 
-**Website:** https://socman1984-hub.github.io/OpenTeeGolf/ · **Discord:** https://discord.gg/YNsyWkCayd
+* **The Unreal game** (`unreal/`) is under the **Mozilla Public License 2.0** (see
+  [unreal/LICENSING.md](unreal/LICENSING.md), which also lists what it doesn't cover). If you share a
+  version, these files and your changes to them must stay open. Your own separate files don't have to.
+* **The course helper and web version** (everything else) are under the **GNU GPL v3** (see
+  [LICENSE](LICENSE)). Any version you share must stay open source under the same license.
+
+**Website:** https://socman1984-hub.github.io/BigSplashGolf/ · **Discord:** https://discord.gg/YNsyWkCayd
 
 ## Download and play (Windows)
 
-1. Download **`OpenTeeGolf-Setup-<version>.exe`** from the latest release on the
-   [Releases page](https://github.com/socman1984-hub/OpenTeeGolf/releases) (about 1 GB), or use
-   the download button on the [website](https://socman1984-hub.github.io/OpenTeeGolf/).
+1. Download the **installer** (the file with `Setup` in its name) from the latest release on the
+   [Releases page](https://github.com/socman1984-hub/BigSplashGolf/releases) (about 1 GB), or use
+   the download button on the [website](https://socman1984-hub.github.io/BigSplashGolf/).
 2. Run it. No account and no admin rights are needed. The first time, Windows may say
    **"Windows protected your PC"**: choose *More info → Run anyway*.
-3. Start OpenTeeGolf from the Start menu or desktop shortcut. On its first start it downloads
+3. Start Big Splash Golf from the Start menu or desktop shortcut. On its first start it downloads
    its scenery (about 3 GB) and restarts once.
 
 The game checks for a new version when it starts and updates itself, downloading only what changed.
@@ -41,7 +48,7 @@ The game checks for a new version when it starts and updates itself, downloading
   test shots (**Space** or **T**).
 
 On Linux there is an older, untested
-[0.29.1 test build](https://github.com/socman1984-hub/OpenTeeGolf/releases/tag/unreal-v0.29.1-linux)
+[0.29.1 test build](https://github.com/socman1984-hub/BigSplashGolf/releases/tag/unreal-v0.29.1-linux)
 that doesn't update itself.
 
 ## Getting started
@@ -49,7 +56,7 @@ that doesn't update itself.
 1. **Build a course.** Open the **Course builder**, find a course on the world map (all ~40,000
    courses mapped in OpenStreetMap are on it) or search by name, and build it. You can keep
    playing while it builds. The game's **How to** tab and the
-   [course guide](https://socman1984-hub.github.io/OpenTeeGolf/course-guide.html) walk you through
+   [course guide](https://socman1984-hub.github.io/BigSplashGolf/course-guide.html) walk you through
    building a course and changing it afterwards.
 2. **Connect your launch monitor** (below).
 3. **Tee off.** Pick your course, players, tees and weather, and press **Start**.
@@ -103,13 +110,13 @@ no shots come, send `port921-log.txt` instead: everything the connector sent the
   the real one and fix its trees, grass, buildings and water: see
   [docs/ai-assistant.md](docs/ai-assistant.md).
 
-The [website](https://socman1984-hub.github.io/OpenTeeGolf/) has screenshots and what's new in each
-version, and the [release notes](https://github.com/socman1984-hub/OpenTeeGolf/releases) have the
+The [website](https://socman1984-hub.github.io/BigSplashGolf/) has screenshots and what's new in each
+version, and the [release notes](https://github.com/socman1984-hub/BigSplashGolf/releases) have the
 full list.
 
 ## Data sources
 
-OpenTeeGolf contains no map, photo or course data. Each copy downloads what it needs, for its own
+Big Splash Golf contains no map, photo or course data. Each copy downloads what it needs, for its own
 player, from free public services (details and terms in [NOTICE.md](NOTICE.md)):
 
 * Course shapes and buildings: © OpenStreetMap contributors (ODbL)

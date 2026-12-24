@@ -26,7 +26,7 @@ from publish_release import gh, GH  # noqa: E402  (the GitHub CLI, with its wait
 OUT = os.path.join(ROOT, "data", "osm-build", "out")
 TAG = "osm-data"
 PER_RELEASE = 990
-NOTES = ("OpenStreetMap map data for OpenTeeGolf's course builder, so building a course needn't ask the "
+NOTES = ("OpenStreetMap map data for Big Splash Golf's course builder, so building a course needn't ask the "
          "public Overpass servers. Made from Geofabrik's extracts by scripts/osm-tiles.py.\n\n"
          "Map data (c) OpenStreetMap contributors, available under the Open Database License (ODbL): "
          "https://www.openstreetmap.org/copyright")

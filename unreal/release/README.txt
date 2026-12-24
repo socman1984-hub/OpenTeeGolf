@@ -1,11 +1,11 @@
-OpenTeeGolf (Unreal Engine edition)
+Big Splash Golf (Unreal Engine edition)
 ===================================
 
 Golf on real courses with your launch monitor, in Unreal Engine 5.
 
 Starting
 --------
-Run OpenTeeGolf-Setup-<version>.exe (no admin needed; if Windows says it protected your PC, choose
+Run BigSplashGolf-Setup-<version>.exe (no admin needed; if Windows says it protected your PC, choose
 More info, Run anyway), or unzip the game anywhere and double-click OpenTeeGolf.exe. On its first
 start the game downloads its scenery (about 3 GB) and restarts once. After that it keeps itself up
 to date: when it starts it checks for a new version and downloads only what changed (Settings >
@@ -38,7 +38,7 @@ Settings        Full screen or a window, the resolution, the graphics quality (l
 Your launch monitor
 -------------------
 FS Golf (OpenConnect)  In FS Golf, connect to this PC (OpenConnect, port 921). Close anything else
-                       that uses that port (another simulator, the web version of OpenTeeGolf).
+                       that uses that port (another simulator, the web version of Big Splash Golf).
 Mevo+ directly         Close FS Golf, join this PC to the Mevo+'s own Wi-Fi (FS M2-...), and enter
                        your setup: the distance from the Mevo+ to the ball, the mat height, the tee
                        height. "Arm only on my turn" keeps it quiet between shots. Start live
@@ -165,7 +165,7 @@ spacing). They're in the game the next time the course is played: no export need
 OpenStreetMap, or deletes it. Built courses go in Documents\OpenTeeGolf\Courses, their
 sources in Documents\OpenTeeGolf\CourseSources. The first time a course is opened the game builds
 it (a loading screen shows how far along it is: under a minute for most courses). Courses exported
-from the web version of OpenTeeGolf (Export to Unreal) still work too.
+from the web version of Big Splash Golf (Export to Unreal) still work too.
 
 Putt-putt
 ---------
@@ -181,5 +181,7 @@ you were; a hole ends at 6 strokes. Tab shows the scorecard.
 Settings > Courses folder shows where the game looks, opens it, and can point it somewhere else.
 To share a course, copy its folder into someone else's Courses folder.
 
-OpenTeeGolf is free software; see LICENSE-OpenTeeGolf.txt. Third-party software, assets and the
-course data are listed in NOTICE.md.
+Big Splash Golf is free software. The game is under the Mozilla Public License 2.0
+(LICENSE-OpenTeeGolf.txt) and the course helper under the GNU GPL v3 (Helper/LICENSE). Their source
+code is at https://github.com/socman1984-hub/BigSplashGolf
+Third-party software, assets and the course data are listed in NOTICE.md.

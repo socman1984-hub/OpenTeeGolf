@@ -5,13 +5,13 @@
   "type": "module",
   "description": "Free, open-source golf simulator for the FlightScope Mevo+ (three.js WebGPU + Jolt Physics) that plays any course mapped in OpenStreetMap",
   "license": "GPL-3.0-or-later",
-  "homepage": "https://socman1984-hub.github.io/OpenTeeGolf/",
+  "homepage": "https://socman1984-hub.github.io/BigSplashGolf/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/socman1984-hub/OpenTeeGolf.git"
+    "url": "git+https://github.com/socman1984-hub/BigSplashGolf.git"
   },
   "bugs": {
-    "url": "https://github.com/socman1984-hub/OpenTeeGolf/issues"
+    "url": "https://github.com/socman1984-hub/BigSplashGolf/issues"
   },
   "scripts": {
     "start": "node server.js",

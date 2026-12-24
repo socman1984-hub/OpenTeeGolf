@@ -317,7 +317,7 @@ asset installation, `OTG_RUNTIME=1` and `OTG_ONLY=turf` in the
 
 ## Ground texture resolution
 
-The detailed ground uses 4K colour and normal maps for raked sand and the OpenTeeGolf tee,
+The detailed ground uses 4K colour and normal maps for raked sand and the Big Splash Golf tee,
 fairway, fringe, putting green, rough and deep rough. If either map is missing, the course loads the 2K
 pair. To use less video memory, run `OTG.Turf.4K 0` before loading a course. Set it to
 `1` to prefer 4K again. This setting also applies to Fab surfaces with both sizes.

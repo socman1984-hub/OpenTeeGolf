@@ -89,7 +89,7 @@ namespace otg::audio
 		FAudioThread::RunCommandOnAudioThread([Id]() {
 			Audio::IAudioMixerPlatformInterface* P = Mixer();
 			if (!P) return;
-			const bool bOk = P->RequestDeviceSwap(Id, /*force*/ false, TEXT("OpenTeeGolf: Settings > Sound"));
+			const bool bOk = P->RequestDeviceSwap(Id, /*force*/ false, TEXT("Big Splash Golf: Settings > Sound"));
 			UE_LOG(LogOTGAudio, Display, TEXT("Speakers: %s%s"), Id.IsEmpty() ? TEXT("Windows' default") : *Id, bOk ? TEXT("") : TEXT(" (refused)"));
 		});
 	}
@@ -110,7 +110,7 @@ namespace otg::audio
 				UE_LOG(LogOTGAudio, Warning, TEXT("The speakers chosen aren't there: Windows' default instead"));
 				return;
 			}
-			P->RequestDeviceSwap(Want, /*force*/ false, TEXT("OpenTeeGolf: the speakers chosen"));
+			P->RequestDeviceSwap(Want, /*force*/ false, TEXT("Big Splash Golf: the speakers chosen"));
 		});
 	}
 }

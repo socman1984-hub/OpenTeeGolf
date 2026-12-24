@@ -324,7 +324,9 @@ void SOTGMainMenu::Construct(const FArguments&)
 	{
 		const bool bAll = FParse::Param(FCommandLine::Get(), TEXT("menutest"));
 		RegisterActiveTimer(1.5f, FWidgetActiveTimerDelegate::CreateLambda([this, bAll](double, float) {
-			static int32 Step = -2;
+			// (-menutestwait=<n>: n more 1.5 s steps before the first, for the course list's pictures to load)
+			static int32 Wait = 0;
+			static int32 Step = (FParse::Value(FCommandLine::Get(), TEXT("menutestwait="), Wait), -2 - FMath::Max(0, Wait));
 			if (!GEngine) return EActiveTimerReturnType::Continue;
 			const TArray<TFunction<void()>> Views = bAll
 				? TArray<TFunction<void()>>{ [this]() { GoToPage(EPage::Play); }, [this]() { GoToPage(EPage::Online); }, [this]() { GoToPage(EPage::Practice); }, [this]() { GoToPage(EPage::Shots); },
@@ -678,7 +680,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Text(FText::FromString(TEXT("OpenTee"))).Font(Font(30, "Bold")).ColorAndOpacity(Ink).ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.5f))]
+						+ SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Text(FText::FromString(TEXT("Big Splash "))).Font(Font(30, "Bold")).ColorAndOpacity(Ink).ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.5f))]
 						+ SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Text(FText::FromString(TEXT("Golf"))).Font(Font(30, "Bold")).ColorAndOpacity(Accent).ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.5f))]
 					]
 					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Real courses. Your launch monitor."), 10, Gold)]
@@ -705,7 +707,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
 			[
 				SNew(STextBlock).Font(Font(10)).ColorAndOpacity(FLinearColor(1, 1, 1, 0.45f)).AutoWrapText(true)
-				.Text(FText::FromString(FString::Printf(TEXT("OpenTeeGolf %s  \u00B7  Courses: \u00A9 OpenStreetMap contributors (ODbL); elevation and aerial photos from USGS/USDA (US) or as credited in NOTICE.md; tree heights: Meta & WRI (CC BY 4.0); live weather: Open-Meteo (CC BY 4.0)  \u00B7  Made with Unreal Engine"),
+				.Text(FText::FromString(FString::Printf(TEXT("Big Splash Golf %s  \u00B7  Courses: \u00A9 OpenStreetMap contributors (ODbL); elevation and aerial photos from USGS/USDA (US) or as credited in NOTICE.md; tree heights: Meta & WRI (CC BY 4.0); live weather: Open-Meteo (CC BY 4.0)  \u00B7  Made with Unreal Engine"),
 					*GetDefault<UGeneralProjectSettings>()->ProjectVersion)))
 			]
 		]
@@ -740,8 +742,8 @@ TSharedRef<SWidget> SOTGMainMenu::StartupWindow()
 		if (!U) return FString();
 		switch (St())
 		{
-		case S::Available: return U->IsInstalling() ? FString(TEXT("The scenery still needs downloading")) : FString::Printf(TEXT("OpenTeeGolf %s is out"), *U->NewVersion());
-		case S::Downloading: return U->IsInstalling() ? FString(TEXT("Downloading the scenery")) : FString::Printf(TEXT("Downloading OpenTeeGolf %s"), *U->NewVersion());
+		case S::Available: return U->IsInstalling() ? FString(TEXT("The scenery still needs downloading")) : FString::Printf(TEXT("Big Splash Golf %s is out"), *U->NewVersion());
+		case S::Downloading: return U->IsInstalling() ? FString(TEXT("Downloading the scenery")) : FString::Printf(TEXT("Downloading Big Splash Golf %s"), *U->NewVersion());
 		case S::Ready: return FString(TEXT("Installing the update"));
 		case S::Failed: return FString(TEXT("The update didn't download"));
 		default: return FString(TEXT("Checking for updates"));
