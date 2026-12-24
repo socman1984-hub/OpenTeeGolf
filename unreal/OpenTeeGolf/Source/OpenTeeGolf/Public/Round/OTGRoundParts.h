@@ -86,6 +86,9 @@ struct FOTGRoundCamera
 	void AddressView(bool bSnap);
 	void OverviewView();
 	void UpdateCamera(float Dt);
+	bool Broadcast(const FVector& Ball, bool bPutt);
+	void ResetLens();
+	bool bBroadcast = false, bLow = false;
 	void ResetFlight();   // (a shot setting off, or a replay of one: from ShotFrom)
 	// Where to watch a ball come down from so the pin's in the picture with it, where it lands and where it
 	// stops: the turn round the ball from the way it flies, how far back and how high - worked out once for
@@ -677,6 +680,7 @@ struct FOTGRoundCommentary
 	AOTGRound* Round = nullptr;
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
+	void Highlight(const FOTGShotRecord& Shot, bool bFirst);
 	void HoleStart(double LengthM);      // (the hole introduced)
 	void ShotStruck();                   // (the shot's lines asked for: where it's heading, what came of it)
 	void Holed(int32 Strokes);           // (the score called)
@@ -757,6 +761,8 @@ struct FOTGRoundReplay
 	FString PlayingFile;                // (... a saved shot: its file)
 	double Speed = 1.0;                 // (1, 0.5, 0.25)
 
+	double InstantIn = -1;
+	bool bInstant = false;
 	void Record();                      // (a shot just finished: kept as Last, and in RoundShots)
 	bool CanReplay(FString* Why = nullptr) const;   // (the last shot, V)
 	bool CanPlay(FString* Why = nullptr) const;     // (any shot: the list's)

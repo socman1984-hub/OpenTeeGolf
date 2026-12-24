@@ -138,7 +138,10 @@ void FOTGScenery::UpdateMarks(const FVector& Eye)
 
 void FOTGScenery::UpdateChips()
 {
-	const double T=Elapsed-ChipStart;
+	const double Real=Elapsed-ChipStart;
+	const bool Slow=Round.IsValid() && Round->Camera.bBroadcast && !Round->Replay.bOn && !Round->Online.bOn
+		&& Round->Undo && Round->Undo->Lie==otg::Surface::Sand && Round->AnimT>=0 && Round->AnimT<1.;
+	const double T=Slow ? FMath::Min(Real,Round->AnimT) : Real;
 	for (auto& Chip : Chips)
 	{
 		auto* Mesh=Chip.Mesh.Get();

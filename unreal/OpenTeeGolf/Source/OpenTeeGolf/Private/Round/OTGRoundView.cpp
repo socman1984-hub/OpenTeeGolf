@@ -152,6 +152,7 @@ void AOTGRound::ClearTracer()
 
 void FOTGRoundCamera::AddressView(bool bSnap)
 {
+	ResetLens();
 	// Behind the ball, looking along the aim (lower and closer for a putt)
 	const FVector B = Round->World(Round->Ball);
 	const FVector D(FMath::Sin(Round->Heading), -FMath::Cos(Round->Heading), 0);
@@ -201,6 +202,9 @@ void FOTGRoundCamera::OverviewView()
 
 void FOTGRoundCamera::ResetFlight()
 {
+	ResetLens();
+	const FString Mode = FParse::Param(FCommandLine::Get(), TEXT("drilltest")) ? FString(TEXT("live")) : otg::prefs::CameraGet(TEXT("Coverage"));
+	bBroadcast = !Round->bRange && !Round->bMini && (Mode == TEXT("live") || Mode == TEXT("full") || (Mode == TEXT("replays") && Round->Replay.bOn));
 	FlightTopZ = ShotFrom.Z;
 	PinLean = 0;
 	bChasing = false;
@@ -417,7 +421,7 @@ void FOTGRoundCamera::UpdateCamera(float Dt)
 	if (FMath::IsFinite(G))
 	{
 		// (a metre: lower, following the ball in, it skimmed the grass)
-		const double MinZ = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + 100;
+		const double MinZ = Round->Data->CourseToWorld(FVector(C.X, G, C.Z)).Z + (bLow ? 32 : 100);
 		if (CamPos.Z < MinZ) CamPos.Z = MinZ;
 	}
 	// (nor under the water: there's nothing to see down there)
@@ -438,4 +442,86 @@ void FOTGRoundCamera::UpdateShift(float Dt)
 	if (FMath::Abs(Want - Shift) < 1e-4) Shift = Want;
 	bShiftSnap = false;
 	if (UOTGRoundCameraComponent* C = Cam ? Cast<UOTGRoundCameraComponent>(Cam->GetCameraComponent()) : nullptr) C->Shift = Shift;
+}
+
+void FOTGRoundCamera::ResetLens()
+{
+	bBroadcast = bLow = bCutAway = false;
+	if (Cam) Cam->GetCameraComponent()->SetFieldOfView(60.f);
+}
+
+// Fixed tripods, tracking the actual ball rather than steering along the recorded
+// path. Use the finish of the replay, which may be on another hole entirely.
+bool FOTGRoundCamera::Broadcast(const FVector& B, bool bPutt)
+{
+	if (!bBroadcast || bFreeView || !Cam || Round->AnimT < 0) return false;
+	const auto& Res = Round->Res;
+	const FVector Rest = Round->World(Res.rest);
+	const FVector Axis = (Rest - ShotFrom).GetSafeNormal2D();
+	if (Axis.IsNearlyZero()) return false;
+	const FVector Side(-Axis.Y, Axis.X, 0);
+	const double Length = FVector::Dist2D(Rest, ShotFrom);
+	const double T = Round->AnimT;
+	const double LandT = Res.hasCarryPoint ? Res.carryPoint.t : 0;
+	const bool Sand = Round->Replay.bOn ? Round->Replay.Playing.Lie.Contains(TEXT("sand")) || Round->Replay.Playing.Lie.Contains(TEXT("bunker")) :
+		Round->Undo && Round->Undo->Lie == otg::Surface::Sand;
+	const bool Close = !Round->Replay.bOn || Round->Replay.Playing.Hole == Round->Hole().Number;
+	const FVector Cup = Close ? Round->World(Round->Pin()) : Rest;
+	const bool Green = FVector::Dist2D(Cup, Rest) < 1800;
+	FVector Eye, Look = B;
+	float Fov = 48.f;
+	bLow = false;
+	if (bPutt)
+	{
+		// Dolly down the line before cutting to the reverse angle at the cup.
+		bLow = true;
+		if (Length > 500 && FVector::Dist2D(B, Rest) > 370)
+			Eye = B - Axis * 240 + Side * 67 + FVector(0,0,48);
+		else
+		{
+			Eye = Rest + Axis * 210 - Side * 115 + FVector(0,0,42);
+			if (FVector::Dist2D(Cup, Rest) < 110) Look = FMath::Lerp(B, Cup, .25);
+			Fov = 39;
+		}
+	}
+	else if (Sand && T < .32)
+	{
+		Eye = ShotFrom - Axis * 185 + Side * 315 + FVector(0,0,112);
+		Fov = 54;
+	}
+	else if (LandT < 1.65 || T >= LandT - .78)
+	{
+		// Across the flag for an approach. Keep the missed green in frame, too.
+		const FVector Anchor = Green ? FMath::Lerp(Rest, Cup, .48) : Rest;
+		const double Back = Green ? 1370. : 2050.;
+		Eye = Anchor + Axis * Back + Side * (Green ? 780. : 1300.) + FVector(0,0,Green ? 156. : 385.);
+		if (Green) Look = FMath::Lerp(B, Cup, .38 * FMath::Clamp(1. - FVector::Dist(B, Cup)/2300., 0., 1.));
+		Fov = Green ? 54 : 43;
+	}
+	else if (T > FMath::Min(.85, LandT * .26))
+	{
+		// Long lens on a stationary tower off the fairway. Reverse sides on replay.
+		Eye = ShotFrom + Axis * (.66 * Length) + Side * (Round->Replay.bOn ? -4600. : 4600.) + FVector(0,0,850);
+		Fov = float(FMath::Clamp(33. - FVector::Dist(B, Eye) * .00125, 14., 30.));
+	}
+	else return false;
+	// Anchor to the local terrain and lift the tripod over banks in the sightline.
+	auto FloorZ = [&](const FVector& W) {
+		const auto Q = Round->Data->WorldToCourse(W);
+		const double H = Round->Course.HeightAt(Q.X, Q.Z);
+		return FMath::IsFinite(H) ? Round->Data->CourseToWorld(FVector(Q.X,H,Q.Z)).Z : W.Z;
+	};
+	const double Offset = bPutt ? 44. : Sand && T < .32 ? 112. : LandT >= 1.65 && T < LandT - .78 ? 850. : Green ? 156. : 385.;
+	Eye.Z = FloorZ(Eye) + Offset;
+	for (int32 I = 1; I < 9; ++I)
+	{
+		const double K = I / 9.;
+		const FVector At = FMath::Lerp(Eye, B, K);
+		Eye.Z += FMath::Max(0., FloorZ(At) + 16. * (1.-K) - At.Z) / (1.-K);
+	}
+	CamGoal = CamPos = Eye;
+	CamLookNow = CamLook = Look;
+	Cam->GetCameraComponent()->SetFieldOfView(Fov);
+	bCutAway = true;
+	return true;
 }

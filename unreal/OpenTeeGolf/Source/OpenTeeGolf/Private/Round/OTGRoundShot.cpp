@@ -309,6 +309,13 @@ void AOTGRound::FinishShot()
 	FinishShotHere();
 	if (bRemote) Online.ApplyRest();
 	else Online.SendRest();
+	if (!bPractice && !Online.bOn && !bMini && !PendingShot && !Penalty.bOn && Replay.Last &&
+		otg::prefs::CameraGet(TEXT("Coverage")) == TEXT("full"))
+	{
+		const bool Holed = Res.result == "holed";
+		if ((Holed && Res.total >= 5.) || (!Holed && Res.total > 65. && Dist(Res.rest, Pin()) < 1.5))
+			Replay.InstantIn = .85;
+	}
 }
 
 void AOTGRound::FinishShotHere()
@@ -820,4 +827,6 @@ void AOTGRound::NextHole()
 	HudView.ShowScorecard(true);
 	TellLaunchMonitor(false);
 	UE_LOG(LogOTGRound, Display, TEXT("Round complete"));
+	if (!Online.bOn && !bMini && History.Rec.Shots.Num() && otg::prefs::CameraGet(TEXT("Coverage")) == TEXT("full"))
+		WatchHighlights();
 }

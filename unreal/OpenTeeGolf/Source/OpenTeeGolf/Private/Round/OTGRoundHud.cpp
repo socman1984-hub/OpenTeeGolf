@@ -617,6 +617,7 @@ void FOTGRoundHud::ShowScorecard(bool bShow)
 	{
 		const auto& Rec = Round->History.Rec;
 		TWeakObjectPtr<AOTGRound> Weak(Round);
+		Card.Actions.Emplace(TEXT("Highlights"), [Weak]() { if (Weak.IsValid()) Weak->WatchHighlights(); });
 		for (int32 I=0; I<Rec.Players.Num(); ++I)
 		{
 			TMap<int32,double> Loss;

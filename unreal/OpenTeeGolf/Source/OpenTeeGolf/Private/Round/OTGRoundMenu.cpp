@@ -524,7 +524,7 @@ void AOTGRound::HoleIntro()
 	if (bRange || bMini) { Camera.OverviewView(); return; }
 	const FString How = otg::prefs::HoleIntro();
 	if (How == TEXT("none")) { Camera.AddressView(true); return; }
-	if (How == TEXT("flyover") && Flyover.Start()) return;
+	if ((How == TEXT("flyover") || otg::prefs::CameraGet(TEXT("Coverage")) == TEXT("full")) && Flyover.Start()) return;
 	Camera.OverviewView();
 }
 

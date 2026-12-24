@@ -163,6 +163,7 @@ void FOTGRoundReplay::Start(const FOTGShotRecord& Rec)
 {
 	AOTGRound* R = Round;
 	if (bOn || !Rec.IsValid()) return;
+	InstantIn = -1;
 	if (bWatch) SetScene(Rec);
 	// what was going on, put aside (back as it was when it's over: Finished)
 	KeptPhase = uint8(R->Phase);
@@ -178,6 +179,8 @@ void FOTGRoundReplay::Start(const FOTGShotRecord& Rec)
 	KeptHeading = R->Heading;
 	KeptLie = uint8(R->Lie);
 	Playing = Rec;
+	if (InQueue() && QueueName.Contains(TEXT("highlights")) && otg::prefs::CameraGet(TEXT("Coverage")) == TEXT("full"))
+		R->Commentary.Highlight(Rec, QueueAt == 0);
 	bOn = true;
 	bPaused = false;
 	SyncIn = 0;
@@ -220,6 +223,7 @@ void FOTGRoundReplay::Finished()
 	bOn = false;
 	bPaused = false;
 	AOTGRound* R = Round;
+	R->Camera.ResetLens();
 	if (R->Hud) R->Hud->SetReplayTag(false, FString());
 	R->Phase = AOTGRound::EPhase(KeptPhase);
 	R->PhaseTimer = KeptTimer;
@@ -247,6 +251,12 @@ void FOTGRoundReplay::Finished()
 	R->HudView.UpdateHudInfo();
 	if (bWatch) R->HudView.ShowShotData(true);
 	// (shots one after another, playing on by itself: the next in a moment)
+	if (bInstant)
+	{
+		bInstant = false;
+		if (R->Hud) R->Hud->HideReplayBar();
+		return;
+	}
 	if (InQueue() && bQueueAuto && QueueAt + 1 < Queue.Num()) QueueNextIn = 2.0;
 	ShowBar();
 }
@@ -264,6 +274,7 @@ void FOTGRoundReplay::BackToRound()
 
 void FOTGRoundReplay::Stop()
 {
+	InstantIn = -1;
 	LeaveQueue();
 	if (!bOn) return;
 	Finished();
@@ -846,6 +857,19 @@ bool FOTGRoundReplay::BeginWatch(const FString& Path, const FString& RoundFile, 
 
 void FOTGRoundReplay::Tick(float Dt)
 {
+	if (InstantIn >= 0 && !Round->bPaused)
+	{
+		InstantIn -= Dt;
+		if (InstantIn <= 0)
+		{
+			InstantIn = -1;
+			if (!bListOpen && !InQueue() && CanReplay() && !Round->PendingShot && Round->Phase != AOTGRound::EPhase::Ready)
+			{
+				StartLast();
+				bInstant = bOn;
+			}
+		}
+	}
 	// (testing, -replaylisttest: a test shot played, then the replays list (H) photographed in each of
 	// its views - replays_round, replays_saved, replays_past, replays_past_round (the newest past round
 	// picked) - and the game closed)
@@ -970,6 +994,12 @@ void FOTGRoundReplay::Tick(float Dt)
 			if (bOn && (SyncIn -= Dt) <= 0) { SyncIn = 0.5; SendSync(); }
 		}
 		else if (!Here(LeaderId)) EndShare(PlayerName(LeaderId) + TEXT(" has left: the replay's over"));
+	}
+	if (!bOn && InQueue() && bQueueAuto && QueueAt + 1 == Queue.Num() && Round->Phase == AOTGRound::EPhase::Done)
+	{
+		if (QueueNextIn < 0) QueueNextIn = 2.;
+		if (!Round->bPaused && (QueueNextIn -= Dt) <= 0) BackToRound();
+		return;
 	}
 	if (QueueNextIn > 0 && !bOn && InQueue() && !Round->bPaused)
 	{

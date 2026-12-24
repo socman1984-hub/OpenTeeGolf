@@ -138,7 +138,7 @@ void FOTGScenery::Tick(float Dt)
 	Elapsed+=Dt;
 	if (Elapsed>=NextWeather) {Weather(); NextWeather=Elapsed+1.;}
 	AnimateActivity(Dt);
-	if (Elapsed-ChipStart<1. || Dt>=.25f) UpdateChips();
+	if (Elapsed-ChipStart<1.5 || Dt>=.25f) UpdateChips();
 	for (int32 I=0;I<Hares.Num();++I)
 		if (auto* Head=Hares[I].Head.Get())
 		{

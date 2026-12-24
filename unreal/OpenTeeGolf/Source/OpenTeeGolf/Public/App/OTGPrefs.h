@@ -88,6 +88,8 @@ namespace otg::prefs
 	inline const TArray<FCameraChoice>& CameraChoices()
 	{
 		static const TArray<FCameraChoice> L = {
+			{ TEXT("Coverage"), TEXT("Broadcast coverage"), TEXT("Cut to a telephoto view and a low greenside camera. The full broadcast adds offline instant replays and a closing highlights reel with a musical intro."), TEXT("off"),
+				{ { TEXT("off"), TEXT("Standard") }, { TEXT("replays"), TEXT("Replays only") }, { TEXT("live"), TEXT("Live and replays") }, { TEXT("full"), TEXT("Full broadcast") } } },
 			{ TEXT("Start"), TEXT("Follow the ball"), TEXT("When the camera leaves you and goes after the ball. A ball that lands sooner is followed from where it lands."), TEXT("top"),
 				{ { TEXT("hit"), TEXT("As soon as it's hit") }, { TEXT("1"), TEXT("1 second after") }, { TEXT("2"), TEXT("2 seconds after") }, { TEXT("3"), TEXT("3 seconds after") },
 				  { TEXT("top"), TEXT("Just past its peak") }, { TEXT("down"), TEXT("On its way down") }, { TEXT("stay"), TEXT("Never: watch from where you are") } } },

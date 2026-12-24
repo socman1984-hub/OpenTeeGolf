@@ -494,3 +494,51 @@ void FOTGRoundCommentary::Hush()
 	Wave = nullptr;
 	PlayUntil = 0;
 }
+
+void FOTGRoundCommentary::Highlight(const FOTGShotRecord& Shot, bool bFirst)
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("nosound"))) return;
+	if (bFirst)
+	{
+		// A brief original, softly struck major-ninth arpeggio. Fade out explicitly
+		// since procedural sources do not signal end-of-stream on an empty buffer.
+		constexpr int32 Rate = 24000;
+		constexpr double Notes[] = {146.83, 220., 293.66, 369.99, 440., 659.25, 554.37};
+		TArray<int16> PCM;
+		PCM.SetNumZeroed(Rate * 3);
+		for (int32 I = 0; I < PCM.Num(); ++I)
+		{
+			double V = 0;
+			for (int32 J = 0; J < 7; ++J)
+			{
+				const double T = double(I) / Rate - .166 * J;
+				if (T < 0) break;
+				const double X = T * Notes[J] * 2 * UE_DOUBLE_PI;
+				V += FMath::Min(1., T * 90.) * FMath::Exp(-2.7 * T) * (FMath::Sin(X) + .18 * FMath::Sin(2.01 * X));
+			}
+			PCM[I] = int16(3400. * V);
+		}
+		auto* Music = NewObject<USoundWaveProcedural>(Round);
+		Music->NumChannels = 1;
+		Music->SetSampleRate(Rate);
+		Music->Duration = 3.f;
+		Music->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()), PCM.Num() * 2);
+		if (auto* Intro = UGameplayStatics::SpawnSound2D(Round, Music, .7f)) Intro->FadeOut(3.f, 0.f);
+	}
+	if (!Wanted()) return;
+	Hush();
+	FLine Line;
+	Line.Voice = otg::prefs::Voice(TEXT("CommentaryVoice1"));
+	Line.AskId = ++AskSeq;
+	Line.Since = FPlatformTime::Seconds();
+	const bool In = Shot.Result == TEXT("holed");
+	const FString Distance = otg::units::Distance(Shot.Total);
+	const FString Who = Shot.Player.IsEmpty() ? FString(TEXT("The shot")) : Shot.Player;
+	Line.Text = FString::Printf(TEXT("Back to hole %d. %s"), Shot.Hole,
+		*(In ? Shot.Stroke == 1 ? FString(TEXT("A hole in one!")) :
+			FString::Printf(TEXT("%s finds the cup from %s!"), *Who, *Distance) :
+			FString::Printf(TEXT("%s goes %s with the %s."), *Who, *Distance, *Shot.Club)));
+	Line.Excite = In ? 2 : 1;
+	Lines.Add(MoveTemp(Line));
+	MakeNext();
+}

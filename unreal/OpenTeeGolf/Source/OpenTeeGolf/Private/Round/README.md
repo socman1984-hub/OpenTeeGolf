@@ -73,6 +73,13 @@ it at address and until the camera goes after the ball; flyovers, replays, the
 free view and broadcast cameras stay centered. The round menu's Camera tab has
 "Line it up by eye". `OTG.Round.LineUp [percent]` does the same from the console.
 
+## Camera and club suggestions
+
+Camera settings offer broadcast coverage on replays, live and replays,
+or full coverage with offline instant replays and end-of-round highlights.
+Full coverage follows the existing commentary preference and includes a
+short music cue. Standard remains the default.
+
 Club suggestions use up to 30 full swings per club. With five measured
 landing points the minimap shows a teal ellipse centered on the predicted
 carry point, orange when samples touch water, sand or out of bounds.

@@ -1037,7 +1037,13 @@ void AOTGRound::StartHole(int32 Index)
 		HoleBannerSub = FString::Printf(TEXT("Par %d  ·  %s%s"), H.Par, *HoleLen(LenM),
 			Turns.Game->Single() ? TEXT("") : Online.bTogether ? TEXT("  ·  everyone plays at once") : *FString::Printf(TEXT("  ·  %s to play"), *Turns.Game->SideLabel(Turns.SideIdx)));
 		if (bPractice) HoleBannerSub = FString::Printf(TEXT("Practice  ·  Par %d  ·  %s"), H.Par, *HoleLen(LenM));
-		HudView.Banner(HoleBannerTitle, HoleBannerSub, 3.f);
+		const bool TV = !bPractice && !bMini && otg::prefs::CameraGet(TEXT("Coverage")) == TEXT("full");
+		if (TV)
+		{
+			HoleBannerTitle = FString::Printf(TEXT("%s   /   HOLE %02d"), *Data->CourseName, H.Number);
+			HoleBannerSub += FString::Printf(TEXT("   /   HCP %d   /   %s"), H.Index, *WindText());
+		}
+		if (!bQuietStart) HudView.Banner(HoleBannerTitle, HoleBannerSub, TV ? 6.f : 3.f);
 	}
 	HudView.UpdateHudInfo();
 	if (bPractice) UpdatePracticeBar();
@@ -1244,7 +1250,8 @@ void AOTGRound::Tick(float Dt)
 	if (bPaused) {} // (everything waits)
 	else if (Phase == EPhase::Flying)
 	{
-		AnimT += Replay.Dt(Dt);   // (a replay: at the speed picked)
+		const bool SlowSand = Camera.bBroadcast && !Online.bOn && !Replay.bOn && Undo && Undo->Lie == otg::Surface::Sand && AnimT >= 0 && AnimT < .32;
+		AnimT += Replay.Dt(Dt) * (SlowSand ? .42 : 1.);   // (a replay: at the speed picked)
 		const std::vector<otg::PathPoint>& Pts = Res.points;
 		int32 N = 0;
 		while (N < int32(Pts.size()) && Pts[N].t <= AnimT) N++;
@@ -1290,7 +1297,8 @@ void AOTGRound::Tick(float Dt)
 		const FVector B = BallMesh->GetComponentLocation();
 		const FVector Flat(B.X - Camera.ShotFrom.X, B.Y - Camera.ShotFrom.Y, 0);
 		const bool bPutt = Replay.bOn ? Replay.Playing.bPutt : LastShot.VLA < 6 && Undo && Undo->Lie == otg::Surface::Green;
-		if (bMini)
+		if (Camera.Broadcast(B, bPutt)) bFlightLookDue = false;
+		else if (bMini)
 		{
 			// (the putt-putt: up behind the ball, looking down the hole, following it round)
 			const FVector Pw = World(Pin());
