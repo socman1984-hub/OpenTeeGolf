@@ -473,6 +473,25 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// Putting: how the green's slopes show (FOTGRoundSlopeGrid, the G key) - "grid" (lines coloured by the slope),
+	// "heat" (a heatmap over the whole green) or "off"; both with dots sliding downhill
+	inline FString GreenSlopes()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("GreenSlopes"), S, GGameUserSettingsIni);
+		return S == TEXT("heat") || S == TEXT("off") ? S : FString(TEXT("grid"));
+	}
+	inline void SetGreenSlopes(const FString& S)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("GreenSlopes"), *S, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline FString GreenSlopesLabel(const FString& S)
+	{
+		return S == TEXT("heat") ? TEXT("Heatmap") : S == TEXT("off") ? TEXT("Nothing") : TEXT("Grid");
+	}
+
 	// Putting: the aim set for the green's break (AOTGRound::PuttAutoAim) - off, straight at the hole.
 	// The marker where the putt's aimed (a short stick and a line along the green) shows either way
 	inline bool PuttAutoAim()

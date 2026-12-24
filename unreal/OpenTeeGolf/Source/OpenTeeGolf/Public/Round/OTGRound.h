@@ -112,8 +112,9 @@ public:
 	void ToggleShotSettings();        // (D: which shot numbers show, and where)
 	// the free view (F): fly round the course
 	void ToggleFreeView() { Camera.ToggleFreeView(); }
-	// The slope grid on the green (the G key): on unless turned off
+	// The green's slopes (the G key): the grid, the heatmap or nothing
 	void ToggleSlopeGrid() { SlopeGrid.ToggleSlopeGrid(); }
+	void ShowGreenSlopes(const FString& S) { SlopeGrid.SetShow(S); }
 	bool IsFreeView() const { return Camera.bFreeView; }
 	// the overhead view (the Ground tab): the free view looking straight down
 	void SetOverhead(bool bOn) { Camera.SetOverhead(bOn); }

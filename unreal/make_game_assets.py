@@ -4,6 +4,8 @@
 #
 #   M_Rain: rain streaks - see-through, lit by nothing, fading in and out along each streak (the
 #           round draws the streaks round the camera: AOTGRound, rain)
+#   M_GreenHeat: the slope heatmap over a green - the vertices' colour, see-through, lit as the
+#           ground is, clear round the cup (FOTGRoundSlopeGrid::BuildHeatmap)
 
 import os
 import re
@@ -24,6 +26,46 @@ def material(name):
     if eal.does_asset_exist(path):
         eal.delete_asset(path)
     return tools.create_asset(name, FOLDER, unreal.Material, unreal.MaterialFactoryNew())
+
+
+def green_heat():
+    m = material("M_GreenHeat")
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE)
+    m.set_editor_property("two_sided", True)
+    E = lambda cls, x, y: mel.create_material_expression(m, cls, x, y)
+    mp = unreal.MaterialProperty
+    colour = E(unreal.MaterialExpressionVertexColor, -700, 0)
+    mel.connect_material_property(colour, "", mp.MP_BASE_COLOR)
+    for value, prop, y in ((1.0, mp.MP_ROUGHNESS, 100), (0.0, mp.MP_SPECULAR, 160)):
+        c = E(unreal.MaterialExpressionConstant, -300, y)
+        c.set_editor_property("r", value)
+        mel.connect_material_property(c, "", prop)
+    op = E(unreal.MaterialExpressionScalarParameter, -700, 250)
+    op.set_editor_property("parameter_name", "Opacity")
+    op.set_editor_property("default_value", 0.55)
+    # (the cup's middle, cm, and how far round it is left clear)
+    cup = E(unreal.MaterialExpressionVectorParameter, -700, 350)
+    cup.set_editor_property("parameter_name", "Cup")
+    cup.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
+    wp = E(unreal.MaterialExpressionWorldPosition, -700, 550)
+    node = E(unreal.MaterialExpressionCustom, -350, 300)
+    node.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+    node.set_editor_property("code", "return A * Opacity * smoothstep(R - 0.4, R + 0.4, length(P.xy - Cup.xy));")
+    inputs = []
+    args = (("A", colour, "A"), ("Opacity", op, ""), ("Cup", cup, ""), ("R", cup, "A"), ("P", wp, ""))
+    for name, _, _ in args:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        inputs.append(ci)
+    node.set_editor_property("inputs", inputs)
+    for name, src, pin in args:
+        if not mel.connect_material_expressions(src, pin, node, name):
+            raise RuntimeError("M_GreenHeat: %s not connected" % name)
+    mel.connect_material_property(node, "", mp.MP_OPACITY)
+    mel.recompile_material(m)
+    eal.save_loaded_asset(m)
+    log("M_GreenHeat made")
 
 
 def rain():
@@ -558,6 +600,7 @@ fab_surfaces()
 golf_turf_surfaces()
 kite_usage()
 rain()
+green_heat()
 # the clouds: make_sky.py
 _sky = os.path.join(os.environ.get("OTG_SCRIPT_DIR", os.path.dirname(os.path.abspath(__file__))), "make_sky.py")
 exec(compile(open(_sky, encoding="utf-8").read(), _sky, "exec"), {"__name__": "__main__", "__file__": _sky})

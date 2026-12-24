@@ -1,9 +1,10 @@
 // The slope grid on the green (see OTGRound.h; the web version's putting grid, the G key): lines draped
-// over the green coloured by its slope, and dots sliding downhill.
+// over the green coloured by its slope, or a heatmap of the whole green, and dots sliding downhill.
 
 #include "Round/OTGRound.h"
 #include "World/OTGRuntimeCourse.h"
 #include "App/OTGHelperSubsystem.h"
+#include "App/OTGPrefs.h"
 #include "Round/OTGMiniGolf.h"
 
 #include "Camera/CameraActor.h"
@@ -53,7 +54,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 // downhill along it, faster the steeper that way is, still where it's flat
 void FOTGRoundSlopeGrid::UpdateSlopeGrid(float Dt)
 {
-	const bool bWant = bGridOn && Round->Phase == AOTGRound::EPhase::Ready && Round->OnGreen() && !Round->Camera.bFreeView;
+	const bool bWant = Show != TEXT("off") && Round->Phase == AOTGRound::EPhase::Ready && Round->OnGreen() && !Round->Camera.bFreeView;
 	if (!bWant) { HideSlopeGrid(); return; }
 	const otg::V3 P = Round->Pin();
 	const FVector Key(Round->Ball.x + Round->Ball.z * 1e-3, P.x + P.z * 1e-3, 1);
@@ -73,20 +74,109 @@ void FOTGRoundSlopeGrid::UpdateSlopeGrid(float Dt)
 	else { GridDots->ClearInstances(); GridDots->AddInstances(T, false, true); }
 }
 
+void FOTGRoundSlopeGrid::ToggleSlopeGrid()
+{
+	SetShow(Show == TEXT("grid") ? TEXT("heat") : Show == TEXT("heat") ? TEXT("off") : TEXT("grid"));
+	Round->HudView.Toast(Show == TEXT("heat") ? TEXT("Green slopes: heatmap (blue is flat, red is 4% and steeper)") : Show == TEXT("off") ? TEXT("Green slopes: hidden") : TEXT("Green slopes: grid"));
+}
+
+void FOTGRoundSlopeGrid::SetShow(const FString& S)
+{
+	Show = S;
+	if (!Round->bMini) otg::prefs::SetGreenSlopes(S);   // (the putt-putt starts without, whatever's picked for the courses)
+	GridFor = FVector::ZeroVector;
+}
+
 void FOTGRoundSlopeGrid::HideSlopeGrid()
 {
 	if (GridFor.IsZero() && !GridMesh->GetNumSections()) return;
 	GridFor = FVector::ZeroVector;
 	GridMesh->ClearAllMeshSections();
+	HeatMesh->ClearAllMeshSections();
 	GridDots->ClearInstances();
 	Dots.Reset();
+}
+
+// The heatmap: the whole green under the ball, coloured smoothly by its slope - blue flat, green at 1.5%,
+// yellow 2.5%, orange 3.25%, red 4% and more (the grid's yellow, orange and red, near enough) - see-through,
+// fading out over the last quarter metre at the green's edge
+void FOTGRoundSlopeGrid::BuildHeatmap()
+{
+	constexpr double Cell = 0.25;
+	constexpr int32 Reach = 240, Side = Reach * 2 + 1;   // (60 m from the ball every way)
+	const otg::V3 B = Round->Ball, P = Round->Pin();
+	auto XAt = [&](int32 i) { return B.x + (i - Reach) * Cell; };
+	auto ZAt = [&](int32 j) { return B.z + (j - Reach) * Cell; };
+	auto In = [](int32 i, int32 j) { return i > 0 && j > 0 && i < Side - 1 && j < Side - 1; };
+	// the green the ball's on, and the pin's: spreading out from each while it's still green
+	TArray<uint8> Seen;   // (0 not looked at, 1 not green, 2 green)
+	Seen.SetNumZeroed(Side * Side);
+	TArray<FIntPoint> Cells;
+	auto Try = [&](int32 i, int32 j) {
+		if (!In(i, j) || Seen[j * Side + i]) return;
+		const bool bGreen = Round->Course.SurfaceAt(XAt(i), ZAt(j)) == otg::Surface::Green;
+		Seen[j * Side + i] = bGreen ? 2 : 1;
+		if (bGreen) Cells.Add(FIntPoint(i, j));
+	};
+	Try(Reach, Reach);
+	Try(Reach + FMath::RoundToInt((P.x - B.x) / Cell), Reach + FMath::RoundToInt((P.z - B.z) / Cell));
+	for (int32 k = 0; k < Cells.Num(); k++)
+	{
+		const FIntPoint C = Cells[k];
+		Try(C.X + 1, C.Y); Try(C.X - 1, C.Y); Try(C.X, C.Y + 1); Try(C.X, C.Y - 1);
+	}
+	if (!Cells.Num()) return;
+	auto ColourAt = [](double Pct) {
+		static const TPair<double, FLinearColor> Stops[] = {
+			{ 0.0, FLinearColor(0.02f, 0.10f, 0.85f) }, { 0.75, FLinearColor(0.0f, 0.45f, 0.80f) }, { 1.5, FLinearColor(0.0f, 0.65f, 0.12f) },
+			{ 2.5, FLinearColor(0.95f, 0.80f, 0.02f) }, { 3.25, FLinearColor(1.0f, 0.32f, 0.01f) }, { 4.0, FLinearColor(0.85f, 0.02f, 0.01f) } };
+		for (int32 i = 1; i < UE_ARRAY_COUNT(Stops); i++)
+			if (Pct < Stops[i].Key) return FMath::Lerp(Stops[i - 1].Value, Stops[i].Value, float((Pct - Stops[i - 1].Key) / (Stops[i].Key - Stops[i - 1].Key)));
+		return Stops[UE_ARRAY_COUNT(Stops) - 1].Value;
+	};
+	TArray<FVector> V, N;
+	TArray<int32> Tri, At;
+	TArray<FLinearColor> Colours;
+	At.Init(-1, Side * Side);
+	auto Corner = [&](int32 i, int32 j) {
+		int32& Id = At[j * Side + i];
+		if (Id >= 0) return Id;
+		const double X = XAt(i), Z = ZAt(j), e = 0.5;   // (a metre across: the lie of the ground, not its ripples)
+		const double Gx = (Round->Course.HeightAt(X + e, Z) - Round->Course.HeightAt(X - e, Z)) / (2 * e);
+		const double Gz = (Round->Course.HeightAt(X, Z + e) - Round->Course.HeightAt(X, Z - e)) / (2 * e);
+		FLinearColor C = ColourAt(FMath::Sqrt(Gx * Gx + Gz * Gz) * 100.0);
+		C.A = Seen[j * Side + i] == 2 ? 1.f : 0.f;
+		Id = V.Add(Round->World(otg::V3{ X, Round->Course.HeightAt(X, Z) + 0.010, Z }));
+		N.Add(FVector::UpVector);
+		Colours.Add(C);
+		return Id;
+	};
+	// (every square with a green corner)
+	TSet<FIntPoint> Squares;
+	Squares.Reserve(Cells.Num() * 2);
+	for (const FIntPoint& C : Cells)
+		for (int32 dj = -1; dj <= 0; dj++)
+			for (int32 di = -1; di <= 0; di++) Squares.Add(FIntPoint(C.X + di, C.Y + dj));
+	for (const FIntPoint& Q : Squares)
+	{
+		const int32 a = Corner(Q.X, Q.Y), b = Corner(Q.X + 1, Q.Y), c = Corner(Q.X, Q.Y + 1), d = Corner(Q.X + 1, Q.Y + 1);
+		Tri.Append({ a, b, c, c, b, d });
+	}
+	HeatMesh->CreateMeshSection_LinearColor(0, V, Tri, N, {}, Colours, {}, false);
+	const FVector Cup = Round->World(P);
+	HeatMat->SetVectorParameterValue(TEXT("Cup"), FLinearColor(Cup.X, Cup.Y, Cup.Z, 7.f));   // (left clear round the cup, cm)
+	HeatMesh->SetMaterial(0, HeatMat);
 }
 
 void FOTGRoundSlopeGrid::BuildSlopeGrid()
 {
 	GridMesh->ClearAllMeshSections();
+	HeatMesh->ClearAllMeshSections();
 	GridDots->ClearInstances();
 	Dots.Reset();
+	// (the heatmap in place of the lines; the dots either way: colour alone doesn't say which way it runs)
+	const bool bHeat = Show == TEXT("heat") && HeatMat;
+	if (bHeat) BuildHeatmap();
 	const otg::V3 P = Round->Pin();
 	const double dx = P.x - Round->Ball.x, dz = P.z - Round->Ball.z, Dist = FMath::Max(FMath::Sqrt(dx * dx + dz * dz), 1e-3);
 	const double Fx = dx / Dist, Fz = dz / Dist, Rx = Fz, Rz = -Fx;   // along the putt, across it
@@ -108,7 +198,7 @@ void FOTGRoundSlopeGrid::BuildSlopeGrid()
 	FSec Secs[4];
 	const int32 Steps = FMath::CeilToInt(Half / Sp);
 	const double W = 0.006;   // (half a line's width, m)
-	for (int32 Dir = 0; Dir < 2; Dir++)
+	for (int32 Dir = 0; Dir < 2 && !bHeat; Dir++)
 	{
 		const double Ax = Dir ? Rx : Fx, Az = Dir ? Rz : Fz, Bx = Dir ? Fx : Rx, Bz = Dir ? Fz : Rz;
 		for (int32 k = -Steps; k <= Steps; k++)

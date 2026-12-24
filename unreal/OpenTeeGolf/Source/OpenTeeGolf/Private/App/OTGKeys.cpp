@@ -34,7 +34,7 @@ const TArray<otg::keys::FAction>& otg::keys::Actions()
 		{ TEXT("shot_data"), TEXT("Shot data settings"), { EKeys::I } },   // (I, not D: D aims right)
 		{ TEXT("free_view"), TEXT("Free view"), { EKeys::F }, false, true },
 		{ TEXT("camera"), TEXT("Camera settings"), { EKeys::M } },   // (M, not X: X is the swing meter)
-		{ TEXT("slope_grid"), TEXT("Slope grid"), { EKeys::G }, false, true },
+		{ TEXT("slope_grid"), TEXT("Slope grid / heatmap"), { EKeys::G }, false, true },
 		{ TEXT("weather"), TEXT("Weather and time of day"), { EKeys::L }, false, true },
 		{ TEXT("designer"), TEXT("Course designer"), { EKeys::R }, false, true, TEXT("editor") },
 		{ TEXT("perf"), TEXT("Frame rate"), { EKeys::P }, false, true },

@@ -128,6 +128,11 @@ AOTGRound::AOTGRound()
 	SlopeGrid.GridMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SlopeGrid.GridMesh->SetCastShadow(false);
 	SlopeGrid.GridMesh->bVisibleInRayTracing = false;
+	SlopeGrid.HeatMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("SlopeHeat"));
+	SlopeGrid.HeatMesh->SetupAttachment(RootComponent);
+	SlopeGrid.HeatMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SlopeGrid.HeatMesh->SetCastShadow(false);
+	SlopeGrid.HeatMesh->bVisibleInRayTracing = false;
 	SlopeGrid.GridDots = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("SlopeDots"));
 	SlopeGrid.GridDots->SetupAttachment(RootComponent);
 	SlopeGrid.GridDots->SetStaticMesh(Sphere.Object);
@@ -175,7 +180,7 @@ void FOTGRoundCamera::AddReferencedObjects(FReferenceCollector& Collector) { Col
 void FOTGRoundRain::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RainMesh); Collector.AddReferencedObject(RainMat); }
 void FOTGRoundWaterFx::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RainRingMat); Collector.AddReferencedObject(RippleMesh); Collector.AddReferencedObject(RippleMat); }
 void FOTGRoundFlag::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(FlagCloth); Collector.AddReferencedObject(OtherCloth); }
-void FOTGRoundSlopeGrid::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(GridMesh); Collector.AddReferencedObject(GridDots); Collector.AddReferencedObjects(GridMats); }
+void FOTGRoundSlopeGrid::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(GridMesh); Collector.AddReferencedObject(GridDots); Collector.AddReferencedObjects(GridMats); Collector.AddReferencedObject(HeatMesh); Collector.AddReferencedObject(HeatMat); }
 void FOTGRoundRangeMode::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RangeProps); Collector.AddReferencedObject(Knock); Collector.AddReferencedObject(Targets); Collector.AddReferencedObject(RangeDots); Collector.AddReferencedObject(RangeDotMat); }
 
 // ------------------------------------------------------------------ setting up
@@ -210,11 +215,12 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		// (golf bocce on this course's par 3, if it was opened for that: played as the range's games are)
 		if (UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(); CS && CS->RangeGame && CS->RangeGame->IsBocce()) RangeMode.Game = CS->RangeGame;
 	}
+	SlopeGrid.Show = otg::prefs::GreenSlopes();
 	if (bMini)
 	{
 		// (calm, no slope grid, a short flag)
 		Setup_.Weather = TEXT("calm");
-		SlopeGrid.bGridOn = false;
+		SlopeGrid.Show = TEXT("off");
 		FlagTopCm = 105;
 	}
 	Data->FillPlayCourse(Course);
@@ -346,6 +352,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	for (const FLinearColor& C : { FLinearColor(0.95f, 0.95f, 0.92f), FLinearColor(1.f, 0.9f, 0.2f), FLinearColor(1.f, 0.55f, 0.12f), FLinearColor(0.95f, 0.18f, 0.1f) })
 		SlopeGrid.GridMats.Add(Mat(nullptr, C));
 	SlopeGrid.GridDots->SetMaterial(0, Mat(nullptr, FLinearColor(1.f, 1.f, 1.f)));
+	if (UMaterialInterface* Heat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/M_GreenHeat.M_GreenHeat")))
+		SlopeGrid.HeatMat = UMaterialInstanceDynamic::Create(Heat, this);
 	TracerMesh->SetMaterial(0, TracerMat);
 	TracerMesh->RibbonMaterial = TracerMat;
 

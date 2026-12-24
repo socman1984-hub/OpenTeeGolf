@@ -180,6 +180,8 @@ void AOTGRound::ShowMenu(int32 Tab)
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },
 			[Again](const FString& M) { otg::prefs::SetBallMarker(M); Again(); }, 14));
 		Row(TEXT("Trees in the way"), Check(TEXT("See through them"), otg::prefs::SeeThrough(), [Again](bool b) { otg::prefs::SetSeeThrough(b); Again(); }, 14));
+		Row(TEXT("Green slopes"), Dropdown({ TEXT("grid"), TEXT("heat"), TEXT("off") }, SlopeGrid.Show, [](const FString& V) { return otg::prefs::GreenSlopesLabel(V); },
+			[Self, Again](const FString& V) { if (Self.IsValid()) Self->ShowGreenSlopes(V); Again(); }, 14));
 		// (putting: aimed for the break, at once on the green while the putt's being lined up)
 		Row(TEXT("Putt auto-aim"), Check(TEXT("Aim for the green's break"), otg::prefs::PuttAutoAim(), [Self, Again](bool b) {
 			otg::prefs::SetPuttAutoAim(b);

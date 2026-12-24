@@ -317,7 +317,8 @@ struct FOTGRoundFlag
 };
 
 // The slope grid on the green (the G key; the web version's putting grid): lines draped over the
-// green coloured by its slope, dots sliding downhill; on unless turned off
+// green coloured by its slope, or a heatmap of the whole green, with dots sliding downhill. The grid
+// unless the player picked otherwise (otg::prefs::GreenSlopes)
 struct FOTGRoundSlopeGrid
 {
 	AOTGRound* Round = nullptr;
@@ -325,16 +326,20 @@ struct FOTGRoundSlopeGrid
 	void UpdateSlopeGrid(float Dt);
 	void BuildSlopeGrid();
 	void HideSlopeGrid();
-	void ToggleSlopeGrid() { bGridOn = !bGridOn; GridFor = FVector::ZeroVector; }
+	void BuildHeatmap();
+	void ToggleSlopeGrid();                  // (G: the grid, the heatmap, nothing)
+	void SetShow(const FString& S);          // ("grid", "heat" or "off": kept, but for the putt-putt's)
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	TObjectPtr<UProceduralMeshComponent> GridMesh;
 	TObjectPtr<UInstancedStaticMeshComponent> GridDots;
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> GridMats;
+	TObjectPtr<UProceduralMeshComponent> HeatMesh;
+	TObjectPtr<UMaterialInstanceDynamic> HeatMat;
 	struct FGridDot { double X, Z, Dx, Dz, Pct, Phase; };
 	TArray<FGridDot> Dots;
 	double GridSpacing = 1.0;
-	bool bGridOn = true;
+	FString Show = TEXT("grid");
 	FVector GridFor = FVector::ZeroVector;   // (the ball and pin it was drawn for: drawn again if either moves)
 };
 
