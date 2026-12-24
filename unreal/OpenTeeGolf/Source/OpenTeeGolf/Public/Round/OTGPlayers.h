@@ -75,6 +75,9 @@ struct FOTGRoundSetup
 	bool bPractice = false;
 	// The unfinished round carried on with (OTGRoundKeep.h), not a new one. Not saved either
 	bool bResume = false;
+	// Transient. Keep the selected history alive across the menu-to-course transition.
+	TSharedPtr<const struct FOTGHistoryRound> DrillRound;
+	TArray<int32> DrillShots;
 };
 
 struct OPENTEEGOLF_API FOTGPlayers

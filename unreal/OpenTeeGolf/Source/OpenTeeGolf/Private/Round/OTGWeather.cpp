@@ -63,6 +63,7 @@ FOTGWeather FOTGWeather::Custom(double WindMph)
 
 double FOTGWeather::PlayWet() const
 {
+	if (RecordedWet) return *RecordedWet;
 	const FString Pick = otg::prefs::Ground();
 	const double Rain = Wetness();
 	if (Pick == TEXT("soft")) return FMath::Max(Rain, 0.6);

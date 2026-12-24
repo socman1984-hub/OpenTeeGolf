@@ -49,6 +49,20 @@ hole, the ball dropped anywhere, every shot from that spot or on from where it f
 | `OTGKnockdown.h` | Knock-down's structures (a city block among them): physics blocks asleep till the ball hits one, handed to the ball's collider as prisms before each shot. |
 | `OTGMiniGolf.h` and `OTGMiniGolf*.cpp` | The putt-putt: nine holes it makes itself (the layout in `OTGMiniGolfLayout.h`). |
 
+## Practice from History
+
+The final offline scorecard and a player's History page offer up to three
+misses, ranked by strokes lost on completed, individually scored holes.
+Select a shot in History to practice just that shot. Five tries per shot
+start with the recorded club, aim, lie and pin. A lower expected number of
+strokes remaining beats the original. Keeping a penalty shot in play or
+matching a hole-out also counts. Attempts never enter scored history.
+
+History version 3 saves the wind at impact, air, rain, cloud, fog, surface
+wetness and green speed for each shot. Earlier histories use the recorded
+round summary and preset. Drills use the current course geometry. A missing
+hole or an invalid starting position can cause a drill to be skipped.
+
 ## Hitting from beside the middle of the screen
 
 Settings > Camera > Ball on the screen (`otg::prefs::BallOffset`, percent of the

@@ -27,6 +27,7 @@ struct OPENTEEGOLF_API FOTGWeather
 	// What the ball lands on (the physics's wet: below 0 firm - more bounce and run, quicker greens;
 	// above 0 soft - the ball stops sooner): Settings > Course conditions, or as the weather has it -
 	// rain falling now, else what the days before left. Wetness() is what's seen: rain on the ground now
+	TOptional<double> RecordedWet;
 	double PlayWet() const;
 	// "firm ground", "soft ground", "wet ground" or nothing: said with the weather
 	FString GroundText() const;

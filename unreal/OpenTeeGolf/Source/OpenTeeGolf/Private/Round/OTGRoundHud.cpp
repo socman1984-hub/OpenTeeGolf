@@ -16,6 +16,8 @@
 #include "Engine/PostProcessVolume.h"
 #include "Engine/Texture2D.h"
 #include "Minimap/SOTGMinimap.h"
+#include "Round/OTGDrills.h"
+#include "Engine/GameInstance.h"
 #include "UI/Hud/SOTGPanels.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -610,5 +612,23 @@ void FOTGRoundHud::ShowScorecard(bool bShow)
 	}
 	for (const FOTGSide& S : Round->Turns.Game->Sides) Card.Sides.Add(FOTGCard::FSide{ Round->Turns.Game->Single() ? FString(TEXT("Score")) : S.Name, S.Colour, S.Scores });
 	if (!Round->Turns.Game->Single()) Card.Standings = Round->Turns.Game->Standings(Card.Summary);
+	if (Card.bFinal && !Round->Online.bOn && !Round->bMini && Round->History.Rec.Shots.Num())
+	{
+		const auto& Rec = Round->History.Rec;
+		TWeakObjectPtr<AOTGRound> Weak(Round);
+		for (int32 I=0; I<Rec.Players.Num(); ++I)
+		{
+			TMap<int32,double> Loss;
+			otg::history::ShotsGained(Rec,I,Loss);
+			const auto Picks = otg::drills::MissesFor(Rec,Loss);
+			if (!Picks.Num()) continue;
+			const FString Who = Rec.Players.Num()==1 ? FString(TEXT("my")) : Rec.Players[I].Name + TEXT("'s");
+			Card.Actions.Emplace(FString::Printf(TEXT("Practice %s misses (%d x 5)"), *Who, Picks.Num()), [Weak, Picks]() {
+				if (auto* R = Weak.Get())
+					if (!otg::drills::Open(R->GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>(), MakeShared<FOTGHistoryRound>(R->History.Rec), Picks))
+						R->HudView.Toast(TEXT("Course unavailable"), 3.f);
+			});
+		}
+	}
 	Round->Hud->ShowScorecard(Card);
 }

@@ -129,7 +129,7 @@ void AOTGRound::OnShot(const FOTGShot& Shot)
 	{
 		double Mps, FromDeg;
 		HoleWind(Mps, FromDeg);
-		if (Mps > 0)
+		if (Mps > 0 && !DrillShot())
 		{
 			double GustMph, Wobble;
 			Weather.Gust(GustMph, Wobble);
@@ -318,6 +318,7 @@ void AOTGRound::FinishShotHere()
 	const otg::Surface Surface = Course.SurfaceAt(Res.rest.x, Res.rest.z);
 	// (into the water: a splash and rings where it went in)
 	if (Res.result == "water" || Surface == otg::Surface::Water) WaterFx.AddRipple(World(Res.rest));
+	if (DrillShot()) return ScoreDrill();
 	FString Title, Small;
 	if (Res.result == "holed")
 	{

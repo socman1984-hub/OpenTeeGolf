@@ -24,6 +24,24 @@ void AOTGRound::UpdatePracticeBar()
 	if (!bPractice || RangeMode.Game || !Data || !Data->Holes.IsValidIndex(HoleIndex)) { Hud->SetPracticeBar(nullptr); return; }   // (none in a game)
 	TWeakObjectPtr<AOTGRound> Self(this);
 	auto Do = [Self](TFunction<void(AOTGRound&)> F) { return [Self, F]() { if (Self.IsValid()) F(*Self); }; };
+	if (const auto* D = DrillShot())
+	{
+		const FString Title = FString::Printf(TEXT("PRACTICE  %d/%d   /   Hole %d   /   %s   /   %s   /   Attempt %d of 5"),
+			DrillIndex + 1, Setup_.DrillShots.Num(), Hole().Number, *Len(D->FromPin), *SurfaceDisplay(otg::Surface(D->Lie)), FMath::Min(5, DrillTries + (bPracticeReset ? 0 : 1)));
+		const FString Detail = FString::Printf(TEXT("%d successful  /  %s%s"), DrillWins, *DrillResult,
+			D->bConditions ? TEXT("") : TEXT("  /  Approximate weather"));
+		Hud->SetPracticeBar(Box(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(Title, 13, Gold, "Bold")]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(10, 0)[Button(TEXT("Skip"), Do([](AOTGRound& R) {
+					if (R.Phase == EPhase::Ready && !R.Replay.bOn) R.LoadDrill(R.DrillIndex + 1);
+				}), 12)]
+				+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Free practice"), Do([](AOTGRound& R) {
+					if (R.Phase == EPhase::Ready && !R.Replay.bOn) R.LoadDrill(R.Setup_.DrillShots.Num());
+				}), 12)]]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 5, 0, 0)[Text(Detail, 12, Soft)], FMargin(12, 7), Solid));
+		return;
+	}
 	TArray<FString> Holes;
 	for (const FOTGHole& H : Data->Holes) Holes.Add(FString::FromInt(H.Number));
 	const UOTGCourseData* D = Data;
@@ -170,8 +188,16 @@ void AOTGRound::PracticeAgain()
 	bHasRes = false;
 	Phase = EPhase::Ready;
 	PlaceBall(Ball);
+	if (const auto* D = DrillShot()) Lie = otg::Surface(D->Lie);
 	Turns.SaveSide();
 	ResetAim(PracticeSpot.IsSet());
+	if (const auto* D = DrillShot())
+	{
+		Heading = D->Heading;
+		if (!D->Club.IsEmpty()) SetClub(D->Club);
+		bClubPicked = true;
+		ShowAim();
+	}
 	Camera.OverviewLeft = 0;
 	if (!Camera.bFreeView) Camera.AddressView(true);
 	HudView.UpdateHudInfo();
@@ -183,4 +209,87 @@ void AOTGRound::PracticeAgain()
 		PendingShot.Reset();
 		OnShot(Sh);
 	}
+}
+
+const FOTGHistoryShot* AOTGRound::DrillShot() const
+{
+	if (!Setup_.DrillRound || !Setup_.DrillShots.IsValidIndex(DrillIndex)) return nullptr;
+	const auto& Rec = *Setup_.DrillRound;
+	const int32 Id = Setup_.DrillShots[DrillIndex];
+	return Rec.Shots.IsValidIndex(Id) && Rec.Holes.IsValidIndex(Rec.Shots[Id].Hole) ? &Rec.Shots[Id] : nullptr;
+}
+
+void AOTGRound::LoadDrill(int32 Index)
+{
+	const auto& Rec = *Setup_.DrillRound;
+	if (Camera.bFreeView) Camera.ToggleFreeView();
+	for (DrillIndex = Index; DrillIndex < Setup_.DrillShots.Num(); ++DrillIndex)
+	{
+		const auto* D = DrillShot();
+		if (!D) continue;
+		const auto& H = Rec.Holes[D->Hole];
+		const int32 I = Data->Holes.IndexOfByPredicate([&](const FOTGHole& X) { return X.Number == H.Number; });
+		if (I < 0 || !Playable(Course.SurfaceAt(D->Start.X, D->Start.Z)) ||
+			!FMath::IsFinite(Course.HeightAt(H.Pin.X, H.Pin.Z)) ||
+			FVector2D::Distance(FVector2D(H.Pin.X, H.Pin.Z), FVector2D(Data->Holes[I].GreenCenter.X, Data->Holes[I].GreenCenter.Z)) > 80) continue;
+
+		Weather = FOTGWeather::Preset(Rec.WeatherKey);
+		Weather.bLive = Weather.bRelative = false;
+		Weather.WindMph = Weather.GustMph = D->bConditions ? D->WindMps / 0.44704 : Rec.WindMph;
+		Weather.TempC = D->bConditions ? D->TempC : Rec.TempC;
+		if (D->bConditions)
+		{
+			Weather.WindFromMet = D->WindFrom;
+			Weather.Humidity = D->Humidity; Weather.PressureHpa = D->Pressure;
+			Weather.RainMm = D->Rain; Weather.RecordedWet = D->Wet;
+			Weather.Cloud = D->Cloud; Weather.Fog = D->Fog;
+		}
+		DrillTries = DrillWins = 0;
+		DrillResult = D->Penalty ? TEXT("Original penalty - keep it in play") :
+			D->End == EOTGShotEnd::Holed ? FString(TEXT("Match the original hole-out")) :
+			FString::Printf(TEXT("Original left %s  /  Improve the distance and lie"), *Len(D->ToPin));
+		bQuietStart = true;
+		StartHole(I);
+		bQuietStart = false;
+		RainFx.Wet = -1.f;
+		WeatherChanged();
+		PracticeSpot = OnGround(D->Start.X, D->Start.Z);
+		PracticeAgain();
+		CaddieTalk.ShotReady();
+		return;
+	}
+	UE_LOG(LogOTGPractice, Display, TEXT("Drill complete: %d attempts"), DrillTotal);
+	DrillIndex = -1;
+	Setup_.DrillRound.Reset();
+	Setup_.DrillShots.Reset();
+	Weather.RecordedWet.Reset();
+	StartHole(Data->Holes.IsValidIndex(HoleIndex) ? HoleIndex : 0);
+	HudView.Banner(DrillTotal ? FString::Printf(TEXT("Goal reached on %d of %d attempts"), DrillBetter, DrillTotal) : FString(TEXT("No attempts recorded")),
+		DrillTotal ? TEXT("Free practice") : TEXT("Free practice  /  Unavailable positions skipped"), 6.f);
+}
+
+void AOTGRound::ScoreDrill()
+{
+	const auto& D = *DrillShot();
+	const auto At = Course.SurfaceAt(Res.rest.x, Res.rest.z);
+	const bool Holed = Res.result == "holed";
+	const bool Pen = !Holed && (Res.result != "rest" || !Playable(At));
+	const double Left = Holed ? 0 : Dist(Res.rest, Pin());
+	// Expected strokes remaining accounts for a bunker versus the green at the same distance.
+	const bool Better = !Pen && (Holed || (D.End != EOTGShotEnd::Holed &&
+		(D.Penalty || otg::history::Expected(uint8(At), Left) < otg::history::Expected(D.Ended, D.ToPin))));
+	++DrillTries; ++DrillTotal;
+	UE_LOG(LogOTGPractice, Display, TEXT("Drill %d attempt %d: %.1f m left, wind %.2f at %.1f, improved %d"),
+		DrillIndex+1, DrillTries, Left, LastOpts.windMps, LastOpts.windFromDeg, int32(Better));
+	if (Better) { ++DrillWins; ++DrillBetter; }
+	DrillResult = Pen ? FString(TEXT("Penalty")) : Holed ? FString(TEXT("Holed")) :
+		FString::Printf(TEXT("%s left on %s"), *Len(Left), *SurfaceDisplay(At));
+	DrillResult += D.Penalty ? TEXT("  /  Original penalty") : FString::Printf(TEXT("  /  Original left %s"), *Len(D.ToPin));
+	HudView.ShowShotData(true);
+	HudView.Banner(Better ? TEXT("Goal reached") : TEXT("Attempt complete"), DrillResult, 2.2f);
+	Phase = EPhase::Between;
+	PhaseTimer = 2.4;
+	bPracticeReset = true;
+	TellLaunchMonitor(false);
+	UpdatePracticeBar();
 }

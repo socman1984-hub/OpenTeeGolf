@@ -12,6 +12,8 @@
 #include "Round/OTGGameHistory.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Round/OTGHistory.h"
+#include "Round/OTGDrills.h"
+#include "Misc/MessageDialog.h"
 #include "Round/OTGShotRecord.h"
 #include "UI/OTGUnits.h"
 #include "Rendering/DrawElements.h"
@@ -877,6 +879,27 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 		V->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Who];
 	}
 
+	// A selected shot, or up to three shots that cost this player the most strokes.
+	auto Practice = [this, RP](TArray<int32> Picks) {
+		if (!otg::drills::Open(Courses(), RP, MoveTemp(Picks)))
+			FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(TEXT("This course isn't available. Rebuild it before practicing its shots.")));
+	};
+	TMap<int32, double> Gained;
+	otg::history::ShotsGained(R, P, Gained);
+	const auto Misses = otg::drills::MissesFor(R, Gained);
+	if (Misses.Num())
+	{
+		TArray<FString> Summary;
+		for (int32 Id : Misses)
+		{
+			const auto& S = R.Shots[Id];
+			Summary.Add(FString::Printf(TEXT("Hole %d  %s  (%.2f lost)"), R.Holes[S.Hole].Number, *otg::history::ClubName(S.Club), -Gained[Id]));
+		}
+		V->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Practice my misses"), [Practice, Misses]() { Practice(Misses); }, 13, true)]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(10, 0)[Para(TEXT("Five tries each  /  ") + FString::Join(Summary, TEXT("   /   ")), 11, Dim)]];
+	}
+
 	// the numbers
 	if (R.Players.IsValidIndex(P) && St.Holes)
 	{
@@ -938,8 +961,6 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 		const FOTGHistoryHole& H = R.Holes[HistoryHole];
 		TArray<FString> HoleOpts;
 		for (int32 h = 0; h < R.Holes.Num(); h++) HoleOpts.Add(FString::FromInt(h));
-		TMap<int32, double> Gained;
-		otg::history::ShotsGained(R, P, Gained);
 		TSharedRef<SVerticalBox> ShotList = SNew(SVerticalBox);
 		const TArray<otg::shots::FSaved> Kept = otg::shots::List();   // (the Saved shots page's)
 		for (int32 i = 0; i < R.Shots.Num(); i++)
@@ -992,6 +1013,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 		if (R.Shots.IsValidIndex(HistoryShot) && R.Shots[HistoryShot].Hole == HistoryHole)
 		{
 			const int32 Pick = HistoryShot;
+			ShotBtns->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Practice shot"), [Practice, Pick]() { Practice({Pick}); }, 13, true)];
 			ShotBtns->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Watch"), [this, RP, Pick, Path]() { WatchRoundShot(*RP, Path, Pick); }, 13, true)];
 			ShotBtns->AddSlot().FillWidth(1).VAlign(VAlign_Center)[Para(TEXT("Back and Next go through the round's other shots."), 11, Dim)];
 		}

@@ -78,6 +78,12 @@ struct FOTGHistoryShot
 	TArray<float> Times;
 	float CarryT = -1;       // (when it came down: -1 none)
 
+	// Actual wind (including the gust), air and playing surface at impact. Older files
+	// have only the round's final wind speed and temperature.
+	bool bConditions = false;
+	float WindMps = 0, WindFrom = 0, TempC = 20, Humidity = .55f, Pressure = 0;
+	float Rain = 0, Wet = 0, Cloud = 0, Fog = 0, Stimp = 0;
+
 	bool IsPutt() const;
 };
 

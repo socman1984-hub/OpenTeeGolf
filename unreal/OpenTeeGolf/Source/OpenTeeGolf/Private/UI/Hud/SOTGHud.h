@@ -31,6 +31,7 @@ struct FOTGScoreRow
 struct FOTGCard
 {
 	FString Course, Format, Summary;
+	TArray<TPair<FString, TFunction<void()>>> Actions;
 	bool bFinal = false;
 	TArray<FOTGScoreRow> Holes;
 	struct FSide { FString Name; FLinearColor Colour; TArray<int32> Scores; };

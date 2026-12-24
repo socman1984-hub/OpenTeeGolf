@@ -181,6 +181,11 @@ void FOTGRoundHistory::OnShot()
 	ClubNum(L.Club.Loft, OTGShotData::Loft, S.Loft); ClubNum(L.Club.SmashFactor, OTGShotData::Smash, S.Smash);
 	S.bClubData = (S.Has & OTGShotData::Club) != 0;
 	S.Source = L.Source;
+	const auto& O = R->LastOpts;
+	S.bConditions = true;
+	S.WindMps = O.windMps; S.WindFrom = O.windFromDeg; S.TempC = O.tempC;
+	S.Humidity = O.humidity; S.Pressure = O.pressureHpa; S.Rain = O.rainMm;
+	S.Wet = O.wet; S.Cloud = R->Weather.Cloud; S.Fog = R->Weather.Fog; S.Stimp = O.stimp;
 	S.Carry = Res.carry; S.Total = Res.total; S.Offline = Res.offline; S.Apex = Res.apex;
 	S.FromPin = HistFlat(R->PrevBall, Pn);
 	S.ToPin = S.End == EOTGShotEnd::Holed ? 0.f : float(HistFlat(Res.rest, Pn));

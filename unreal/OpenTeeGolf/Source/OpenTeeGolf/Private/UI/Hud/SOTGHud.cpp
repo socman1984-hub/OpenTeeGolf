@@ -1550,6 +1550,12 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 			];
 		if (!Card.Summary.IsEmpty()) Foot->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 4, 0, 0)[Text(Card.Summary, 15, Gold, "Bold")];
 	}
+	if (Card.Actions.Num())
+	{
+		auto Actions = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 6)).HAlign(HAlign_Center);
+		for (const auto& Action : Card.Actions) Actions->AddSlot()[Button(Action.Key, Action.Value, 13)];
+		Foot->AddSlot().AutoHeight().Padding(0, 6)[Actions];
+	}
 	if (Card.SecondsLeft && !Card.bFinal)
 	{
 		const TFunction<float()> Left = Card.SecondsLeft;

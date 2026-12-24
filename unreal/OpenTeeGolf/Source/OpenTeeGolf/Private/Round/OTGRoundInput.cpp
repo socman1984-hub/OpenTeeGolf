@@ -564,6 +564,7 @@ bool AOTGRound::ClearOfBushes(double X, double Z, double Margin) const
 // its own, and online everyone the course's (each shot carries the speed it was played at)
 double AOTGRound::Stimp() const
 {
+	if (const auto* D = DrillShot(); D && D->Stimp > 0) return D->Stimp;
 	const double Own = Data ? Data->DefaultStimp : 10.0;
 	if (bMini || Online.bOn) return Own;
 	const float Pick = otg::prefs::GreenSpeed();

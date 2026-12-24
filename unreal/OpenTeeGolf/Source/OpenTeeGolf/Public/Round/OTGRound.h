@@ -277,6 +277,11 @@ private:
 	void HoleIntro();           // (the hole's start, as the settings have it: the flyover, the view from above the tee, or the ball)
 	TSet<int32> HolesStarted;   // (the holes started this round: the next hole is the next one not yet started)
 	int32 FirstHole = 0;
+	const FOTGHistoryShot* DrillShot() const;
+	void LoadDrill(int32 Index);
+	void ScoreDrill();
+	int32 DrillIndex = -1, DrillTries = 0, DrillWins = 0, DrillTotal = 0, DrillBetter = 0;
+	FString DrillResult;
 	bool bPractice = false, bPickingSpot = false, bQuietStart = false, bPracticeReset = false;
 	TOptional<otg::V3> PracticeSpot;   // (where the ball was dropped: unset, the tee)
 	FOTGRoundCaddie Caddie;     // (the club for the shot, from the player's own distances: OTGCaddie.h)

@@ -18,7 +18,7 @@
 namespace
 {
 	constexpr uint32 HistRoundMagic = 0x484754F4;   // (a round file's first bytes, once opened)
-	constexpr uint8 HistRoundVersion = 2;   // (2: which launch monitor numbers were sent, the loft, the monitor's carry)
+	constexpr uint8 HistRoundVersion = 3;   // 3: shot conditions   // (2: which launch monitor numbers were sent, the loft, the monitor's carry)
 	constexpr uint32 HistZMagic = 0x5A47544F;      // "OTGZ": squeezed (as the shot files)
 
 	using HistSurf = otg::Surface;
@@ -79,6 +79,11 @@ namespace
 		if (Ver >= 2) Ar << S.Has << S.Source << S.Loft << S.LmCarryYd;
 		else if (Ar.IsLoading()) S.Has = OTGShotData::Ball | (S.bClubData ? uint16(OTGShotData::Club & ~OTGShotData::Loft) : 0);
 		Ar << S.Carry << S.Total << S.Offline << S.Apex << S.FromPin << S.ToPin << S.Heading << S.Start << S.Rest << S.Secs << S.CarryT;
+		if (Ver >= 3)
+		{
+			Ar << S.bConditions;
+			if (S.bConditions) Ar << S.WindMps << S.WindFrom << S.TempC << S.Humidity << S.Pressure << S.Rain << S.Wet << S.Cloud << S.Fog << S.Stimp;
+		}
 		// the flight: the first point as it is, then centimetres and milliseconds from the one before
 		// (from the one before as written, so the roundings never add up)
 		uint16 N = uint16(FMath::Min(S.Points.Num(), 4000));
@@ -261,6 +266,11 @@ bool FOTGHistoryRound::ToShotRecord(int32 Idx, FOTGShotRecord& Out) const
 	R.Carry = S.Carry; R.Total = S.Total; R.Offline = S.Offline; R.Apex = S.Apex;
 	R.bPutt = S.IsPutt();
 	R.WeatherKey = WeatherKey; R.WeatherLabel = WeatherLabel; R.WindMph = WindMph; R.TempC = TempC;
+	if (S.bConditions)
+	{
+		R.WindMph = R.GustMph = S.WindMps / .44704f; R.WindFromDeg = S.WindFrom;
+		R.TempC = S.TempC; R.Humidity = S.Humidity; R.Cloud = S.Cloud; R.RainMm = S.Rain; R.Fog = S.Fog;
+	}
 	R.Heading = S.Heading;
 	if (S.Points.Num() >= 2 && S.Points.Num() == S.Times.Num()) { R.Points = S.Points; R.Times = S.Times; }
 	else { R.Points = { S.Start, S.Rest }; R.Times = { 0.f, 1.f }; }
@@ -879,3 +889,38 @@ void otg::history::MakeTestRounds(const TArray<TPair<FString, FString>>& InCours
 		SaveAs(R, NewPath(R));
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGDrillHistoryTest, "OpenTeeGolf.Round.DrillHistory",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGDrillHistoryTest::RunTest(const FString&)
+{
+	FOTGHistoryRound Rec, Loaded;
+	Rec.Shots.SetNum(2);
+	auto& S = Rec.Shots[0];
+	S.bConditions = true; S.WindMps = 3.75f; S.WindFrom = 295.f; S.Wet = -.4f;
+	S.Stimp = 10; S.Start = FVector3f(32,3,-44); S.Heading = .57f;
+	S.Points = {S.Start, S.Start + FVector3f(2,0,5)};
+	S.Times = {0,1};
+	Rec.Shots[1].Club = TEXT("PT");
+	if (!TestTrue(TEXT("Loads current history"), otg::history::Decode(otg::history::Encode(Rec),Loaded)) || Loaded.Shots.Num()!=2) return false;
+	TestTrue(TEXT("Conditions saved"), Loaded.Shots[0].bConditions);
+	TestEqual(TEXT("Wind"), Loaded.Shots[0].WindFrom, 295.f);
+	TestEqual(TEXT("Ground"), Loaded.Shots[0].Wet, -.4f);
+	TestEqual(TEXT("Starting position"), Loaded.Shots[0].Start, S.Start);
+	TestEqual(TEXT("Following shot"), Loaded.Shots[1].Club, FString(TEXT("PT")));
+	for (uint8 Version : {1,2})
+	{
+		TArray<uint8> Bytes;
+		FMemoryWriter W(Bytes);
+		uint32 Magic = HistRoundMagic;
+		W << Magic << Version;
+		HistRoundIO(W, Rec, Version);
+		if (!TestTrue(TEXT("Loads legacy history"), otg::history::Decode(Bytes, Loaded)) || Loaded.Shots.Num()!=2) return false;
+		TestFalse(TEXT("No invented conditions"), Loaded.Shots[0].bConditions);
+		TestEqual(TEXT("Legacy path preserved"), Loaded.Shots[0].Points.Num(), 2);
+	}
+	return true;
+}
+#endif

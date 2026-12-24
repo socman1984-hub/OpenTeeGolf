@@ -255,6 +255,16 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 		Players.Add(You);
 		Setup_.Format = TEXT("stroke");
 	}
+	if (bPractice && Setup_.DrillRound && Setup_.DrillShots.Num())
+	{
+		const auto& Rec = *Setup_.DrillRound;
+		const int32 Id = Setup_.DrillShots[0];
+		if (Rec.Shots.IsValidIndex(Id) && Rec.Players.IsValidIndex(Rec.Shots[Id].Player))
+		{
+			const auto& P = Rec.Players[Rec.Shots[Id].Player];
+			Players[0].Id = P.Id; Players[0].Name = P.Name; Players[0].bLeftHanded = P.bLeftHanded;
+		}
+	}
 	TArray<FOTGHoleInfo> HoleInfo;
 	for (const FOTGHole& H : Data->Holes) HoleInfo.Add(FOTGHoleInfo{ H.Par, H.Index });
 	Turns.Game = MakeUnique<FOTGGame>(Players, Setup_.Format, Setup_.bHandicaps, HoleInfo);
@@ -637,6 +647,16 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	// (-roundexec="<s>:<console command>|...": commands at those times after the round starts, for
 	// checking it without anyone at the game)
 	FString Exec;
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("drillphotos")))
+	{
+		ExecAt.Emplace(3., TEXT("OTG.Shot drill_ready"));
+		ExecAt.Emplace(4., TEXT("OTG.Round.TestShot"));
+		ExecAt.Emplace(6.2, TEXT("OTG.Shot drill_flight"));
+		ExecAt.Emplace(10., TEXT("OTG.Shot drill_landing"));
+		ExecAt.Emplace(16., TEXT("quit"));
+	}
+#endif
 	if (FParse::Value(FCommandLine::Get(), TEXT("roundexec="), Exec, false))
 	{
 		TArray<FString> Items;
@@ -652,9 +672,29 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	SetupWeather();
 	UE_LOG(LogOTGRound, Display, TEXT("Round on %s: %d holes, %d trunks and buildings to hit; %s, %d side(s), %s tees, %s pins"), *Data->CourseName, Data->Holes.Num(), int32(Collider.Count()),
 		*Turns.Game->F.Name, Turns.Game->Sides.Num(), *TeeName, *PinName);
+#if !UE_BUILD_SHIPPING
+	// -practice -drilltest: a synthetic recorded drive, no files or profile changes.
+	if (bPractice && FParse::Param(FCommandLine::Get(), TEXT("drilltest")))
+	{
+		auto Rec = MakeShared<FOTGHistoryRound>();
+		const auto T = TeeOf(Data->Holes[First], TeeName);
+		auto& H = Rec->Holes.AddDefaulted_GetRef();
+		H.Number = Data->Holes[First].Number;
+		H.Pin = FVector3f(Data->Holes[First].GreenCenter);
+		auto& S = Rec->Shots.AddDefaulted_GetRef();
+		S.Start = FVector3f(T.x,T.y,T.z);
+		S.Heading = HeadingTo(T,H.Pin.X,H.Pin.Z);
+		S.Club = TEXT("DR"); S.Lie = uint8(otg::Surface::Tee); S.Penalty = 1;
+		S.FromPin = FVector2D::Distance(FVector2D(T.x,T.z),FVector2D(H.Pin.X,H.Pin.Z));
+		S.bConditions = true; S.WindMps = 3.; S.WindFrom = 90.;
+		Setup_.DrillRound = Rec;
+		Setup_.DrillShots = {0};
+	}
+#endif
 	// (watching replays from the menu: known before the hole starts, so the caddie, the commentary and the
 	// history stay out of it)
 	if (const UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>()) Replay.bWatch = !CS->PendingReplay.IsEmpty();
+	if (bPractice && Setup_.DrillRound && !RangeMode.Game) LoadDrill(0);
 	else if (!Keep.RestorePlay())
 	{
 		StartHole(First);
@@ -706,6 +746,11 @@ otg::V3 AOTGRound::OnGround(double X, double Z) const
 
 otg::V3 AOTGRound::Pin() const
 {
+	if (const auto* S = DrillShot())
+	{
+		const auto& P = Setup_.DrillRound->Holes[S->Hole].Pin;
+		return OnGround(P.X, P.Z);
+	}
 	const FOTGHole& H = Hole();
 	const FVector* P = H.Pins.Find(PinName);
 	if (!P && H.Pins.Num()) P = &H.Pins.CreateConstIterator()->Value;
@@ -939,6 +984,7 @@ void AOTGRound::PlaceHoleMarks()
 
 void AOTGRound::StartHole(int32 Index)
 {
+	if (!bQuietStart) DrillIndex = -1;
 	if (AOTGRuntimeCourse* RC = CourseOf(GetWorld())) RC->SetSandStrike(FVector::ZeroVector, FVector::ZeroVector);
 	if (Replay.Share != FOTGRoundReplay::EShare::None) Replay.EndShare(FString());
 	Replay.Stop();
@@ -997,7 +1043,7 @@ void AOTGRound::StartHole(int32 Index)
 	if (bPractice) UpdatePracticeBar();
 	TellLaunchMonitor(true);
 	Commentary.HoleStart(LenM);   // (the hole introduced - before the caddie's thoughts, which wait for it)
-	CaddieTalk.ShotReady();   // (its thoughts on the tee shot, if wanted unasked: while the flyover plays)
+	if (!DrillShot()) CaddieTalk.ShotReady();   // wait for the recorded position in a drill
 	UE_LOG(LogOTGRound, Display, TEXT("Hole %d, par %d, %s"), H.Number, H.Par, *HoleLen(LenM));
 }
 
@@ -1008,6 +1054,13 @@ void AOTGRound::Reveal()
 	if (!bHeld) return;
 	bHeld = false;
 	// (the top view from its start, and the hole's banner, now that they can be seen)
+	if (DrillShot())
+	{
+		Camera.AddressView(true);
+		UpdatePracticeBar();
+		return;
+	}
+	if (Keep.bMidHole) Camera.AddressView(true);
 	else if (Phase == EPhase::Ready && !Camera.bFreeView) HoleIntro();
 	if (!HoleBannerTitle.IsEmpty()) HudView.Banner(HoleBannerTitle, HoleBannerSub, 3.f);
 	UE_LOG(LogOTGRound, Display, TEXT("Round shown"));
@@ -1404,7 +1457,11 @@ void AOTGRound::Tick(float Dt)
 				EveryoneIn(TEXT("Everyone's in"), FString::Printf(TEXT("Hole %d"), Hole().Number));
 			}
 		}
-		else if (PhaseTimer <= 0 && bPracticeReset) { bPracticeReset = false; PracticeAgain(); }   // (practice: holed - another go)
+		else if (PhaseTimer <= 0 && bPracticeReset) {
+			bPracticeReset = false;
+			if (DrillShot() && DrillTries >= 5) LoadDrill(DrillIndex + 1);
+			else PracticeAgain();
+		}   // (practice: holed - another go)
 		else if (PhaseTimer <= 0) Turns.BeginTurn(Turns.NextSide, false);
 	}
 	else if (Phase == EPhase::Holed)
@@ -1504,7 +1561,7 @@ void AOTGRound::Tick(float Dt)
 		RangeMode.RangeProps->SetWind(Mps > 0.05 ? FVector(-FMath::Sin(F), FMath::Cos(F), 0) : FVector(1, 0, 0), Mps / 0.44704 / 16.0);
 	}
 	HudView.UpdateMap();
-	if (!Online.FollowsWeather()) Changing.UpdateChanging(Dt);   // (online: the host's weather, as it changes)
+	if (!DrillShot() && !Online.FollowsWeather()) Changing.UpdateChanging(Dt);   // (online: the host's weather, as it changes)
 	Online.Tick(Dt);
 	RainFx.UpdateRain(Dt);
 	RainFx.UpdateWet(Dt);
