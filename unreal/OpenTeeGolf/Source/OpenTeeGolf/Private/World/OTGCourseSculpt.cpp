@@ -106,7 +106,8 @@ bool AOTGRuntimeCourse::GroundAlong(const FVector& Origin, const FVector& Dir, F
 	if (!Data || Data->HeightSamples < 2) return false;
 	auto Below = [&](const FVector& W) {
 		const FVector C = Data->WorldToCourse(W);
-		return C.Y <= Data->GroundAt(C.X, C.Z);
+		// (as it's drawn, where MarkRing puts its beads: a pond's banks are lifted over the course's own heights)
+		return W.Z <= Data->LevelOrigin.Z + DrawnGroundCmAt(C.X, C.Z);
 	};
 	const FVector D = Dir.GetSafeNormal();
 	double A = 0, B = -1;
@@ -122,6 +123,20 @@ bool AOTGRuntimeCourse::GroundAlong(const FVector& Origin, const FVector& Dir, F
 		(Below(Origin + D * M) ? B : A) = M;
 	}
 	OutWorld = Origin + D * B;
+	// under water: back up the line to the surface, where the cursor's seen to be. (On the bed, metres
+	// further on at a low angle, the ring stood away from the cursor. A few goes: a stream's surface slopes)
+	double Top = Water.OpenWaterAt(OutWorld);
+	if (D.Z < -1e-4)
+		for (int32 k = 0; k < 8 && Top > -1e9 && Top < Origin.Z; k++)
+		{
+			const FVector S = Origin + D * ((Top - Origin.Z) / D.Z);
+			if (k == 0 && S.Z <= OutWorld.Z) break;   // (the ground hit is over the water)
+			const double Next = Water.OpenWaterAt(S);
+			if (Next < -1e9) break;   // (no water there: the last good point)
+			OutWorld = S;
+			if (FMath::Abs(Next - Top) < 0.5) break;
+			Top = Next;
+		}
 	const FVector C = Data->WorldToCourse(OutWorld);
 	OutXZ = FVector2D(C.X, C.Z);
 	// (off the heightmap: no ground to shape)

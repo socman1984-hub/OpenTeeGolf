@@ -225,7 +225,7 @@ public:
 	// Visual mark left by the last bunker shot on this hole. Zero direction clears it.
 	void SetSandStrike(const FVector& Centre, const FVector& Direction);
 	double CupSurfaceZ(const FVector& World) const;
-	// (where a line from the camera, the level's cm, first meets the ground: course metres x z and the level's cm)
+	// (where a line from the camera, the level's cm, first meets the ground or the water over it: course metres x z and the level's cm)
 	bool GroundAlong(const FVector& Origin, const FVector& Dir, FVector2D& OutXZ, FVector& OutWorld) const;
 	// (the brush's ring on the ground round (X, Z), course metres, called each frame while it's wanted;
 	// bAlt: shown in another colour - Shift held, the brush doing the opposite. CanPlace, when given:

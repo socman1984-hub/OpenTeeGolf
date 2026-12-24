@@ -49,6 +49,7 @@ and GitHub put them in order by label. The newest version should have a title on
 - [Fixed] **Faint rings in the grass.** They showed where the fairway meets the green and along some fairway edges.
 - [Fixed] **A gap between creeks and their banks.** The water stopped short and left a strip of bare bed showing. It now reaches both banks, and more reeds, grass and stones grow along the edge.
 - [Fixed] **Black squares on the trees around the course.** From the air, the woods past the course's edge looked like smooth green balloons with square holes. They have leaves now.
+- [Fixed] **The designer's brush missing the mouse over water.** Over a pond or creek, the ring sat well away from the cursor. It now stays under it, so lily pads go where you point.
 - [Fixed] **White ponds and gold blobs in the distance.** Far-off ponds looked like flat white shapes, and distant tall grass could show as gold blobs.
 - [Improved] **Slopes show in Free View.** Fly round the hole with the heatmap or grid on. G works there too.
 - [Fixed] **Test and pick slowing the game down.** It could raise the render resolution to 100%. It now keeps yours or lowers it.
