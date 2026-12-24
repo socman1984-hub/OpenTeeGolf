@@ -111,5 +111,5 @@ TSharedRef<SWidget> SOTGMainMenu::AddOnsPage()
 			SetTick([Id]() { return otg::addons::On(*Id); }, [this, Id](bool b) { SetAddOn(Id, b); }), !bLocked);
 	}
 	Cards.Add(C.Make(TEXT("Add-ons")));
-	return SetPage(SetHeader(TEXT("Add-ons"), TEXT("Extra parts of the game. Turn on the ones you want; the rest stay out of the way. Turning one off only hides it: its settings, scores and progress are kept for when you turn it back on.")), Cards);
+	return SetPage(SetHeader(TEXT("Add-ons"), TEXT("Extra parts of the game. Turn off the ones you don't want, to keep them out of the way. Turning one off only hides it: its settings, scores and progress are kept for when you turn it back on.")), Cards);
 }

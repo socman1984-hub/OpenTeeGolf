@@ -278,7 +278,6 @@ void SOTGMainMenu::AskForCards()
 
 void SOTGMainMenu::Construct(const FArguments&)
 {
-	otg::addons::Init();   // (before anything below is written to the settings)
 	// (the first start: render at 75% - see Settings > Render resolution)
 	if (UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr)
 	{
