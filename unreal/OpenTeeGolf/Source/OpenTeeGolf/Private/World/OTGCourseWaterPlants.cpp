@@ -10,12 +10,33 @@
 #include "World/OTGWaterDesign.h"
 #include "Physics/OTGBallPhysics.h"
 #include "Components/SplineComponent.h"
+#include "Misc/PackageName.h"
 #include "TidewrightRiver.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOTGWaterPlants, Log, All);
 
 namespace
 {
+	// Older scenery packs have only the static prop material. Keep their
+	// plants visible until the new runtime material has been installed.
+	UMaterialInterface* MarshMaterial()
+	{
+		if (otg::prefs::Cartoon() || !FPackageName::DoesPackageExist(TEXT("/Game/OpenTeeGolf/Game/Runtime/M_Prop_marsh")))
+			return nullptr;
+		return Load<UMaterialInterface>(TEXT("M_Prop_marsh"));
+	}
+
+	void SetPlantWind(UHierarchicalInstancedStaticMeshComponent* Part, bool bWind)
+	{
+		Part->SetEvaluateWorldPositionOffset(bWind);
+		if (!bWind) return;
+		// The material fades to rest by 34 m and uses the resting mesh for
+		// shadows. Keep those pages cached when only the visible tips move.
+		Part->SetWorldPositionOffsetDisableDistance(3700);
+		Part->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
+		if (Part->IsRegistered()) Part->MarkRenderStateDirty();
+	}
+
 	// A mesh put together here: points (cm, Z up), their normals and colours (linear), triangles
 	struct FBuild
 	{
@@ -26,9 +47,8 @@ namespace
 		void Tri(int32 A, int32 B, int32 Cc) { I.Add(A); I.Add(B); I.Add(Cc); }
 	};
 
-	UStaticMesh* MakeMesh(UObject* Owner, const FBuild& B, UMaterialInterface* Mat)
+	void DescribeMesh(const FBuild& B, FMeshDescription& MD)
 	{
-		FMeshDescription MD;
 		FStaticMeshAttributes Attr(MD);
 		Attr.Register();
 		auto Pos = Attr.GetVertexPositions();
@@ -58,12 +78,33 @@ namespace
 			Inst.Add(VI);
 		}
 		for (int32 t = 0; t + 2 < B.I.Num(); t += 3) MD.CreateTriangle(Grp, { Inst[B.I[t]], Inst[B.I[t + 1]], Inst[B.I[t + 2]] });
+	}
+
+	// Use the same instance transforms at every distance. The renderer picks a
+	// simpler mesh once the clump occupies a smaller fraction of the screen.
+	struct FPlantLOD { float ScreenSize; FBuild Geometry; };
+
+	UStaticMesh* MakeMesh(UObject* Owner, const FBuild& B, UMaterialInterface* Mat,
+		std::initializer_list<FPlantLOD> Lower = {})
+	{
+		TArray<FMeshDescription> Descs;
+		Descs.SetNum(1 + int32(Lower.size()));
+		DescribeMesh(B, Descs[0]);
+		int32 Index = 1;
+		for (const FPlantLOD& L : Lower) DescribeMesh(L.Geometry, Descs[Index++]);
+		TArray<const FMeshDescription*> Ptrs;
+		for (const FMeshDescription& MD : Descs) Ptrs.Add(&MD);
 		UStaticMesh* Mesh = NewObject<UStaticMesh>(Owner);
 		Mesh->GetStaticMaterials().Add(FStaticMaterial(Mat, TEXT("Main")));
 		UStaticMesh::FBuildMeshDescriptionsParams Params;
 		Params.bBuildSimpleCollision = false;
 		Params.bFastBuild = true;
-		Mesh->BuildFromMeshDescriptions({ &MD }, Params);
+		Mesh->BuildFromMeshDescriptions(Ptrs, Params);
+		if (FStaticMeshRenderData* Data = Mesh->GetRenderData())
+		{
+			Index = 1;
+			for (const FPlantLOD& L : Lower) Data->ScreenSize[Index++].Default = L.ScreenSize;
+		}
 		return Mesh;
 	}
 
@@ -121,10 +162,9 @@ namespace
 
 	// A blade from (X, Y): leaning out along Dir as it rises H cm, W cm wide at its foot to a point,
 	// coloured Foot to Tip
-	void Blade(FBuild& B, float X, float Y, float Dir, float H, float W, float Lean, const FLinearColor& Foot, const FLinearColor& Tip)
+	void Blade(FBuild& B, float X, float Y, float Dir, float H, float W, float Lean, const FLinearColor& Foot, const FLinearColor& Tip, int32 Seg = 4)
 	{
 		const FVector3f D(FMath::Cos(Dir), FMath::Sin(Dir), 0), S(-D.Y, D.X, 0);
-		constexpr int32 Seg = 4;
 		int32 L0 = -1, R0 = -1;
 		for (int32 k = 0; k <= Seg; k++)
 		{
@@ -236,9 +276,171 @@ namespace
 		return B;
 	}
 
+	// A rolling ribbon. The blade rises out of the sheath, opens along the
+	// midrib, then droops under its own weight and curls to one side.
+	void MarshLeaf(FBuild& B, const FVector3f& Base, float Angle, float Reach, float Rise,
+		float Arch, float Width, const FLinearColor& Root, const FLinearColor& Tip, int32 Steps)
+	{
+		const FVector3f D(FMath::Cos(Angle), FMath::Sin(Angle), 0), S(-D.Y, D.X, 0), Up(0, 0, 1);
+		const float Curl = FMath::Sin(Angle * 3.1f + Reach);
+		if (Steps == 1)
+		{
+			// Subpixel leaves retain the projected area of the curved blade.
+			const int32 V = B.Add(Base - S * (.67f * Width), Up - D, Root);
+			B.Add(Base + S * (.67f * Width), Up - D, Root);
+			B.Add(Base + D * Reach + Up * (Rise + .5f * Arch), Up, Tip);
+			B.Tri(V, V+1, V+2);
+			return;
+		}
+		for (int32 K = 0; K <= Steps; ++K)
+		{
+			const float T = float(K) / Steps;
+			const FVector3f P = Base + D * (Reach * T * (.64f + .36f * T))
+				+ Up * (Rise * T + 4.f * Arch * T * (1.f - T)) + S * (.22f * Curl * Reach * T * T);
+			const FVector3f Tangent = (D * (Reach * (.64f + .72f * T))
+				+ Up * (Rise + 4.f * Arch * (1.f - 2.f * T)) + S * (.44f * Curl * Reach * T)).GetSafeNormal();
+			// Roll around the blade's own axis so even upright leaves turn
+			// towards the light. The arch and the roll vary independently.
+			const FVector3f Cross = (Tangent ^ S).GetSafeNormal();
+			const float Roll = FMath::Sin(Angle + Width) * (T * 1.25f - .24f);
+			const FVector3f Side = (S + Cross * Roll).GetSafeNormal();
+			const FVector3f N = ((Tangent ^ Side) + Up * .26f).GetSafeNormal();
+			const FLinearColor Col = Mix(Root, Tip, FMath::Sqrt(T));
+			if (K == Steps)
+			{
+				const int32 End = B.Add(P, N, Col * .86f);
+				B.Tri(End-2, End-1, End);
+				break;
+			}
+			const float Half = Width * (.23f + .34f * FMath::Sin(PI * FMath::Sqrt(T))) * (1.f - T*T);
+			const int32 L = B.Add(P - Side * Half, N - Side * .56f, Col * .75f);
+			B.Add(P + Side * Half, N + Side * .56f, Col);
+			if (K > 0) { B.Tri(L-2, L-1, L+1); B.Tri(L-2, L+1, L); }
+		}
+	}
+
+	FBuild MarshReeds(int32 Variant, int32 LOD)
+	{
+		FBuild B;
+		FRandomStream R(46153 + Variant * 173);
+		const FVector3f Up(0, 0, 1);
+		const FLinearColor Root(.009f,.014f,.004f), Straw(.086f,.065f,.026f);
+		for (int32 K = 0; K < 12; ++K)
+		{
+			const float A = K * 2.4f, Radius = 38.f * FMath::Sqrt(R.FRand());
+			const FVector3f D(FMath::Cos(A), FMath::Sin(A), 0), S(-D.Y, D.X, 0);
+			const FVector3f Foot = D * Radius;
+			const float H = R.FRandRange(146.f, 214.f);
+			const FVector3f Stem = Up * H + D * R.FRandRange(3.f, 24.f) + FVector3f(12, 0, 0);
+			const FLinearColor Green = Mix(FLinearColor(.028f,.059f,.022f), FLinearColor(.068f,.089f,.027f), R.FRand());
+			// A rounded, tapering cane close up. Each ring's normals follow the
+			// circumference so the sunlight rolls across the stem.
+			if (LOD == 0)
+			{
+				constexpr int32 Sides = 5;
+				const int32 First = B.P.Num();
+				for (int32 I = 0; I < Sides; ++I)
+				{
+					const float Phi = UE_TWO_PI * I / Sides;
+					const FVector3f N = D * FMath::Cos(Phi) + S * FMath::Sin(Phi);
+					B.Add(Foot + N * .87f, N + Up * .42f, Root);
+					B.Add(Foot + Stem + N * .37f, N + Up * .42f, Green);
+				}
+				for (int32 I = 0; I < Sides; ++I)
+				{
+					const int32 V = First + 2 * I, Next = First + 2 * ((I+1) % Sides);
+					B.Tri(V, V+1, Next); B.Tri(Next, V+1, Next+1);
+				}
+			}
+			else
+			{
+				for (const FVector3f& Axis : { D, S })
+				{
+					const FVector3f N = (Up ^ Axis) + Up * .52f;
+					const int32 V = B.Add(Foot - Axis, N, Root);
+					B.Add(Foot + Axis, N, Root);
+					B.Add(Foot + Stem + Axis * .44f, N, Green);
+					B.Add(Foot + Stem - Axis * .44f, N, Green);
+					B.Tri(V, V+1, V+2); B.Tri(V, V+2, V+3);
+				}
+			}
+			for (int32 J = 0; J < 5; ++J)
+			{
+				const float T = .22f + .175f * J + R.FRandRange(-.04f, .04f);
+				const bool Dry = J == 0 && R.FRand() < .48f;
+				const float Angle = A + J * 2.93f + R.FRandRange(-.6f, .6f);
+				const float Reach = R.FRandRange(28.f, 54.f) * (1.16f - .59f * T);
+				const float Arch = R.FRandRange(6.f, 13.f);
+				const float Width = R.FRandRange(1.85f, 3.05f);
+				MarshLeaf(B, Foot + Stem * T, Angle, Reach, Dry ? -24.f : T * 41.f - 8.f,
+					Arch, Width, Mix(Root, Green, T * .7f), Dry ? Straw : Green * (.6f + .66f * T),
+					LOD == 0 ? 6 : LOD == 1 ? 2 : 1);
+			}
+			// Loose, tapering seed sprays above a few of the tallest stems.
+			if (H < 183.f || R.FRand() > .47f) continue;
+			const FLinearColor Seed = Mix(Straw, FLinearColor(.13f,.11f,.067f), R.FRand());
+			const FVector3f Plume = Up * R.FRandRange(23.f, 34.f) + FVector3f(12, 0, 0);
+			const float Spine = LOD == 0 ? .38f : 1.f;
+			const int32 Spike = B.Add(Foot + Stem - S * Spine, Up, Straw);
+			B.Add(Foot + Stem + S * Spine, Up, Straw);
+			B.Add(Foot + Stem + Plume * 1.19f, Up, Seed);
+			B.Tri(Spike, Spike+1, Spike+2);
+			// Fine, uneven sprays merge into a few wider wisps at a distance.
+			const int32 Wisps = LOD == 0 ? 24 : LOD == 1 ? 10 : 4;
+			for (int32 J = 0; J < Wisps; ++J)
+			{
+				const float T = .92f * J / Wisps, Angle = A + J * 2.4f;
+				const FVector3f Dir(FMath::Cos(Angle), FMath::Sin(Angle), 0);
+				const FVector3f Start = Foot + Stem + Plume * T;
+				const FVector3f End = Start + Plume * (.30f + .09f * FMath::Sin(Angle)) + Dir * (7.f - 5.f * T);
+				const FVector3f Across = Up ^ Dir;
+				const FVector3f N = Dir + Up * .75f;
+				if (LOD == 0)
+				{
+					const FVector3f Mid = (Start + End) * .5f + Up * 1.4f;
+					const int32 V = B.Add(Start, N, Straw);
+					B.Add(Mid - Across * .46f, N, Seed);
+					B.Add(Mid + Across * .46f, N, Seed);
+					B.Add(End, N, Seed * 1.18f);
+					B.Tri(V, V+2, V+1); B.Tri(V+1, V+2, V+3);
+				}
+				else
+				{
+					const int32 V = B.Add(Start - Across * LOD, N, Straw);
+					B.Add(Start + Across * LOD, N, Seed);
+					B.Add(End, N, Seed);
+					B.Tri(V, V+1, V+2);
+				}
+			}
+		}
+		return B;
+	}
+
+	// Small fans with space between them for the reflected sky. The mesh origin
+	// is just under the surface so the tips stay visible as the bed drops away.
+	FBuild WaterGrass(int32 Variant, int32 Steps)
+	{
+		FBuild B;
+		FRandomStream R(9181 + Variant * 137);
+		for (int32 K = 0; K < 7; ++K)
+		{
+			const float A = K * 2.4f, D = 15.f * FMath::Sqrt(float(K));
+			const FVector3f Base(D * FMath::Cos(A), D * FMath::Sin(A), 0);
+			const float H = R.FRandRange(24.f, 52.f);
+			const FLinearColor Green = Mix(FLinearColor(.043f,.075f,.012f), FLinearColor(.14f,.16f,.035f), R.FRand());
+			for (int32 J = 0; J < 7; ++J)
+			{
+				const float Spread = R.FRand();
+				MarshLeaf(B, Base, A + 2.4f * J, 3.f + 18.f * Spread, H * (1.f - .46f * Spread),
+					4.f, R.FRandRange(1.1f, 2.1f), FLinearColor(.012f,.021f,.004f), Green, Steps);
+			}
+		}
+		return B;
+	}
+
 	// Low, arching sedges with straw mixed through the blades. The darker
 	// roots sink into the bank. These are separate from the designer's reeds.
-	FBuild Sedge(int32 Variant)
+	FBuild Sedge(int32 Variant, int32 Steps = 4)
 	{
 		FBuild B;
 		FRandomStream Seed(39679+Variant);
@@ -250,7 +452,7 @@ namespace
 			const float H=Seed.FRandRange(32.f,81.f)*(1.f-D*.014f);
 			const FLinearColor Tip=Seed.FRand()<.14f ? FLinearColor(.102f,.083f,.036f) : Tips[Variant];
 			Blade(B,D*FMath::Cos(A),D*FMath::Sin(A),A+Seed.FRandRange(-.96f,.96f),
-				H,Seed.FRandRange(1.1f,2.35f),Seed.FRandRange(.16f,.74f),Root,Tip*Seed.FRandRange(.62f,1.14f));
+				H,Seed.FRandRange(1.1f,2.35f),Seed.FRandRange(.16f,.74f),Root,Tip*Seed.FRandRange(.62f,1.14f),Steps);
 		}
 		return B;
 	}
@@ -287,7 +489,7 @@ namespace
 
 	// Duckweed: a raft of tiny floating leaves, 3 m or so across, ragged - a mottled skin where it's
 	// thick, breaking up into flecks at its edge (flat: the water shows between the flecks)
-	FBuild Duckweed(int32 Variant)
+	FBuild Duckweed(int32 Variant, int32 LOD)
 	{
 		FBuild B;
 		FRandomStream R(Variant * 6151 + 29);
@@ -298,41 +500,67 @@ namespace
 			const float D = FMath::Sqrt(X * X * 0.8f + Y * Y * 1.25f) / 165.f;
 			return 1.18f - D + 0.55f * FMath::PerlinNoise2D(FVector2D(X / 62.f + Turn, Y / 62.f)) + 0.28f * FMath::PerlinNoise2D(FVector2D(X / 21.f, Y / 21.f + Turn));
 		};
-		for (int32 k = 0; k < 1500; k++)
+		const int32 Samples = LOD == 0 ? 1500 : LOD == 1 ? 750 : 180;
+		for (int32 k = 0; k < Samples; k++)
 		{
 			const float X = R.FRandRange(-190.f, 190.f), Y = R.FRandRange(-160.f, 160.f), T = Thick(X, Y);
 			if (T < 0.32f || (T < 0.62f && R.FRand() > (T - 0.32f) * 3.f)) continue;
 			// (a patch of leaves together: big in the thick of it, a few leaves at the edge)
-			const float Rad = T > 0.62f ? R.FRandRange(6.f, 13.f) : R.FRandRange(1.6f, 4.5f);
+			const float Rad = T > 0.62f ? R.FRandRange(3.5f, 8.5f) : R.FRandRange(.9f, 3.1f);
 			const FLinearColor C = Leaf[R.RandRange(0, 3)] * R.FRandRange(0.75f, 1.2f);
-			const float Z = R.FRandRange(0.f, 0.7f), A0 = R.FRandRange(0.f, 2 * PI);
-			const int32 Mid = B.Add(FVector3f(X, Y, Z), FVector3f(0, 0, 1), C);
-			int32 First = -1, Prev = -1;
-			for (int32 s = 0; s < 6; s++)
+			const float Z = R.FRandRange(0.f, 0.45f), A0 = R.FRandRange(0.f, 2 * PI);
+			// Spend the triangles at the ragged perimeter, with little detached
+			// flecks around the central patch. Clockwise when seen from above.
+			const FVector3f Up(0,0,1), Centre(X,Y,Z);
+			const int32 First = B.P.Num();
+			if (LOD > 0)
 			{
-				const float A = A0 + 2 * PI * s / 6, Q = Rad * R.FRandRange(0.65f, 1.15f);
-				const int32 V = B.Add(FVector3f(X + FMath::Cos(A) * Q, Y + FMath::Sin(A) * Q, Z), FVector3f(FMath::Cos(A) * 0.08f, FMath::Sin(A) * 0.08f, 1), C * 0.86f);
-				if (Prev >= 0) B.Tri(Mid, V, Prev); else First = V;
-				Prev = V;
+				// Group neighbouring leaves into progressively larger patches
+				// following the same noise field, preserving total cover.
+				const FVector3f D(FMath::Cos(A0), FMath::Sin(A0), 0), S = Up ^ D;
+				const float Extent = Rad * (LOD == 1 ? 1.72f : 3.5f);
+				B.Add(Centre + D * Extent, Up, C);
+				B.Add(Centre - S * Extent, Up, C * .8f);
+				B.Add(Centre - D * Extent, Up, C * .94f);
+				B.Add(Centre + S * Extent, Up, C);
+				B.Tri(First, First+1, First+2); B.Tri(First, First+2, First+3);
+				continue;
 			}
-			B.Tri(Mid, First, Prev);
+			for (int32 s = 0; s < 5; s++)
+			{
+				const float A = A0 + 2 * PI * s / 5, Q = Rad * R.FRandRange(.72f, 1.19f);
+				const int32 V = B.Add(Centre + FVector3f(FMath::Cos(A), FMath::Sin(A), 0) * Q, Up, C * R.FRandRange(.66f, 1.12f));
+				if (s >= 2) B.Tri(First, V, V-1);
+			}
+			for (int32 s = 0; s < 3; ++s)
+			{
+				const float A = A0 + s * 2.4f;
+				const FVector3f D(FMath::Cos(A), FMath::Sin(A), 0), S(-D.Y,D.X,0);
+				const FVector3f P = Centre + D * (Rad * R.FRandRange(1.f, 1.85f));
+				const float W = Rad * R.FRandRange(.15f, .46f);
+				const int32 V = B.Add(P + S * W, Up, C);
+				B.Add(P + D * W, Up, C * 1.25f);
+				B.Add(P - (D + S) * W, Up, C * .76f);
+				B.Tri(V, V+1, V+2);
+			}
 		}
 		return B;
 	}
 
-	// A swamp's scum: dark flecks of silt, pollen and rotting leaves afloat over the whole of it, about half
-	// of the water covered. (From a golfer's eye water is nearly all reflection, whatever is in it: with murk
-	// alone a swamp was as clean and blue as any pond. This breaks the mirror, as it does on a real one)
-	FBuild Scum(int32 Variant)
+	// Broken patches of silt and leaf litter. Leave enough mirror between
+	// patches to pick up the sky at a low viewing angle.
+	FBuild Scum(int32 Variant, int32 PatchScale)
 	{
 		FBuild B;
 		FRandomStream R(Variant * 4409 + 67);
 		const FLinearColor Dirt[] = { {.0125f,.0112f,.0042f}, {.0165f,.0135f,.0052f}, {.0095f,.0105f,.0036f} };
 		constexpr float Half = 135.f;   // (a little over the cells it's laid in: BuildShorelines)
-		for (int32 k = 0; k < 215; k++)
+		// Four times fewer flecks for each doubling in size. The same random
+		// sequence keeps the first flecks in place across all three levels.
+		for (int32 k = 0; k < 130; k += PatchScale * PatchScale)
 		{
 			const float X = R.FRandRange(-Half, Half), Y = R.FRandRange(-Half, Half), Z = R.FRandRange(0.f, 0.4f);
-			const float A = R.FRandRange(0.f, 2 * PI), L = R.FRandRange(5.f, 17.f), W = L * R.FRandRange(0.45f, 0.95f);
+			const float A = R.FRandRange(0.f, 2 * PI), L = R.FRandRange(1.5f, 8.f) * PatchScale, W = L * R.FRandRange(.18f, .75f);
 			const FVector3f D(FMath::Cos(A), FMath::Sin(A), 0), S(-D.Y, D.X, 0), C(X, Y, Z), Up(0, 0, 1);
 			const FLinearColor Col = Dirt[R.RandRange(0, 2)] * R.FRandRange(0.75f, 1.25f);
 			const int32 a = B.Add(C + D * L, Up, Col), b = B.Add(C + S * W + D * L * R.FRandRange(-0.4f, 0.4f), Up, Col);
@@ -488,7 +716,8 @@ void FOTGCourseWater::BuildShorelines(const TArray<TPair<ATidewrightRiver*, bool
 	};
 
 	// The plants in a style's colours: the region's, and a swamp's when the course has one
-	struct FPlants { TArray<UStaticMesh*> Sedges,Reeds,Cattails,Pads,Weed,Film,Snags; UStaticMesh* LogMesh=nullptr; };
+	UMaterialInterface* WindMat=MarshMaterial();
+	struct FPlants { TArray<UStaticMesh*> Sedges,Reeds,Cattails,Pads,Weed,Film,Snags,Grass; UStaticMesh* LogMesh=nullptr; };
 	TArray<UStaticMesh*> Rocks;
 	for (int32 I=0; I<6; ++I)
 		if (auto* Mesh=Find<UStaticMesh>(FString::Printf(TEXT("SM_Boulder_%d"),I))) Rocks.Add(Mesh);
@@ -498,26 +727,39 @@ void FOTGCourseWater::BuildShorelines(const TArray<TPair<ATidewrightRiver*, bool
 		auto& Sedges=Out.Sedges; auto& Reeds=Out.Reeds; auto& Cattails=Out.Cattails; auto& Pads=Out.Pads;
 		auto* Material=Load<UMaterialInterface>(TEXT("M_Prop_bridge"));
 		if (!Material) return Out;
+		auto* Foliage=WindMat ? WindMat : Material;
 		for (int32 I=0; I<3; ++I)
 		{
-			FBuild Clump=Sedge(I);
 			const FLinearColor Tint=Style.Coastal() ? FLinearColor(.88f,.79f,.57f) :
 				Style.Mountain() ? FLinearColor(1.f,1.f,1.f) : FLinearColor(.38f,.56f,.36f);
-			for (FLinearColor& C : Clump.C) C*=Tint;
-			Sedges.Add(MakeMesh(Course,Clump,Material));
+			auto BankSedge = [&](int32 Steps)
+			{
+				FBuild Clump=Sedge(I, Steps);
+				for (FLinearColor& C : Clump.C) C*=Tint;
+				return Clump;
+			};
+			if (Style.bSwamp)
+				Sedges.Add(MakeMesh(Course,BankSedge(4),Foliage,{{.095f,BankSedge(2)}, {.035f,BankSedge(1)}}));
+			else
+				Sedges.Add(MakeMesh(Course,BankSedge(4),Foliage));
 			if (!Style.Coastal() && !Style.Mountain() && !Style.Resort())
 			{
 				FBuild Cat=CattailClump(I);
 				for (FLinearColor& C : Cat.C) C*=FLinearColor(.21f,.29f,.18f);
-				Cattails.Add(MakeMesh(Course,Cat,Material));
+				Cattails.Add(MakeMesh(Course,Cat,Foliage));
 				FBuild Leaves=LilyCluster(I);
 				for (FLinearColor& C : Leaves.C)
 					if (C.G>C.R) C*=FLinearColor(.115f,.17f,.20f);
 				Pads.Add(MakeMesh(Course,Leaves,Material));
 			}
-			FBuild Rush=ReedClump(I);
-			for (FLinearColor& C : Rush.C) C*=Style.Mountain() ? .46f : .19f;
-			Reeds.Add(MakeMesh(Course,Rush,Material));
+			if (Style.bSwamp)
+				Reeds.Add(MakeMesh(Course,MarshReeds(I,0),Foliage,{{.36f,MarshReeds(I,1)}, {.095f,MarshReeds(I,2)}}));
+			else
+			{
+				FBuild Rush=ReedClump(I);
+				for (FLinearColor& C : Rush.C) C*=Style.Mountain() ? .46f : .19f;
+				Reeds.Add(MakeMesh(Course,Rush,Foliage));
+			}
 		}
 		if (Style.Branches>0)
 		{
@@ -528,8 +770,9 @@ void FOTGCourseWater::BuildShorelines(const TArray<TPair<ATidewrightRiver*, bool
 		if (Style.bSwamp)
 			for (int32 I=0; I<3; ++I)
 			{
-				Out.Weed.Add(MakeMesh(Course,Duckweed(I),Material));
-				Out.Film.Add(MakeMesh(Course,Scum(I),Material));
+				Out.Grass.Add(MakeMesh(Course,WaterGrass(I,4),Foliage,{{.15f,WaterGrass(I,2)}, {.06f,WaterGrass(I,1)}}));
+				Out.Weed.Add(MakeMesh(Course,Duckweed(I,0),Material,{{.33f,Duckweed(I,1)}, {.105f,Duckweed(I,2)}}));
+				Out.Film.Add(MakeMesh(Course,Scum(I,1),Material,{{.16f,Scum(I,2)}, {.05f,Scum(I,4)}}));
 				Out.Snags.Add(MakeMesh(Course,Snag(I),Material));
 			}
 		return Out;
@@ -604,13 +847,20 @@ void FOTGCourseWater::BuildShorelines(const TArray<TPair<ATidewrightRiver*, bool
 						if (!bIn || Reserved.Contains(GridCell(P))) continue;
 						const double Depth=Top-Ground.GroundAt(P.X,P.Y);
 						const float Field=FMath::PerlinNoise2D(P/1650.+FVector2D(3,Pond))+.45f*FMath::PerlinNoise2D(P/510.);
-						const float Cover=FMath::SmoothStep(-.30f,.24f,Field+.42f*float(FMath::Exp(-D/420.)));
-						if (Depth>1.) Groups.FindOrAdd(Set.Film[Which]).Emplace(FRotator(0,Turn,0),
-							Origin+FVector(X+Cell*.5,Y+Cell*.5,Top+1.4),FVector(Cell/235.,Cell/235.,1.));
-						if (D>60. && Depth>4. && Chance<Cover*.92f)
+						const float Cover=FMath::SmoothStep(-.09f,.35f,Field+.46f*float(FMath::Exp(-D/440.)));
+						// Use the same sheltered patches for both layers, with a much
+						// thinner film in open water. Taper each raft near the bank.
+						const double Scale=FMath::Min(Cell/235.,D/165.);
+						if (Depth>1. && D>35.)
 						{
-							Groups.FindOrAdd(Set.Weed[Which]).Emplace(FRotator(0,Turn,0),Origin+FVector(P,Top+2.+Drift.FRand()*.8),
-								FVector(Size*Cell/235.,Size*Cell/235.,1.));
+							const double FilmSize=Scale*(.50+.57*Cover);
+							Groups.FindOrAdd(Set.Film[Which]).Emplace(FRotator(0,Turn,0),
+								Origin+FVector(P,Top+.55),FVector(FilmSize,FilmSize,1.));
+						}
+						if (D>60. && Depth>4. && Chance<Cover*.81f)
+						{
+							Groups.FindOrAdd(Set.Weed[Which]).Emplace(FRotator(0,Turn,0),Origin+FVector(P,Top+.95+Drift.FRand()*.4),
+								FVector(Size*Scale,Size*Scale,1.));
 							++Mats;
 						}
 						if (Standing.Num()<MostSnags && D>260. && Depth>12. && Depth<150. && Chance>.93f)
@@ -778,20 +1028,44 @@ void FOTGCourseWater::BuildShorelines(const TArray<TPair<ATidewrightRiver*, bool
 					++Plants;
 				}
 			}
-			// A swamp's cattails and reeds wade out from the bank in beds, several metres where it's shallow.
-			if (bSwamp && !Cattails.IsEmpty() && Rand.FRand()<.95f*FMath::SmoothStep(-.42f,.06f,Growth))
+			if (bSwamp && !Set.Grass.IsEmpty())
 			{
-				const int32 Count=Rand.RandRange(3,8);
-				const bool Cat=FMath::PerlinNoise2D(Edge/930.+FVector2D(61,5))>-.05f;
+				// Neighbouring sections share a canopy height and width. Leave
+				// breaks between stands, with cattails in the lower pockets.
+				const float Stand=FMath::SmoothStep(-.26f,.22f,Growth);
+				const float Cats=FMath::SmoothStep(.04f,.34f,FMath::PerlinNoise2D(Edge/930.+FVector2D(61,5)));
+				const int32 Count=FMath::RoundToInt(Stand*12.f);
 				for (int32 K=0; K<Count; ++K)
 				{
-					const double In=520.*FMath::Square(Rand.FRand())-30.;
-					const FVector2D P=Edge-Out*In+Along*Rand.FRandRange(-120.f,120.f);
+					const double T=(K+Rand.FRand())/Count;
+					const double In=T*(94.+189.*Stand)-37.;
+					const FVector2D P=Edge-Out*In+Along*Rand.FRandRange(-101.f,101.f);
 					const double H=Z(P);
-					if (Centre.Z-H>85. || H>Centre.Z+45. || !Natural(P)) continue;
-					const double Size=Rand.FRandRange(.62f,1.02f)+.0032*FMath::Max(0.,Centre.Z-H);
-					Groups.FindOrAdd(Pick(Cat==(Rand.FRand()<.85f) ? Cattails : Reeds)).Emplace(FRotator(0,Rand.FRand()*360.,0),
-						Origin+FVector(P,H-8.),FVector(Size*1.15,Size*1.15,Size));
+					const double Depth=Centre.Z-H;
+					if (Depth>88. || Depth< -24. || !Natural(P)) continue;
+					const bool Cat=Rand.FRand()<.09f+.61f*Cats;
+					const double Width=Rand.FRandRange(.84f,1.23f);
+					const double Size=(.61+.48*Stand-.31*T*T)*Rand.FRandRange(.80f,1.13f)+.0034*FMath::Max(0.,Depth);
+					Groups.FindOrAdd(Pick(Cat ? Cattails : Reeds)).Emplace(FRotator(0,Rand.FRand()*360.,0),
+						Origin+FVector(P,H-14.),FVector(Width,Width,Size));
+					++Plants;
+				}
+
+				// The shorter, lighter fans reach out past the reeds in scallops.
+				// Thin them out at the tips and keep the deeper water clear.
+				const float Shoots=FMath::SmoothStep(-.34f,.24f,FMath::PerlinNoise2D(Edge/780.+FVector2D(13,29))+.14f*Stand);
+				const int32 Fans=FMath::RoundToInt(14.f*Shoots);
+				for (int32 K=0; K<Fans; ++K)
+				{
+					const double T=(K+Rand.FRand())/Fans;
+					const double In=36.+Stand*87.+T*(100.+246.*Shoots);
+					const FVector2D P=Edge-Out*In+Along*Rand.FRandRange(-122.f,122.f);
+					const double Depth=Centre.Z-Z(P);
+					if (Depth<6. || Depth>148. || !Natural(P)) continue;
+					const double Width=Rand.FRandRange(.68f,1.17f)*(1.-.35*T);
+					const double Height=Rand.FRandRange(.76f,1.26f)*(1.-.48*T*T);
+					Groups.FindOrAdd(Pick(Set.Grass)).Emplace(FRotator(0,Rand.FRand()*360.,0),
+						Origin+FVector(P,Centre.Z-6.),FVector(Width,Width,Height));
 					++Plants;
 				}
 			}
@@ -850,15 +1124,22 @@ void FOTGCourseWater::BuildShorelines(const TArray<TPair<ATidewrightRiver*, bool
 	for (auto& Group : Grouped[Ponds])
 	{
 		const bool Fine=!Rocks.Contains(Group.Key) && !SwampPlants.Snags.Contains(Group.Key);
+		const bool Skin=SwampPlants.Weed.Contains(Group.Key) || SwampPlants.Film.Contains(Group.Key);
+		const bool Shoots=SwampPlants.Grass.Contains(Group.Key);
 		auto* Component=Course->Instances(Group.Key,Group.Value,
 			// (a swamp's skin seen from as far as the water is: gone at 200 m, it turned to a blue pond)
-			SwampPlants.Weed.Contains(Group.Key) || SwampPlants.Film.Contains(Group.Key) ? 45000 : Fine ? 14000 : 31000,
-			SwampPlants.Weed.Contains(Group.Key) || SwampPlants.Film.Contains(Group.Key) ? 60000 : Fine ? 21000 : 46000);
+			Skin ? 45000 : Shoots ? 8000 : Fine ? 14000 : 31000,
+			Skin ? 60000 : Shoots ? 12000 : Fine ? 21000 : 46000);
 		if (!Component) continue;
 		if (Ponds) PondBanks.Add(Component);
-		Component->SetEvaluateWorldPositionOffset(false);
+		SetPlantWind(Component,WindMat && Group.Key->GetMaterial(0)==WindMat);
 		if (Fine) Component->SetVisibleInRayTracing(false);
-		if (Flat(Group.Key)) { Component->SetCastShadow(false); Component->bAffectDistanceFieldLighting=false; }
+		// Tall stands cast the bank shadows. Skip the subpixel blades underneath.
+		if (Shoots || SwampPlants.Sedges.Contains(Group.Key) || Flat(Group.Key))
+		{
+			Component->SetCastShadow(false);
+			Component->bAffectDistanceFieldLighting=false;
+		}
 	}
 	UE_LOG(LogOTGWaterPlants,Display,TEXT("Shoreline: %d channel and %d pond sites, %d stones, %d clumps, %d branches, %d lily clusters, %d duckweed rafts, %d dead trees (%.2f s)"),
 		RiverSites,PondSites,Stones,Plants,Logs,Lilies,Mats,DeadTrees,FPlatformTime::Seconds()-T0);
@@ -1040,12 +1321,15 @@ void AOTGRuntimeCourse::BuildWaterPlants()
 		UMaterialInterface* Mat = Load<UMaterialInterface>(TEXT("M_Prop_bridge"));
 		if (!Mat) Mat = Load<UMaterialInterface>(TEXT("M_Prop_building"));
 		if (!Mat) { UE_LOG(LogOTGWaterPlants, Warning, TEXT("Water plants: no props' material in the game")); return; }
+		UMaterialInterface* WindMat = MarshMaterial();
 		for (int32 k = 0; k < int32(EOTGWaterPlant::Count); k++)
 			for (int32 v = 0; v < Variants; v++)
 			{
 				const FBuild B = k == 0 ? LilyCluster(v) : k == 1 ? CattailClump(v) : ReedClump(v);
 				UHierarchicalInstancedStaticMeshComponent* C = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
-				C->SetStaticMesh(MakeMesh(this, B, Mat));
+				const bool bWind = k != 0 && WindMat;
+				C->SetStaticMesh(MakeMesh(this, B, bWind ? WindMat : Mat));
+				SetPlantWind(C, bWind);
 				C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				C->SetMobility(EComponentMobility::Movable);
 				C->InstanceStartCullDistance = k == 0 ? 15000 : 30000;

@@ -426,7 +426,9 @@ void FOTGRoundFlag::UpdateFlag(float Dt)
 	// Longer lulls and short gusts shared by the cloth, grass and tree
 	// materials. Only change displacement, keeping animation phase continuous.
 	const double Pulse=.5+.25*FMath::Sin(FlagTime*.67)+.16*FMath::Sin(FlagTime*1.37)+.09*FMath::Sin(FlagTime*2.73);
-	const double Gust=FMath::Max(0.,Round->Weather.GustMph-Round->Weather.WindMph)*Pulse*Pulse;
+	// The wind slider preserves the gust range even at zero. Respect
+	// HoleWind's calm cutoff before publishing motion to flag and foliage.
+	const double Gust=Mps > 0.05 ? FMath::Max(0.,Round->Weather.GustMph-Round->Weather.WindMph)*Pulse*Pulse : 0.;
 	const double S = FMath::Clamp((Mph + Gust) / 16.0, 0.0, 1.0);
 	const double F = FMath::DegreesToRadians(FromDeg);
 	// downwind, in the level (course (-sin, -cos) is world (-sin, +cos)); in calm air any way

@@ -4782,6 +4782,63 @@ return float3(slope, sqrt(saturate(1 - dot(slope,slope))));
     unreal.EditorAssetLibrary.save_loaded_asset(mat)
 
 
+def marsh_wind(mat):
+    """Bend instanced shoreline plants using the same gusts as the flag."""
+    E = lambda cls, y: mel.create_material_expression(mat, cls, -1150, y)
+    wind = E(unreal.MaterialExpressionCollectionParameter, 640)
+    wind.set_editor_property("collection", wind_collection())
+    wind.set_editor_property("parameter_name", "Wind")
+    # The component origin is shared by the whole course. Transform the
+    # individual clump's pivot so height includes each instance's scale.
+    zero = E(unreal.MaterialExpressionConstant3Vector, 820)
+    root = E(unreal.MaterialExpressionTransformPosition, 950)
+    root.set_editor_property("transform_source_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE)
+    root.set_editor_property("transform_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
+    mel.connect_material_expressions(zero, "", root, "")
+    fields = [("Breeze", wind), ("RootPos", root), ("PosWS", E(unreal.MaterialExpressionWorldPosition, 1130)),
+              ("EyePos", E(unreal.MaterialExpressionCameraPositionWS, 1280)),
+              ("Seconds", E(unreal.MaterialExpressionTime, 1430)), ("Seed", E(unreal.MaterialExpressionPerInstanceRandom, 1580))]
+    node = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, -650, 900)
+    node.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    node.set_editor_property("code", """
+// World centimetres. Fade out before the component stops evaluating WPO.
+float h = max(0., PosWS.z - RootPos.z);
+float speed = max(0., Breeze.z);
+float fade = 1. - smoothstep(1900., 3400., distance(EyePos.xyz, RootPos.xyz));
+float strength = fade * saturate(1.42 * speed / (speed + 7.));
+float2 down = Breeze.xy;
+float2 across = float2(-down.y, down.x);
+// A wave crosses neighbouring plants together. Speed changes its amplitude,
+// never the elapsed time, so a gust cannot jump the animation ahead.
+float wave = sin(Seconds * 1.48 - dot(RootPos.xy, down) * .0025);
+float sway = sin(Seconds * 2.23 + Seed * 6.283185);
+float ripple = sin(Seconds * 4.1 + Seed * 13. + dot(PosWS.xy - RootPos.xy, float2(.032, .021)));
+float2 lean = down * (.133 + .036 * wave + .021 * sway + .006 * ripple)
+            + across * (.014 * sway + .005 * ripple);
+// Use the same lean along the cane so leaves remain attached to the stem.
+// Lower the tips slightly as they lean to keep their apparent length.
+lean *= strength;
+return min(h, 310.) * float3(lean, -.5 * dot(lean, lean));
+""")
+    ports = []
+    for name, _ in fields:
+        port = unreal.CustomInput()
+        port.set_editor_property("input_name", name)
+        ports.append(port)
+    node.set_editor_property("inputs", ports)
+    for name, source in fields:
+        if not mel.connect_material_expressions(source, "", node, name):
+            raise RuntimeError("Missing marsh wind input " + name)
+    # Use the resting silhouette for the shadow map. The corresponding
+    # mesh components can keep their cached shadow pages through gusts.
+    shadow = mel.create_material_expression(mat, unreal.MaterialExpressionShadowReplace, -340, 900)
+    if not (mel.connect_material_expressions(node, "", shadow, "Default")
+            and mel.connect_material_expressions(zero, "", shadow, "Shadow")
+            and mel.connect_material_property(shadow, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)):
+        raise RuntimeError("Missing marsh wind offset")
+    mat.set_editor_property("max_world_position_offset_displacement", 62.0)
+
+
 def prop_material(kind):
     """Paths: asphalt (or gravel) with the game's asphalt grain and its normal map; everything else its own colours
     (per vertex, from the game)."""
@@ -4968,6 +5025,8 @@ return float4(max(albedo,0.),saturate(rough+.08*pores+.06*(age-.5)));
         rough_node = const(rough, -400, 300)
     mel.connect_material_property(col_node, col_out, unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(rough_node, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    if kind == "marsh":
+        marsh_wind(mat)
     if kind == "car":
         mel.connect_material_property(const(0.3, -400, 400), "", unreal.MaterialProperty.MP_METALLIC)
     mel.recompile_material(mat)
@@ -6559,6 +6618,10 @@ def build_runtime_assets():
     """Game-assets mode: everything an exported course is built from at run time."""
     import time
     t0 = time.time()
+    if os.environ.get("OTG_ONLY") == "marsh":
+        prop_material("marsh")
+        log("Marsh wind material saved")
+        return
     if os.environ.get("OTG_ONLY") == "ground":
         build_ground(None)
         log("Ground material saved")
@@ -6678,7 +6741,7 @@ def build_runtime_assets():
     step("Surf material", surf_material)
     step("Root bark", root_bark_material)
     step("Tee surfaces", tee_materials)
-    for kind in ("path", "path_gravel", "building", "car", "bridge"):
+    for kind in ("path", "path_gravel", "building", "car", "bridge", "marsh"):
         step("Prop material " + kind, lambda kind=kind: prop_material(kind))
     wind_collection()
     unreal.EditorAssetLibrary.save_directory(CONTENT)

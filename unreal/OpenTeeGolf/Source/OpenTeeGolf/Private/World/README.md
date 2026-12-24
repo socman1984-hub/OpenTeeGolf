@@ -357,14 +357,37 @@ The course designer's Water tab sets each pond's type, or every pond's
 | --- | --- |
 | `natural` | The regional planting above (the default) |
 | `clean` | Nothing scattered round it |
-| `swamp` | `FOTGShoreline::Swamp`: silty water under a broken film of scum, duckweed, beds of cattails and reeds, lily pads and dead trees, over a mud bottom |
+| `swamp` | `FOTGShoreline::Swamp` adds tall reed beds, cattails, low water grass, lily pads, duckweed and dead trees over a mud bottom |
 
 `ApplyPondTypes` colours the water and `BuildShorelines(.., true)` plants the
 ponds again when a type changes, without a reload. Streams keep the regional
 style. Simple graphics has its own flat water and no planting, so a swamp
-looks like any other pond there. From eye level water is nearly all
-reflection: the floating film, not the water's colour, makes a swamp read
-as dirty. `OTG.Ews.Param` sets any Easy Waterscape material parameter live.
+looks like any other pond there. `OTG.Ews.Param` sets any Easy Waterscape
+material parameter live.
+
+Swamp reeds grow in stands up to 88 cm deep. Shorter fans of grass extend
+past them into water up to 1.48 m deep. The grass tips follow the water
+level as the bed slopes away. Duckweed and surface litter gather in the
+same patches, leaving open water between them to reflect the sky. The
+designer's planting brushes still use their original meshes.
+
+Swamp reeds, water grass, sedges, duckweed and surface litter use three mesh
+detail levels per variant. Up close, reeds have round canes and fine seed
+sprays. As a clump shrinks on screen, Unreal switches to simpler strips and
+groups small floating leaves into patches. The same clumps stay in place
+at each level. Only the taller grasses cast shadows on the swamp banks.
+Keep random draws independent of detail when changing the reeds so the
+stems and seed heads line up across transitions.
+
+Shoreline reeds, cattails, sedges and water grass (including plants placed
+with the Water tab) use `M_Prop_marsh`. The vertex shader reads the flag's
+downwind direction and gust speed from `MPC_Wind`, bending each clump about
+its own pivot. Motion fades from 19 to 34 m. Unreal skips the offset beyond
+37 m and caches shadows using the resting silhouette. Pads, floating debris
+and dead wood remain still. Simple graphics and
+older scenery packs without this material keep the static prop material.
+To regenerate only this material, run `build_course.py` in Unreal with
+`OTG_RUNTIME=1` and `OTG_ONLY=marsh`. The full asset build includes it.
 
 `BuildShorelines` walks rounded pond outlines and both sides of river
 splines, searching for the ground crossing at water level. Separate spatial
