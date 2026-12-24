@@ -259,7 +259,7 @@ def main():
     # (manifest.json last, so the game's updater never reads one whose files aren't up yet)
     upload(tag, up, [f for f in files if f != "manifest.json"])
     gh("release", "upload", tag, os.path.join(up, "manifest.json"), "--clobber", capture=False)
-    gh("release", "edit", tag, "--draft=false", "--latest=false", capture=False)
+    gh("release", "edit", tag, "--draft=false", "--latest", capture=False)
     shutil.rmtree(tmp, ignore_errors=True)
     print("Published %s" % tag)
 
