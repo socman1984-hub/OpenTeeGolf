@@ -1274,6 +1274,8 @@ void AOTGRound::Tick(float Dt)
 			else BlendT0 = -1;
 		}
 		PlaceBall(P);
+		if (!Replay.bOn && !bMini && !bRange && RainFx.Dew>.02f)
+			FOTGScenery::Roll(CourseOf(GetWorld()),*this,P);
 		// (knock-down: the ball going into the structure's blocks knocks them)
 		if ((RangeMode.Knock || RangeMode.Targets) && !Replay.bOn) RangeMode.FlyBy(P);   // (and balloons, hoops, boats)
 		// (auto-putt or gimmes: the circle green the moment the ball rolls inside it, white again if it rolls

@@ -93,16 +93,25 @@ recompute furniture placement.
   A low driver off a tee and a putt leave it intact. The first landing
   uses incoming vertical speed to size a pitch mark on the green. Bunker
   launches and landings displace sand visually. Shots share a pool of
-  30 fragments and up to 64 marks, cleared on course unload. The ground
+  30 fragments and up to 512 marks, cleared on course unload. The ground
   material draws the six closest marks within 36 metres of the camera.
-  Replaying a shot does not stamp another mark.
+  Bunker strikes add shoe prints and rake furrows where the surrounding
+  sand allows. Replaying a shot does not stamp another mark.
+* On damp mornings the last four short sections of a rolling ball's path
+  clear the dew on mown grass. After heavy rain shallow puddles appear on
+  flat, poorly draining patches and fade as the turf dries. To rebuild just
+  the runtime ground material, run build_course.py with OTG_RUNTIME=1
+  and OTG_ONLY=ground in the same environment as make_assets.ps1.
 * `MPC_Wind` supplies the ball position and most recent torn patch
   to the near-field procedural blades. Roots stay planted. Distant blades
   and third-party grass keep their own materials. Use `OTG_RUNTIME=1`
   and `OTG_ONLY=living` to rebuild the contact and impact materials.
 * Pairs of mallards swim on surveyed lake routes, with periodic departures
-  and landings. Leaves drift from nearby stands with the wind. Small
-  autonomous mowers work in distant, open rough and stop near the camera.
+  and landings. Outside hot and dry climates the month and hemisphere
+  determine broadleaf color and autumn leaf fall. Use -otgmonth=10 for
+  October. Designer colors take priority. Groundskeepers supervise mowers
+  in open rough on dry mornings. Mowers stop near the camera. Up to four
+  pairs of golfers appear on other fairways, 72 to 295 metres away.
   All of these are cosmetic. Sun, heat, wind and humidity adjust how
   rapidly surface sheen dries after rain without changing ball physics.
 

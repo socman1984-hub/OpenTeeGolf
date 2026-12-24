@@ -9,7 +9,7 @@ class AOTGRuntimeCourse;
 class AOTGRound;
 class UStaticMeshComponent;
 class UStaticMesh;
-namespace otg { struct FPicture; struct FGlbMesh; }
+namespace otg { struct V3; struct FPicture; struct FGlbMesh; }
 
 struct FOTGScenery
 {
@@ -20,8 +20,12 @@ struct FOTGScenery
 	void Build();
 	void Replant();
 	void Tick(float Dt);
+	static void Roll(AOTGRuntimeCourse* Owner,AOTGRound& Player,const otg::V3& P);
 	static void Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing);
 	static void Inspect(UWorld* World,const FString& Feature);
+	// Months mapped to the northern growing season, zero for evergreen climates.
+	int32 SeasonMonth=0;
+	bool Fall() const { return SeasonMonth>=9 && SeasonMonth<=11; }
 	bool IsDry() const { return Region == ERegion::Dry; }
 	bool IsLinks() const { return Region == ERegion::Links; }
 	bool IsAlpine() const { return Region == ERegion::Alpine; }
@@ -84,6 +88,10 @@ private:
 	bool bRefreshMarks=false;
 	void UpdateMarks(const FVector& Eye);
 	int32 NextMark=0;
+	void Mark(FVector P,FVector Axis,double Size,float Kind=0);
+	int32 DewSlot=0;
+	FVector DewStart=FVector::ZeroVector;
+	bool bRolling=false;
 	struct FChip
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Mesh;
@@ -118,6 +126,15 @@ private:
 		double Phase;
 	};
 	TArray<FMower> Mowers;
+	struct FPair
+	{
+		int32 Hole;
+		V2 A,B;
+		TWeakObjectPtr<UStaticMeshComponent> Lead,Partner;
+	};
+	TArray<FPair> Groups;
+	void BuildGroups();
+	void MoveGroups(V2 Viewer);
 	double NextFall=0.;
 	int32 NextLeaf=0;
 	FRandomStream Autumn;

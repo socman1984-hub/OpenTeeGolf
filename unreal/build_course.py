@@ -33,7 +33,7 @@ if os.environ.get("OTG_EXPORT_DIR"):
     BUILD = {k: True for k in BUILD}
 # Imported pictures and models are reused on later runs; True imports them all again (after a new
 # export of the course from the game)
-REIMPORT = not (os.environ.get("OTG_RUNTIME") and os.environ.get("OTG_ONLY") in ("forest", "scenery", "turf", "region", "living", "buildings"))
+REIMPORT = not (os.environ.get("OTG_RUNTIME") and os.environ.get("OTG_ONLY") in ("forest", "scenery", "turf", "region", "living", "ground", "buildings"))
 
 # The game's ground textures (CC0), next to the exports folder
 GAME_TEXTURES = os.path.normpath(os.path.join(EXPORT_DIR, "..", "..", "public", "textures"))
@@ -2269,9 +2269,6 @@ return lerp(result,float3(.09,.071,.044)*tint, spray*Rough*.76);
             rough_out = ro
         except Exception:
             warn("Turf roughness skipped:\n" + traceback.format_exc())
-    if finish is not None:
-        rough_out = custom("return saturate(R+F.a);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
-                           [("R", rough_out, ""), ("F", finish, "")], -370, 420)
     # (wet: glossier - a sheen on the grass, a shine on bare ground)
     if wet is not None:
         try:
@@ -2282,6 +2279,10 @@ return lerp(result,float3(.09,.071,.044)*tint, spray*Rough*.76);
             rough_out = glossy
         except Exception:
             warn("Wet sheen skipped:\n" + traceback.format_exc())
+    # Apply the local film after wetness so heavy rain cannot flatten puddle highlights.
+    if finish is not None:
+        rough_out = custom("return saturate(R+F.a);", unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                           [("R", rough_out, ""), ("F", finish, "")], -370, 420)
     mel.connect_material_property(rough_out, "", unreal.MaterialProperty.MP_ROUGHNESS)
     # (grass and soil reflect little: GROUND_SPECULAR)
     spec = const(GROUND_SPECULAR, -400, 500)
@@ -2919,8 +2920,25 @@ float pixel = max(length(ddx(WP.xy)),length(ddy(WP.xy)));
 """ % ((name,)*5)
     code += """
 [branch] if (best>=1. || pixel>.47*abs(traceLen)) return Turf.rgb;
-float2 heading = float2(cos(mark.z),sin(mark.z));
+// Negative lengths are sand. Extra angle bands distinguish a planted
+// shoe and a groomed patch without another texture or material input.
+float kind = mark.z > 15. ? 20. : mark.z > 5. ? 10. : 0.;
+float2 heading = float2(cos(mark.z-kind),sin(mark.z-kind));
 float2 local = WP.xy-mark.xy;
+if (kind > 0.) {
+    float2 uv = float2(dot(local,float2(-heading.y,heading.x)),dot(local,heading));
+    if (kind > 15.) {
+        float rake = sin(uv.x*1.87 + .46*sin(uv.y*.067));
+        float patch = (1.-smoothstep(19.,25.,abs(uv.x)))*(1.-smoothstep(35.,51.,abs(uv.y)));
+        return Turf.rgb*(1.+.19*rake*patch*(1.-smoothstep(.45,1.6,pixel)));
+    }
+    float2 sole = uv/float2(5.7,15.);
+    sole.x *= 1.-.21*sole.y + .2*exp(-28.*(sole.y+.19)*(sole.y+.19));
+    float d = length(sole);
+    float tread = .5+.5*cos(uv.y*2.6+abs(uv.x)*.54);
+    float shoe = (1.-smoothstep(.8,.99,d))*(.29+.12*tread*(1.-smoothstep(.3,1.,pixel)));
+    return Turf.rgb*(1.+(.15*exp(-99.*(d-.93)*(d-.93))-shoe)*(1.-smoothstep(1.,4.,pixel)));
+}
 float width = traceLen>6. ? .39 : traceLen>0. ? .84 : traceLen<-8. ? .48 : .77;
 float2 p = float2(dot(local,float2(-heading.y,heading.x))/width,dot(local,heading))/abs(traceLen);
 float2 q = p + frac(dot(mark.xy,float2(.051,.017))) * 9.17;
@@ -3076,6 +3094,21 @@ def mown_finish(mat, custom, mow, masks, green, tee, weight):
             ("Dew", weather_param(mat, "Dew", -1830, 10400), ""),
             ("Mow", mow, "RGB"), ("Fair", masks["fairway"], "R"), ("Tee", masks["tee"], "R"),
             ("Green", masks["green"], "R"), ("IsGreen", green, ""), ("IsTee", tee, ""), ("W", weight, "")]
+    trails = ""
+    for i in range(4):
+        name = "DewRoll%d" % i
+        v = E(unreal.MaterialExpressionVectorParameter, -2400, 10450+i*185)
+        v.set_editor_property("parameter_name", name)
+        v.set_editor_property("default_value", unreal.LinearColor(0, 0, 0, 0))
+        args.extend([(name, v, "RGB"), (name+"Y", v, "A")])
+        trails += """
+{
+    float2 a = WP.xy - %(n)s.xy;
+    float2 ab = float2(%(n)s.z, %(n)sY) - %(n)s.xy;
+    float l2 = dot(ab,ab);
+    if (l2>1.) track = min(track,length(a-ab*saturate(dot(a,ab)/l2)));
+}
+""" % {"n": name}
     for i, name in enumerate(("MowFairway", "MowGreen", "MownVary", "MownWear")):
         p = E(unreal.MaterialExpressionScalarParameter, -1800, 10450+i*90)
         p.set_editor_property("parameter_name", name)
@@ -3112,7 +3145,20 @@ tint *= 1+strength*band*(.76+.24*clearSky)*(1-smoothstep(.12,.5,footprint/repeat
 float gloss = .034*(stress-.5)*variation-strength*lay*facing*(.18+.52*sheen);
 // Dew persists in the lush patches. Filter the fine beads to a soft lobe
 // before they become smaller than a pixel. Use the same field on the blades.
-float dew = Dew*(1-.65*dry)*(.60+.40*tuft);
+float track = 100.;
+if (Dew>.02 && footprint<.09) {
+__ROLL_SEGMENTS__
+}
+float swept = (1.-smoothstep(1.6,3.4,track))*(1.-smoothstep(.025,.09,footprint));
+float dew = Dew*(1-.65*dry)*(.60+.40*tuft)*(1.-swept);
+tint *= 1.+.09*swept*Dew;
+// Shallow films on flat, poorly draining patches after sustained rain.
+float3 faceN = cross(ddx(WP),ddy(WP));
+float level = smoothstep(.9991,.99997,abs(faceN.z)/max(1.e-7,length(faceN)));
+float pooling = smoothstep(.59,.98,Soaked)*level*(1.-.9*IsGreen)
+              * smoothstep(.63,.72,.56*soil+.38*tuft+.06*tips);
+tint = lerp(tint,tint*float3(.78,.87,.98),pooling);
+gloss -= .46*pooling;
 float beads = (.5-tips)*(1-smoothstep(.015,.13,footprint));
 gloss -= dew*(.088+.040*sheen+.09*beads);
 tint *= 1-.043*dew;
@@ -3142,6 +3188,7 @@ if (wear > .001) {
 }
 return lerp(float4(1,1,1,0),float4(tint,gloss),saturate(W));
 """ % (MOW_CONTRAST[0], MOW_TEE, MOW_CONTRAST[1])
+    code = code.replace("__ROLL_SEGMENTS__", trails)
     return custom(code, unreal.CustomMaterialOutputType.CMOT_FLOAT4, args, -1450, 10300)
 
 
@@ -6512,6 +6559,10 @@ def build_runtime_assets():
     """Game-assets mode: everything an exported course is built from at run time."""
     import time
     t0 = time.time()
+    if os.environ.get("OTG_ONLY") == "ground":
+        build_ground(None)
+        log("Ground material saved")
+        return
     if os.environ.get("OTG_ONLY") == "living":
         tee_materials()
         build_ground(None)

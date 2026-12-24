@@ -184,6 +184,20 @@ void FOTGCourseTrees::BuildTrees()
 		if (Course->Scenery && (!E || !E->HasColour()))
 		{
 			T=(T+FLinearColor::White)*Course->Scenery->Profile().Leaf-FLinearColor::White;
+			const auto& Site=*Course->Scenery;
+			if (Site.SeasonMonth && !FOTGTreeDesign::IsConifer(Kind) && Model != TEXT("pine") && Model != TEXT("spruce"))
+			{
+				const double Stage=Hash01(X,Y,9.57);
+				FLinearColor Hue=FLinearColor::White;
+				if (Site.Fall())
+				{
+					const float K=FMath::Clamp(float((Site.SeasonMonth-9)*.42+Stage*.78-.18),0.f,1.f);
+					Hue=FMath::Lerp(Hue,FLinearColor(2.35f,.55f+.55f*Stage,.38f),K);
+				}
+				else if (Site.SeasonMonth<3 || Site.SeasonMonth==12) Hue=FLinearColor(.96f,.73f,.76f);
+				else if (Site.SeasonMonth<=5) Hue=FLinearColor(1.13f,1.15f,.89f);
+				T=(T+FLinearColor::White)*Hue-FLinearColor::White;
+			}
 			T.A=0;
 		}
 		G.Tints.Add(T);

@@ -14,6 +14,7 @@ void FOTGScenery::Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing)
 	auto* Site=Owner ? Owner->Scenery.Get() : nullptr;
 	const auto& Path=Player.Res.points;
 	if (!Site || Player.Replay.bOn || Path.size()<2) return;
+	if (!Landing) Site->bRolling=false;
 	const auto& Hit=Player.Res.carryPoint;
 	const S Lie=Landing ? Player.Course.SurfaceAt(Hit.x,Hit.z) : Player.Lie;
 	const bool Sand=Lie==S::Sand;
@@ -62,12 +63,27 @@ void FOTGScenery::Shot(AOTGRuntimeCourse* Owner,AOTGRound& Player,bool Landing)
 	Point=GroundPoint;
 	// World-space marks follow the ground at every LOD. Keep only the
 	// nearest six in the shader, with the rest retained for return visits.
-	constexpr int32 Limit=64;
-	const FLinearColor Trace(Point.X,Point.Y,FMath::Atan2(Aim.Y,Aim.X),Sand ? -Length:Length);
-	if (Site->Marks.Num()<Limit) Site->Marks.Add(Trace);
-	else Site->Marks[Site->NextMark]=Trace;
-	Site->NextMark=(Site->NextMark+1)%Limit;
-	Site->bRefreshMarks=true;
+	Site->Mark(Point,Aim,Sand ? -Length:Length);
+	if (!Landing && Sand)
+	{
+		const V Side=Z^Aim;
+		const double Hand=Player.HitterLeftHanded() ? -1.:1.;
+		// Two planted shoes and their last steps, clipped to the bunker.
+		auto Trace=[&](V P,double Radius,float Kind) {
+			for (const auto& Offset : {Aim,-Aim,Side,-Side})
+			{
+				const auto Q=Player.Data->WorldToCourse(P+Offset*Radius);
+				if (Player.Course.SurfaceAt(Q.X,Q.Z)!=S::Sand) return;
+			}
+			Site->Mark(P,Aim,-Radius,Kind);
+		};
+		for (double Sign : {-1.,1.})
+		{
+			Trace(Point+Side*Hand*68.+Aim*(Sign*24.-5.),16.,10.f);
+			Trace(Point+Side*Hand*(121.+Sign*25.)-Aim*(48.+Sign*8.),16.,10.f);
+		}
+		Trace(Point-Aim*95.-Side*Hand*23.,58.,20.f);
+	}
 	(Landing ? Site->LandingMark:Site->LaunchMark)=Point;
 	if (!Landing && !Sand && Player.TurfContact)
 	{
@@ -149,5 +165,48 @@ void FOTGScenery::UpdateChips()
 		if (T>=Chip.Life) {Mesh->SetVisibility(false);Chip.Life=0.;continue;}
 		const FVector P=Chip.Origin+Chip.Velocity*T-FVector(0,0,490.*T*T);
 		Mesh->SetWorldLocationAndRotation(P,FRotator(T*Chip.Spin,Chip.Velocity.Rotation().Yaw,T*Chip.Spin*.66));
+	}
+}
+
+void FOTGScenery::Mark(FVector P,FVector Axis,double Size,float Kind)
+{
+	// A circular history across all holes. The shader only sees the nearest six.
+	constexpr int32 Limit=512;
+	const FLinearColor Trace(P.X,P.Y,FMath::Atan2(Axis.Y,Axis.X)+Kind,Size);
+	if (Marks.Num()<Limit) Marks.Add(Trace);
+	else Marks[NextMark]=Trace;
+	NextMark=(NextMark+1)%Limit;
+	bRefreshMarks=true;
+}
+
+void FOTGScenery::Roll(AOTGRuntimeCourse* Owner,AOTGRound& Player,const otg::V3& P)
+{
+	auto* Site=Owner ? Owner->Scenery.Get():nullptr;
+	if (!Site || !Owner->GroundMat) return;
+	const auto Lie=Player.Course.SurfaceAt(P.x,P.z);
+	const double H=Player.Course.HeightAt(P.x,P.z);
+	if ((Lie!=otg::Surface::Green && Lie!=otg::Surface::Fairway && Lie!=otg::Surface::Tee)
+		|| !FMath::IsFinite(H) || FMath::Abs(H-P.y)>.05)
+	{
+		Site->bRolling=false;
+		return;
+	}
+	const FVector End=Player.World(P);
+	if (!Site->bRolling)
+	{
+		Site->DewSlot=(Site->DewSlot+1)%4;
+		Site->DewStart=End;
+		Site->bRolling=true;
+		return;
+	}
+	const FVector A=Site->DewStart;
+	const double Length=FVector::Dist2D(A,End);
+	if (Length<2.) return;
+	static const FName Names[]={TEXT("DewRoll0"),TEXT("DewRoll1"),TEXT("DewRoll2"),TEXT("DewRoll3")};
+	if (Length<480.) Owner->GroundMat->SetVectorParameterValue(Names[Site->DewSlot],FLinearColor(A.X,A.Y,End.X,End.Y));
+	if (Length>230.)
+	{
+		Site->DewStart=End;
+		Site->DewSlot=(Site->DewSlot+1)%4;
 	}
 }

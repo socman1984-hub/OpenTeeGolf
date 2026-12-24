@@ -80,6 +80,28 @@ namespace otg::scenery
 		return M;
 	}
 
+	// A groundskeeper checking the mower route from the end of its work lane.
+	static FModel Keeper()
+	{
+		FModel M;
+		const C Vest(.63f,.34f,.013f),Boot(.025f,.019f,.013f),Skin(.31f,.14f,.068f);
+		for (double S : {-1.,1.})
+		{
+			M.Oval({.035,S*.151,.063},{.15,.068,.067},Boot);
+			M.Rod({0,S*.151,.08},{0,S*.085,.94},.066,.099,Pine);
+			M.Rod({.04,S*.176,1.415},{.031,S*.212,1.104},.069,.058,Pine);
+			M.Rod({.031,S*.212,1.104},{.37,S*.112,1.18},.051,.037,Pine);
+			M.Oval({.371,S*.11,1.18},{.048,.047,.045},Skin);
+		}
+		M.Rod({0,0,.9},{.04,0,1.47},.168,.189,Vest);
+		for (double H : {1.04,1.165}) M.Rod({.02,0,H},{.02,0,H+.041},.189,.19,Cream);
+		M.Oval({.093,0,1.587},{.112,.102,.147},Skin);
+		M.Oval({.103,0,1.69},{.13,.115,.075},Pine);
+		M.Box({.206,0,1.655},{.175,.175,.014},Pine);
+		M.Box({.37,0,1.21},{.147,.242,.037},Iron);
+		return M;
+	}
+
 	static FModel Fragment(bool Sand)
 	{
 		FModel M;
@@ -101,6 +123,7 @@ void FOTGScenery::Activity()
 {
 	using namespace otg::scenery;
 	Autumn.Initialize(Seed^73691);
+	BuildGroups();
 	// Build shared fragments at load time so a shot never builds a mesh.
 	for (int32 I=0;I<30;++I)
 	{
@@ -190,6 +213,19 @@ void FOTGScenery::Activity()
 		if (Safe) if (auto* Unit=Model(Mower()))
 		{
 			Unit->SetCullDistance(24500);
+			Unit->SetWorldLocationAndRotation(Ground(A),V(D,0).Rotation());
+			// Keep the operator outside the deck's swept width and away from play.
+			const V2 Stop=A+Side*2.7;
+			if (Free(Stop,.7))
+			{
+				if (auto* Person=Model(Keeper()))
+				{
+					Person->SetCullDistance(18000);
+					Person->AttachToComponent(Unit,FAttachmentTransformRules::KeepWorldTransform);
+					Person->SetAbsolute(true,true,true);
+					Person->SetWorldLocationAndRotation(Ground(Stop),V(D-Side,0).Rotation());
+				}
+			}
 			Mowers.Add({Unit,A,A+D*36.,Autumn.FRand()*120.});
 		}
 	}
@@ -233,11 +269,15 @@ void FOTGScenery::AnimateActivity(float Dt)
 				Attitude.Quaternion()*FRotator(0,0,S*Stroke).Quaternion());
 		}
 	}
+	MoveGroups(Viewer);
+	const bool Work=Round.IsValid() && (Round->SunHour<0 || (Round->SunHour>=5. && Round->SunHour<11.)) && Round->Weather.RainMm<2.;
 	for (auto& Unit : Mowers)
 		if (auto* Body=Unit.Body.Get())
 		{
+			if (Body->IsVisible()!=Work) Body->SetVisibility(Work,true);
+			if (!Work) continue;
 			// Alternate passes with long stops. Park if play comes close.
-			if (Body->IsVisible() && Elapsed>0. && (Viewer-(Unit.A+Unit.B)*.5).Size()<57.) continue;
+			if (Elapsed>0. && (Viewer-(Unit.A+Unit.B)*.5).Size()<57.) continue;
 			Unit.Phase=FMath::Fmod(Unit.Phase+Dt,134.);
 			const double T=Unit.Phase;
 			const double At=FMath::SmoothStep(12.,48.,T)-FMath::SmoothStep(79.,115.,T);
@@ -246,7 +286,7 @@ void FOTGScenery::AnimateActivity(float Dt)
 			Body->SetWorldLocationAndRotation(Ground(P),FRotationMatrix::MakeFromZX(V(-Gradient,1.),V(Dir,0)).ToQuat());
 		}
 
-	if (!Leaves.Num()) return;
+	if (!Leaves.Num() || !Fall()) return;
 	if (Elapsed>=NextFall)
 	{
 		NextFall=Elapsed+Autumn.FRandRange(3.5,10.)/(.46+Breeze);
@@ -313,3 +353,91 @@ static FAutoConsoleCommandWithWorldAndArgs InspectActivity(TEXT("OTG.Scenery.Ins
 		if (Args.Num()) FOTGScenery::Inspect(World,Args[0]);
 	}));
 #endif
+
+namespace otg::scenery
+{
+	// A pair waiting on a distant fairway. Bags, caps and angled clubs give
+	// a readable silhouette without spawning actors or animation blueprints.
+	static FModel Golfer(C Shirt, bool Address)
+	{
+		FModel M;
+		const C Skin(.39f,.19f,.106f), Pants(.047f,.055f,.069f);
+		const double Bend=Address ? .22:.035;
+		const V Neck(Bend,0,Address ? 1.39:1.51), Head=Neck+V(.055,0,.139);
+		M.Rod({0,0,.86},Neck,.152,.178,Shirt);
+		M.Oval(Head,{.102,.099,.138},Skin);
+		M.Oval(Head+Z*.087,{.119,.109,.072},Cream);
+		M.Box(Head+V(.106,0,.066),{.16,.185,.012},Cream);
+		const V Grip(Bend+.23,0,.84);
+		for (double S : {-1.,1.})
+		{
+			const V Boot(0,.193*S,.063),Knee(.06,.15*S,.51);
+			M.Oval(Boot+X*.053,{.147,.062,.052},Cream);
+			M.Rod(Boot,Knee,.054,.078,Pants);
+			M.Rod(Knee,{0,.084*S,.93},.078,.093,Pants);
+			const V Shoulder=Neck+V(-.02,.179*S,-.065),Elbow=Shoulder+V(.065,-.031*S,-.26);
+			M.Rod(Shoulder,Elbow,.076,.053,Shirt);
+			M.Rod(Elbow,Grip,.048,.033,Skin);
+		}
+		const V Blade=Grip+V(Address ? .41:.08,0,-.808);
+		M.Rod(Grip,Blade,.012,.009,Iron);
+		M.Box(Blade,{.045,.11,.042},Iron);
+		const V Base(-.74,.72,.04),Rim=Base+V(.22,0,.89);
+		M.Rod(Base,Rim,.096,.131,Shirt*.6f);
+		for (int32 I=0;I<5;++I)
+		{
+			const V End=Rim+V(.035*I,(I-2)*.046,.21+.14*(I%2));
+			M.Rod(Rim,End,.009,.009,Iron);
+			M.Oval(End,{.045,.046,.052},I%2 ? Cream:Iron);
+		}
+		return M;
+	}
+}
+
+void FOTGScenery::BuildGroups()
+{
+	using namespace otg::scenery;
+	const auto& D=*Course.Data;
+	for (int32 I=0; I<D.Holes.Num() && Groups.Num()<4; ++I)
+	{
+		const auto& H=D.Holes[I];
+		if (!H.Tees.Num()) continue;
+		const FVector T=H.Tees.CreateConstIterator()->Value;
+		const V2 Green(H.GreenCenter.X-D.HeightX0,D.HeightZ1-H.GreenCenter.Z);
+		for (double K : {.57,.74,.42})
+		{
+			const V2 P=FMath::Lerp(V2(T.X-D.HeightX0,D.HeightZ1-T.Z),Green,K);
+			const V2 Axis=(Green-P).GetSafeNormal(), B=P-Axis*4.+V2(-Axis.Y,Axis.X)*2.5;
+			auto Clear=[&](V2 Q) {
+				return Mask(TEXT("fairway"),Q)>210 && !NearTree(Q,2.) && !Course.Props.UnderHouse(Q)
+					&& Course.Ground.GroundDrawnAt(Q.X*100.,Q.Y*100.);
+			};
+			if (!Clear(P) || !Clear(B) || Groups.ContainsByPredicate([&](const FPair& G){ return (P-G.A).Size()<245.; })) continue;
+			auto* A1=Model(Golfer(C(.055f,.167f,.29f),true));
+			auto* A2=Model(Golfer(C(.43f,.071f,.036f),false));
+			const FRotator Look=V(Axis,0).Rotation();
+			if (A1) { A1->SetWorldLocationAndRotation(Ground(P),Look); A1->SetVisibility(false); }
+			if (A2) { A2->SetWorldLocationAndRotation(Ground(B),Look); A2->SetVisibility(false); }
+			Groups.Add({I,P,B,A1,A2});
+			break;
+		}
+	}
+}
+
+void FOTGScenery::MoveGroups(V2 Viewer)
+{
+	if (!Round.IsValid()) return;
+	for (auto& G : Groups)
+	{
+		const double Dist=(G.A-Viewer).Size();
+		const bool Visible=G.Hole!=Round->HoleIndex && Dist>72. && Dist<295. && Round->Weather.RainMm<4.
+			&& (Round->SunHour<0 || (Round->SunHour>5. && Round->SunHour<20.));
+		for (auto* Body : {G.Lead.Get(),G.Partner.Get()})
+			if (Body && Body->IsVisible()!=Visible) Body->SetVisibility(Visible);
+		if (Visible && G.Partner.IsValid())
+		{
+			const auto Facing=FVector(G.A-G.B,0).Rotation();
+			G.Partner->SetWorldRotation(Facing+FRotator(0,16.*FMath::Sin(.36*Elapsed+G.Hole),0));
+		}
+	}
+}

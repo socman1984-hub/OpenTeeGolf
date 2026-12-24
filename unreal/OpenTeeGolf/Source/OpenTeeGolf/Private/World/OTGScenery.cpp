@@ -46,6 +46,12 @@ TSharedPtr<FOTGScenery> FOTGScenery::Survey(AOTGRuntimeCourse& C,const otg::FPic
 	if (FParse::Value(FCommandLine::Get(),TEXT("otgregion="),Preview))
 		for (auto Kind : {ERegion::Temperate,ERegion::Alpine,ERegion::Warm,ERegion::Dry,ERegion::Links,ERegion::Pacific})
 			if (Preview.Equals(otg::region::Profile(Kind).Name,ESearchCase::IgnoreCase)) S->Region=Kind;
+	if (!S->IsDry() && !S->IsWarm() && FMath::Abs(D->Latitude)>=28.)
+	{
+		int32 Month=FDateTime::Now().GetMonth();
+		FParse::Value(FCommandLine::Get(),TEXT("otgmonth="),Month);
+		S->SeasonMonth=(FMath::Clamp(Month,1,12)-1+(D->Latitude<0 ? 6:0))%12+1;
+	}
 	UE_LOG(LogTemp,Display,TEXT("Scenery: %s, %.1f trees/ha, %.0f m elevation, %.0f m relief, sea %d, green %.2f, tan %.2f, blue %.2f, %d photo cells, %d footprints"),
 		S->Profile().Name,Density,D->AltitudeM,D->HeightRange,Site.Sea,Site.Green,Site.Tan,Site.Blue,S->Vegetation.Num(),D->Solids.Num());
 	return S;
