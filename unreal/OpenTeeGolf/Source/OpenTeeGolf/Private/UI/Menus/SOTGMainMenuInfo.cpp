@@ -52,9 +52,51 @@ using namespace otg::ui;
 
 #include "UI/Menus/SOTGMenuStyle.h"
 
+// What's new: WHATS_NEW.md's versions, newest first, each a card that folds away under its heading (the
+// newest and the one you have start open). A change is "- [New] **A title.** The rest": its label in a
+// column down the side, its title over the rest of it, put in order by label.
+namespace
+{
+	struct FNoteKind { const TCHAR* Name; FLinearColor Fill; const TCHAR* Count; };
+	const FNoteKind NoteKinds[] = {
+		{ TEXT("News"), FLinearColor(0.24f, 0.11f, 0.48f, 0.95f), TEXT("news") },
+		{ TEXT("New"), FLinearColor(0.06f, 0.33f, 0.12f, 0.95f), TEXT("new") },
+		{ TEXT("Improved"), FLinearColor(0.04f, 0.20f, 0.46f, 0.95f), TEXT("improved") },
+		{ TEXT("Fixed"), FLinearColor(0.46f, 0.17f, 0.03f, 0.95f), TEXT("fixed") },
+	};
+	struct FNote { int32 Kind = INDEX_NONE; FString Title, Body; };
+	FNote ReadNote(FString L)
+	{
+		FNote N;
+		for (int32 k = 0; k < UE_ARRAY_COUNT(NoteKinds); k++)
+			if (L.RemoveFromStart(FString::Printf(TEXT("[%s] "), NoteKinds[k].Name))) { N.Kind = k; break; }
+		int32 End;
+		if (L.StartsWith(TEXT("**")) && (End = L.Find(TEXT("**"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 2)) != INDEX_NONE)
+		{
+			N.Title = L.Mid(2, End - 2);
+			N.Title.RemoveFromEnd(TEXT("."));
+			L = L.Mid(End + 2);
+		}
+		N.Body = L.TrimStartAndEnd();
+		return N;
+	}
+	TSharedRef<SWidget> NoteRow(const FNote& N)
+	{
+		TSharedRef<SVerticalBox> Words = SNew(SVerticalBox);
+		if (!N.Title.IsEmpty()) Words->AddSlot().AutoHeight().Padding(0, 0, 0, 3)[SNew(STextBlock).Text(FText::FromString(N.Title)).Font(Font(16, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)];
+		if (!N.Body.IsEmpty()) Words->AddSlot().AutoHeight()[Para(N.Body, 14, Soft)];
+		TSharedRef<SWidget> Label = SNullWidget::NullWidget;
+		if (N.Kind != INDEX_NONE)
+			Label = SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(NoteKinds[N.Kind].Fill).Padding(FMargin(0, 3)).HAlign(HAlign_Center)[Caps(NoteKinds[N.Kind].Name, 10, Ink)];
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 1, 20, 0)[SNew(SBox).WidthOverride(100)[Label]]
+			+ SHorizontalBox::Slot().FillWidth(1)[Words];
+	}
+}
+
 TSharedRef<SWidget> SOTGMainMenu::WhatsNewPage()
 {
-	struct FVersionNotes { FString Version, Date; TArray<FString> Lines; };
+	struct FVersionNotes { FString Version, Date; TArray<FNote> Notes; };
 	TArray<FVersionNotes> Versions;
 	{
 		const FString Candidates[] = {
@@ -73,47 +115,62 @@ TSharedRef<SWidget> SOTGMainMenu::WhatsNewPage()
 				V.Version.TrimStartAndEndInline();
 				V.Date.TrimStartAndEndInline();
 			}
-			else if (Versions.Num() && L.StartsWith(TEXT("- "))) Versions.Last().Lines.Add(L.Mid(2).TrimStartAndEnd());
+			else if (Versions.Num() && L.StartsWith(TEXT("- "))) Versions.Last().Notes.Add(ReadNote(L.Mid(2).TrimStartAndEnd()));
 		}
 	}
 	const FString Mine = GetDefault<UGeneralProjectSettings>()->ProjectVersion;
 
-	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	TArray<TSharedRef<SWidget>> Cards;
 	if (Versions.IsEmpty())
-		List->AddSlot().AutoHeight()[Card(Para(TEXT("The release notes aren't with this copy of the game. Every version's are on GitHub: \"All release notes\" above.")))];
-	for (const FVersionNotes& V : Versions)
+		Cards.Add(Card(Para(TEXT("The release notes aren't with this copy of the game. Every version's are on GitHub: \"All release notes\" above."))));
+	for (int32 i = 0; i < Versions.Num(); i++)
 	{
-		TSharedRef<SVerticalBox> C = SNew(SVerticalBox);
+		FVersionNotes& V = Versions[i];
+		V.Notes.StableSort([](const FNote& A, const FNote& B) { return A.Kind < B.Kind; });
+		TArray<FString> Counts;
+		for (int32 k = 0; k < UE_ARRAY_COUNT(NoteKinds); k++)
+		{
+			int32 n = 0;
+			for (const FNote& N : V.Notes) n += N.Kind == k;
+			if (n && FCString::Strcmp(NoteKinds[k].Name, TEXT("News"))) Counts.Add(FString::Printf(TEXT("%d %s"), n, NoteKinds[k].Count));
+		}
+		TSharedRef<bool> Open = MakeShared<bool>(i == 0 || V.Version == Mine);
+
 		TSharedRef<SHorizontalBox> Head = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				// (+ and -: the font has no triangles)
+				SNew(SBox).WidthOverride(26)[SNew(STextBlock).Font(Font(18, "Bold")).ColorAndOpacity(Accent).Text_Lambda([Open]() { return FText::FromString(*Open ? TEXT("\u2212") : TEXT("+")); })]
+			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 12, 0)[Text(TEXT("Version ") + V.Version, 18, Ink, "Bold")]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 12, 0)[Text(V.Date, 13, Dim)];
 		if (V.Version == Mine)
 			Head->AddSlot().AutoWidth().VAlign(VAlign_Center)[Pill(TEXT("You have this"), FLinearColor(0.20f, 0.52f, 0.26f, 0.95f))];
-		C->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[Head];
-		for (const FString& L : V.Lines)
-			C->AddSlot().AutoHeight().Padding(0, 2)
+		Head->AddSlot().FillWidth(1).HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(12, 0, 0, 0)[Text(FString::Join(Counts, TEXT(",  ")), 13, Dim)];
+
+		TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+		for (int32 n = 0; n < V.Notes.Num(); n++)
+		{
+			// (a faint line where the label changes)
+			if (n == 0 || V.Notes[n].Kind != V.Notes[n - 1].Kind) Rows->AddSlot().AutoHeight().Padding(0, n ? 4 : 0, 0, 14)[Divider()];
+			Rows->AddSlot().AutoHeight().Padding(0, 0, 0, 14)[NoteRow(V.Notes[n])];
+		}
+		Cards.Add(Card(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 10, 0)[Text(TEXT("•"), 14, Accent, "Bold")]
-				+ SHorizontalBox::Slot().FillWidth(1)[Para(L)]
-			];
-		List->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[Card(C)];
+				SNew(SButton).ButtonStyle(&TabStyle()).ContentPadding(FMargin(10, 10)).HAlign(HAlign_Fill)
+				.OnClicked_Lambda([Open]() { *Open = !*Open; return FReply::Handled(); })[Head]
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).Padding(FMargin(10, 6, 10, 0)).Visibility_Lambda([Open]() { return *Open ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })[Rows]
+			], FMargin(12, 6)));
 	}
 
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("What's new"), 22, Ink, "Bold")]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Para(FString::Printf(TEXT("You have version %s. The game updates itself: it checks when it starts."), *Mine), 13, Dim)]
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Button(TEXT("All release notes"), []() { OpenUrl(ReleasesUrl); }, 14)]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[DiscordButton()]
-		]
-		+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox) + SScrollBox::Slot()[List]];
+	const TSharedRef<SWidget> Actions = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Button(TEXT("All release notes"), []() { OpenUrl(ReleasesUrl); }, 14)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[DiscordButton()];
+	return SetPage(SetHeader(TEXT("What's new"), FString::Printf(TEXT("You have version %s. The game updates itself: it checks when it starts."), *Mine), Actions), Cards);
 }
 
 // Settings > Game: the game's settings in six parts - Display, Sound, Playing, Camera, Screen layout,

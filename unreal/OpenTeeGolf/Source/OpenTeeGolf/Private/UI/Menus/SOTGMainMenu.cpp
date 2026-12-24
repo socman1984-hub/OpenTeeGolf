@@ -1273,9 +1273,6 @@ void SOTGMainMenu::ShowPage(const FString& Name)
 	Rebuild();
 }
 
-// What's new: WHATS_NEW.md's versions, newest first, each a card ("## <version> - <date>", then its
-// "- " lines); this version marked. (Next to OpenTeeGolf.exe in a release; in the repo, unreal/release.)
-
 void SOTGMainMenu::Start()
 {
 	UOTGCourseSubsystem* C = Courses();

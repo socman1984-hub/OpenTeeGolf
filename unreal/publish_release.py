@@ -20,6 +20,7 @@ What goes up:
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -85,15 +86,20 @@ def scenery(path):
 
 
 def whats_new(version):
-    # (this version's changes from release/WHATS_NEW.md: the "- " lines under "## <version> - <date>")
-    lines, inside = [], False
+    # (this version's changes from release/WHATS_NEW.md: the "- [New] ..." lines under "## <version> - <date>",
+    # each label's under a heading of its own)
+    heads = {"News": "About the game", "New": "New", "Improved": "Improved", "Fixed": "Fixed"}
+    parts, inside = {k: [] for k in heads}, False
     with open(os.path.join(ROOT, "unreal", "release", "WHATS_NEW.md"), encoding="utf-8") as fh:
         for line in fh:
             if line.startswith("## "):
                 inside = line[3:].split(" - ")[0].strip() == version
             elif inside and line.startswith("- "):
-                lines.append(line.rstrip())
-    return "\n".join(lines)
+                m = re.match(r"- \[(\w+)\] (.*)", line.rstrip())
+                if not m or m[1] not in heads:
+                    sys.exit("release/WHATS_NEW.md, %s: a change without a label (News, New, Improved or Fixed): %s" % (version, line.strip()[:80]))
+                parts[m[1]].append("- " + m[2])
+    return "\n\n".join("### %s\n%s" % (heads[k], "\n".join(v)) for k, v in parts.items() if v)
 
 
 def main():
@@ -201,7 +207,7 @@ def main():
              "Already have it: the game updates itself (it checks when it starts)." % (version, version, name))
     changes = whats_new(version)
     if changes:
-        notes = "What's new:\n" + changes + "\n\n" + notes
+        notes = "## What's new\n\n" + changes + "\n\n" + notes
     else:
         print("(release/WHATS_NEW.md has no part for %s: the release says only how to install it)" % version)
     # (picking up a publish that stopped part way: a release already there, a draft too, isn't made

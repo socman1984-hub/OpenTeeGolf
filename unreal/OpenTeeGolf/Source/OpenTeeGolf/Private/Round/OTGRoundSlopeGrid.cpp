@@ -53,10 +53,10 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRound, Log, All);
 // the putt about a metre apart, each coloured by the slope under it (white flat, under 1%; yellow
 // to 2.5%; orange to 4%; red 4% and more), and at every crossing two dots - one on each line - sliding
 // downhill along it, faster the steeper that way is, still where it's flat. The heatmap in place of the
-// lines, from anywhere on the hole; the dots with it on a putt
+// lines, from anywhere on the hole; the dots with it on a putt. In the free view too, to look the slopes over
 void FOTGRoundSlopeGrid::UpdateSlopeGrid(float Dt)
 {
-	if (Show == TEXT("off") || Round->bRange || Round->Phase != AOTGRound::EPhase::Ready || Round->Camera.bFreeView) { HideSlopeGrid(); return; }
+	if (Show == TEXT("off") || Round->bRange || Round->Phase != AOTGRound::EPhase::Ready) { HideSlopeGrid(); return; }
 	const otg::V3 P = Round->Pin();
 	const bool bHeat = Show != TEXT("grid") && HeatMat;
 	if (bHeat)
