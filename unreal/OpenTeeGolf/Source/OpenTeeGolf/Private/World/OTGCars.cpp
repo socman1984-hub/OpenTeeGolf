@@ -288,6 +288,14 @@ void FOTGCourseProps::BuildParking(otg::FGlbMesh& Mesh, otg::FGlbMesh& Asphalt, 
 		{
 			otg::paving::FPlan Plan(*this,*Course->Data,Course->Ground,Course->MaskPixels,Course->LandCm*.01,Mesh,Asphalt);
 			Plan.Build(Site,Lines,Mark);
+			for (int32 k=0; k<Plan.WalkIndices.Num(); ++k)
+			{
+				FMapWalk& Walk=MapWalks.AddDefaulted_GetRef();
+				Walk.Door=FVector2D(Plan.Walks[k].Key.X+Course->Data->HeightX0,Course->Data->HeightZ1-Plan.Walks[k].Key.Y);
+				Walk.Of=MapBuildingBy(Walk.Door,4);
+				Walk.Trim=Plan.WalkIndices[k].Key;
+				Walk.Drive=Plan.WalkIndices[k].Value;
+			}
 			Site.Approaches.Append(Plan.Walks);
 			if (BuildingYards) BuildingYards->Approaches.Append(Plan.Walks);
 			for (const auto& Bay : Plan.Occupied)

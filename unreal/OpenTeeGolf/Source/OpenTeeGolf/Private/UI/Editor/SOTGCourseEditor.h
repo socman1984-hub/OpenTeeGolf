@@ -100,7 +100,9 @@ public:
 	int32 CurrentTab() const { return Tab; }
 	struct FBuilding { TArray<FVector2D> Pts; FString Name, Kind, Use, Key; double Area = 0; };
 	TArray<FBuilding> Buildings;
-	bool IsGone(const FBuilding& B) const { const FString* T = Src.BuildingTypes.Find(B.Key); return T && *T == TEXT("removed"); }
+	// (left out of the course built, or taken out in a round's designer since: Struct.Gone)
+	bool IsLeftOut(const FBuilding& B) const { const FString* T = Src.BuildingTypes.Find(B.Key); return T && *T == TEXT("removed"); }
+	bool IsGone(const FBuilding& B) const { return IsLeftOut(B) || Struct.IsGone(B.Key); }
 	// the public roads round it (the helper's roads.json); Key: public/js/roads.js roadKey
 	struct FRoad { TArray<FVector2D> Pts; FString Kind, Key; double Width = 6; };
 	TArray<FRoad> Roads;

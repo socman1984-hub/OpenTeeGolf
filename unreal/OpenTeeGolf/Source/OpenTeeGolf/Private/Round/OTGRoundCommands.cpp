@@ -338,7 +338,7 @@ namespace
 			for (int32 i = 1; i + 1 < A.Num(); i += 2) P.Add(FVector2D(FCString::Atod(*A[i]), FCString::Atod(*A[i + 1])));
 			R->AddStructure(A[0], P);
 		}));
-	FAutoConsoleCommandWithWorldAndArgs StructEditCmd(TEXT("OTG.Structures.Edit"), TEXT("OTG.Structures.Edit <pick|yaw|width|depth|storeys|style|type|look|seed|random|back|out|undo|redo|save> [value]: (testing) the picked thing changed, as its panel would"),
+	FAutoConsoleCommandWithWorldAndArgs StructEditCmd(TEXT("OTG.Structures.Edit"), TEXT("OTG.Structures.Edit <map [number or x,z]|click x,z|takeout|putback|mine|pick|yaw|width|depth|storeys|style|type|look|seed|random|back|out|undo|redo|save> [value]: (testing) the picked thing changed, as its panel would"),
 		FCmd::CreateLambda([](const TArray<FString>& A, UWorld* W) {
 			if (AOTGRound* R = RoundIn(W); R && A.Num()) R->EditStructure(A[0], A.Num() > 1 ? A[1] : FString());
 		}));

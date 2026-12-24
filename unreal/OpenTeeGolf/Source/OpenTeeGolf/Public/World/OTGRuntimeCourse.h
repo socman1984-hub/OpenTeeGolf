@@ -178,6 +178,7 @@ public:
 	// course's file with whatever else was added there since (SaveMerged); and as last saved
 	const FOTGStructures& Structures() const;
 	void SetStructures(const FOTGStructures& S);
+	const TArray<FOTGCourseProps::FMapBuilding>& MapBuildings() const { return Props.MapBuildings; }   // (the course's own: FOTGCourseProps)
 	bool SaveStructures(FString* Where = nullptr);
 	FOTGStructures SavedStructures() const;
 	// (an outline marked on the ground - gold beads along it, called each frame as MarkPoints)

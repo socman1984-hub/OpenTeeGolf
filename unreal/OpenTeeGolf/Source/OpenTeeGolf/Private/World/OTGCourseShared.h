@@ -157,7 +157,7 @@ namespace
 {
 	// A glb in the export's frame (metres: x east, y up, z south) as a mesh in the level's (cm: X
 	// east, Y south, Z up)
-	UStaticMeshComponent* MeshFromGlb(AActor* Owner, const otg::FGlbMesh& G, const FVector& Origin, double LiftCm, bool bColoursInUVs, UMaterialInterface* Mat, bool bArchitecture=false)
+	UStaticMeshComponent* MeshFromGlb(AActor* Owner, const otg::FGlbMesh& G, const FVector& Origin, double LiftCm, bool bColoursInUVs, UMaterialInterface* Mat, bool bArchitecture=false, bool bCpu=false)
 	{
 		// (a mesh made here, as the ground's tiles are: one level of detail)
 		FMeshDescription MD;
@@ -211,6 +211,7 @@ namespace
 		UStaticMesh::FBuildMeshDescriptionsParams Params;
 		Params.bBuildSimpleCollision = false;
 		Params.bFastBuild = true;
+		Params.bAllowCpuAccess = bCpu;   // (its triangles kept: FOTGCourseProps::HideTaken)
 		Mesh->BuildFromMeshDescriptions({ &MD }, Params);
 		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(Owner);
 		Comp->SetStaticMesh(Mesh);

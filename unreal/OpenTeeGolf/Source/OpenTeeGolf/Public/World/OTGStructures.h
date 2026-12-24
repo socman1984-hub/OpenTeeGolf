@@ -51,6 +51,8 @@ struct OPENTEEGOLF_API FOTGPlacedBuilding
 	// Made another type, where it stands: a medium house a medium barn; a size of its own (or an
 	// outline drawn) kept, as near as the new type goes
 	void SetType(const FString& To);
+	// Turned by quarters, its walls staying where they are, till its front faces nearest this way
+	void FaceNearest(const FVector2D& Way);
 };
 
 // A fence, a road or a train track: a line through its points (course metres)
@@ -93,8 +95,14 @@ struct OPENTEEGOLF_API FOTGStructures
 {
 	TArray<FOTGPlacedBuilding> Buildings;
 	TArray<FOTGPlacedLine> Lines;
+	// The course's own buildings (the map's) taken out: each by its middle, "x,z" to the metre - the key
+	// the course editor and the helper have for it (buildingtypes.js buildingKey)
+	TArray<FString> Gone;
 
-	bool IsEmpty() const { return !Buildings.Num() && !Lines.Num(); }
+	bool IsEmpty() const { return !Buildings.Num() && !Lines.Num() && !Gone.Num(); }
+	static FString KeyOf(const TArray<FVector2D>& Pts);
+	bool IsGone(const FString& Key) const;               // (a metre either way is the same one)
+	void PutBack(const FString& Key);
 	static FString NewId();
 	FOTGPlacedBuilding* Building(const FString& Id) { return Buildings.FindByPredicate([&](const FOTGPlacedBuilding& B) { return B.Id == Id; }); }
 	const FOTGPlacedBuilding* Building(const FString& Id) const { return const_cast<FOTGStructures*>(this)->Building(Id); }

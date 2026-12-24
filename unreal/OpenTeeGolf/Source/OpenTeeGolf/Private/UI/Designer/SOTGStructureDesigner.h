@@ -45,6 +45,15 @@ private:
 	bool IsLine() const { return FOTGPlacedLine::Kinds().Contains(What); }
 	TSharedRef<SWidget> BuildingPanel();
 	TSharedRef<SWidget> LinePanel();
+	// The course's own buildings (the map's): picked, taken out, put back, or changed into one of the
+	// player's where it stands, to size, turn and give other looks. SelMap: the picked one's key
+	TSharedRef<SWidget> MapPanel();
+	int32 MapAt() const;                          // (which of the course's MapBuildings SelMap is; -1 none)
+	void TakeOutMap();
+	void PutBackMap();
+	void MakeMine();
+	void Pick(const FString& Id) { Sel = Id; SelMap.Empty(); }
+	FString SelMap;
 
 	TWeakObjectPtr<AOTGRuntimeCourse> Course;
 	FOTGStructures Edit;

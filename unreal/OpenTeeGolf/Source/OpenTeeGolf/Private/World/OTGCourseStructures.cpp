@@ -95,6 +95,8 @@ void AOTGRuntimeCourse::BuildStructures(bool bAll)
 	const double T0 = FPlatformTime::Seconds();
 	const FOTGStructures& S = Data->Structures;
 	const TMap<FString, FString> Want = S.Sigs();
+	Props.HideTaken();
+	const bool bMap = Props.bTakenChanged;   // (the course's own buildings taken out or put back)
 	FBox2D Changed(ForceInit);
 	bool bRoads = bAll;
 	int32 Made = 0, Gone = 0;
@@ -142,7 +144,7 @@ void AOTGRuntimeCourse::BuildStructures(bool bAll)
 		if (bRoads) if (const otg::FPicture* P = MaskPixels.Find(TEXT("road"))) Turf.Grass->SetMask(TEXT("road"), *P, Changed);
 	}
 	// (trees standing where something was put up go, and come back when it does)
-	if (!bAll && (Made || Gone) && Data->TreesStand() != TreesStood)
+	if (!bAll && (Made || Gone || bMap) && Data->TreesStand() != TreesStood)
 	{
 		double At = FPlatformTime::Seconds();
 		auto Took = [&At]() { const double Was = At; At = FPlatformTime::Seconds(); return (At - Was) * 1000; };
@@ -155,7 +157,7 @@ void AOTGRuntimeCourse::BuildStructures(bool bAll)
 		if (Scenery) Scenery->Replant();
 		UE_LOG(LogOTGStructures, Display, TEXT("Structures: the trees drawn again round them (trees %.0f ms, forest floor %.0f, bushes %.0f, planting %.0f)"), Tt, Tf, Tb, Took());
 	}
-	else if (!bAll && (Made || Gone)) Trees.BuildBushes();
+	else if (!bAll && (Made || Gone || bMap)) Trees.BuildBushes();
 	if (Made || Gone) UE_LOG(LogOTGStructures, Display, TEXT("Structures: %d buildings, %d lines; %d drawn again, %d of the old gone (%.0f ms)"),
 		S.Buildings.Num(), S.Lines.Num(), Made, Gone, (FPlatformTime::Seconds() - T0) * 1000);
 }

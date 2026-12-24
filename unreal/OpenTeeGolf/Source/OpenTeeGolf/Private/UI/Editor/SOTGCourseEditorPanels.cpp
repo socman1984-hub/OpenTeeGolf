@@ -1170,7 +1170,7 @@ FString SOTGCourseEditor::GuessBuildingType(int32 Index) const
 		return FString();
 	};
 	TArray<FString> G;
-	for (const FBuilding& B : Buildings) G.Add(IsGone(B) ? FString() : Tagged(B));
+	for (const FBuilding& B : Buildings) G.Add(IsLeftOut(B) ? FString() : Tagged(B));
 	if (!G.Contains(TEXT("clubhouse")))
 	{
 		// (where the round starts and turns: hole 1's tee, 9's green, 10's tee, 18's green)
@@ -1189,7 +1189,7 @@ FString SOTGCourseEditor::GuessBuildingType(int32 Index) const
 		for (int32 i = 0; Start.Num() && i < Buildings.Num(); i++)
 		{
 			if (!G[i].IsEmpty() && G[i] != TEXT("house") && G[i] != TEXT("commercial")) continue;
-			if (Buildings[i].Area < 150 || IsGone(Buildings[i])) continue;
+			if (Buildings[i].Area < 150 || IsLeftOut(Buildings[i])) continue;
 			const FVector2D C = Centroid(Buildings[i].Pts);
 			double D = 0;
 			for (const FVector2D& P : Start) D += FVector2D::Distance(P, C);
@@ -1224,7 +1224,7 @@ TSharedRef<SWidget> SOTGCourseEditor::SelectionPanel()
 		if (IsGone(B))
 		{
 			V->AddSlot().AutoHeight()[Note(TEXT("Taken out: it isn't in the game."))];
-			V->AddSlot().AutoHeight().Padding(0, 4)[Button(TEXT("Put it back"), [this]() { Change(); Src.BuildingTypes.Remove(Buildings[SelBuilding].Key); Status.Reset(); Changed(); }, 12)];
+			V->AddSlot().AutoHeight().Padding(0, 4)[Button(TEXT("Put it back"), [this]() { Change(); const FBuilding& X = Buildings[SelBuilding]; if (IsLeftOut(X)) Src.BuildingTypes.Remove(X.Key); Struct.PutBack(X.Key); Status.Reset(); Changed(); }, 12)];
 			return Section(TEXT("Building"), V);
 		}
 		const FString* T = Src.BuildingTypes.Find(B.Key);

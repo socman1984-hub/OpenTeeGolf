@@ -213,7 +213,12 @@ void FOTGCourseProps::BuildProps()
 			otg::FGlbMesh Architecture;
 			BuildArchitecture(Architecture,Site);
 			if (Architecture.Indices.Num())
-				Course->Parts.Add(MeshFromGlb(Course,Architecture,Course->Data->LevelOrigin,0,true,Building,true));
+			{
+				UStaticMeshComponent* C=MeshFromGlb(Course,Architecture,Course->Data->LevelOrigin,0,true,Building,true,true);
+				Course->Parts.Add(C);
+				TrackGlb(C,Architecture,MeshOwners);
+			}
+			MeshOwners.Empty();
 		}
 	const TSharedPtr<FJsonValue> J = ReadJson(FPaths::Combine(Course->Data->ExportDir, TEXT("props.json")));
 	bool bHavePath=false;
@@ -291,29 +296,33 @@ void FOTGCourseProps::BuildProps()
 			UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Props: building, %d of %d original triangles left after replacements"), G.Indices.Num() / 3, Before);
 			if (!G.Indices.Num()) continue;
 		}
-		if (Kind == TEXT("building")) WeatherColours(G);
+		const bool bBuildings = Kind == TEXT("building");
+		TArray<int32> Owners;
+		if (bBuildings) { Owners = OwnTriangles(G); WeatherColours(G); }
 		UMaterialInterface* M = Load<UMaterialInterface>(TEXT("M_Prop_") + Kind);
 		if (!M) M = Load<UMaterialInterface>(TEXT("M_Prop_building"));
-		UStaticMeshComponent* C = MeshFromGlb(Course, G, Course->Data->LevelOrigin, bPath ? PathSinkCm : 0, !bPath, M);
+		UStaticMeshComponent* C = MeshFromGlb(Course, G, Course->Data->LevelOrigin, bPath ? PathSinkCm : 0, !bPath, M, false, bBuildings);
 		Course->Parts.Add(C);
+		if (bBuildings) TrackGlb(C, G, Owners);
 		UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Props: %s, %d triangles"), *Kind, G.Indices.Num() / 3);
 	}
 	if (!FParse::Param(FCommandLine::Get(),TEXT("boxcars")))
 	{
 		otg::FGlbMesh Paving, Asphalt;
 		BuildParking(Paving,Asphalt,Site);
-		auto Draw = [&](const otg::FGlbMesh& Mesh)
+		auto Draw = [&](const otg::FGlbMesh& Mesh, bool bDrive)
 		{
 			if (Mesh.Indices.IsEmpty()) return;
 			if (auto* Material=Load<UMaterialInterface>(TEXT("M_Prop_bridge")))
 			{
-				auto* Surface=MeshFromGlb(Course,Mesh,Course->Data->LevelOrigin,0,true,Material);
+				auto* Surface=MeshFromGlb(Course,Mesh,Course->Data->LevelOrigin,0,true,Material,false,MapWalks.Num()>0);
 				Surface->SetCastShadow(false);
 				Course->Parts.Add(Surface);
+				if (MapWalks.Num()) TrackGlb(Surface,Mesh,WalkOwners(Mesh,bDrive));
 			}
 		};
-		Draw(Asphalt);
-		Draw(Paving);
+		Draw(Asphalt,true);
+		Draw(Paving,false);
 	}
 	PavingEvidence.Empty();
 	if (!Site.Wings.IsEmpty()) BuildGrounds(Site);

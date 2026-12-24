@@ -419,7 +419,7 @@ void UOTGCourseData::ForEachDesignedTree(TFunctionRef<void(int32, double, double
 	auto WallsOf = [&](int32 s) -> const TArray<FVector2D>& { return s < Solids.Num() ? Solids[s].Footprint : Placed[s - Solids.Num()]; };
 	for (int32 s = 0; s < Solids.Num() + Placed.Num(); s++)
 	{
-		if (WallsOf(s).Num() < 3) continue;
+		if (WallsOf(s).Num() < 3 || (s < Solids.Num() && SolidGone(Solids[s]))) continue;
 		const FBox2D B = FBox2D(WallsOf(s)).ExpandBy(WallClear);
 		for (int32 j = FMath::FloorToInt32(B.Min.Y / Cell); j <= FMath::FloorToInt32(B.Max.Y / Cell); j++)
 			for (int32 i = FMath::FloorToInt32(B.Min.X / Cell); i <= FMath::FloorToInt32(B.Max.X / Cell); i++)

@@ -1697,6 +1697,7 @@ void AOTGRound::BuildCollider()
 	}
 	for (const FOTGSolid& S : Data->Solids)
 	{
+		if (Data->SolidGone(S)) continue;
 		otg::Solid O;
 		O.h = S.Height;
 		O.kind = TCHAR_TO_UTF8(*S.Kind);

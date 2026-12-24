@@ -268,6 +268,23 @@ void FOTGPlacedBuilding::FromOutline(const TArray<FVector2D>& Pts)
 	if (FMath::Abs(A2) / 2 > 0.96) Shape.Reset();
 }
 
+void FOTGPlacedBuilding::FaceNearest(const FVector2D& Way)
+{
+	int32 Turns = 0;
+	double Best = -2;
+	const FVector2D F0 = Front(), R0 = Right(), Q[4] = { F0, R0, -F0, -R0 };
+	for (int32 k = 0; k < 4; k++) if (const double D = FVector2D::DotProduct(Q[k], Way); D > Best + 1e-6) { Best = D; Turns = k; }
+	if (!Turns) return;
+	const TArray<FVector2D> Walls = Footprint();
+	Yaw = float(FMath::Fmod(Yaw + 90.0 * Turns, 360.0));
+	if (Turns % 2) Swap(Width, Depth);
+	if (Shape.Num())
+	{
+		Shape.Reset();
+		for (const FVector2D& P : Walls) Shape.Add(FVector2D(FVector2D::DotProduct(P - At(), Right()) / Width, FVector2D::DotProduct(P - At(), Front()) / Depth));
+	}
+}
+
 // ------------------------------------------------------------------ a line
 
 const TArray<FString>& FOTGPlacedLine::Kinds()
@@ -386,6 +403,38 @@ TArray<double> FOTGPlacedLine::TrackTops(const TArray<FVector2D>& P, TFunctionRe
 
 FString FOTGStructures::NewId() { return FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(10).ToLower(); }
 
+// (buildingtypes.js footprintInfo and buildingKey: the outline's middle by area, rounded as Math.round)
+FString FOTGStructures::KeyOf(const TArray<FVector2D>& Pts)
+{
+	double A = 0, Cx = 0, Cz = 0;
+	FVector2D Mean = FVector2D::ZeroVector;
+	for (int32 i = 0; i < Pts.Num(); i++)
+	{
+		const FVector2D& P = Pts[i];
+		const FVector2D& Q = Pts[(i + 1) % Pts.Num()];
+		const double C = P.X * Q.Y - Q.X * P.Y;
+		A += C; Cx += (P.X + Q.X) * C; Cz += (P.Y + Q.Y) * C;
+		Mean += P / Pts.Num();
+	}
+	const FVector2D M = FMath::Abs(A) < 1e-6 ? Mean : FVector2D(Cx / (3 * A), Cz / (3 * A));
+	return FString::Printf(TEXT("%d,%d"), FMath::FloorToInt32(M.X + 0.5), FMath::FloorToInt32(M.Y + 0.5));
+}
+
+namespace
+{
+	// (the course built again can move a building's middle over a rounding edge)
+	bool SameKey(const FString& A, const FString& B)
+	{
+		if (A == B) return true;
+		FString Ax, Az, Bx, Bz;
+		return A.Split(TEXT(","), &Ax, &Az) && B.Split(TEXT(","), &Bx, &Bz)
+			&& FMath::Abs(FCString::Atoi(*Ax) - FCString::Atoi(*Bx)) <= 1 && FMath::Abs(FCString::Atoi(*Az) - FCString::Atoi(*Bz)) <= 1;
+	}
+}
+
+bool FOTGStructures::IsGone(const FString& Key) const { return Gone.ContainsByPredicate([&](const FString& G) { return SameKey(G, Key); }); }
+void FOTGStructures::PutBack(const FString& Key) { Gone.RemoveAll([&](const FString& G) { return SameKey(G, Key); }); }
+
 bool FOTGStructures::Remove(const FString& Id)
 {
 	return Buildings.RemoveAll([&](const FOTGPlacedBuilding& B) { return B.Id == Id; }) + Lines.RemoveAll([&](const FOTGPlacedLine& L) { return L.Id == Id; }) > 0;
@@ -412,7 +461,7 @@ TMap<FString, FString> FOTGStructures::Sigs() const
 	return M;
 }
 
-bool FOTGStructures::Same(const FOTGStructures& O) const { return Buildings.Num() == O.Buildings.Num() && Lines.Num() == O.Lines.Num() && Sigs().OrderIndependentCompareEqual(O.Sigs()); }
+bool FOTGStructures::Same(const FOTGStructures& O) const { return Gone.Num() == O.Gone.Num() && !Gone.ContainsByPredicate([&](const FString& G) { return !O.Gone.Contains(G); }) && Buildings.Num() == O.Buildings.Num() && Lines.Num() == O.Lines.Num() && Sigs().OrderIndependentCompareEqual(O.Sigs()); }
 
 TArray<FString> FOTGStructures::Changes(const FOTGStructures& Was) const
 {
@@ -427,6 +476,11 @@ TArray<FString> FOTGStructures::Changes(const FOTGStructures& Was) const
 	for (const auto& P : New) { const FString* O = Old.Find(P.Key); if (!O) By.FindOrAdd(Name(*this, P.Key)).Added++; else if (*O != P.Value) By.FindOrAdd(Name(*this, P.Key)).Changed++; }
 	for (const auto& P : Old) if (!New.Contains(P.Key)) By.FindOrAdd(Name(Was, P.Key)).Gone++;
 	TArray<FString> Out;
+	int32 Taken = 0, Back = 0;
+	for (const FString& G : Gone) Taken += !Was.Gone.Contains(G);
+	for (const FString& G : Was.Gone) Back += !Gone.Contains(G);
+	if (Taken) Out.Add(FString::Printf(TEXT("The course's own buildings: %d taken out"), Taken));
+	if (Back) Out.Add(FString::Printf(TEXT("The course's own buildings: %d put back"), Back));
 	for (const auto& P : By)
 	{
 		TArray<FString> Bits;
@@ -466,6 +520,8 @@ FOTGStructures FOTGStructures::Load(const FString& Dir)
 				if (V.IsValid() && V->TryGetObject(O) && FromJson(*O, P)) { Own(P.Id); S.Lines.Add(P); }
 			}
 	}
+	if (const TArray<TSharedPtr<FJsonValue>>* G = nullptr; J.IsValid() && J->TryGetArrayField(TEXT("gone"), G))
+		for (const TSharedPtr<FJsonValue>& V : *G) { FString K; if (V.IsValid() && V->TryGetString(K) && K.Contains(TEXT(","))) S.Gone.AddUnique(K); }
 	// the fences the Bridges tab made before there was a Structures tab: here now, each run of them
 	// (one stretch starting where the last ended) one fence. An id from where it is, so taking them over
 	// twice makes the same one
@@ -498,6 +554,12 @@ bool FOTGStructures::Save(const FString& Dir) const
 	for (const FOTGPlacedLine& L : Lines) Ll.Add(MakeShared<FJsonValueObject>(ToJson(L)));
 	J->SetArrayField(TEXT("buildings"), Bl);
 	J->SetArrayField(TEXT("lines"), Ll);
+	if (Gone.Num())
+	{
+		TArray<TSharedPtr<FJsonValue>> Gl;
+		for (const FString& G : Gone) Gl.Add(MakeShared<FJsonValueString>(G));
+		J->SetArrayField(TEXT("gone"), Gl);
+	}
 	FString Out;
 	FJsonSerializer::Serialize(J, TJsonWriterFactory<>::Create(&Out));
 	// (beside it, then moved over: never half a file)
@@ -522,6 +584,8 @@ bool FOTGStructures::SaveMerged(const FString& Dir, const FOTGStructures& Base, 
 		if (W && *W == Sig(L)) continue;
 		if (FOTGPlacedLine* Have = Out.Line(L.Id)) *Have = L; else Out.Lines.Add(L);
 	}
+	for (const FString& G : Base.Gone) if (!Mine.Gone.Contains(G)) Out.Gone.Remove(G);
+	for (const FString& G : Mine.Gone) if (!Base.Gone.Contains(G)) Out.Gone.AddUnique(G);
 	return Out.Save(Dir);
 }
 

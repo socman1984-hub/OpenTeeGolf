@@ -49,6 +49,7 @@ namespace otg::paving
 		TArray<FBay> Occupied;
 		TSet<FIntPoint> Lots, Districts;
 		TArray<TPair<V2,V2>> Walks;
+		TArray<TPair<FIntPoint,FIntPoint>> WalkIndices;   // (each one's in Trim's mesh and in Surface's)
 		int32 Curbs=0,Shoulders=0,Paint=0,Repairs=0,Drives=0;
 		const Colour Concrete{.22f,.211f,.188f}, Gravel{.123f,.103f,.078f};
 		FPlan(const FOTGCourseProps& In,const UOTGCourseData& D,const FOTGCourseGround& G,
@@ -231,6 +232,7 @@ namespace otg::paving
 				if (Best>=40.) continue;
 				const V2 U=(End-A).GetSafeNormal(),N=Left(U);
 				const double L=(End-A).Size();
+				const int32 Trim0=Trim.Mesh.Indices.Num(),Surface0=Surface.Mesh.Indices.Num();
 				const double WalkLength=Drive ? L*.53 : L;
 				const int32 Slabs=FMath::CeilToInt(WalkLength/1.65);
 				for (int32 K=0;K<Slabs;++K)
@@ -254,6 +256,7 @@ namespace otg::paving
 					Strip(P-Left(Door.Out)*1.27,P+Left(Door.Out)*1.27,.34,.08+(Rise-.08)*(Steps-K)/(Steps+1),Concrete,true);
 				}
 				Walks.Emplace(A,End);
+				WalkIndices.Emplace(FIntPoint(Trim0,Trim.Mesh.Indices.Num()),FIntPoint(Surface0,Surface.Mesh.Indices.Num()));
 			}
 		}
 

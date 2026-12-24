@@ -4,6 +4,9 @@
 
 #include "UI/OTGUi.h"
 #include "World/OTGRuntimeCourse.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -28,6 +31,7 @@ void SOTGStructureDesigner::Construct(const FArguments&)
 		// (the picked thing outlined on the ground; a line's first point, or its last, a post)
 		if (const FOTGPlacedBuilding* B = Edit.Building(Sel)) Course->MarkOutline(B->Footprint(), true);
 		else if (const FOTGPlacedLine* L = Edit.Line(Sel)) Course->MarkOutline(L->Path(4), false);
+		else if (const int32 M = MapAt(); M >= 0) Course->MarkOutline(Course->MapBuildings()[M].Pts, true);
 		TArray<FVector> Posts;
 		auto Post = [&](const FVector2D& P) { Posts.Add(Course->CourseToWorldAt(P.X, Course->GroundHeightAt(P.X, P.Y), P.Y)); };
 		if (bFirst) Post(First);
@@ -42,7 +46,7 @@ void SOTGStructureDesigner::Open(AOTGRuntimeCourse* InCourse)
 	Course = InCourse;
 	Edit = InCourse ? InCourse->Structures() : FOTGStructures();
 	UndoStack.Reset(); RedoStack.Reset(); Looks.Reset();
-	Status.Empty(); Sel.Empty(); Drawing.Empty();
+	Status.Empty(); Pick(FString()); Drawing.Empty();
 	bFirst = false;
 	Tool = ETool::Pick;
 	Rebuild();
@@ -53,7 +57,7 @@ void SOTGStructureDesigner::SetTool(ETool T)
 	Tool = T;
 	bFirst = false;
 	Drawing.Empty();
-	if (T == ETool::Add) Sel.Empty();
+	if (T == ETool::Add) Pick(FString());
 	Rebuild();
 }
 
@@ -110,7 +114,7 @@ void SOTGStructureDesigner::Place(const FVector2D& At)
 	if (What == TEXT("house")) B.Style = NewStyle;
 	Change();
 	Edit.Buildings.Add(B);
-	Sel = B.Id;
+	Pick(B.Id);
 	Tool = ETool::Pick;
 	Apply();
 	Status = FString::Printf(TEXT("%s placed (not saved yet): turn it, size it, or Randomize look"), *FOTGPlacedBuilding::TypeLabel(What));
@@ -127,7 +131,7 @@ void SOTGStructureDesigner::AddPoint(const FVector2D& At)
 		Change();
 		Edit.Line(Drawing)->Pts.Add(At);
 	}
-	else if (!bFirst) { bFirst = true; First = At; Sel.Empty(); Status = TEXT("Its start is set: now click where it goes next"); return; }
+	else if (!bFirst) { bFirst = true; First = At; Pick(FString()); Status = TEXT("Its start is set: now click where it goes next"); return; }
 	else
 	{
 		const double D = FVector2D::Distance(First, At);
@@ -175,11 +179,85 @@ bool SOTGStructureDesigner::WorldClick(const FVector& Origin, const FVector& Dir
 			for (const FOTGPlacedBuilding& B : Edit.Buildings)
 				if (B.Over(Q) && P.Z < Course->CourseToWorldAt(Q.X, Course->GroundHeightAt(Q.X, Q.Y) + B.HeightM(), Q.Y).Z) { Hit = B.Id; break; }
 		}
-		Sel = Hit.IsEmpty() ? Edit.PickAt(At, 1.5) : Hit;
-		Status = Sel.IsEmpty() ? TEXT("Nothing of yours there: click a building, fence, road or track you put up") : TEXT("");
+		// (then one of the course's own, met the same way; the player's fence or road in front of it first)
+		if (Hit.IsEmpty()) Hit = Edit.PickAt(At, 1.5);
+		Pick(Hit);
+		if (Hit.IsEmpty())
+		{
+			const TArray<FOTGCourseProps::FMapBuilding>& Map = Course->MapBuildings();
+			TArray<int32> There;
+			for (int32 i = 0; i < Map.Num(); i++) if (!Edit.IsGone(Map[i].Key)) There.Add(i);
+			auto In = [](const TArray<FVector2D>& Poly, const FVector2D& P) {
+				bool bIn = false;
+				for (int32 i = 0, j = Poly.Num() - 1; i < Poly.Num(); j = i++)
+					if ((Poly[i].Y > P.Y) != (Poly[j].Y > P.Y) && P.X < (Poly[j].X - Poly[i].X) * (P.Y - Poly[i].Y) / (Poly[j].Y - Poly[i].Y) + Poly[i].X) bIn = !bIn;
+				return bIn;
+			};
+			for (double T = 0; T <= Far + 50 && SelMap.IsEmpty(); T += 50)
+			{
+				const FVector P = Origin + Dir * FMath::Min(T, Far);
+				const FVector2D Q = Course->CourseXZ(P);
+				for (int32 i : There)
+					if (Map[i].Box.IsInside(Q) && In(Map[i].Pts, Q) && P.Z < Course->CourseToWorldAt(Q.X, Course->GroundHeightAt(Q.X, Q.Y) + Map[i].H, Q.Y).Z + 10) { SelMap = Map[i].Key; break; }
+			}
+		}
+		Status = Sel.IsEmpty() && SelMap.IsEmpty() ? TEXT("Nothing to change there: click a building, or a fence, road or track you put up") : TEXT("");
 	}
 	Rebuild();
 	return true;
+}
+
+int32 SOTGStructureDesigner::MapAt() const
+{
+	if (SelMap.IsEmpty() || !Course.IsValid()) return INDEX_NONE;
+	return Course->MapBuildings().IndexOfByPredicate([this](const FOTGCourseProps::FMapBuilding& B) { return B.Key == SelMap; });
+}
+
+void SOTGStructureDesigner::TakeOutMap()
+{
+	if (MapAt() < 0 || Edit.IsGone(SelMap)) return;
+	Change();
+	Edit.Gone.Add(SelMap);
+	Apply();
+	Status = TEXT("Taken out (not saved yet): Undo or Put it back brings it back");
+	Rebuild();
+}
+
+void SOTGStructureDesigner::PutBackMap()
+{
+	if (MapAt() < 0 || !Edit.IsGone(SelMap)) return;
+	Change();
+	Edit.PutBack(SelMap);
+	Apply();
+	Status = TEXT("Put back (not saved yet)");
+	Rebuild();
+}
+
+// The course's building out, and one of the player's in its place: the same kind, outline and way it
+// faces - and a house of the same style from the same seed, so it looks much as it did
+void SOTGStructureDesigner::MakeMine()
+{
+	const int32 I = MapAt();
+	if (I < 0) return;
+	const FOTGCourseProps::FMapBuilding M = Course->MapBuildings()[I];
+	FOTGPlacedBuilding B;
+	B.Id = FOTGStructures::NewId();
+	B.Type = FOTGPlacedBuilding::Types().Contains(M.Type) ? M.Type : FString(TEXT("house"));
+	B.FromOutline(M.Pts);
+	if (!M.Front.IsNearlyZero()) B.FaceNearest(M.Front);
+	B.Width = FMath::RoundToFloat(B.Width * 10) / 10; B.Depth = FMath::RoundToFloat(B.Depth * 10) / 10; B.Yaw = FMath::Fmod(FMath::RoundToFloat(B.Yaw * 10) / 10, 360.f);
+	B.Seed = M.Seed ? M.Seed : FMath::RandRange(1, MAX_int32 - 1);
+	if (B.Type == TEXT("house") && FOTGPlacedBuilding::Styles().Contains(M.Style)) B.Style = M.Style;
+	if (B.Type == TEXT("clubhouse") || B.Type == TEXT("commercial")) B.Storeys = FMath::Clamp(FMath::RoundToInt(M.H / 3.35), 1, FOTGPlacedBuilding::MaxStoreys(B.Type));
+	Change();
+	if (!Edit.IsGone(M.Key)) Edit.Gone.Add(M.Key);
+	Edit.Buildings.Add(B);
+	Pick(B.Id);
+	Tool = ETool::Pick;
+	Apply();
+	Status = TEXT("It's yours now (not saved yet): move it, turn it, size it or Randomize look. Undo brings the course's own back");
+	UE_LOG(LogTemp, Display, TEXT("Structure %s: %s in place of the course's own at %s, %.1f x %.1f m"), *B.Id, *B.Type, *M.Key, B.Width, B.Depth);
+	Rebuild();
 }
 
 void SOTGStructureDesigner::Randomize(bool bBack)
@@ -214,6 +292,33 @@ void SOTGStructureDesigner::TestEdit(const FString& Field, const FString& Value)
 	if (Field == TEXT("random")) { Randomize(false); return; }
 	if (Field == TEXT("back")) { Randomize(true); return; }
 	if (Field == TEXT("save")) { FString W; const bool bOk = Course.IsValid() && Course->SaveStructures(&W); if (bOk) Edit = Course->Structures(); UE_LOG(LogTemp, Display, TEXT("Structures saved: %d (%s)"), bOk, *W); Rebuild(); return; }
+	if (Field == TEXT("map"))
+	{
+		// (one of the course's own picked: by its number, or "x,z" as in the log)
+		const TArray<FOTGCourseProps::FMapBuilding>& Map = Course->MapBuildings();
+		if (Value.IsEmpty()) for (int32 i = 0; i < Map.Num(); i++) UE_LOG(LogTemp, Display, TEXT("Course's building %d: %s at %s, %.1f m high%s"), i + 1, *Map[i].Type, *Map[i].Key, Map[i].H, Edit.IsGone(Map[i].Key) ? TEXT(", taken out") : TEXT(""));
+		Pick(FString());
+		const int32 I = Value.Contains(TEXT(",")) ? Map.IndexOfByPredicate([&](const FOTGCourseProps::FMapBuilding& B) { return B.Key == Value; }) : FCString::Atoi(*Value) - 1;
+		if (Map.IsValidIndex(I)) SelMap = Map[I].Key;
+		Rebuild();
+		return;
+	}
+	if (Field == TEXT("takeout")) { TakeOutMap(); return; }
+	if (Field == TEXT("putback")) { PutBackMap(); return; }
+	if (Field == TEXT("mine")) { MakeMine(); return; }
+	if (Field == TEXT("click"))
+	{
+		// (a click from the camera at a point on the ground, "x,z")
+		FString X, Z;
+		const APlayerController* PC = Course.IsValid() ? Course->GetWorld()->GetFirstPlayerController() : nullptr;
+		if (!PC || !PC->PlayerCameraManager || !Value.Split(TEXT(","), &X, &Z)) return;
+		const FVector2D P(FCString::Atod(*X), FCString::Atod(*Z));
+		const FVector From = PC->PlayerCameraManager->GetCameraLocation(), G = Course->CourseToWorldAt(P.X, Course->GroundHeightAt(P.X, P.Y), P.Y);
+		SetTool(ETool::Pick);
+		WorldClick(From, (G - From).GetSafeNormal(), true, G);
+		UE_LOG(LogTemp, Display, TEXT("Structures: a click at %s picked %s"), *Value, !Sel.IsEmpty() ? *Sel : !SelMap.IsEmpty() ? *(TEXT("the course's own at ") + SelMap) : TEXT("nothing"));
+		return;
+	}
 	if (Field == TEXT("pick")) { const int32 I = FCString::Atoi(*Value) - 1; Sel = Edit.Buildings.IsValidIndex(I) ? Edit.Buildings[I].Id : Edit.Lines.IsValidIndex(I - Edit.Buildings.Num()) ? Edit.Lines[I - Edit.Buildings.Num()].Id : FString(); Rebuild(); return; }
 	if (!Edit.Building(Sel) && !Edit.Line(Sel)) { UE_LOG(LogTemp, Warning, TEXT("OTG.Structures.Edit: nothing picked")); return; }
 	Change();
@@ -401,6 +506,28 @@ TSharedRef<SWidget> SOTGStructureDesigner::LinePanel()
 	return V;
 }
 
+TSharedRef<SWidget> SOTGStructureDesigner::MapPanel()
+{
+	const int32 I = MapAt();
+	if (I < 0) return SNullWidget::NullWidget;
+	const FOTGCourseProps::FMapBuilding& M = Course->MapBuildings()[I];
+	const bool bOut = Edit.IsGone(M.Key);
+	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
+	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(FOTGPlacedBuilding::TypeLabel(M.Type), 15, Gold, "Bold")];
+	V->AddSlot().AutoHeight().Padding(18, 0, 0, 0)[Words(bOut ? TEXT("It came with the course, and it's taken out.")
+		: TEXT("It came with the course. Take it out, or press Make it mine to swap it for one of yours in the same place, which you can move, turn, size and give other looks."))];
+	TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
+	if (bOut) W->AddSlot().Padding(0, 0, 6, 4)[Button(TEXT("Put it back"), [this]() { PutBackMap(); }, 13, true)];
+	else
+	{
+		W->AddSlot().Padding(0, 0, 6, 4)[Button(TEXT("Make it mine"), [this]() { MakeMine(); }, 13, true)];
+		W->AddSlot().Padding(0, 0, 6, 4)[Button(TEXT("Take it out"), [this]() { TakeOutMap(); }, 12)];
+	}
+	W->AddSlot().Padding(0, 0, 0, 4)[Button(TEXT("Done"), [this]() { Pick(FString()); Finish(FString()); }, 12)];
+	V->AddSlot().AutoHeight().Padding(18, 8, 0, 0)[W];
+	return V;
+}
+
 void SOTGStructureDesigner::Rebuild()
 {
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
@@ -425,7 +552,7 @@ void SOTGStructureDesigner::Rebuild()
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Pick one"), [this]() { SetTool(ETool::Pick); }, 13, Tool == ETool::Pick)]
 	];
 	V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Words(Tool == ETool::Move ? TEXT("Click on the ground where its middle should be.")
-		: Tool == ETool::Pick ? TEXT("Click anything you put up to change it or take it out. Buildings, fences and rails stop the ball; it bounces and rolls on roads.")
+		: Tool == ETool::Pick ? TEXT("Click any building, or a fence, road or track you put up, to change it or take it out. Buildings, fences and rails stop the ball; it bounces and rolls on roads.")
 		: IsLine() ? TEXT("Click where it starts, then each point it goes through. Roads and tracks curve through their points. Finish when it's done.")
 		: TEXT("Click on the ground where it goes: it's built at once, and you can turn it, size it and give it other looks."))];
 	// (the look the next line gets, before it's drawn)
@@ -436,10 +563,11 @@ void SOTGStructureDesigner::Rebuild()
 	}
 	if (Edit.Building(Sel)) V->AddSlot().AutoHeight()[BuildingPanel()];
 	else if (Edit.Line(Sel)) V->AddSlot().AutoHeight()[LinePanel()];
+	else if (MapAt() >= 0) V->AddSlot().AutoHeight()[MapPanel()];
 
 	// everything put up, to pick
 	V->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[Text(TEXT("On this course"), 15, Gold, "Bold")];
-	if (Edit.IsEmpty()) V->AddSlot().AutoHeight().Padding(18, 0, 0, 0)[Text(TEXT("Nothing of yours yet"), 12, Soft)];
+	if (!Edit.Buildings.Num() && !Edit.Lines.Num()) V->AddSlot().AutoHeight().Padding(18, 0, 0, 0)[Text(TEXT("Nothing of yours yet"), 12, Soft)];
 	else
 	{
 		// (a dropdown: a course can have dozens)
@@ -450,7 +578,18 @@ void SOTGStructureDesigner::Rebuild()
 		for (const FOTGPlacedBuilding& B : Edit.Buildings) { const FString L = FOTGPlacedBuilding::TypeLabel(B.Type); Ids.Add(B.Id); Names.Add(B.Id, FString::Printf(TEXT("%s %d"), *L, ++N.FindOrAdd(L))); }
 		for (const FOTGPlacedLine& X : Edit.Lines) { const FString L = FOTGPlacedLine::KindLabel(X.Kind); Ids.Add(X.Id); Names.Add(X.Id, FString::Printf(TEXT("%s %d (%d m)"), *L, ++N.FindOrAdd(L), FMath::RoundToInt(X.Length()))); }
 		V->AddSlot().AutoHeight().Padding(18, 0, 0, 0)[SNew(SBox).HAlign(HAlign_Left)[SNew(SBox).WidthOverride(240)[Dropdown(Ids, Sel, [Names](const FString& K) { const FString* L = Names.Find(K); return L ? *L : K; },
-			[this](const FString& K) { Tool = ETool::Pick; bFirst = false; Drawing.Empty(); Sel = K; Status.Empty(); Rebuild(); })]]];
+			[this](const FString& K) { Tool = ETool::Pick; bFirst = false; Drawing.Empty(); Pick(K); Status.Empty(); Rebuild(); })]]];
+	}
+	// (the course's own taken out, to find one again: picked, it's outlined where it stood)
+	{
+		TArray<FString> Keys = { FString() };
+		TMap<FString, FString> Names;
+		TMap<FString, int32> N;
+		for (const FOTGCourseProps::FMapBuilding& B : Course->MapBuildings())
+			if (Edit.IsGone(B.Key)) { const FString L = FOTGPlacedBuilding::TypeLabel(B.Type); Keys.Add(B.Key); Names.Add(B.Key, FString::Printf(TEXT("%s %d"), *L, ++N.FindOrAdd(L))); }
+		if (Keys.Num() > 1)
+			AddRow(V, TEXT("Taken out"), Sized(Dropdown(Keys, Names.Contains(SelMap) ? SelMap : FString(), [Names, Total = Keys.Num() - 1](const FString& K) { const FString* L = Names.Find(K); return L ? *L : FString::Printf(TEXT("%d of the course's own"), Total); },
+				[this](const FString& K) { Tool = ETool::Pick; bFirst = false; Drawing.Empty(); Pick(FString()); SelMap = K; Status.Empty(); Rebuild(); })));
 	}
 
 	V->AddSlot().AutoHeight().Padding(0, 12, 0, 0)
@@ -467,7 +606,7 @@ void SOTGStructureDesigner::Rebuild()
 			if (!Course.IsValid()) return;
 			Change();
 			Edit = Course->SavedStructures();
-			Sel.Empty();
+			Pick(FString());
 			Apply();
 			Finish(TEXT("Back as they were saved (Undo goes back)"));
 		}, 12)]

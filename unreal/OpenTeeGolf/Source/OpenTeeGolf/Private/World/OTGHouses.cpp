@@ -88,6 +88,7 @@ namespace
 		FVector2D Centroid = FVector2D::ZeroVector;
 		FString Type;
 		int32 Solid = INDEX_NONE;   // (which of the course's buildings)
+		int32 Map = INDEX_NONE;     // (which of MapBuildings)
 	};
 
 	void Info(FFoot& F)
@@ -541,6 +542,9 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 	TArray<int32> Order;
 	for (int32 I=0; I<Data.Solids.Num(); ++I) Order.Add(I);
 	if (FarHomes.Num()) Order.StableSort([this](int32 A, int32 B) { return FarHomes.FindRef(A)<FarHomes.FindRef(B); });
+	TMap<FString, int32> ByKey;
+	for (int32 I=0; I<MapBuildings.Num(); ++I) ByKey.Add(MapBuildings[I].Key,I);
+	MeshOwners.Reset();
 	for (const int32 At : Order)
 	{
 		const FOTGSolid& Solid=Data.Solids[At];
@@ -672,6 +676,9 @@ void FOTGCourseProps::BuildArchitecture(otg::FGlbMesh& Mesh, otg::architecture::
 			}
 		}
 		if (Mesh.Indices.Num()==Start) continue;
+		while (MeshOwners.Num()<Start/3) MeshOwners.Add(INDEX_NONE);
+		const int32* Mine=ByKey.Find(FOTGStructures::KeyOf(Solid.Footprint));
+		while (MeshOwners.Num()<Mesh.Indices.Num()/3) MeshOwners.Add(Mine ? *Mine : INDEX_NONE);
 		auto& Replaced=HouseFeet.AddDefaulted_GetRef();
 		Replaced.Pts=MoveTemp(F.Pts);
 		Replaced.Box=Bounds.ExpandBy(2.);
@@ -690,6 +697,7 @@ void FOTGCourseProps::BuildHouses()
 {
 	HouseFeet.Reset();
 	FarHomes.Reset();
+	MapBuildings.Reset(); MapMeshes.Reset(); Plantings.Reset(); MapWalks.Reset();
 	if (FParse::Param(FCommandLine::Get(), TEXT("oldhouses")) || !Course->Data || !Course->Data->Solids.Num()) return;
 	MakeHouses(nullptr);
 }
@@ -741,6 +749,17 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 		F.H = S.Height;
 		Info(F);
 		F.Type = TagType(S.Kind);
+		// (a parked car's box is a low "building": the map's own low sheds have the map's word for them)
+		if (F.H >= MinHeightM || S.Kind != TEXT("building"))
+		{
+			FMapBuilding& M = MapBuildings.AddDefaulted_GetRef();
+			M.Key = FOTGStructures::KeyOf(S.Footprint);
+			M.Pts = F.Pts;
+			M.Box = FBox2D(F.Pts);
+			M.H = F.H;
+			M.Type = F.Type;
+			F.Map = MapBuildings.Num() - 1;
+		}
 		if (F.H < MinHeightM) F.Type = TEXT("car");
 		Feet.Add(MoveTemp(F));
 	}
@@ -767,6 +786,13 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 	for (FFoot& F : Feet)
 	{
 		if (F.Type.IsEmpty()) F.Type = F.Area < 20 ? TEXT("shed") : TEXT("house");
+		if (MapBuildings.IsValidIndex(F.Map))
+		{
+			FString& T = MapBuildings[F.Map].Type;
+			if (F.Type != TEXT("car")) T = F.Type;
+			else if (T.IsEmpty()) T = TEXT("shed");
+			if (T == TEXT("porch")) T = TEXT("shelter");
+		}
 		if (F.Type==TEXT("clubhouse") && BuildingYards)
 			BuildingYards->ClubhouseCentre=FVector2D(F.Centroid.X-Course->Data->HeightX0,Course->Data->HeightZ1-F.Centroid.Y);
 	}
@@ -848,7 +874,7 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 		if (FPackageName::DoesPackageExist(Path))
 			Materials[S] = LoadObject<UMaterialInterface>(nullptr, *Path);
 	}
-	struct FCell { TArray<FVector3f> P, N; TArray<FVector2f> UV; TArray<FVector4f> C; TArray<int32> Mat; FVector Origin = FVector::ZeroVector; int32 Houses = 0; };
+	struct FCell { TArray<FVector3f> P, N; TArray<FVector2f> UV; TArray<FVector4f> C; TArray<int32> Mat, Owner; FVector Origin = FVector::ZeroVector; int32 Houses = 0; };
 	TMap<FIntPoint, FCell> Cells;
 	FNeighbourPalette RoofPalette, PaintPalette, BrickPalette, CedarPalette, AccentPalette;
 	FNeighbourPalette GarageDesignPalette, GarageColourPalette;
@@ -1122,6 +1148,7 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 				Cell.C.Add(Tone);
 			}
 			Cell.Mat.Add(Slot);
+			Cell.Owner.Add(F.Map);
 		}
 		Cell.Houses++;
 		Made++;
@@ -1131,6 +1158,13 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 		Styles.FindOrAdd(Style)++;
 
 		if (Placed) continue;
+		if (MapBuildings.IsValidIndex(F.Map))
+		{
+			FMapBuilding& M = MapBuildings[F.Map];
+			M.Style = StaticEnum<EHearthlineStyle>()->GetNameStringByValue(int64(Style));
+			M.Seed = Seed;
+			M.Front = Fwd;
+		}
 		FOTGCourseProps::FHouseFoot& Gone = HouseFeet.AddDefaulted_GetRef();
 		for (const FVector2D& P : F.Pts) { Gone.Pts.Add(FVector2D(P.X - Course->Data->HeightX0, Course->Data->HeightZ1 - P.Y)); Gone.Box += Gone.Pts.Last(); }
 		Gone.Box = Gone.Box.ExpandBy(2.0);
@@ -1188,6 +1222,7 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 		Params.bBuildSimpleCollision = false;
 		Params.bFastBuild = true;
 		Params.bMarkPackageDirty = false;
+		Params.bAllowCpuAccess = !Placed;   // (HideTaken sends its buffers to the graphics card again)
 		Mesh->BuildFromMeshDescriptions({ &MD }, Params);
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Course);
 		C->SetStaticMesh(Mesh);
@@ -1197,6 +1232,14 @@ UStaticMeshComponent* FOTGCourseProps::MakeHouses(const FOTGPlacedBuilding* Plac
 		C->RegisterComponent();
 		C->SetWorldLocation(Cell.Origin);
 		Course->Parts.Add(C);
+		if (!Placed)
+		{
+			// (the index buffer has them a surface at a time, in Used's order)
+			TArray<int32> Owners;
+			Owners.Reserve(Cell.Mat.Num());
+			for (int32 s : Used) for (int32 t = 0; t < Cell.Mat.Num(); t++) if (Cell.Mat[t] == s) Owners.Add(Cell.Owner[t]);
+			TrackMesh(C, Owners);
+		}
 		MadeOne = C;
 		Tris += Cell.Mat.Num();
 	}

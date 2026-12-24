@@ -2385,7 +2385,11 @@ void FOTGCourseProps::BuildGrounds(const otg::architecture::FGrounds& Site)
 		Bed(Q,FVector2D(1,0).GetRotated(Rand.FRand()*360.),Rand.RandRange(3,7),Rand.FRandRange(.95f,2.2f));
 	}
 	for (const auto& Group : Groups)
-		Course->Instances(Group.Key,Group.Value,39000,59000,4)->SetEvaluateWorldPositionOffset(false);
+	{
+		auto* C=Course->Instances(Group.Key,Group.Value,39000,59000,4);
+		C->SetEvaluateWorldPositionOffset(false);
+		if (!Hotel) Plantings.Add({C,Group.Value,Group.Value.Num()});
+	}
 	UE_LOG(LogOTGRuntimeCourse,Display,TEXT("%s grounds: %d aerial samples, %d trees, %d shrubs (%d low border plants, %d on rough)"),
 		Hotel ? TEXT("Hotel") : TEXT("Building"),Samples.Num(),Planted,Bushes,Borders,RoughBorders);
 }

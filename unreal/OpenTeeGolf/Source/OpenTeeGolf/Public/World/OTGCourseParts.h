@@ -363,6 +363,39 @@ struct FOTGCourseProps
 	// Homes past OTG.Houses.Most, too far from play for a Hearthline house: which of the course's
 	// buildings, and how far (squared)
 	TMap<int32, double> FarHomes;
+
+	// The map's buildings one by one, to pick, take out and put back in the designer, though they're
+	// drawn merged in a few big meshes: each mesh's triangles by building (its runs of them in the
+	// index buffer), so one taken out is left out of the mesh's sections - at once, no mesh made again,
+	// and the others just as they were. Style, Seed and Front: the Hearthline house it is, if it's one
+	struct FMapBuilding
+	{
+		FString Key;                 // (FOTGStructures::KeyOf)
+		TArray<FVector2D> Pts;       // (course metres, not closed)
+		FBox2D Box = FBox2D(ForceInit);
+		double H = 0;
+		FString Type, Style;         // (Type: FOTGPlacedBuilding::Types)
+		int32 Seed = 0;
+		FVector2D Front = FVector2D::ZeroVector;
+	};
+	TArray<FMapBuilding> MapBuildings;
+	void HideTaken();                // (as Data->Structures.Gone has it; quick when nothing changed)
+	bool bTakenChanged = false;      // (whether the last HideTaken changed anything)
+
+	TArray<TSharedPtr<struct FOTGMapMesh>> MapMeshes;   // (OTGMapBuildings.cpp)
+	TArray<int32> MeshOwners;        // (BuildArchitecture: each triangle's building, while it's made)
+	void TrackMesh(class UStaticMeshComponent* C, const TArray<int32>& Owners);   // (Owners: a triangle each, in the index buffer's order; -1 none)
+	void TrackGlb(class UStaticMeshComponent* C, const otg::FGlbMesh& G, const TArray<int32>& Owners);
+	TArray<int32> OwnTriangles(otg::FGlbMesh& G) const;   // (the export's blocks: whose each triangle is, G's put in that order)
+	// The walks to their doors (OTGPaving.h Entries), each gone with its building - unless one the player
+	// put there instead has its wall at the door. Trim and Drive: its indices in the paving's two meshes
+	struct FMapWalk { FVector2D Door = FVector2D::ZeroVector; int32 Of = INDEX_NONE; FIntPoint Trim = FIntPoint::ZeroValue, Drive = FIntPoint::ZeroValue; };
+	TArray<FMapWalk> MapWalks;
+	int32 MapBuildingBy(const FVector2D& P, double Near) const;   // (the one this course spot is in or nearest to; -1 none)
+	TArray<int32> WalkOwners(const otg::FGlbMesh& G, bool bDrive) const;
+	// (the shrubs planted along the buildings' walls: those of one taken out go with it)
+	struct FPlanting { TWeakObjectPtr<class UHierarchicalInstancedStaticMeshComponent> Comp; TArray<FTransform> All; int32 Shown = 0; };
+	TArray<FPlanting> Plantings;
 };
 
 // The swimming pools (play.json's pools: lib/pools.js found them in the map and the aerial photo),

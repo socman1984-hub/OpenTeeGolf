@@ -168,6 +168,8 @@ public:
 	// OTGStructures.h) - as it is now, and as last saved or loaded. FillStructures: the roads and the tracks'
 	// beds on the ball's surfaces (FillPlayCourse does it; again after its surfaces are changed)
 	FOTGStructures Structures, StructuresSaved;
+	// (one of the map's buildings the player took out: not drawn, not hit, no trees kept off it)
+	bool SolidGone(const FOTGSolid& S) const { return Structures.Gone.Num() && Structures.IsGone(FOTGStructures::KeyOf(S.Footprint)); }
 	void FillStructures(otg::PlayCourse& Out) const;
 	// The walls at the water's edge as the ball meets them (course metres: x east, z north; Top and
 	// Bottom up): each point on the line the wall's face stands in front of, the way inland there. Found
