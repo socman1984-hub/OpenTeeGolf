@@ -815,6 +815,7 @@ void AOTGRound::NextHole()
 	Phase = EPhase::Done;
 	Turns.RecordRound();
 	History.OnRoundDone();
+	Keep.OnRoundDone();
 	HudView.ShowScorecard(true);
 	TellLaunchMonitor(false);
 	UE_LOG(LogOTGRound, Display, TEXT("Round complete"));

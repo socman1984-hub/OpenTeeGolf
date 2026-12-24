@@ -2,6 +2,7 @@
 // picked the tees, pins, holes, weather, players and game.
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "Round/OTGRoundKeep.h"
 #include "App/OTGNetSubsystem.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
@@ -646,8 +647,96 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		+ SHorizontalBox::Slot().FillWidth(0.66f)
 		[
 			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[UnfinishedCard()]
 			+ SVerticalBox::Slot().AutoHeight()[Header]
 			+ SVerticalBox::Slot().FillHeight(1).Padding(0, 16)[OptionsScroll.ToSharedRef()]
 			+ SVerticalBox::Slot().AutoHeight()[Action]
+		];
+}
+
+// ------------------------------------------------------------------ the unfinished round
+
+void SOTGMainMenu::Resume()
+{
+	UOTGCourseSubsystem* C = Courses();
+	const TOptional<otg::unfinished::FInfo> U = otg::unfinished::Get();
+	if (!C || !U || (Net() && Net()->InSession())) return;
+	Setup.LastPlayed.Add(U->CourseId, FDateTime::UtcNow());
+	Remember();
+	C->PendingSetup = U->Setup;
+	C->bHasPendingSetup = true;
+	if (!C->PlayCourse(U->CourseId)) C->bHasPendingSetup = false;
+}
+
+TSharedRef<SWidget> SOTGMainMenu::UnfinishedCard()
+{
+	const TOptional<otg::unfinished::FInfo> U = otg::unfinished::Get();
+	if (!U || (Net() && Net()->InSession())) return SNullWidget::NullWidget;
+	// (its course deleted or moved since: said, and only Discard left)
+	const bool bHere = CourseList.ContainsByPredicate([&](const FOTGCourseInfo& I) { return I.Id == U->CourseId; });
+	const FString When = U->Players + TEXT("  \u00B7  ") + Ago(U->SavedAt).ToLower();
+	TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox);
+	if (bUnfinishedDiscard)
+	{
+		Buttons->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Button(TEXT("Keep it"), [this]() { bUnfinishedDiscard = false; Rebuild(); }, 14)];
+		Buttons->AddSlot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Discard the round"), [this]() { bUnfinishedDiscard = false; otg::unfinished::Discard(); Rebuild(); }, 14, true)];
+	}
+	else
+	{
+		Buttons->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Ghost(TEXT("Discard"), [this]() { bUnfinishedDiscard = true; Rebuild(); }, 13)];
+		if (bHere) Buttons->AddSlot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Resume round"), [this]() { Resume(); }, 16, true)];
+	}
+	return SNew(SBox).Padding(FMargin(0, 0, 0, 16))
+	[
+		Card(SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Unfinished round"), 10, Gold)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[SNew(STextBlock).Text(FText::FromString(U->CourseName)).Font(Font(17, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)
+				[SNew(STextBlock).Font(Font(13)).ColorAndOpacity(Soft).AutoWrapText(true)
+					.Text(FText::FromString(bUnfinishedDiscard ? FString(TEXT("Discard it? You won't be able to carry on with it. The holes you finished stay in History."))
+						: bHere ? U->Line : FString(TEXT("This course isn't in the courses folder any more, so the round can't be carried on with."))))]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[SNew(STextBlock).Text(FText::FromString(When)).Font(Font(12)).ColorAndOpacity(Dim).AutoWrapText(true)]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(20, 0, 0, 0)[Buttons], FMargin(22, 14))
+	];
+}
+
+TSharedRef<SWidget> SOTGMainMenu::UnfinishedWindow()
+{
+	return SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.005f, 0.012f, 0.008f, 0.82f))
+		.Visibility_Lambda([this]() { return bUnfinishedAsking ? EVisibility::Visible : EVisibility::Collapsed; })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(680)
+			[
+				Card(SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[Caps(TEXT("Unfinished round"), 11, Gold)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+					[SNew(STextBlock).Font(Font(22, "Bold")).ColorAndOpacity(Ink).AutoWrapText(true).Text(FText::FromString(TEXT("You have a round you haven't finished")))]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
+					[
+						SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this]() {
+							if (!bUnfinishedAsking) return FText::GetEmpty();
+							static FString Said;
+							static double ReadAt = -10;
+							// (read once as the window opens, not every frame)
+							if (FPlatformTime::Seconds() - ReadAt > 2)
+								if (const TOptional<otg::unfinished::FInfo> U = otg::unfinished::Get()) Said = U->CourseName + TEXT(": ") + U->Line + TEXT(".");
+							ReadAt = FPlatformTime::Seconds();
+							return FText::FromString(Said + TEXT(" One unfinished round is kept at a time, so your first shot in a new round replaces it. The holes you finished stay in History."));
+						})
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Cancel"), [this]() { bUnfinishedAsking = false; Rebuild(); }, 14)]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 10, 0)[Button(TEXT("Start the new round"), [this]() { bUnfinishedAsking = false; bUnfinishedOk = true; Start(); }, 14)]
+						+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Resume the unfinished one"), [this]() { bUnfinishedAsking = false; Resume(); }, 14, true)]
+					]
+					, FMargin(28, 24))
+			]
 		];
 }

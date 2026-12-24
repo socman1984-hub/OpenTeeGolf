@@ -4,6 +4,7 @@
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGAddOns.h"
 #include "Round/OTGShotRecord.h"
+#include "Round/OTGRoundKeep.h"
 #include "TimerManager.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
@@ -751,6 +752,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		+ SOverlay::Slot()[ReviewFirstWindow()]
 		// starting a round with the scenery missing: download it, or play the course bare
 		+ SOverlay::Slot()[NoSceneryWindow()]
+		// starting a round with another one unfinished: carry on with that, or play the new one in its place
+		+ SOverlay::Slot()[UnfinishedWindow()]
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and
 		// its download - before the game starts
 		+ SOverlay::Slot()[StartupWindow()]
@@ -1289,6 +1292,13 @@ void SOTGMainMenu::Start()
 	if (UOTGUpdateSubsystem* U = Updater(); U && U->SceneryMissing() && !bNoSceneryOk)
 	{
 		bNoSceneryAsking = true;
+		Rebuild();
+		return;
+	}
+	// (another round left unfinished: the new one takes its place - asked first)
+	if (!bUnfinishedOk && otg::unfinished::Get())
+	{
+		bUnfinishedAsking = true;
 		Rebuild();
 		return;
 	}

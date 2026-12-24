@@ -73,6 +73,8 @@ struct FOTGRoundSetup
 	// Practice on the course (the menu's Practice > On a course): one player, any hole, the ball dropped
 	// anywhere - nothing scored or kept. Not saved with the setup: each round says it afresh
 	bool bPractice = false;
+	// The unfinished round carried on with (OTGRoundKeep.h), not a new one. Not saved either
+	bool bResume = false;
 };
 
 struct OPENTEEGOLF_API FOTGPlayers

@@ -242,6 +242,14 @@ void FOTGRoundScene::ApplyLook()
 
 void AOTGRound::SetupWeather()
 {
+	// (an unfinished round carried on with: the weather it was left in)
+	if (Keep.RestoreWeather())
+	{
+		bWeatherFromCommandLine = true;
+		Scene.ApplyWeatherToScene();
+		UE_LOG(LogOTGRound, Display, TEXT("Weather as it was left: %s, wind %.0f mph, %.0f C"), *Weather.Label, Weather.WindMph, Weather.TempC);
+		return;
+	}
 	FString Mode = Setup_.Weather.IsEmpty() ? FString(TEXT("live")) : Setup_.Weather;
 	if (bRange && Mode == TEXT("live")) Mode = TEXT("calm");   // (the range is nowhere: calm, until the weather panel changes it)
 	// (-weather=<key> on the command line: for the round's start only, so the weather panel can change it)

@@ -25,6 +25,7 @@
 #include "Round/OTGRange.h"
 #include "Physics/OTGPlayCourse.h"
 #include "Round/OTGRoundParts.h"
+#include "Round/OTGRoundKeep.h"
 #include "Round/OTGHistory.h"
 #include "OTGRound.generated.h"
 
@@ -265,6 +266,7 @@ private:
 	friend struct FOTGRoundNet;
 	friend struct FOTGRoundReplay;
 	friend struct FOTGRoundHistory;
+	friend struct FOTGRoundKeep;
 	friend struct FOTGRoundCaddie;
 	friend struct FOTGRoundFlyover;
 	friend struct FOTGRoundHoleVote;
@@ -297,6 +299,7 @@ private:
 	FOTGRoundNet Online;
 	FOTGRoundReplay Replay;
 	FOTGRoundHistory History;   // (the round kept to look back at: OTGHistory.h)
+	FOTGRoundKeep Keep;         // (the round kept to carry on with later: OTGRoundKeep.h)
 
 	// the golf
 	void StartHole(int32 Index);

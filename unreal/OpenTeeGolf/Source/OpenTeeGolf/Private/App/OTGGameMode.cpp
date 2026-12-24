@@ -57,6 +57,8 @@ namespace
 	TWeakPtr<SOTGMainMenu> TheMenu;
 	FAutoConsoleCommand MenuStartCmd(TEXT("OTG.Menu.Start"), TEXT("Start the round set up in the menu (the Start button)"),
 		FConsoleCommandDelegate::CreateLambda([]() { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin()) M->Start(); }));
+	FAutoConsoleCommand MenuResumeCmd(TEXT("OTG.Menu.Resume"), TEXT("Carry on with the unfinished round (the Play page's Resume round)"),
+		FConsoleCommandDelegate::CreateLambda([]() { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin()) M->Resume(); }));
 	FAutoConsoleCommand MenuPageCmd(TEXT("OTG.Menu.Page"), TEXT("OTG.Menu.Page play|players|lm"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& A) { if (TSharedPtr<SOTGMainMenu> M = TheMenu.Pin(); M && A.Num()) M->ShowPage(A[0]); }));
 	FAutoConsoleCommand MenuAddOnCmd(TEXT("OTG.Menu.AddOn"), TEXT("OTG.Menu.AddOn <id> 0|1: an add-on's tick box on the Add-ons page (caddie, coach...: OTGAddOns.cpp)"),

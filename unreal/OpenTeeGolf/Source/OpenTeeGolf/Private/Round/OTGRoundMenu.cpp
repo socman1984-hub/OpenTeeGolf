@@ -138,8 +138,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 				if (!otg::addons::On(TEXT("editor"))) Ed->SetVisibility(EVisibility::Collapsed);
 				Line->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[Ed];
 			}
-			Line->AddSlot().AutoWidth()[Button(TEXT("Quit to the main menu"), Do([](AOTGRound& R) { R.QuitToMenu(); }), 15)];
+			Line->AddSlot().AutoWidth()[Button(Keep.HasPlay() ? TEXT("Save and quit") : TEXT("Quit to the main menu"), Do([](AOTGRound& R) { R.QuitToMenu(); }), 15)];
 			Body->AddSlot().AutoHeight().Padding(0, 3)[Line];
+			if (Keep.HasPlay()) Note(TEXT("The round is saved after every shot. Carry on with it later from the Play page."));
 		}
 	}
 	else if (MenuTab == 1)

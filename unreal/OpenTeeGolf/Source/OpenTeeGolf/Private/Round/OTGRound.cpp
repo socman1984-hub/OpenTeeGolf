@@ -74,7 +74,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Keep.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -232,7 +232,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 
 	// The players and the game (nobody picked: a round on your own; an online game: its players)
 	TArray<FOTGGamePlayer> Players;
-	const bool bOnline = !bRange && !bMini && !bPractice && Online.Begin(Setup_, Players);
+	const bool bResuming = !bRange && !bMini && !bPractice && Keep.Open(Setup_, Data->Holes.Num());
+	const bool bOnline = !bResuming && !bRange && !bMini && !bPractice && Online.Begin(Setup_, Players);
 	const TArray<FOTGPlayerProfile> Profiles = bOnline ? TArray<FOTGPlayerProfile>() : FOTGPlayers::Load();
 	for (const FString& Id : Setup_.Picked)
 		for (const FOTGPlayerProfile& P : Profiles)
@@ -243,7 +244,8 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 				G.Team = Setup_.Teams.Contains(Id) ? Setup_.Teams[Id] : TEXT("A");
 				Players.Add(G);
 			}
-	if (!bOnline && (!Players.Num() || !FOTGGame::Problem(Setup_.Format, Setup_.Picked, Setup_.Teams).IsEmpty()))
+	if (bResuming && Keep.Players(Players)) {}   // (as they were when it was left)
+	else if (!bOnline && (!Players.Num() || !FOTGGame::Problem(Setup_.Format, Setup_.Picked, Setup_.Teams).IsEmpty()))
 	{
 		if (Players.Num()) UE_LOG(LogOTGRound, Warning, TEXT("%s: playing on your own"), *FOTGGame::Problem(Setup_.Format, Setup_.Picked, Setup_.Teams));
 		Players.Reset();
@@ -653,7 +655,11 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 	// (watching replays from the menu: known before the hole starts, so the caddie, the commentary and the
 	// history stay out of it)
 	if (const UOTGCourseSubsystem* CS = GetGameInstance()->GetSubsystem<UOTGCourseSubsystem>()) Replay.bWatch = !CS->PendingReplay.IsEmpty();
+	else if (!Keep.RestorePlay())
+	{
 		StartHole(First);
+		if (Keep.bRefused) HoleBannerSub = TEXT("The course has changed since you left the round, so this is a new one");
+	}
 	if (bRange && !RangeMode.Game && otg::addons::On(TEXT("coach"))) Coach.Start();   // (the swing coach: the player's progress read)
 	UpdatePracticeBar();
 	// (a shot to watch, from the menu's Saved shots or History: this round plays only replays)
@@ -670,6 +676,7 @@ void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 	if (PuttingCup->IsVisible())
 		if (AOTGRuntimeCourse* RC = CourseOf(GetWorld())) RC->SetCupOpening(FVector::ZeroVector, 0);
 	History.Save();   // (a round left part way: the holes finished kept)
+	Keep.Save();      // (and the round itself, to carry on with)
 	CaddieTalk.Stop();
 	Commentary.Hush();
 	Coach.Stop();
@@ -1001,7 +1008,7 @@ void AOTGRound::Reveal()
 	if (!bHeld) return;
 	bHeld = false;
 	// (the top view from its start, and the hole's banner, now that they can be seen)
-	if (Phase == EPhase::Ready && !Camera.bFreeView) HoleIntro();
+	else if (Phase == EPhase::Ready && !Camera.bFreeView) HoleIntro();
 	if (!HoleBannerTitle.IsEmpty()) HudView.Banner(HoleBannerTitle, HoleBannerSub, 3.f);
 	UE_LOG(LogOTGRound, Display, TEXT("Round shown"));
 }
@@ -1143,6 +1150,7 @@ void AOTGRound::Tick(float Dt)
 	}
 	Super::Tick(Dt);
 	if (!Data) return;
+	Keep.Tick();
 	if (!bHeld) RoundTime += Dt;   // (the test commands' clock: from when the round is shown)
 	HudView.UpdatePinTag();
 	HudView.UpdateBallTag();
@@ -1559,6 +1567,7 @@ void AOTGRound::TogglePause()
 void AOTGRound::QuitToMenu()
 {
 	TellLaunchMonitor(false);
+	Keep.OnQuit();
 	// (online: the round finished, back to the game's lobby; left before the end, out of the game)
 	if (Online.bOn)
 		if (UOTGNetSubsystem* N = UOTGNetSubsystem::Get(this))

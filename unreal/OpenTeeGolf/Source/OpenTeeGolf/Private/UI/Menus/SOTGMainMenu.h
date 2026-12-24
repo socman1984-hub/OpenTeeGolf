@@ -212,6 +212,11 @@ private:
 	TSharedRef<SWidget> SceneryBar();
 	TSharedRef<SWidget> NoSceneryWindow();
 	bool bNoSceneryAsking = false, bNoSceneryOk = false;
+	// The unfinished round (OTGRoundKeep.h): its card at the top of the Play page (Resume round, Discard),
+	// and starting another round asks first - that one would take its place
+	TSharedRef<SWidget> UnfinishedCard();
+	TSharedRef<SWidget> UnfinishedWindow();
+	bool bUnfinishedAsking = false, bUnfinishedOk = false, bUnfinishedDiscard = false;
 	TSharedRef<SWidget> StartupWindow();   // (on start: an update offered, and downloaded, before the game)
 	TSharedRef<SWidget> DriverWindow();    // (on start: the graphics driver is out of date - App/OTGDriverCheck.h)
 	class UOTGUpdateSubsystem* Updater() const;
@@ -245,6 +250,7 @@ private:
 	void CourseFilesTest(const FString& Id);
 public:
 	void EditCourse(const FString& Id) { OpenEditor(Id); }
+	void Resume();   // (the unfinished round carried on with)
 	void SetAddOn(const FString& Id, bool b);   // (an add-on's tick box)
 	void OpenGuide(int32 Lesson, int32 Step);   // (How to, on that lesson's step)
 	// (a shot watched on its course: a saved one, or one of a round's - RoundFile its history file, ShotIdx
