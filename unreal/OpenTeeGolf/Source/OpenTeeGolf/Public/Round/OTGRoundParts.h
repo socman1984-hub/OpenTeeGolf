@@ -596,6 +596,7 @@ struct FOTGRoundCaddie
 
 	bool Wanted() const;                 // (a shot the caddie advises on)
 	const FOTGCaddieAdvice& Advise();    // (worked out again only when what it depends on has changed)
+	void Landing(struct FOTGMapState& Map);
 	void Report();                       // (OTG.Caddie: the bag, today's form and the advice, in the log)
 	// (the shot in front of the player as the talking caddie is told it: OTGRoundCaddieTalk.cpp)
 	TSharedRef<class FJsonObject> Situation();
@@ -607,7 +608,10 @@ struct FOTGRoundCaddie
 private:
 	void Work(const FString& Key);
 	void Write();                        // (Advice's lines)
-	FString Stamp, BagStamp;
+	otg::ShotResult Predict(const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie, bool bStance) const;
+	FString Stamp, BagStamp, LandingStamp;
+	TArray<FVector2D> Outline;
+	bool bExposed = false;
 };
 
 // The caddie spoken to (OTGRoundCaddieTalk.cpp): a question - typed (OTG.Caddie.Ask), said while the

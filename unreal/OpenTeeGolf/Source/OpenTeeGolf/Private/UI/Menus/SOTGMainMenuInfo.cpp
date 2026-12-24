@@ -326,7 +326,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			C.Add(TEXT("Putt auto-aim"), TEXT("On the green, your aim starts turned off the hole for the break, so a putt at a good pace (one that would stop about a foot and a half past) rolls in. Off, it starts straight at the hole. Either way the marker and line show where you're aimed, and the arrow keys still move it."),
 				SetTick([]() { return otg::prefs::PuttAutoAim(); }, [](bool b) { otg::prefs::SetPuttAutoAim(b); }));
 			// the caddie: the club for each shot from the player's own distances (it changes at the next shot)
-			C.Add(TEXT("Club suggestions"), TEXT("The caddie picks the club for each shot from how far you hit yours, with the lie, wind and slope counted. Until you've hit a club a few times it goes by a typical player's distances, scaled to yours."),
+			C.Add(TEXT("Club suggestions"), TEXT("The caddie picks the club for each shot from how far you hit yours, with the lie, wind and slope counted. After five measured full swings, the map shows your landing spread in teal, orange if it overlaps sand, water or out of bounds. Five from this lie use just those shots."),
 				SetTick([]() { return otg::prefs::Caddie(); }, [](bool b) { otg::prefs::SetCaddie(b); }));
 			Cards.Add(C.Make(TEXT("Help while you play"), FString(), PageOn(EPage::Caddie) ? StaticCastSharedRef<SWidget>(Ghost(TEXT("Talking to the caddie  >"), [this]() { GoToPage(EPage::Caddie); }, 13)) : SNullWidget::NullWidget));
 		}

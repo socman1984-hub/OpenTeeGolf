@@ -188,6 +188,14 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 	};
 	const FVector2D B = ToLocal(F, State.Ball), A = ToLocal(F, State.Aim), P = ToLocal(F, State.Pin);
 	const FLinearColor Yellow(1.f, 0.88f, 0.3f), Sky(0.5f, 0.83f, 1.f);
+	if (State.Landing.Num() > 2)
+	{
+		TArray<FVector2f> Curve;
+		for (const auto& Q : State.Landing) Curve.Add(FVector2f(ToLocal(F, Q)));
+		const FLinearColor LandingInk = State.bExposed ? FLinearColor(1.f, .32f, .08f) : FLinearColor(.2f, 1.f, .88f);
+		FSlateDrawElement::MakeLines(Out, L, G.ToPaintGeometry(), Curve, ESlateDrawEffect::None, FLinearColor(0,0,0,.65f), true, 3.5f);
+		FSlateDrawElement::MakeLines(Out, L+1, G.ToPaintGeometry(), Curve, ESlateDrawEffect::None, LandingInk, true, 1.8f);
+	}
 	// the aim line and point
 	Line(B, A, FLinearColor(1, 1, 1, 0.9f), 1.5f, 6);
 	if (!State.bOnGreen) RingAt(A, 6, Yellow);

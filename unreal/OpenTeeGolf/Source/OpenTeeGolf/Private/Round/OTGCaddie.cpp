@@ -11,7 +11,7 @@ namespace
 	constexpr int32 CadFormShots = 8; // (today's form: the round's latest full swings)
 	constexpr double CadLean = 3;     // (as many shots' worth of "the typical strike" / "as usual" mixed in)
 
-	struct FCadShot { double Mph = 0, Vla = 0, Hla = 0, Back = 0, Side = 0; bool bTest = false; };
+	struct FCadShot { double Mph = 0, Vla = 0, Hla = 0, Back = 0, Side = 0; bool bTest = false; const FOTGHistoryShot* Record = nullptr; };
 
 	double CadQuantile(TArray<double> V, double Q)
 	{
@@ -39,8 +39,41 @@ namespace
 			const FOTGHistoryShot& S = R.Shots[i];
 			if (S.Player != P || !CadUsable(S)) continue;
 			TArray<FCadShot>& A = Out.FindOrAdd(S.Club);
-			if (A.Num() < CadLook) A.Add(FCadShot{ S.BallMph, S.Vla, S.Hla, S.BackSpin, S.SideSpin, S.Source == TEXT("test") });
+			if (A.Num() < CadLook) A.Add(FCadShot{ S.BallMph, S.Vla, S.Hla, S.BackSpin, S.SideSpin, S.Source == TEXT("test"), &S });
 		}
+	}
+
+	// Estimate landing offsets from the recorded trajectory before roll or relief.
+	// Median absolute deviations keep one bad read from dominating the ellipse.
+	otg::caddie::FPattern CadPattern(const TArray<const FOTGHistoryShot*>& Samples)
+	{
+		otg::caddie::FPattern P;
+		TArray<double> Along, Across;
+		for (const auto* S : Samples)
+		{
+			if (S->Carry < 5 || S->CarryT <= 0 || S->Times.Num() != S->Points.Num()) continue;
+			for (int32 I = 1; I < S->Times.Num(); ++I)
+			{
+				if (S->Times[I] + .002 < S->CarryT) continue;
+				const float K = FMath::Clamp((S->CarryT - S->Times[I-1]) / FMath::Max(.001f, S->Times[I] - S->Times[I-1]), 0.f, 1.f);
+				const auto D = FMath::Lerp(S->Points[I-1], S->Points[I], K) - S->Start;
+				Across.Add(D.X * FMath::Cos(S->Heading) - D.Z * FMath::Sin(S->Heading));
+				Along.Add(S->Carry);
+				break;
+			}
+		}
+		P.N = Along.Num();
+		P.Carry = CadMedian(Along);
+		P.Bias = CadMedian(Across);
+		for (double& A : Along)
+		{
+			if (A < P.Carry * .95) ++P.Short;
+			A = FMath::Abs(A - P.Carry);
+		}
+		for (double& A : Across) A = FMath::Abs(A - P.Bias);
+		P.Width = FMath::Max(1.5, 2.2 * CadMedian(Across));
+		P.Depth = FMath::Max(2.0, 2.2 * CadMedian(Along));
+		return P;
 	}
 
 	// Flat fairway everywhere: where a club's stock carry and total are flown
@@ -81,7 +114,8 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 {
 	TMap<FString, TArray<FCadShot>> By;
 	if (Live) CadGather(*Live, Key, By);
-	for (const otg::history::FSaved& S : otg::history::List())
+	const auto Saved = otg::history::List();
+	for (const otg::history::FSaved& S : Saved)
 		if (S.Rec && (LivePath.IsEmpty() || !FPaths::IsSamePath(S.Path, LivePath))) CadGather(*S.Rec, Key, By);
 
 	FBag Bag;
@@ -89,7 +123,7 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 
 	// each club's full swings (those near its fastest: the rest are part swings and mishits), and the
 	// middle of them
-	struct FMid { int32 N = 0; double Mph = 0, Vla = 0, Hla = 0, Back = 0, Side = 0; };
+	struct FMid { TArray<const FOTGHistoryShot*> Samples; int32 N = 0; double Mph = 0, Vla = 0, Hla = 0, Back = 0, Side = 0; };
 	TMap<FString, FMid> Mid;
 	double RatioSum = 0;
 	int32 RatioN = 0;
@@ -101,14 +135,15 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 		for (const FCadShot& S : P.Value) if (!Bag.bRealOnly || !S.bTest) Speeds.Add(S.Mph);
 		if (!Speeds.Num()) continue;
 		const double Top = CadQuantile(Speeds, 0.8);
+		FMid M;
 		TArray<double> V[5];
 		for (const FCadShot& S : P.Value)
 		{
 			if ((Bag.bRealOnly && S.bTest) || S.Mph < Top * 0.88 || S.Mph > Top * 1.12 || V[0].Num() >= CadKeep) continue;
+			if (!S.bTest && !S.Record->Source.IsEmpty()) M.Samples.Add(S.Record);
 			V[0].Add(S.Mph); V[1].Add(S.Vla); V[2].Add(S.Hla); V[3].Add(S.Back); V[4].Add(S.Side);
 		}
 		if (!V[0].Num()) continue;
-		FMid M;
 		M.N = V[0].Num();
 		M.Mph = CadMedian(V[0]); M.Vla = CadMedian(V[1]); M.Hla = CadMedian(V[2]); M.Back = CadMedian(V[3]); M.Side = CadMedian(V[4]);
 		Mid.Add(P.Key, M);
@@ -169,6 +204,11 @@ otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRou
 		{
 			const double W = S.M->N / (S.M->N + CadLean);
 			C.Shots = S.M->N;
+			C.Overall = CadPattern(S.M->Samples);
+			TMap<uint8, TArray<const FOTGHistoryShot*>> ByLie;
+			for (const auto* Shot : S.M->Samples) ByLie.FindOrAdd(Shot->Lie).Add(Shot);
+			for (const auto& Pair : ByLie)
+				if (Pair.Value.Num() >= 5) C.Lies.Add(Pair.Key, CadPattern(Pair.Value));
 			C.Mph = FMath::Lerp(C.Mph, S.M->Mph, W);
 			C.Vla = FMath::Lerp(C.Vla, S.M->Vla, W);
 			C.BackSpin = FMath::Lerp(C.BackSpin, S.M->Back, W);
@@ -228,3 +268,38 @@ otg::caddie::FForm otg::caddie::FormOf(const FOTGHistoryRound& Live, const FStri
 	F.SideSpin = FMath::Clamp(Side / D, -800.0, 800.0);
 	return F;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGClubSpreadTest, "OpenTeeGolf.Round.ClubSpread",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGClubSpreadTest::RunTest(const FString&)
+{
+	FOTGHistoryRound R;
+	const FString Key = TEXT("test-otg-club-spread");
+	R.Players.AddDefaulted_GetRef().Id = Key;
+	for (int32 I = 0; I < 7; ++I)
+	{
+		auto& S = R.Shots.AddDefaulted_GetRef();
+		S.Source = I == 6 ? TEXT("test") : TEXT("mevo");
+		S.Club = TEXT("I7"); S.Has = OTGShotData::Ball;
+		S.Lie = uint8(I == 5 ? otg::Surface::Rough : otg::Surface::Fairway);
+		S.BallMph = 110; S.Vla = 17; S.BackSpin = 5800;
+		S.CarryT = 1; S.Carry = 140 + I;
+		S.Times = {0,1,2};
+		S.Points = {FVector3f::ZeroVector,FVector3f(1+I,0,S.Carry),FVector3f(-50,0,180)};
+	}
+	const auto Bag = otg::caddie::BuildBag(Key,&R);
+	const auto* C = Bag.Find(TEXT("I7"));
+	if (!TestNotNull(TEXT("7 iron"), C)) return false;
+	TestEqual(TEXT("Test shot omitted"), C->Overall.N, 6);
+	const auto& Fair = C->Pattern(uint8(otg::Surface::Fairway));
+	TestEqual(TEXT("Same lie"), Fair.N, 5);
+	TestEqual(TEXT("Positive right, before roll"), Fair.Bias, 3.);
+	TestEqual(TEXT("Sparse rough falls back"), C->Pattern(uint8(otg::Surface::Rough)).N, 6);
+	R.Shots.SetNum(4);
+	const auto Sparse = otg::caddie::BuildBag(Key,&R);
+	TestFalse(TEXT("Hide small samples"), Sparse.Find(TEXT("I7"))->Overall.Ready());
+	return true;
+}
+#endif

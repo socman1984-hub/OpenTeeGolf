@@ -243,6 +243,16 @@ TSharedRef<FJsonObject> FOTGRoundCaddie::Situation()
 			O->SetNumberField(TEXT("carry"), TalkUnits(C.CarryM));
 			O->SetNumberField(TEXT("total"), TalkUnits(C.TotalM));
 			O->SetNumberField(TEXT("shotsRecorded"), C.Shots);
+			const auto& Pattern = C.Pattern(uint8(R->Lie));
+			if (Pattern.Ready())
+			{
+				O->SetNumberField(TEXT("measuredFullSwings"), Pattern.N);
+				O->SetBoolField(TEXT("sameLieOnly"), &Pattern != &C.Overall);
+				O->SetNumberField(TEXT("medianCarry"), TalkUnits(Pattern.Carry));
+				O->SetNumberField(TEXT("medianRightOfAim"), TalkUnits(Pattern.Bias));
+				O->SetNumberField(TEXT("landingWidth"), TalkUnits(2 * Pattern.Width));
+				O->SetNumberField(TEXT("overFivePercentShortOfMedian"), Pattern.Short);
+			}
 			Stock.Add(MakeShared<FJsonValueObject>(O));
 		}
 		J->SetArrayField(TEXT("theirStockDistances"), Stock);

@@ -73,6 +73,19 @@ it at address and until the camera goes after the ball; flyovers, replays, the
 free view and broadcast cameras stay centered. The round menu's Camera tab has
 "Line it up by eye". `OTG.Round.LineUp [percent]` does the same from the console.
 
+Club suggestions use up to 30 full swings per club. With five measured
+landing points the minimap shows a teal ellipse centered on the predicted
+carry point, orange when samples touch water, sand or out of bounds.
+Five shots from this lie replace the overall sample. The radii use 2.2
+times the median absolute deviation with minimums of 1.5 m across and
+2 m downrange. The outline is an estimate. Synthetic shots do not
+contribute to the ellipse.
+
+Run the Unreal automation group OpenTeeGolf.Round for file compatibility
+and landing pattern checks. Use -game -course=<id> -practice -drilltest
+to try five drives from a synthetic record with broadcast cameras and
+a fixed 3 m/s east wind. No launch monitor is required.
+
 ## The clubs in the bag
 
 `otg::clubs` (`OTGClubs.h`) is the one list of every club, with a typical strike for each, and which of

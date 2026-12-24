@@ -16,6 +16,8 @@ class UTexture2D;
 struct OTGMINIMAP_API FOTGMapState
 {
 	bool bValid = false;
+	TArray<FVector2D> Landing; // closed ellipse in course metres
+	bool bExposed = false;
 	FVector2D Ball, Aim, Pin, Tee;      // course x, z (metres)
 	FString AimElev;                    // (the aim point above or below the ball, as shown: "12 ft uphill")
 	FLinearColor AimElevInk = FLinearColor::White;

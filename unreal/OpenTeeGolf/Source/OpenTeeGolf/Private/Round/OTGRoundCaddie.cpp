@@ -3,6 +3,7 @@
 
 #include "Round/OTGRound.h"
 #include "Round/OTGCaddie.h"
+#include "Minimap/SOTGMinimap.h"
 #include "App/OTGPrefs.h"
 #include "UI/OTGUnits.h"
 
@@ -15,6 +16,32 @@ namespace
 	FString CadKeyOf(const FOTGGamePlayer& P) { return P.Id.IsEmpty() ? TEXT("name:") + P.Name : P.Id; }   // (FOTGHistoryPlayer::Key)
 	// (metres as a whole number of the units shown: yards or metres)
 	int32 CadUnits(double M) { return FMath::RoundToInt(otg::units::DistanceValue(M)); }
+
+	// The same footprint drives club selection and the on-course map. Check two
+	// rings and the centre so a narrow hazard inside the perimeter also counts.
+	double CadExposure(const otg::Course& Course, const otg::ShotResult& Flight, double Heading,
+		const otg::caddie::FPattern& P, TArray<FVector2D>* Draw = nullptr)
+	{
+		if (!P.Ready() || !Flight.hasCarryPoint) return 0;
+		const FVector2D Centre(Flight.carryPoint.x, Flight.carryPoint.z);
+		const FVector2D Forward(FMath::Sin(Heading), FMath::Cos(Heading)), Right(Forward.Y, -Forward.X);
+		double Risk = 0;
+		auto Cost = [&](FVector2D Q) {
+			const auto S = Course.SurfaceAt(Q.X, Q.Y);
+			if (S == otg::Surface::Water || S == otg::Surface::Oob || S == otg::Surface::None) return 28.;
+			return S == otg::Surface::Sand ? 9. : 0.;
+		};
+		Risk += Cost(Centre);
+		for (int32 I = 0; I < 32; ++I)
+		{
+			const double T = I * UE_DOUBLE_PI / 16.;
+			const FVector2D D = Forward * (P.Depth * FMath::Cos(T)) + Right * (P.Width * FMath::Sin(T));
+			if (Draw) Draw->Add(Centre + D);
+			if (I % 2 == 0) Risk += Cost(Centre + D) + Cost(Centre + D * .55);
+		}
+		if (Draw) Draw->Add((*Draw)[0]);
+		return Risk / 33.;
+	}
 
 	// A club flown from the ball: how far along the line to the target it finishes, and where
 	struct FCadTry
@@ -82,39 +109,12 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	const double PinM = R->DistToPin();
 	if (PinM < 0.5) return;
 
-	// the shot's conditions, as OnShot has them - the hole's wind without a gust, and no trees
-	otg::ShotOptions O;
-	O.altitudeM = R->Data->AltitudeM;
-	R->HoleWind(O.windMps, O.windFromDeg);
-	O.tempC = R->Weather.TempC;
-	O.humidity = R->Weather.Humidity;
-	O.pressureHpa = R->Weather.PressureHpa;
-	O.wet = R->Weather.PlayWet();
-	O.rainMm = R->Weather.RainMm;
-	O.stimp = R->Stimp();
 	const double Boost = R->BoostFactor();
 	int32 Sims = 0;
 	auto Fly = [&](const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie, bool bStance)
 	{
-		otg::Shot S = otg::caddie::Strike(C, Form, Power);
-		// (what the lie takes from this club: more from a long one, as OnShot plays it)
-		const otg::LieEffect Fx = otg::LieEffectFor(R->Lie, LieVla(ClubIndex(C.Code)));
-		S.speedMph *= Boost * (bLie ? Fx.speed : 1.0);
-		// (and what the slope the ball sits on does, aimed that way: Sloped lies)
-		if (bStance)
-		{
-			const otg::StanceEffect St = otg::StanceEffectFor(R->StanceAlong(Heading), S.vla, S.backSpin, R->HitterLeftHanded());
-			S.vla += St.vlaDeg;
-			S.hla += St.hlaDeg;
-			S.sideSpin += St.sideSpinRpm;
-			S.backSpin *= St.spin;
-		}
-		if (bLie) { S.backSpin *= Fx.spin; S.sideSpin *= Fx.spin; }
-		otg::ShotOptions Q = O;
-		Q.heading = Heading;
-		if (!bWind) Q.windMps = 0;
-		Sims++;
-		return otg::SimulateShot(R->Course, R->Ball, S, Q);
+		++Sims;
+		return Predict(C, Power, Heading, bWind, bLie, bStance);
 	};
 	auto Try = [&](const otg::caddie::FClub& C, double Power, double Heading)
 	{
@@ -127,12 +127,17 @@ void FOTGRoundCaddie::Work(const FString& Key)
 		// to allow for that, as the caddie says to, not where it would go aimed straight)
 		otg::ShotResult End = T.Res;
 		const otg::StanceSlope Sl = R->StanceAlong(Heading);
-		if ((Sl.uphillDeg != 0 || Sl.aboveDeg != 0) && T.Along > 1 && FMath::Abs(CadUnits(T.Res.offline)) >= 2)
-			End = Fly(C, Power, Heading - FMath::Atan2(T.Res.offline, T.Along), true, true, true);
+		double Aim = Heading;
+		if ((Sl.uphillDeg != 0 || Sl.aboveDeg != 0 || C.Overall.Ready()) && T.Along > 1 && FMath::Abs(CadUnits(T.Res.offline)) >= 2)
+		{
+			Aim -= FMath::Atan2(T.Res.offline,T.Along);
+			End = Fly(C, Power, Aim, true, true, true);
+		}
 		const otg::Surface At = R->Course.SurfaceAt(End.rest.x, End.rest.z);
 		if (End.result == "water" || At == otg::Surface::Water) { T.bBad = true; T.Bad = TEXT("reaches the water"); }
 		else if (End.result == "oob" || At == otg::Surface::Oob || At == otg::Surface::None) { T.bBad = true; T.Bad = TEXT("runs out of bounds"); }
 		T.bSand = At == otg::Surface::Sand;
+		if (Power == 1.) T.Risk += CadExposure(R->Course, End, Aim, C.Pattern(uint8(R->Lie)));
 		return T;
 	};
 
@@ -277,6 +282,16 @@ void FOTGRoundCaddie::Write()
 			: FString::Printf(TEXT("aim %s %s of %s"), *R->Len(FMath::Abs(A.AimM)), A.AimM > 0 ? TEXT("right") : TEXT("left"), At));
 	}
 	if (Form.Shots >= 3 && FMath::Abs(Form.Speed - 1) >= 0.015) Why.Add(Form.Speed < 1 ? TEXT("a little short today") : TEXT("a little long today"));
+	if (const auto* C = Bag.Find(A.Club); C && A.Power == 1.)
+	{
+		const auto& P = C->Pattern(uint8(R->Lie));
+		if (P.Ready())
+		{
+			if (P.Short * 4 >= P.N) Why.Add(FString::Printf(TEXT("%d/%d short of %s"), P.Short, P.N, *R->Len(.95 * P.Carry)));
+			else if (FMath::Abs(P.Bias) > 2.) Why.Add(FString::Printf(TEXT("usual miss %s %s"), *R->Len(FMath::Abs(P.Bias)), P.Bias > 0 ? TEXT("right") : TEXT("left")));
+			else Why.Add(FString::Printf(TEXT("%d swings, %s spread"), P.N, *R->Len(2 * P.Width)));
+		}
+	}
 	if (Bag.Shots < 10) Why.Add(TEXT("typical distances for now"));
 	A.Line2 = FString::Join(Why, TEXT("  ·  "));
 }
@@ -300,4 +315,59 @@ void FOTGRoundCaddie::Report()
 	UE_LOG(LogOTGRound, Display, TEXT("%s  |  %s"), *A.Line1, *A.Line2);
 	UE_LOG(LogOTGRound, Display, TEXT("Caddie detail: pin %.1f m, plays %.1f m (wind %+.1f, lie %+.1f, sloped lie %+.1f, climb and air %+.1f), expected carry %.1f m, total %.1f m, aim %+.1f m, power %.2f"),
 		A.TargetM, A.PlaysM, A.WindM, A.LieM, A.StanceM, A.GroundM, A.CarryM, A.TotalM, A.AimM, A.Power);
+}
+
+otg::ShotResult FOTGRoundCaddie::Predict(const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie, bool bStance) const
+{
+	AOTGRound* R = Round;
+	// the shot's conditions, as OnShot has them - the hole's wind without a gust, and no trees
+	otg::ShotOptions O;
+	O.altitudeM = R->Data->AltitudeM;
+	R->HoleWind(O.windMps, O.windFromDeg);
+	O.tempC = R->Weather.TempC;
+	O.humidity = R->Weather.Humidity;
+	O.pressureHpa = R->Weather.PressureHpa;
+	O.wet = R->Weather.PlayWet();
+	O.rainMm = R->Weather.RainMm;
+	O.stimp = R->Stimp();
+	const double Boost = R->BoostFactor();
+	otg::Shot S = otg::caddie::Strike(C, Form, Power);
+	// (what the lie takes from this club: more from a long one, as OnShot plays it)
+	const otg::LieEffect Fx = otg::LieEffectFor(R->Lie, LieVla(ClubIndex(C.Code)));
+	S.speedMph *= Boost * (bLie ? Fx.speed : 1.0);
+	// (and what the slope the ball sits on does, aimed that way: Sloped lies)
+	if (bStance)
+	{
+		const otg::StanceEffect St = otg::StanceEffectFor(R->StanceAlong(Heading), S.vla, S.backSpin, R->HitterLeftHanded());
+		S.vla += St.vlaDeg;
+		S.hla += St.hlaDeg;
+		S.sideSpin += St.sideSpinRpm;
+		S.backSpin *= St.spin;
+	}
+	if (bLie) { S.backSpin *= Fx.spin; S.sideSpin *= Fx.spin; }
+	otg::ShotOptions Q = O;
+	Q.heading = Heading;
+	if (!bWind) Q.windMps = 0;
+	return otg::SimulateShot(R->Course, R->Ball, S, Q);
+}
+
+void FOTGRoundCaddie::Landing(FOTGMapState& Map)
+{
+	if (!Wanted() || !Advise().bOn) return;
+	const auto* C = Bag.Find(Round->Club);
+	if (!C) return;
+	const auto& P = C->Pattern(uint8(Round->Lie));
+	if (!P.Ready()) return;
+	const double Power = C->Code == Advice.Club ? Advice.Power : 1.;
+	if (Power < .99) return; // no full-swing envelope on a short pitch
+	const FString Key = Stamp + TEXT("|") + C->Code + FString::Printf(TEXT("|%.4f"), Round->Heading);
+	if (LandingStamp != Key)
+	{
+		LandingStamp = Key;
+		Outline.Reset();
+		const auto F = Predict(*C, 1., Round->Heading, true, true, true);
+		bExposed = CadExposure(Round->Course, F, Round->Heading, P, &Outline) > 0;
+	}
+	Map.Landing = Outline;
+	Map.bExposed = bExposed;
 }

@@ -227,6 +227,7 @@ void FOTGRoundHud::UpdateMap()
 	// (the aim point's rise or drop from the ball, as the flag's tag gives the pin's)
 	S.AimElev = ElevText(A.y - Round->OnGround(Round->BallShown.x, Round->BallShown.z).y, S.AimElevInk);
 	S.bOnGreen = Round->OnGreen();
+	if (!S.bOnGreen && Round->Phase == AOTGRound::EPhase::Ready && !Round->Replay.bOn) Round->Caddie.Landing(S);
 	UpdateGreenEdges(S.Ball, S.Pin);
 	S.bGreenEdges = bGreenEdges;
 	S.GreenFront = GreenFront;

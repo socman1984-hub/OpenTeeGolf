@@ -23,9 +23,23 @@
 
 namespace otg::caddie
 {
+	// Observed carry and cross-track spread in course metres. Positive bias is right.
+	struct FPattern
+	{
+		int32 N = 0, Short = 0;
+		double Carry = 0, Bias = 0, Width = 0, Depth = 0;
+		bool Ready() const { return N >= 5; }
+	};
 	struct FClub
 	{
 		FString Code;
+		FPattern Overall;
+		TMap<uint8, FPattern> Lies;
+		const FPattern& Pattern(uint8 Lie) const
+		{
+			const auto* P = Lies.Find(Lie);
+			return P && P->Ready() ? *P : Overall;
+		}
 		int32 Shots = 0;          // (the player's full swings it's from: 0, the typical strike scaled to them)
 		double Mph = 0, Vla = 0, Hla = 0, BackSpin = 0, SideSpin = 0;   // (Hla, SideSpin: + right)
 		double CarryM = 0, TotalM = 0;   // (stock: flat fairway, still air)
