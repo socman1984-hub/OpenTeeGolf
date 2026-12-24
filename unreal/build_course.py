@@ -6372,6 +6372,7 @@ def far_woods_material():
     noise = far_detail_sample(mat, scale, -950, 0)
     light, _, _ = mountain_light(mat, wp, cam)
     seed = E(unreal.MaterialExpressionPerInstanceRandom, -1500, 860)
+    side = E(unreal.MaterialExpressionTwoSidedSign, -1500, 1000)
     crowns = E(unreal.MaterialExpressionCustom, -600, 0)
     crowns.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT4)
     crowns.set_editor_property("code", """
@@ -6386,20 +6387,54 @@ float shade = saturate(.17+.35*h+.24*Stand.y+1.08*(Grain-.5));
 float3 c = lerp(float3(.004,.009,.005),tip,shade);
 c = lerp(c,float3(.033,.023,.015),bark);
 c = lerp(c * Light.x, lerp(float3(.32,.38,.46),float3(.51,.385,.29),Light.w),.75*Light.z);
-// Fray branch ends close up. Keep distant, subpixel crowns continuous.
-float fringe = (1-smoothstep(650,1850,d))*saturate(Stand.y)*(1-bark);
-float3 cell = floor(WP.xyz/(10+18*Seed));
-float3 hash = frac(cell*float3(.1031,.1030,.0973));
-hash += dot(hash,hash.yzx+33.33);
-float clump = frac((hash.x+hash.y)*hash.z);
-float gaps = .62*(1-Grain)+.68*clump;
-float alpha = 1-smoothstep(.46,.69,fringe*gaps);
+// Close up: sprays of leaves about 55 cm across, and leaves of 17 cm in them, each with its own
+// tone and tilt. Each size fades out before it is smaller than a pixel, so far crowns stay whole.
+struct FLeaves
+{
+    // Distance to the nearest of the jittered points in a turned lattice, and that point's own hash
+    float4 Near(float3 p)
+    {
+        p = float3(dot(p,float3(.36,.48,-.80)),dot(p,float3(-.80,.60,0)),dot(p,float3(.48,.64,.60)));
+        float3 base = floor(p-.5);
+        float4 best = float4(0,0,0,9);
+        for (int k=0; k<8; ++k)
+        {
+            float3 cell = base+float3(k&1,(k>>1)&1,k>>2);
+            float3 h = frac(cell*float3(.1031,.1030,.0973));
+            h += dot(h,h.yxz+33.33);
+            h = frac((h.xxy+h.yxx)*h.zyx);
+            float3 away = p-cell-.5-.6*(h-.5);
+            float thin = dot(away,normalize(h-.4999));   // (flat, each turned its own way)
+            float r = dot(away,away)+1.7*thin*thin;
+            if (r<best.w) best = float4(h,r);
+        }
+        return float4(best.xyz,sqrt(best.w));
+    }
+} Leaves;
+float sprays = (1-smoothstep(350,1000,d))*(1-bark);
+float leaf = (1-smoothstep(110,330,d))*(1-bark);
+float4 S = float4(.5,.5,.5,.45), L = S;
+BRANCH if (sprays>0) S = Leaves.Near(WP.xyz/55.);
+BRANCH if (leaf>0) L = Leaves.Near(WP.xyz/17.);
+float rim = S.w+.42*leaf*(L.w-.45);
+float tone = sprays*(.55*(S.y-.5)-1.1*(rim-.45))+leaf*(.62*(L.y-.5)+.16-.62*smoothstep(.44,.74,L.w));
+c *= clamp(1+tone,.3,1.75);
+// The far side of a crown, seen through its gaps, is in its own shade
+c *= lerp(1,Side<0 ? .5 : 1,sprays);
+Tilt = float3(sprays*.75*(S.xz-.5)+leaf*.8*(L.xz-.5),1)*float3(1,1,Side);
+// Gaps between sprays, more of them out at the branch ends
+float open = sprays*saturate(Stand.y)*(.35+.65*S.z);
+float alpha = 1-smoothstep(.40,.60,open*smoothstep(.38,.72,rim)*1.35);
 alpha *= 1-smoothstep(8300+700*Seed,10500,d);
 return float4(c,alpha);
 """)
     args = [("UV", uv, ""), ("Grain", noise, "B"), ("WP", wp, ""), ("CP", cam, ""),
-            ("Light", light, ""), ("Stand", stand, ""), ("Seed", seed, "")]
+            ("Light", light, ""), ("Stand", stand, ""), ("Seed", seed, ""), ("Side", side, "")]
     inputs = []
+    tilt = unreal.CustomOutput()
+    tilt.set_editor_property("output_name", "Tilt")
+    tilt.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    crowns.set_editor_property("additional_outputs", [tilt])
     for name, _, _ in args:
         ci = unreal.CustomInput()
         ci.set_editor_property("input_name", name)
@@ -6414,6 +6449,8 @@ return float4(c,alpha);
             mask.set_editor_property(ch, ch in channels)
         mel.connect_material_expressions(crowns, "", mask, "")
         mel.connect_material_property(mask, "", prop)
+    # (its z is the side's sign: both faces of a crown lit as its outside, not the inner one black)
+    mel.connect_material_property(crowns, "Tilt", unreal.MaterialProperty.MP_NORMAL)
     rough = E(unreal.MaterialExpressionConstant, -350, 400)
     rough.set_editor_property("r", 1.0)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
