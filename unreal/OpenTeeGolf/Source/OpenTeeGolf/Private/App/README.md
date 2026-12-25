@@ -11,6 +11,7 @@ The game's frame: what runs before and around a round.
 | `UOTGHelperSubsystem` (`OTGHelperSubsystem.h`) | The course helper: the web version's Node server run hidden, on this computer only. The course builder and editor find, build, export and save courses through it. |
 | `UOTGNetSubsystem` (`OTGNetSubsystem.h`) | Online games over direct IP: hosting (TCP port 7787 unless changed) and joining, the lobby, the host's course checked file by file and downloaded to the players who need it (only the files they don't have), and the round's messages passed between the games. |
 | `otg::sync` (`OTGCourseSync.h`, private) | A course folder's files compared with the host's: sizes and SHA-1s, what to keep, copy from another course here or download, and the marker (`.otg_shared.json`) that names a saved copy of another player's version. |
+| `UOTGLiveFeed` (`OTGLiveFeed.h`, private) | The live feed for other programs on this PC (floor projectors, dashboards): the round as JSON over a WebSocket on 127.0.0.1:9211, one way. `FOTGFeedServer` is the server, `Round/OTGRoundFeed.cpp` reads the round. What it sends is in `docs/live-feed.md`; check it with `unreal/tests/livefeed/feed_check.mjs`. |
 | `UOTGUpdateSubsystem` (`OTGUpdateSubsystem.h`) | Keeps the game up to date from its GitHub releases, downloading only the files that changed. |
 | `otg::driver` (`OTGDriverCheck.h`, private) | An NVIDIA graphics driver older than the one the engine suggests for the card: the menu says so on start, once per driver version, with where to get the new one. |
 

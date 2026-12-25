@@ -62,6 +62,8 @@ const TArray<otg::addons::FAddOn>& otg::addons::All()
 			TEXT("Play with a gamepad: pull the right stick back and push it through to swing, with your power, tempo and path shaping the shot. The other buttons aim, change club and more: see Settings > Key bindings. How forgiving it is: Settings > Game > Playing. No launch monitor needed."), false },
 		{ TEXT("secondscreen"), TEXT("Second screen"),
 			TEXT("Shot numbers, the minimap, the scorecard and more in a window on another monitor. Under Settings > Game > Screen layout.") },
+		{ TEXT("livefeed"), TEXT("Live data feed"),
+			TEXT("Lets other programs on this PC show your round as you play: the distance to the flag, the lie, the wind, your shots and scores, on a floor projector or a dashboard. It stays on this computer, and those programs can only read it.") },
 		{ TEXT("editor"), TEXT("Course editing"),
 			TEXT("Change holes, greens, bunkers, trees, grass and buildings, design grass and forests, and let your own AI assistant help. Edit this course on the Play page, and the course designer in a round. Finding and building courses doesn't need this.") },
 	};

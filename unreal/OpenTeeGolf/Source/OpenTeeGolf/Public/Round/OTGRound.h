@@ -270,6 +270,7 @@ private:
 	friend struct FOTGRoundCaddie;
 	friend struct FOTGRoundFlyover;
 	friend struct FOTGRoundHoleVote;
+	friend struct FOTGRoundFeed;   // (the live feed for other programs: App/OTGLiveFeed.h)
 	FOTGRoundFlyover Flyover;   // (the camera down the hole as it starts)
 	FOTGRoundHoleVote HoleVote; // (online: everyone agrees before going to another hole)
 	int32 MenuTab = 0, MenuHolePick = -1;
