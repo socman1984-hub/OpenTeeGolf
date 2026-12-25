@@ -310,6 +310,7 @@ private:
 	void StartHole(int32 Index);
 	void ResetAim(bool bToPin);
 	void AutoClub();
+	void CaddieAim();           // (auto-aim: the aim put where the caddie would, for the club in hand - if that's on)
 	void SetClub(const FString& Code);
 	void FinishShot();
 	void FinishShotHere();
@@ -463,6 +464,7 @@ private:
 	otg::Surface Lie = otg::Surface::Tee;
 	double Heading = 0, AimDist = 100;  // radians (0 = north, + toward east), metres
 	FString Club = TEXT("DR");
+	bool bAimPicked = false;            // (the player moved the aim: no auto-aim until they change club or play the next shot)
 	bool bClubPicked = false;           // (the player changed it: no auto club until the next shot)
 	struct FUndo { otg::V3 Ball; int32 Strokes; otg::Surface Lie; double Heading; };
 	TOptional<FUndo> Undo;

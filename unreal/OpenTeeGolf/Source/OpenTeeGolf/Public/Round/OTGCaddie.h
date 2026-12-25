@@ -68,6 +68,22 @@ namespace otg::caddie
 	OPENTEEGOLF_API FForm FormOf(const FOTGHistoryRound& Live, const FString& Key, const FBag& Bag);
 	// The club as the player would strike it now (Power: a part swing's share of the ball speed)
 	OPENTEEGOLF_API otg::Shot Strike(const FClub& C, const FForm& F, double Power = 1);
+	// Auto-aim: which way a shot should finish. The shot as it's expected to fly - how far it carries and
+	// finishes, and how it lands and spreads - tried on every line round Base, against the ground there
+	struct FLineAsk
+	{
+		FVector2D Ball = FVector2D::ZeroVector, Pin = FVector2D::ZeroVector;
+		TArray<FVector2D> Path;      // (the way the hole is played: its tee, its aim points, the pin)
+		bool bAtPin = false;         // (the shot gets there: as near the pin as is safe - else down the fairway)
+		double Base = 0;             // (the bearing looked round: radians, 0 north, + east)
+		double CarryM = 0, FinishM = 0;
+		double CarryTurn = 0;        // (the landing's bearing from the ball less the finish's)
+		FPattern Spread;             // (its Width and Depth)
+	};
+	// Bearings to finish on, the best first
+	OPENTEEGOLF_API TArray<double> Lines(const otg::Course& Course, const FLineAsk& Ask);
+	// The point that far from the ball along the way the hole is played (the pin, when it's nearer)
+	OPENTEEGOLF_API FVector2D AlongPath(const FVector2D& Ball, const TArray<FVector2D>& Path, double M);
 	// A strike's stock carry and total (metres): flown over flat fairway in still air
 	OPENTEEGOLF_API void Stock(const otg::Shot& S, double& CarryM, double& TotalM);
 }

@@ -208,6 +208,7 @@ void FOTGRoundKeep::Save()
 	S->SetNumberField(TEXT("aimDist"), R.AimDist);
 	S->SetStringField(TEXT("club"), R.Club);
 	S->SetBoolField(TEXT("clubPicked"), R.bClubPicked);
+	S->SetBoolField(TEXT("aimPicked"), R.bAimPicked);
 	S->SetBoolField(TEXT("autoPutt"), R.bAutoPuttDue);
 	for (const FOTGSide& Sd : G.Sides)
 	{
@@ -508,6 +509,9 @@ bool FOTGRoundKeep::RestorePlay()
 		if (KeepBool(S, TEXT("clubPicked"))) { R.SetClub(KeepString(S, TEXT("club"))); R.bClubPicked = true; }
 		R.Heading = KeepDouble(S, TEXT("heading"), R.Heading);
 		R.AimDist = KeepDouble(S, TEXT("aimDist"), R.AimDist);
+		// (auto-aim: for the club as it is now, unless they'd moved the aim)
+		R.bAimPicked = KeepBool(S, TEXT("aimPicked"));
+		if (R.bAimPicked) R.Caddie.AimOff(); else R.CaddieAim();
 		R.ShowAim();
 	}
 	else

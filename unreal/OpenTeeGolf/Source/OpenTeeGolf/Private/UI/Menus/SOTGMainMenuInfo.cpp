@@ -422,6 +422,8 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			// the caddie: the club for each shot from the player's own distances (it changes at the next shot)
 			C.Add(TEXT("Club suggestions"), TEXT("The caddie picks the club for each shot from how far you hit yours, with the lie, wind and slope counted. After five measured full swings, the map shows your landing spread in teal, orange if it overlaps sand, water or out of bounds. Five from this lie use just those shots."),
 				SetTick([]() { return otg::prefs::Caddie(); }, [](bool b) { otg::prefs::SetCaddie(b); }));
+			C.Add(TEXT("Shot auto-aim"), TEXT("The caddie aims each full shot for the club in your hand, from how far you hit it and which way it drifts, with the wind, lie and slope counted. The yellow ring on the map is your aim, as far out as you carry that club. The teal dot is where the ball should land. Move the aim yourself and it stays there until you change club or play the shot."),
+				SetTick([]() { return otg::prefs::CaddieAim(); }, [](bool b) { otg::prefs::SetCaddieAim(b); }));
 			Cards.Add(C.Make(TEXT("Help while you play"), FString(), PageOn(EPage::Caddie) ? StaticCastSharedRef<SWidget>(Ghost(TEXT("Talking to the caddie  >"), [this]() { GoToPage(EPage::Caddie); }, 13)) : SNullWidget::NullWidget));
 		}
 	}

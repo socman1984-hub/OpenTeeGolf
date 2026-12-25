@@ -8,9 +8,11 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 and GitHub put them in order by label. The newest version should have a title on every line.
 
 ## 0.46.1 - not out yet
+- [New] **The caddie can aim for you.** Turn on Shot auto-aim in Settings > Help while you play, or in the round's menu. If your driver goes 220 yards and drifts right, the map's yellow aim ring sits left of the fairway's middle at 220, and a teal dot shows where the ball should land. It aims again when you change club. Move the aim yourself and it leaves it alone.
 - [Improved] **Water that moves when a ball lands in it.** The surface dips where the ball goes in, then a swell rolls out and bends the reflections as it passes. It replaces the pale rings and white froth. A faster ball makes bigger waves, and they stop at the bank.
 - [Improved] **Rain ripples to match.** Raindrops on ponds and creeks now make small moving ripples in the water, more of them the harder it rains.
 - [Fixed] **Splashes come on time.** The splash waited until the ball reached the bottom of the pond, and even longer in a slow-motion replay. Now it comes as the ball meets the water.
+- [Fixed] **Loading screen text stays one size.** While a course loaded, the text could shrink and grow again, most of all at 1440p and 4K.
 
 ## 0.46.0 - 24 December 2026
 - [News] **The game is now called Big Splash Golf.** It was OpenTeeGolf, a name already used elsewhere. Your courses, players, settings and rounds stay where they are, and it still updates itself. The website and downloads are at https://socman1984-hub.github.io/BigSplashGolf/

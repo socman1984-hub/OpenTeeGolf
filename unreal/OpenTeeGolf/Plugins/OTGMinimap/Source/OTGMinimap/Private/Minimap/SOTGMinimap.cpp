@@ -216,6 +216,7 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 	// the aim line and point
 	Line(B, A, FLinearColor(1, 1, 1, 0.9f), 1.5f, 6);
 	if (!State.bOnGreen) RingAt(A, 6, Yellow);
+	if (State.bExpect && !State.bOnGreen) DotAt(ToLocal(F, State.Expect), 4.5, FLinearColor(.2f, 1.f, .88f));
 	// the green's front and back on the ball's line to the pin: short bars across it
 	const bool bEdges = State.bGreenEdges && !State.bOnGreen;
 	if (bEdges)
@@ -252,9 +253,12 @@ int32 SOTGMinimap::OnPaint(const FPaintArgs&, const FGeometry& G, const FSlateRe
 		Label(Yd(Dist(State.Ball, State.Aim)), (B + A) / 2, Yellow);
 		if (Dist(State.Aim, State.Pin) > 5)
 		{
-			Label(Yd(Dist(State.Aim, State.Pin)) + TEXT(" left"), (A + P) / 2, FLinearColor::White);
+			// (auto-aim close to the pin: left out, or it covers the aim and the landing dot)
+			if (!State.bExpect || Dist(State.Aim, State.Pin) > 30) Label(Yd(Dist(State.Aim, State.Pin)) + TEXT(" left"), (A + P) / 2, FLinearColor::White);
 			// (how far up or down the aim point is, beside its ring: the pin's own is over the flag)
-			if (!State.AimElev.IsEmpty()) Tiny(State.AimElev, A, FVector2D(A.X > Size.X / 2 ? -1 : 1, 0), State.AimElevInk);
+			// (and off the dot where auto-aim has the shot landing)
+			const bool bLeft = State.bExpect ? ToLocal(F, State.Expect).X > A.X : A.X > Size.X / 2;
+			if (!State.AimElev.IsEmpty()) Tiny(State.AimElev, A, FVector2D(bLeft ? -1 : 1, 0), State.AimElevInk);
 		}
 	}
 	// zoom in and out

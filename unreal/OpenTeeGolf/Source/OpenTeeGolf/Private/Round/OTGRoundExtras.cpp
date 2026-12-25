@@ -2,6 +2,7 @@
 // weather changed during the round (the weather panel).
 
 #include "Round/OTGRound.h"
+#include "App/OTGPrefs.h"
 #include "Round/OTGSplash.h"
 
 #include "Camera/CameraActor.h"
@@ -801,6 +802,7 @@ void AOTGRound::WeatherChanged()
 	Scene.ApplyWeatherToScene();
 	// (the caddie's pick in the new wind, while the player hasn't picked a club of their own)
 	if (Data && Turns.Game && Phase == EPhase::Ready && !bClubPicked && !bRange && !bMini && !Replay.bWatch) AutoClub();
+	if (Data && Turns.Game && Phase == EPhase::Ready && !bAimPicked && otg::prefs::CaddieAim() && !OnGreen()) { CaddieAim(); ShowAim(); }
 	HudView.UpdateHudInfo();
 	HudView.UpdateWindBox();
 }

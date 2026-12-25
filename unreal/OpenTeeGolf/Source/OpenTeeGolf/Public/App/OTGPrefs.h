@@ -302,6 +302,22 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// The caddie aiming the shot too (AOTGRound::CaddieAim): the aim turned for how the player hits the club
+	// in hand, and put as far out as it carries. Off as the game comes: at the pin, or down the fairway
+	inline bool CaddieAim()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("caddieaim"))) return true;   // (testing)
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CaddieAim"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetCaddieAim(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("CaddieAim"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// The caddie spoken to at all (FOTGRoundCaddieTalk: the talk key, "Hey Caddie", its answers), whether
 	// its answers are said out loud, and who answers: "auto" (Claude when it can be asked, else a model
 	// on this computer, else the game's own words), "claude", "local" or "plain". The menu's Settings >

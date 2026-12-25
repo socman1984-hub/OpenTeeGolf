@@ -206,6 +206,9 @@ TSharedRef<FJsonObject> FOTGRoundCaddie::Situation()
 		C->SetNumberField(TEXT("expectedCarry"), TalkUnits(A.CarryM));
 		C->SetNumberField(TEXT("expectedTotal"), TalkUnits(A.TotalM));
 		C->SetStringField(TEXT("aim"), A.AimM == 0 ? FString(TEXT("at the target")) : FString::Printf(TEXT("%d %s %s of it"), FMath::Abs(TalkUnits(A.AimM)), Unit, A.AimM > 0 ? TEXT("right") : TEXT("left")));
+		// (auto-aim: the marker's there already, so they aren't told to aim off it again)
+		if (const auto& Am = R->Caddie.Aimed; Am.bOn)
+			C->SetStringField(TEXT("aim"), FString::Printf(TEXT("already set by the game for their %s, allowing for how they hit it and the wind: they just swing at the aim marker"), *Club(Am.Club)));
 		if (!A.Stance.IsEmpty()) C->SetStringField(TEXT("slopeUnderTheBall"), A.Stance);   // (the aim and the distances allow for it)
 		if (!A.Other.IsEmpty()) C->SetStringField(TEXT("nearlyAsGood"), Club(A.Other));
 		if (!A.Skipped.IsEmpty()) C->SetStringField(TEXT("passedOver"), A.Skipped);
