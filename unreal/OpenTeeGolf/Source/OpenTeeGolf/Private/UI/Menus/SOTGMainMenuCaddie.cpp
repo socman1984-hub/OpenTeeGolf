@@ -163,6 +163,7 @@ TSharedRef<SWidget> SOTGMainMenu::CaddiePage()
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
 		W->AddSlot().AutoHeight()[CadCheck(TEXT("Suggest a club for each shot (shown under the club in a round)"), []() { return otg::prefs::Caddie(); }, [this](bool b) { otg::prefs::SetCaddie(b); Rebuild(); })];
+		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[CadCheck(TEXT("Aim each shot for me, from how I hit the club in my hand"), []() { return otg::prefs::CaddieAim(); }, [this](bool b) { otg::prefs::SetCaddieAim(b); Rebuild(); })];
 		W->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[CadCheck(TEXT("Let me talk to the caddie"), []() { return otg::prefs::CaddieTalk(); }, [this](bool b) { otg::prefs::SetCaddieBool(TEXT("CaddieTalk"), b); Rebuild(); })];
 		W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(bTalk ? FString::Printf(TEXT("In a round, hold %s and ask - or say \"Hey Caddie\" first, if that's turned on below. Off: the microphone is never opened and nothing is sent anywhere."), *TalkKey)
 			: FString(TEXT("Off: the microphone is never opened and nothing is sent anywhere. The club suggestion above is worked out by the game itself and needs none of what's below.")), 12, Dim)];

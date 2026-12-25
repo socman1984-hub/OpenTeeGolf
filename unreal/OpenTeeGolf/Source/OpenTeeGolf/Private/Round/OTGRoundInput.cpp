@@ -52,6 +52,8 @@ void AOTGRound::AimBy(double Degrees)
 {
 	if (Phase != EPhase::Ready || Replay.bWatch) return;
 	Heading += FMath::DegreesToRadians(Degrees);
+	bAimPicked = true;
+	Caddie.AimOff();
 	ShowAim();
 	Camera.AddressView(false);
 }
@@ -75,6 +77,14 @@ void AOTGRound::ChangeClub(int32 Step)
 	bClubPicked = true;
 	SetClub(Clubs[I].Code);
 	HudView.Toast(Clubs[I].Name, 1.2f);
+	// (auto-aim: aimed for this club instead - from an aim the player had moved too, as that was for the other one)
+	if (!bRange && !OnGreen() && otg::prefs::CaddieAim())
+	{
+		bAimPicked = false;
+		CaddieAim();
+		ShowAim();
+		Camera.AddressView(false);
+	}
 	if (bRange)
 	{
 		if (!RangeMode.Game) AimDist = RangeMode.ClubCarryM();   // (target practice: still at the target)
@@ -412,6 +422,8 @@ void AOTGRound::AimAt(double X, double Z)
 	if (D < 1) return;
 	Heading = HeadingTo(Ball, X, Z);
 	AimDist = D;
+	bAimPicked = true;
+	Caddie.AimOff();
 	ShowAim();
 	Camera.AddressView(false);
 }
@@ -591,6 +603,7 @@ void AOTGRound::Mulligan()
 	History.OnMulligan();   // (the shot taken back: not in the round's history either)
 	ClearTracer();
 	PlaceBall(Ball);
+	if (otg::prefs::CaddieAim() && !OnGreen()) ResetAim(Strokes > 0);   // (auto-aim: the club and the aim for this shot again)
 	ShowAim();
 	Camera.AddressView(true);
 	HudView.UpdateHudInfo();

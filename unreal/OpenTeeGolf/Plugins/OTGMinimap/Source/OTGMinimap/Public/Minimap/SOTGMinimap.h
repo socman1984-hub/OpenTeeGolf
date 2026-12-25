@@ -19,6 +19,8 @@ struct OTGMINIMAP_API FOTGMapState
 	bool bValid = false;
 	TArray<FVector2D> Landing; // closed ellipse in course metres
 	bool bExposed = false;
+	bool bExpect = false;      // (auto-aim: a dot where the shot should land, beside the aim)
+	FVector2D Expect = FVector2D::ZeroVector;
 	FVector2D Ball, Aim, Pin, Tee;      // course x, z (metres)
 	FString AimElev;                    // (the aim point above or below the ball, as shown: "12 ft uphill")
 	FLinearColor AimElevInk = FLinearColor::White;

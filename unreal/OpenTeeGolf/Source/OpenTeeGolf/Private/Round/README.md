@@ -99,6 +99,13 @@ times the median absolute deviation with minimums of 1.5 m across and
 2 m downrange. The outline is an estimate. Synthetic shots do not
 contribute to the ellipse.
 
+Shot auto-aim (`FOTGRoundCaddie::Aim`, off by default, `-caddieaim` for testing)
+flies the club in hand as the player hits it, picks the line it should finish on
+(`otg::caddie::Lines`: fairway middle or pin, clear of trouble for their spread),
+passes over lines through trees, then turns the aim until the flight finishes there.
+The aim is as far out as the club carries. It is worked out again when the club or
+weather changes; an aim the player moved is kept until they change club or play.
+
 Run the Unreal automation group OpenTeeGolf.Round for file compatibility
 and landing pattern checks. Use -game -course=<id> -practice -drilltest
 to try five drives from a synthetic record with broadcast cameras and

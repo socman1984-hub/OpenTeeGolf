@@ -55,12 +55,32 @@ namespace
 	};
 }
 
-bool FOTGRoundCaddie::Wanted() const
+bool FOTGRoundCaddie::Wanted() const { return otg::prefs::Caddie() && Here(); }
+
+bool FOTGRoundCaddie::Here() const
 {
 	const AOTGRound* R = Round;
-	return R && R->Data && R->Turns.Game && otg::prefs::Caddie() && !R->bRange && !R->bMini && !R->Replay.bWatch
+	return R && R->Data && R->Turns.Game && !R->bRange && !R->bMini && !R->Replay.bWatch
 		&& R->Data->Holes.IsValidIndex(R->HoleIndex) && R->Turns.Game->Sides.IsValidIndex(R->Turns.SideIdx)
 		&& R->Online.IsLocalSide(R->Turns.SideIdx) && !R->OnGreen();
+}
+
+FString FOTGRoundCaddie::HitterKey() const
+{
+	const FOTGGame& G = *Round->Turns.Game;
+	const int32 Pi = G.Hitter(G.Sides[Round->Turns.SideIdx]);
+	return G.Players.IsValidIndex(Pi) ? CadKeyOf(G.Players[Pi]) : FString();
+}
+
+void FOTGRoundCaddie::UpdateBag(const FString& Key)
+{
+	const AOTGRound* R = Round;
+	const bool bLive = R->History.bOn;
+	const FString BagNow = FString::Printf(TEXT("%s|%d"), *Key, bLive ? R->History.Rec.Shots.Num() : -1);
+	if (BagNow == BagStamp) return;
+	BagStamp = BagNow;
+	Bag = otg::caddie::BuildBag(Key, bLive ? &R->History.Rec : nullptr, bLive ? R->History.Path : FString());
+	Form = bLive ? otg::caddie::FormOf(R->History.Rec, Key, Bag) : otg::caddie::FForm();
 }
 
 const FOTGCaddieAdvice& FOTGRoundCaddie::Advise()
@@ -68,10 +88,8 @@ const FOTGCaddieAdvice& FOTGRoundCaddie::Advise()
 	auto Off = [this]() -> const FOTGCaddieAdvice& { Advice = FOTGCaddieAdvice(); Stamp.Reset(); return Advice; };
 	if (!Wanted()) return Off();
 	AOTGRound* R = Round;
-	const FOTGGame& G = *R->Turns.Game;
-	const int32 Pi = G.Hitter(G.Sides[R->Turns.SideIdx]);
-	if (!G.Players.IsValidIndex(Pi)) return Off();
-	const FString Key = CadKeyOf(G.Players[Pi]);
+	const FString Key = HitterKey();
+	if (Key.IsEmpty()) return Off();
 	// (everything the advice depends on: worked out again only when any of it changes)
 	double Mps, FromDeg;
 	R->HoleWind(Mps, FromDeg);
@@ -93,15 +111,7 @@ void FOTGRoundCaddie::Work(const FString& Key)
 	const double T0 = FPlatformTime::Seconds();
 	Advice = FOTGCaddieAdvice();
 
-	// the player's bag and today's form: again after every shot kept
-	const bool bLive = R->History.bOn;
-	const FString BagNow = FString::Printf(TEXT("%s|%d"), *Key, bLive ? R->History.Rec.Shots.Num() : -1);
-	if (BagNow != BagStamp)
-	{
-		BagStamp = BagNow;
-		Bag = otg::caddie::BuildBag(Key, bLive ? &R->History.Rec : nullptr, bLive ? R->History.Path : FString());
-		Form = bLive ? otg::caddie::FormOf(R->History.Rec, Key, Bag) : otg::caddie::FForm();
-	}
+	UpdateBag(Key);
 	if (!Bag.Clubs.Num()) return;
 
 	const FOTGHole& H = R->Hole();
@@ -275,7 +285,15 @@ void FOTGRoundCaddie::Write()
 		Why.Add(TEXT("a part swing"));
 		break;
 	}
+	// (auto-aim has it aimed already: how, so it isn't aimed off twice)
+	if (Aimed.bOn)
+	{
+		const FString Of = otg::history::ClubName(Aimed.Club).ToLower();
+		Why.Add(FMath::Abs(CadUnits(Aimed.SideM)) < 2 ? FString::Printf(TEXT("aimed for your %s"), *Of)
+			: FString::Printf(TEXT("aimed %s %s for your %s"), *R->Len(FMath::Abs(Aimed.SideM)), Aimed.SideM > 0 ? TEXT("right") : TEXT("left"), *Of));
+	}
 	// (where to aim, always said: at the pin - or, off the tee, down the line - or so far left or right of it)
+	else
 	{
 		const TCHAR* At = A.Kind == FOTGCaddieAdvice::EKind::Long ? TEXT("your line") : TEXT("the pin");
 		Why.Add(A.AimM == 0 ? (A.Kind == FOTGCaddieAdvice::EKind::Long ? FString(TEXT("aim straight down your line")) : FString(TEXT("aim right at the pin")))
@@ -317,7 +335,7 @@ void FOTGRoundCaddie::Report()
 		A.TargetM, A.PlaysM, A.WindM, A.LieM, A.StanceM, A.GroundM, A.CarryM, A.TotalM, A.AimM, A.Power);
 }
 
-otg::ShotResult FOTGRoundCaddie::Predict(const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie, bool bStance) const
+otg::ShotResult FOTGRoundCaddie::Predict(const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie, bool bStance, bool bTrees) const
 {
 	AOTGRound* R = Round;
 	// the shot's conditions, as OnShot has them - the hole's wind without a gust, and no trees
@@ -348,11 +366,134 @@ otg::ShotResult FOTGRoundCaddie::Predict(const otg::caddie::FClub& C, double Pow
 	otg::ShotOptions Q = O;
 	Q.heading = Heading;
 	if (!bWind) Q.windMps = 0;
+	if (bTrees)
+	{
+		Q.trees = &R->Trees;
+		Q.collider = &R->Collider;
+		Q.random = []() { return 0.5; };
+	}
 	return otg::SimulateShot(R->Course, R->Ball, S, Q);
+}
+
+void FOTGRoundCaddie::AimOff()
+{
+	if (!Aimed.bOn) return;
+	Aimed = FAimed();
+	if (Advice.bOn) Write();
+}
+
+// Auto-aim. The club in hand flown as this player hits it says how far it carries, how far it runs and how
+// far off its line it goes. The line it should finish on is picked from that (otg::caddie::Lines: the middle
+// of the fairway, or the pin when it gets there, clear of trouble for a shot that spreads as theirs do),
+// trees in the way pass a line over, and the aim is then turned until the flight finishes on it
+bool FOTGRoundCaddie::Aim()
+{
+	const AOTGRound* R = Round;
+	const double T0 = FPlatformTime::Seconds();
+	Aimed = FAimed();
+	auto Done = [this]() { if (Advice.bOn) Write(); return Aimed.bOn; };
+	if (!Here() || !otg::prefs::CaddieAim()) return Done();
+	const FString Key = HitterKey();
+	if (Key.IsEmpty()) return Done();
+	UpdateBag(Key);
+	const FOTGCaddieAdvice& A = Advise();
+	const otg::caddie::FClub* C = Bag.Find(R->Club);
+	const double PinM = R->DistToPin();
+	if (!C || PinM < 1) return Done();   // (the putter off the green: straight at the hole)
+
+	const FOTGHole& H = R->Hole();
+	const otg::V3 Pn = R->Pin(), Tee = R->TeeOf(H, R->TeeName);
+	const double ToPin = HeadingTo(R->Ball, Pn.x, Pn.z);
+
+	// a flight's landing and finish from the ball: how far, and on what bearing. One into the water or out
+	// of bounds finishes where it would have run to
+	struct FEnd { double CarryM = 0, FinishM = 0, Carry = 0, Finish = 0; };
+	auto EndOf = [&](const otg::ShotResult& F) {
+		FEnd E;
+		const FVector2D Rest(F.rest.x - R->Ball.x, F.rest.z - R->Ball.z);
+		const FVector2D Land = F.hasCarryPoint ? FVector2D(F.carryPoint.x - R->Ball.x, F.carryPoint.z - R->Ball.z) : Rest;
+		E.CarryM = Land.Size(); E.Carry = FMath::Atan2(Land.X, Land.Y);
+		const bool bRan = F.result != "water" && F.result != "oob";
+		E.FinishM = bRan ? Rest.Size() : E.CarryM + FMath::Max(0.0, C->TotalM - C->CarryM);
+		E.Finish = bRan ? FMath::Atan2(Rest.X, Rest.Y) : E.Carry;
+		return E;
+	};
+
+	// how far it goes: a full swing - or, from closer than that, the part swing that gets to the pin
+	double Power = 1;
+	FEnd E = EndOf(Predict(*C, Power, ToPin, true, true, true));
+	const bool bAtPin = E.FinishM >= PinM - FMath::Max(12.0, 0.07 * PinM);
+	if (A.bOn && A.Club == C->Code) Power = A.Power;
+	else if (E.FinishM > PinM * 1.1)
+	{
+		double Lo = 0.08, Hi = 1;
+		for (int32 k = 0; k < 9; k++)
+		{
+			const double Mid = (Lo + Hi) / 2;
+			(EndOf(Predict(*C, Mid, ToPin, true, true, true)).FinishM < PinM ? Lo : Hi) = Mid;
+		}
+		Power = (Lo + Hi) / 2;
+	}
+
+	otg::caddie::FLineAsk Q;
+	Q.Ball = FVector2D(R->Ball.x, R->Ball.z);
+	Q.Pin = FVector2D(Pn.x, Pn.z);
+	Q.Path.Add(FVector2D(Tee.x, Tee.z));
+	if (H.Par >= 4) for (const FVector& P : H.Aims) Q.Path.Add(FVector2D(P.X, P.Z));
+	Q.Path.Add(Q.Pin);
+	Q.bAtPin = bAtPin;
+	Q.Base = ToPin;
+	if (!bAtPin)
+	{
+		const FVector2D To = otg::caddie::AlongPath(Q.Ball, Q.Path, E.FinishM);
+		if ((To - Q.Ball).Size() > 1) Q.Base = HeadingTo(R->Ball, To.X, To.Y);
+	}
+	E = EndOf(Predict(*C, Power, Q.Base, true, true, true));
+	if (E.CarryM < 1) return Done();
+	Q.CarryM = E.CarryM; Q.FinishM = E.FinishM;
+	Q.CarryTurn = FMath::UnwindRadians(E.Carry - E.Finish);
+	Q.Spread = C->Pattern(uint8(R->Lie));
+	if (!Q.Spread.Ready()) { Q.Spread.Width = 0.06 * E.CarryM; Q.Spread.Depth = 0.05 * E.CarryM; }   // (too few measured yet: a usual spread)
+	const double Turn = FMath::UnwindRadians(Q.Base - E.Finish);   // (aim this far round from where it's to finish)
+
+	// the best line that isn't through a tree (each one tried well away from those that were); with none, the best
+	const TArray<double> Lines = otg::caddie::Lines(R->Course, Q);
+	double To = Lines[0];
+	TArray<double> Blocked;
+	for (const double L : Lines)
+	{
+		if (Blocked.ContainsByPredicate([&](double B) { return FMath::Abs(B - L) < 0.03; })) continue;
+		if (Predict(*C, Power, L + Turn, true, true, true, true).treeHits.empty()) { To = L; break; }
+		Blocked.Add(L);
+		if (Blocked.Num() >= 8) break;
+	}
+
+	// the aim that finishes on it (the wind and a sloped lie change a little with the way it's aimed)
+	double Hd = To + Turn;
+	for (int32 k = 0; k < 4; k++)
+	{
+		E = EndOf(Predict(*C, Power, Hd, true, true, true));
+		const double Off = FMath::UnwindRadians(To - E.Finish);
+		if (k == 3 || FMath::Abs(Off) < 0.001) break;
+		Hd += Off;
+	}
+	Aimed.bOn = true;
+	Aimed.Club = C->Code;
+	Aimed.Heading = Hd;
+	Aimed.DistM = FMath::Max(1.0, E.CarryM);
+	Aimed.SideM = E.CarryM * FMath::Sin(FMath::UnwindRadians(Hd - E.Carry));
+	Aimed.Land = Q.Ball + FVector2D(FMath::Sin(E.Carry), FMath::Cos(E.Carry)) * E.CarryM;
+	UE_LOG(LogOTGRound, Display, TEXT("Auto-aim: %s from %d swings, %s, power %.2f, carries %s and finishes at %s; lands on %s, finishes on %s; aimed %+.1f m right of where it lands, %+.1f deg off the pin (%d lines through trees, %.0f ms)"),
+		*otg::history::ClubName(C->Code), C->Shots, bAtPin ? TEXT("at the pin") : TEXT("down the hole"), Power, *R->Len(E.CarryM), *R->Len(E.FinishM),
+		*SurfaceDisplay(R->Course.SurfaceAt(Aimed.Land.X, Aimed.Land.Y)), *SurfaceDisplay(R->Course.SurfaceAt(Q.Ball.X + FMath::Sin(E.Finish) * E.FinishM, Q.Ball.Y + FMath::Cos(E.Finish) * E.FinishM)),
+		Aimed.SideM, FMath::RadiansToDegrees(FMath::UnwindRadians(Hd - ToPin)), Blocked.Num(), (FPlatformTime::Seconds() - T0) * 1000);
+	return Done();
 }
 
 void FOTGRoundCaddie::Landing(FOTGMapState& Map)
 {
+	Map.bExpect = Aimed.bOn;
+	Map.Expect = Aimed.Land;
 	if (!Wanted() || !Advise().bOn) return;
 	const auto* C = Bag.Find(Round->Club);
 	if (!C) return;

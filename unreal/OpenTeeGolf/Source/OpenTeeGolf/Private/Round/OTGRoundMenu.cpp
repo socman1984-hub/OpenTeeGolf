@@ -226,6 +226,12 @@ void AOTGRound::ShowMenu(int32 Tab)
 			if (Self.IsValid() && Self->Phase == EPhase::Ready) Self->AutoClub();
 			Again();
 		}, 14));
+		// (full shots: aimed for how the player hits the club, at once; off, back to the pin or the fairway)
+		Row(TEXT("Shot auto-aim"), Check(TEXT("The caddie aims"), otg::prefs::CaddieAim(), [Self, Again](bool b) {
+			otg::prefs::SetCaddieAim(b);
+			if (Self.IsValid() && Self->Phase == EPhase::Ready && !Self->OnGreen() && !Self->bMini && !Self->bRange && !Self->Replay.bWatch && !Self->DrillShot()) { Self->ResetAim(Self->Strokes > 0); Self->Camera.AddressView(false); }
+			Again();
+		}, 14));
 		// (the swing coach answers through the caddie too, so who answers and the voice are there for either)
 		const bool bCaddieOn = otg::addons::On(TEXT("caddie")), bAnswers = bCaddieOn || otg::addons::On(TEXT("coach"));
 		// (who answers when the caddie's asked: the main menu's Caddie page has the same, and how to set

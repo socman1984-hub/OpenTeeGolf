@@ -623,6 +623,19 @@ struct FOTGRoundCaddie
 	bool Wanted() const;                 // (a shot the caddie advises on)
 	const FOTGCaddieAdvice& Advise();    // (worked out again only when what it depends on has changed)
 	void Landing(struct FOTGMapState& Map);
+	// Auto-aim (otg::prefs::CaddieAim): where to aim the club in hand so that it finishes where it should,
+	// as this player hits it, in this wind and from this lie. Aimed is it, while the aim is the caddie's
+	struct FAimed
+	{
+		bool bOn = false;
+		FString Club;
+		double Heading = 0, DistM = 0;   // (the aim: that way, as far out as the club carries)
+		double SideM = 0;                // (the aim, right of where it should land; - left)
+		FVector2D Land = FVector2D::ZeroVector;
+	};
+	bool Aim();                          // (Aimed worked out; false, and off, when there's no aim to give)
+	void AimOff();                       // (the player aims it themself)
+	FAimed Aimed;
 	void Report();                       // (OTG.Caddie: the bag, today's form and the advice, in the log)
 	// (the shot in front of the player as the talking caddie is told it: OTGRoundCaddieTalk.cpp)
 	TSharedRef<class FJsonObject> Situation();
@@ -632,9 +645,12 @@ struct FOTGRoundCaddie
 	otg::caddie::FForm Form;
 
 private:
+	bool Here() const;                   // (a full shot of this computer's player on a course)
+	FString HitterKey() const;
+	void UpdateBag(const FString& Key);  // (their bag and today's form: again after every shot kept)
 	void Work(const FString& Key);
 	void Write();                        // (Advice's lines)
-	otg::ShotResult Predict(const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie, bool bStance) const;
+	otg::ShotResult Predict(const otg::caddie::FClub& C, double Power, double Heading, bool bWind, bool bLie, bool bStance, bool bTrees = false) const;
 	FString Stamp, BagStamp, LandingStamp;
 	TArray<FVector2D> Outline;
 	bool bExposed = false;

@@ -1119,8 +1119,19 @@ void AOTGRound::ResetAim(bool bToPin)
 		if (PuttAutoAim(Read)) Heading = Read;
 	}
 	bClubPicked = false;
+	Caddie.AimOff();   // (the last shot's)
 	AutoClub();
+	bAimPicked = false;
+	CaddieAim();
 	ShowAim();
+}
+
+void AOTGRound::CaddieAim()
+{
+	if (Phase != EPhase::Ready || bRange || bMini || Replay.bWatch || DrillShot()) { Caddie.AimOff(); return; }
+	if (!Caddie.Aim()) return;
+	Heading = Caddie.Aimed.Heading;
+	AimDist = Caddie.Aimed.DistM;
 }
 
 void AOTGRound::AutoClub()

@@ -110,6 +110,87 @@ void otg::caddie::Stock(const otg::Shot& S, double& CarryM, double& TotalM)
 	TotalM = R.total;
 }
 
+FVector2D otg::caddie::AlongPath(const FVector2D& Ball, const TArray<FVector2D>& Path, double M)
+{
+	// (from the pin back: the last place on the way that's no farther off than the shot goes)
+	for (int32 i = Path.Num() - 1; i > 0; i--)
+	{
+		const FVector2D A = Path[i], B = Path[i - 1];
+		const int32 N = FMath::Max(1, FMath::CeilToInt((B - A).Size() / 2));
+		for (int32 k = 0; k <= N; k++)
+			if (const FVector2D Q = FMath::Lerp(A, B, double(k) / N); (Q - Ball).Size() <= M) return Q;
+	}
+	return Path.Num() ? Path.Last() : Ball;
+}
+
+TArray<double> otg::caddie::Lines(const otg::Course& Course, const FLineAsk& Ask)
+{
+	// (metres' worth of bother each surface is)
+	auto Cost = [&](const FVector2D& Q) {
+		switch (Course.SurfaceAt(Q.X, Q.Y))
+		{
+		case otg::Surface::Water: case otg::Surface::Oob: case otg::Surface::None: return 40.0;
+		case otg::Surface::Sand: return 10.0;
+		case otg::Surface::DeepRough: case otg::Surface::Native: return 8.0;
+		case otg::Surface::Rough: case otg::Surface::Path: return 4.0;
+		case otg::Surface::FirstCut: return 1.0;
+		default: return 0.0;
+		}
+	};
+	auto At = [&](double Bearing, double M) { return Ask.Ball + FVector2D(FMath::Sin(Bearing), FMath::Cos(Bearing)) * M; };
+	auto Spread = [&](double Bearing, double M) {
+		const FVector2D C = At(Bearing, M), Fwd(FMath::Sin(Bearing), FMath::Cos(Bearing)), Right(Fwd.Y, -Fwd.X);
+		double Sum = Cost(C);
+		for (int32 i = 0; i < 16; i++)
+		{
+			const double T = i * UE_DOUBLE_PI / 8;
+			const FVector2D D = Fwd * (Ask.Spread.Depth * FMath::Cos(T)) + Right * (Ask.Spread.Width * FMath::Sin(T));
+			Sum += Cost(C + D) + Cost(C + D * .55);
+		}
+		return Sum / 33;
+	};
+	auto Mown = [&](const FVector2D& Q) {
+		const otg::Surface S = Course.SurfaceAt(Q.X, Q.Y);
+		return S == otg::Surface::Fairway || S == otg::Surface::Green || S == otg::Surface::Fringe || S == otg::Surface::Tee;
+	};
+	// (how far off the middle of the fairway: out to either edge, across the shot)
+	auto OffMiddle = [&](double Bearing, double M) {
+		const FVector2D C = At(Bearing, M), Right(FMath::Cos(Bearing), -FMath::Sin(Bearing));
+		if (!Mown(C)) return 20.0;
+		double Edge[2];
+		for (int32 s = 0; s < 2; s++)
+		{
+			Edge[s] = 0;
+			while (Edge[s] < 40 && Mown(C + Right * ((s ? 1 : -1) * (Edge[s] + 1)))) Edge[s] += 1;
+		}
+		return FMath::Abs(Edge[0] - Edge[1]) / 2;
+	};
+	auto OffPath = [&](const FVector2D& Q) {
+		double Best = 1e9;
+		for (int32 i = 1; i < Ask.Path.Num(); i++) Best = FMath::Min(Best, (FMath::ClosestPointOnSegment2D(Q, Ask.Path[i - 1], Ask.Path[i]) - Q).Size());
+		return Ask.Path.Num() > 1 ? Best : 0.0;
+	};
+	struct FLine { double Bearing, Cost; };
+	TArray<FLine> All;
+	const double Most = FMath::DegreesToRadians(Ask.bAtPin ? 8.0 : 20.0);
+	const double Step = FMath::Clamp(1.5 / FMath::Max(Ask.FinishM, 1.0), 0.004, 0.04);   // (a metre and a half apart where it finishes)
+	const int32 N = FMath::CeilToInt(Most / Step);
+	for (int32 i = -N; i <= N; i++)
+	{
+		const double B = Ask.Base + i * Step, Land = B + Ask.CarryTurn;
+		double C = (Spread(Land, Ask.CarryM) + Spread(B, Ask.FinishM)) / 2;
+		if (Ask.bAtPin) C += FMath::Abs(i * Step) * FVector2D::Distance(Ask.Ball, Ask.Pin);
+		// (the fairway's middle; the way the hole's drawn is only roughly it, so that counts only from well off it -
+		// another hole's fairway)
+		else C += 0.3 * (OffMiddle(Land, Ask.CarryM) + OffMiddle(B, Ask.FinishM)) / 2 + 0.2 * FMath::Max(0.0, OffPath(At(B, Ask.FinishM)) - 20);
+		All.Add({ B, C + 1e-4 * FMath::Abs(i) });
+	}
+	All.Sort([](const FLine& A, const FLine& B) { return A.Cost < B.Cost; });
+	TArray<double> Out;
+	for (const FLine& L : All) Out.Add(L.Bearing);
+	return Out;
+}
+
 otg::caddie::FBag otg::caddie::BuildBag(const FString& Key, const FOTGHistoryRound* Live, const FString& LivePath, const TArray<FString>& Carry)
 {
 	TMap<FString, TArray<FCadShot>> By;
@@ -300,6 +381,39 @@ bool FOTGClubSpreadTest::RunTest(const FString&)
 	R.Shots.SetNum(4);
 	const auto Sparse = otg::caddie::BuildBag(Key,&R);
 	TestFalse(TEXT("Hide small samples"), Sparse.Find(TEXT("I7"))->Overall.Ready());
+	return true;
+}
+
+// Auto-aim's lines on made-up holes: a straight fairway running north, 30 m wide and centred 6 m right
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOTGCaddieLinesTest, "OpenTeeGolf.Round.CaddieLines",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FOTGCaddieLinesTest::RunTest(const FString&)
+{
+	struct FHole : otg::Course
+	{
+		double WaterFrom = 1e9;   // (water right of this)
+		virtual double HeightAt(double, double) const override { return 0; }
+		virtual otg::V3 NormalAt(double, double) const override { return otg::V3{ 0, 1, 0 }; }
+		virtual otg::Surface SurfaceAt(double X, double) const override
+		{
+			return X > WaterFrom ? otg::Surface::Water : FMath::Abs(X - 6) <= 15 ? otg::Surface::Fairway : otg::Surface::Rough;
+		}
+	} Hole;
+	otg::caddie::FLineAsk Q;
+	Q.Pin = FVector2D(0, 380);
+	Q.Path = { FVector2D(0, 0), Q.Pin };
+	Q.CarryM = 200; Q.FinishM = 220;
+	Q.Spread.Width = 10; Q.Spread.Depth = 8;
+	auto Across = [&]() { return Q.FinishM * FMath::Sin(otg::caddie::Lines(Hole, Q)[0]); };
+	TestTrue(TEXT("The middle of the fairway"), FMath::Abs(Across() - 6) < 2);
+	Hole.WaterFrom = 12;
+	TestTrue(TEXT("Away from water"), Across() < 4);
+	Hole.WaterFrom = 1e9;
+	Q.Pin = FVector2D(0, 220); Q.bAtPin = true;
+	TestTrue(TEXT("At the pin"), FMath::Abs(Across()) < 2);
+	// (a dogleg: 150 m up, then right. A 200 m shot goes past the corner)
+	const FVector2D P = otg::caddie::AlongPath(FVector2D(0, 0), { FVector2D(0, 0), FVector2D(0, 150), FVector2D(200, 250) }, 200);
+	TestTrue(TEXT("Round the corner"), P.X > 20 && FMath::Abs(P.Size() - 200) < 3);
 	return true;
 }
 #endif
