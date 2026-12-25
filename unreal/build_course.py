@@ -24,7 +24,7 @@ import unreal
 
 # ---- set this to the course's export folder (OpenTeeGolf/exports/<course id>)
 # (the game's assets, make_game_assets.py, set OTG_RUNTIME: the materials and meshes exported courses are built with at run time)
-EXPORT_DIR = os.environ.get("OTG_EXPORT_DIR") or r"C:\Users\rartz\Desktop\Claude Projects\GolfSim\exports\Majestic_Springs_Golf_Club"
+EXPORT_DIR = os.environ.get("OTG_EXPORT_DIR") or os.path.join(os.environ.get("OTG_SCRIPT_DIR") or os.path.dirname(os.path.abspath(__file__)), "..", "exports", "Majestic_Springs_Golf_Club")
 
 # Which parts to build on this run (False: leave what's in the level as it is). Building only what
 # changed is much quicker: the ground's material takes the longest (Unreal compiles its shaders).

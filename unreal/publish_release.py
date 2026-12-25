@@ -4,8 +4,7 @@
     python unreal/publish_release.py --dry-run  (say what would go up, change nothing)
 
 Needs the GitHub CLI, signed in (gh auth login). Each release is tagged unreal-v<version>, and is
-never marked "latest" (the web version's releases share the repository, and its website links to
-the latest one).
+marked "latest" once everything is up (the extra-files releases never are).
 
 What goes up:
 - each file of the game that no earlier release already has, named by its SHA-1 - so an update

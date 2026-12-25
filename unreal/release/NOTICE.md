@@ -39,14 +39,17 @@ GPL v3 or later (`Helper/LICENSE`). The source code of both is at https://github
 | Asset | Terms |
 | --- | --- |
 | Trees and plants from [Fab](https://www.fab.com) (European Beech, European Hornbeam, the Megaplant Library; Quixel Megascans, including its grasses: wild grass, grass clumps, tall grass, wheat grass, rough meadow grass, tundra grass) | Fab Standard License: included in this game in compiled form only. They may not be extracted or redistributed on their own. |
+| Open World Demo Collection (its `KiteDemo` content) by Epic Games: heather, wildflowers, ferns and other plants, Scots pine, hill oak and rocks | Epic's content for use in Unreal Engine projects: included in this game in compiled form only. It may not be extracted or redistributed on its own. |
+| Free Shrubs Pack by Greenleaf Vision, from [Fab](https://www.fab.com): the shrubs and bushes in the woods | Fab Standard License: included in this game in compiled form only. It may not be extracted or redistributed on its own. |
 | [Ultra Dynamic Sky](https://www.fab.com) by Everett Gunther, from Fab: the sky, sun, clouds, fog, rain, lightning and the weather's sounds | Fab Standard License: included in this game in compiled form only. It may not be extracted or redistributed on its own. It isn't in Big Splash Golf's source code; a game built from the source without it uses the Meridian Sky plugin instead. |
 | [Easy Waterscape](https://www.fab.com) by William Faucher, from Fab: the sea and the biggest ponds | Fab Standard License: included in this game in compiled form only. It may not be extracted or redistributed on its own. It isn't in Big Splash Golf's source code; a game built from the source without it uses the Tidewright Water plugin instead. |
+| GolfTurf: the greens', fairways', tees' and rough's turf, the grass tufts and the bunkers' sand | Made by the Big Splash Golf authors for this game, included in compiled form |
 | Engine sky, clouds and basic shapes | Part of Unreal Engine (see above) |
 | The mown turf's texture: [ambientCG Grass005](https://ambientcg.com/view?id=Grass005) | CC0 1.0 (public domain; credited anyway) |
 
 ## Course data
 
-Each course pack is built from data the web version of Big Splash Golf downloads for that course:
+The game comes with no courses. Each one a player builds is made from data the game's course helper downloads for it:
 
 | Data | Source | Terms |
 | --- | --- | --- |
@@ -68,5 +71,3 @@ Each course pack is built from data the web version of Big Splash Golf downloads
 | Aerial photos (elsewhere) | [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) | Esri, Maxar, Earthstar Geographics and the GIS User Community. Personal, non-commercial use: a pack of a course outside the US is not for sharing. |
 | Tree heights | [Meta & World Resources Institute, High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/) | CC BY 4.0 |
 | Live weather (fetched while playing) | [Open-Meteo](https://open-meteo.com) | Data CC BY 4.0; the free API is for non-commercial use |
-
-The courses in this release: Majestic Springs Golf Club (Ohio, US).

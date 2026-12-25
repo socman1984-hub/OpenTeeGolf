@@ -2,7 +2,7 @@
 import os
 from PIL import Image, ImageDraw, ImageFilter, ImageEnhance, ImageFont
 
-V = r"C:\Users\rartz\Desktop\Claude Projects\GolfSim\unreal\OpenTeeGolf\Saved\Screenshots\vid"
+V = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "unreal", "OpenTeeGolf", "Saved", "Screenshots", "vid")
 F = lambda n, s: ImageFont.truetype(os.path.join(r"C:\Windows\Fonts", n), s)
 W, H = 1280, 720
 GREEN, GOLD, WHITE = (122, 196, 120), (240, 200, 90), (255, 255, 255)

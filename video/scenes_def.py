@@ -10,7 +10,8 @@ SITE = "socman1984-hub.github.io/OpenTeeGolf"
 GITHUB = "github.com/socman1984-hub/OpenTeeGolf"
 DISCORD = "discord.gg/YNsyWkCayd"
 REPLAY_AT = 4.0   # (seconds into the replay recording where the scene starts)
-SRC = r"C:\Users\rartz\Desktop\Claude Projects\GolfSim\unreal\OpenTeeGolf\Plugins\OTGBallPhysics\Source\OTGBallPhysics\Private\Physics\OTGBallPhysics.cpp"
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "unreal", "OpenTeeGolf", "Plugins", "OTGBallPhysics",
+                   "Source", "OTGBallPhysics", "Private", "Physics", "OTGBallPhysics.cpp")
 
 
 def build(g):

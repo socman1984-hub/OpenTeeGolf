@@ -6,18 +6,25 @@ scheduled when the round starts (-roundexec=0.2:exec <file>), so t is round time
 
     python capture.py <name>          (the scenes are defined in SCENES below)
 """
+import ctypes
 import math
 import os
 import subprocess
 import sys
 
-GAME = r"C:\Users\rartz\Desktop\Claude Projects\GolfSim\unreal\OpenTeeGolf"
+GAME = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "unreal", "OpenTeeGolf")
 # (the editor in -game mode: the packaged dev exe is out of date. Ordinary graphics, not Simple.)
 EXE = r"C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe"
 UPROJECT = os.path.join(GAME, "OpenTeeGolf.uproject")
 # (exec looks in ../../Binaries/ from the engine's folder unless the name holds "Binaries": the
 # project's Binaries by its short, space-free path)
-EXEC_DIR = "C:/Users/rartz/Desktop/CLAUDE~1/GolfSim/unreal/OPENTE~1/Binaries/"
+def short_path(path):
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf))
+    return buf.value if 0 < n < len(buf) else path
+
+
+EXEC_DIR = short_path(os.path.join(GAME, "Binaries")).replace("\\", "/") + "/"
 FPS = 30
 
 

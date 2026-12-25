@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Menu and editor screenshots for the video (run after the footage; one game at a time).
-G="/c/Users/rartz/Desktop/Claude Projects/GolfSim/unreal/OpenTeeGolf"
+G="$(cd "$(dirname "${BASH_SOURCE[0]}")/../unreal/OpenTeeGolf" && pwd)"
 S="$G/Saved/Screenshots"
 cd "$G"
 E="/c/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"
-X="C:/Users/rartz/Desktop/CLAUDE~1/GolfSim/unreal/OPENTE~1/Binaries"
+X="$(cygpath -ms "$G/Binaries")"   # (its short path: exec takes no spaces)
 game() { timeout 600 "$E" "$(cygpath -w "$G/OpenTeeGolf.uproject")" -game "-ini:GameUserSettings:[OpenTeeGolf]:Cartoon=False" -windowed -ResX=1920 -ResY=1080 -nosound -noupdate -dpcvars=zen.indicator.show=0 "$@" >/dev/null 2>&1; taskkill //F //IM LiveCodingConsole.exe >/dev/null 2>&1; tasklist | grep -qi UnrealEditor && taskkill //F //IM UnrealEditor.exe >/dev/null; }
 
 # the Play page, TPC Sawgrass picked

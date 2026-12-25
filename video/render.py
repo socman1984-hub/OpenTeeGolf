@@ -16,7 +16,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SHOTS = r"C:\Users\rartz\Desktop\Claude Projects\GolfSim\unreal\OpenTeeGolf\Saved\Screenshots"
+SHOTS = os.path.join(os.path.dirname(HERE), "unreal", "OpenTeeGolf", "Saved", "Screenshots")
 W, H, FPS = 1920, 1080, 30
 LEAD, TAIL, XFADE = 0.45, 0.75, 0.5
 PREVIEW = "--preview" in sys.argv

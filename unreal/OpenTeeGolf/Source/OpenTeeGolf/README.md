@@ -30,8 +30,19 @@ game depends on them; they never depend on the game.
 | `OTGWeatherSound` | Rain, wind and thunder made as they play. |
 | `OTGGlb` | Reading `.glb` files at run time. |
 
-The other plugins there (Greensward, MeridianSky, Tidewright, HearthlineHomes, CarPackFab) are
-third-party content the game uses.
+The other plugins there are Big Splash Golf's own too, under the same licence, made to work in any project:
+
+| Plugin | What it is |
+|---|---|
+| `Tidewright` | The ponds, lakes, rivers and sea. |
+| `HearthlineHomes` | The houses round the course. |
+| `Greensward` | Grass and lawns. |
+| `MeridianSky_Package` | The sky, in a game built without Ultra Dynamic Sky. |
+| `Farcrest` | Background mountains. |
+| `Mistwright` | Fog and mist. |
+
+Their `Content` folders aren't in git yet. The third-party packs, from Fab, aren't either: they go in the
+project's `Content` folder, and `unreal/release/NOTICE.md` lists them.
 
 ## Building
 

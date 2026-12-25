@@ -1,11 +1,13 @@
-# Big Splash Golf in Unreal Engine 5: prototype
+# Big Splash Golf in Unreal Engine 5
 
-A test of how a Big Splash Golf course looks in Unreal Engine 5. The game builds the course as usual and
-exports it; `build_course.py` turns the export into an Unreal level: the real terrain, the course's
-surfaces, Unreal's own trees and grass, the water, paths and buildings, and every tee and pin.
+This is the released game: a Windows game of its own, made with Unreal Engine 5.8, in
+`unreal/OpenTeeGolf/`. It builds each course itself when it's opened, from an export the course helper
+(the web version's code, run hidden) makes. **Section 5 is the game**: how it works, how to build it and
+how it's released.
 
-Status: **prototype, on hold.** Built and looked at for Majestic Springs. Water and the mown turf
-still need work; see "Where it stands" below.
+Sections 1 to 4 are the first prototype: a course built as a level in the Unreal Editor with
+`build_course.py`. Playing the game or working on it doesn't need them, but `build_course.py` still makes the
+game's materials and meshes (`make_assets.ps1`), and the export's files in section 1 are the ones the game reads.
 
 ## 1. Export a course from the game
 
@@ -41,7 +43,7 @@ By hand:
 
 ## 2. Unreal project setup (once)
 
-1. Unreal Engine 5.4 or later; a **Games > Blank** project, Starter Content off.
+1. Unreal Engine 5.8, the version the game uses; a **Games > Blank** project, Starter Content off.
 2. **Edit > Plugins**: enable **Python Editor Script Plugin** (and **Procedural Vegetation Editor**
    for Megaplants). Restart.
 3. From **Fab** (free), add to the project: **European Beech** and **European Hornbeam** (whole
@@ -108,10 +110,10 @@ No launch monitor? `POST /api/test-shot` with `{"Speed": 150, "VLA": 12, "HLA": 
 Not yet: trees (the ball flies through them), aiming (every shot is aimed at the pin), wind,
 several players, a scorecard on screen, and playing as a game (Play in Editor / a packaged game).
 
-## 5. The standalone game (in progress)
+## 5. The game
 
-`unreal/OpenTeeGolf/` is the start of Big Splash Golf as a game of its own: courses made in the web
-version, built by the game itself when they're opened, played without a browser or the editor.
+`unreal/OpenTeeGolf/` is Big Splash Golf as players have it: courses found and made from its own menu,
+built by the game itself when they're opened, played without the editor.
 Everything the golf needs runs inside the game, in C++.
 
 - Done: the project (Unreal 5.8, C++; needs Visual Studio with "Game development with C++"), and
@@ -141,7 +143,8 @@ Everything the golf needs runs inside the game, in C++.
   uses are made once into `/Game/OpenTeeGolf/Game/Runtime` by `make_game_assets.py`
   (`powershell -File unreal/make_assets.ps1`, which runs `build_course.py` in its `OTG_RUNTIME`
   mode). Console `OTG.Courses`, `OTG.Play <id>`; `-course=<id>` on the command line opens one at
-  start. The game project needs the Fab trees in its `Content` folder (not in git).
+  start. The Fab trees go in the project's `Content` folder (not in git); without
+  any tree models the trees are the Simple (cartoon) quality's plain shapes (`OTGCourseToon.cpp`; testing: `-notreemodels`).
 - The driving range (`Round/OTGRange.*`, `UI/SOTGRange.*`): a practice ground the game makes itself, no
   download or export. `otg::range::Ensure` writes it as an export folder in `Saved/Range` (play.json,
   heightmap, surfaces, photo, masks, mowing, trees, and `farland.json` with made-up mountains: a valley,
@@ -703,8 +706,8 @@ Everything the golf needs runs inside the game, in C++.
   signed in; `--dry-run` to see what would go up) uploads only the files no earlier release has,
   named by their SHA-1, plus the file list, the installer (`installer/OpenTeeGolf.iss`, Inno Setup 6:
   installs per user, no admin, with shortcuts and an uninstaller) and a starter zip, both without
-  the scenery, and never marks
-  the release "latest" (that stays the web version's). On start the game reads the newest release's
+  the scenery, and marks
+  the release "latest" on GitHub once everything is up. On start the game reads the newest release's
   list, downloads what differs or is missing (the scenery, on a first start from the starter zip)
   into `Update\staging`, checks each file, and on "Restart now" an `apply.cmd` swaps them in after
   the game closes. Raise the version in `package.json` for each release. Testing: `-updateurl=` a
@@ -723,13 +726,3 @@ plugin's README.
 Build: `Engine\Build\BatchFiles\Build.bat OpenTeeGolf Win64 Development -Project=<path>\OpenTeeGolf.uproject`
 (the editor target, `OpenTeeGolfEditor`, can't build while another Unreal Editor with Live Coding is
 open).
-
-## Where it stands
-
-- Looks good: the Megascans trees, the turf (thick rough, crisp fairway edges), round bunkers, the
-  terrain, the cart paths, and ponds with smooth shorelines, moving ripples and reflections.
-- Far off, past where the rough's blades are drawn, the rough is a little lighter than up close.
-- Steep pond banks seen from high up can still show small steps along the shore.
-- Mown turf: no mowing stripes yet; bunkers have no lip.
-- Conifers exported as static meshes don't sway.
-- Not started: the land beyond the course on the horizon.
