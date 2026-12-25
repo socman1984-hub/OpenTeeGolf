@@ -26,6 +26,7 @@
 #include "Physics/OTGPlayCourse.h"
 #include "Round/OTGRoundParts.h"
 #include "Round/OTGRoundKeep.h"
+#include "Round/OTGRoundSounds.h"
 #include "Round/OTGHistory.h"
 #include "OTGRound.generated.h"
 
@@ -247,6 +248,7 @@ public:
 
 	// a ball into water: a splash, then rings spreading over the surface (FOTGRoundWaterFx)
 	void AddRipple(const FVector& WorldAt, const FVector& Mps) { WaterFx.AddRipple(WorldAt, Mps); }
+	void TestSounds();   // (testing: every ball sound in turn - FOTGRoundSounds)
 
 private:
 	enum class EPhase : uint8 { Ready, Flying, Resting, Between, Holed, Done };
@@ -260,6 +262,7 @@ private:
 	friend struct FOTGRoundChanging;
 	friend struct FOTGRoundRain;
 	friend struct FOTGRoundWaterFx;
+	friend struct FOTGRoundSounds;
 	friend struct FOTGRoundFlag;
 	friend struct FOTGRoundSlopeGrid;
 	friend struct FOTGRoundRangeMode;
@@ -297,6 +300,7 @@ private:
 	FOTGRoundChanging Changing;
 	FOTGRoundRain RainFx;
 	FOTGRoundWaterFx WaterFx;
+	FOTGRoundSounds Sounds;     // (the club, the ball coming down, the splash, the cup; birds: OTGRoundSounds.h)
 	FOTGRoundFlag Flag;
 	FOTGRoundSlopeGrid SlopeGrid;
 	FOTGRoundRangeMode RangeMode;

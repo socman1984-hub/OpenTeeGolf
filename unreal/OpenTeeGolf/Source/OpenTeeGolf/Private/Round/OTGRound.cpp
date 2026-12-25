@@ -74,7 +74,7 @@ static TAutoConsoleVariable<float> CVarChaseSide(TEXT("OTG.Camera.ChaseSide"), 4
 
 AOTGRound::AOTGRound()
 {
-	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Keep.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
+	Turns.Round = Camera.Round = HudView.Round = Scene.Round = Changing.Round = RainFx.Round = WaterFx.Round = Sounds.Round = Flag.Round = SlopeGrid.Round = RangeMode.Round = Online.Round = Replay.Round = History.Round = Keep.Round = Caddie.Round = CaddieTalk.Round = Commentary.Round = Coach.Round = Flyover.Round = HoleVote.Round = this;
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -167,6 +167,7 @@ void AOTGRound::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 	R->Scene.AddReferencedObjects(Collector);
 	R->RainFx.AddReferencedObjects(Collector);
 	R->WaterFx.AddReferencedObjects(Collector);
+	R->Sounds.AddReferencedObjects(Collector);
 	R->Flag.AddReferencedObjects(Collector);
 	R->SlopeGrid.AddReferencedObjects(Collector);
 	R->RangeMode.AddReferencedObjects(Collector);
@@ -722,6 +723,7 @@ void AOTGRound::EndPlay(const EEndPlayReason::Type Reason)
 	Commentary.Hush();
 	Coach.Stop();
 	Scene.ReleaseWeatherSound();
+	Sounds.Stop();
 	if (UGameInstance* GI = GetGameInstance())
 		if (UOTGLaunchMonitorSubsystem* LM = GI->GetSubsystem<UOTGLaunchMonitorSubsystem>())
 		{
@@ -1298,6 +1300,7 @@ void AOTGRound::Tick(float Dt)
 			if (bIn != bPuttCircleIn) { bPuttCircleIn = bIn; SetPuttCircleIn(bIn); }
 		}
 		if (!RangeMode.Targets) WaterFx.Follow(Res, AnimT);   // (the range's boats splash their own pond: FlyBy)
+		Sounds.Follow(Res, AnimT);
 		UpdateTracer(N, World(P));
 		if (Res.hasCarryPoint && AnimT >= Res.carryPoint.t && !bCarryShown)
 		{
@@ -1589,6 +1592,7 @@ void AOTGRound::Tick(float Dt)
 	RainFx.UpdateRain(Dt);
 	RainFx.UpdateWet(Dt);
 	Scene.UpdateStorm(Dt);
+	Sounds.Tick(Dt);
 	// the ball a little bigger the further off it is while it flies, so it can be followed against the
 	// sky; on the ground, its true size (blown up four times at 30 m it looked like a beach ball by the pin)
 	const float CamDist = FVector::Dist(Camera.CamPos, BallMesh->GetComponentLocation());

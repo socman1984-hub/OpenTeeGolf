@@ -900,6 +900,7 @@ void FOTGRoundWaterFx::AddRipple(const FVector& WorldAt, const FVector& Mps)
 		return !Course || P.Z > Course->GroundTopAt(At) + 3.0;
 	};
 	const double Speed = Mps.Size();
+	Round->Sounds.Splash(P, Speed);
 	const FVector Along = Mps.GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
 	const double Angle = FMath::RadiansToDegrees(FMath::Atan2(FMath::Max(0.0, -Mps.Z), Mps.Size2D()));
 	const otg::splash::FShape Shape = otg::splash::ShapeFor(Speed, Angle);

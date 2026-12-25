@@ -582,6 +582,35 @@ namespace otg::prefs
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	// How loud the course's own sounds are, 0 (none) to 1 (FOTGRoundSounds): the ball's - the club, the landing,
+	// the splash, the cup - and the birds'. The club's can be left out alone: with a launch monitor, you've
+	// just heard your own
+	inline float Volume(const TCHAR* Key, float Def)
+	{
+		if (GConfig) GConfig->GetFloat(TEXT("OpenTeeGolf"), Key, Def, GGameUserSettingsIni);
+		return FMath::Clamp(Def, 0.f, 1.f);
+	}
+	inline float BallVolume() { return Volume(TEXT("BallVolume"), 0.7f); }
+	inline float BirdVolume() { return Volume(TEXT("BirdVolume"), 0.4f); }
+	inline void SetVolume(const TCHAR* Key, float F)
+	{
+		if (!GConfig) return;
+		GConfig->SetFloat(TEXT("OpenTeeGolf"), Key, FMath::Clamp(F, 0.f, 1.f), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline bool ClubSound()
+	{
+		bool b = true;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("ClubSound"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetClubSound(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("ClubSound"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
 	// Putting: the aim set for the green's break (AOTGRound::PuttAutoAim) - off, straight at the hole.
 	// The marker where the putt's aimed (a short stick and a line along the green) shows either way
 	inline bool PuttAutoAim()

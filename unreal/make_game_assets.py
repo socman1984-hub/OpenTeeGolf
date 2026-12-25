@@ -188,7 +188,9 @@ FAB_PROP_MESHES = ("ve1hfee_tier_1", "xfrobaziy_LOD0_TIER1_000", "xfrobaziy_LOD0
 FAB_MATERIALS = ("MI_ufflcabew",)   # (Swimming_Pool_Tiles_ufflcabew: OTGPools.cpp)
 NAMED_ASSETS = {"/Game/Megaplant_Library": (("/Game/Megaplant_Library/Tree_Norway_Spruce", "/Game/Megaplant_Library/Tree_Baltic_Pine"), lambda c, n: c == "StaticMesh" and n.startswith("SM_")),
                 "/Game/GV_FreeShrubsPack": (("/Game/GV_FreeShrubsPack/Meshes/Shrubs",), lambda c, n: c == "StaticMesh" and "_full_" in n),
-                "/Game/UltraDynamicSky": (("/Game/UltraDynamicSky/Blueprints",), lambda c, n: n in ("Ultra_Dynamic_Sky", "Ultra_Dynamic_Weather")),
+                # (and the bird calls the round plays by name: OTGRoundSounds.cpp)
+                "/Game/UltraDynamicSky": (("/Game/UltraDynamicSky/Blueprints", "/Game/UltraDynamicSky/Sound/Environment/Forest_Example/Waves/Birds"),
+                                          lambda c, n: n in ("Ultra_Dynamic_Sky", "Ultra_Dynamic_Weather") or (c == "SoundWave" and n.startswith("Bird_"))),
                 "/Game/EasyWaterscape": (("/Game/EasyWaterscape/Blueprints", "/Game/EasyWaterscape/Presets"), lambda c, n: n in ("BP_EasyWaterscape", "GentleSea", "CalmLake")),
                 # (and the Fab props the bridge designer puts up: the stone arch, the wooden fence - OTGCourseBridges.cpp;
                 # and the swimming pools' tiles, OTGPools.cpp: the material, which brings its own maps)

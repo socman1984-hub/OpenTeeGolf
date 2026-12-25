@@ -177,6 +177,20 @@ void AOTGRound::ShowMenu(int32 Tab)
 		// (the look's applied again as soon as it's changed: FOTGRoundScene::LookStampNow)
 		Row(TEXT("Picture brightness"), Dropdown(otg::prefs::BrightnessKeys(), otg::prefs::BrightnessKey(), [](const FString& V) { return otg::prefs::BrightnessLabel(V); },
 			[Again](const FString& V) { otg::prefs::SetBrightness(V); Again(); }, 14));
+		Section(TEXT("Sound"));
+		auto Volume = [&](const TCHAR* Name, const TCHAR* Key, float (*Get)()) {
+			Row(Name, SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[SNew(SSlider).Value_Lambda([Get]() { return Get(); }).OnValueChanged_Lambda([Key](float X) { otg::prefs::SetVolume(Key, X); })]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)
+				[
+					SNew(SBox).WidthOverride(48)[SNew(STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)
+						.Text_Lambda([Get]() { const int32 P = FMath::RoundToInt(Get() * 100); return FText::FromString(P ? FString::Printf(TEXT("%d%%"), P) : FString(TEXT("Off"))); })]
+				]);
+		};
+		Volume(TEXT("Ball sounds"), TEXT("BallVolume"), &otg::prefs::BallVolume);
+		Row(TEXT("Club hit"), Check(TEXT("Hear the club on the ball"), otg::prefs::ClubSound(), [Again](bool b) { otg::prefs::SetClubSound(b); Again(); }, 14));
+		Volume(TEXT("Birds"), TEXT("BirdVolume"), &otg::prefs::BirdVolume);
 		Section(TEXT("Help while you play"));
 		Row(TEXT("Ball in long grass"), Dropdown({ TEXT("outline"), TEXT("tag"), TEXT("none") }, otg::prefs::BallMarker(),
 			[](const FString& M) { return M == TEXT("tag") ? FString(TEXT("A \"Ball\" tag")) : M == TEXT("none") ? FString(TEXT("Nothing")) : FString(TEXT("An outline")); },

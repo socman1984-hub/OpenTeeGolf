@@ -184,7 +184,7 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 	auto Apply = [this, GS]() { GS->ApplySettings(false); GS->SaveSettings(); Rebuild(); };
 	TArray<TPair<FString, FString>> Parts = {
 		{ TEXT("Display"), TEXT("Screen, quality, speed") },
-		{ TEXT("Sound"), TEXT("Speakers and microphone") },
+		{ TEXT("Sound"), TEXT("Volume, speakers and microphone") },
 		{ TEXT("Playing"), TEXT("Units, greens, the ball, help") },
 		{ TEXT("Camera"), TEXT("How it follows your shots") },
 		{ TEXT("Screen layout"), TEXT("Where things show in a round") },
@@ -302,7 +302,27 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		// the speakers or headphones the game plays through, and the microphone the caddie listens on
 		// (otg::audio; "" for either: Windows' default)
 		const bool bMic = PageOn(EPage::Caddie);   // (only the caddie listens)
-		About = bMic ? TEXT("Where the game's sound plays, and the microphone the caddie listens on.") : TEXT("Where the game's sound plays.");
+		About = bMic ? TEXT("What you hear on the course, where the game's sound plays, and the microphone the caddie listens on.") : TEXT("What you hear on the course, and where the game's sound plays.");
+		{
+			auto Slide = [](const TCHAR* Key, float (*Get)()) {
+				return SNew(SBox).WidthOverride(SetControlW)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+					[SNew(SSlider).Value_Lambda([Get]() { return Get(); }).OnValueChanged_Lambda([Key](float X) { otg::prefs::SetVolume(Key, X); })]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0, 0, 0)
+					[
+						SNew(SBox).WidthOverride(48)[SNew(STextBlock).Font(Font(14, "Bold")).ColorAndOpacity(Ink)
+							.Text_Lambda([Get]() { const int32 P = FMath::RoundToInt(Get() * 100); return FText::FromString(P ? FString::Printf(TEXT("%d%%"), P) : FString(TEXT("Off"))); })]
+					]
+				];
+			};
+			FSetCard S;
+			S.Add(TEXT("Ball sounds"), TEXT("The club, the ball landing, trees, the splash and the cup. You can change this during a round too, in the round's menu under Settings."), Slide(TEXT("BallVolume"), &otg::prefs::BallVolume));
+			S.Add(TEXT("Club hit"), TEXT("The sound of the club on the ball. Turn it off if you'd rather hear only your own."), SetTick([]() { return otg::prefs::ClubSound(); }, [](bool b) { otg::prefs::SetClubSound(b); }));
+			S.Add(TEXT("Birds"), TEXT("Birdsong in dry weather, most of it in the morning. They go quiet in rain and at night."), Slide(TEXT("BirdVolume"), &otg::prefs::BirdVolume));
+			Cards.Add(S.Make(TEXT("On the course")));
+		}
 		FSetCard C;
 		C.Add(TEXT("Speakers"), TEXT("Windows' default follows whatever Windows is set to."), SetDrop(SpeakerPicker()));
 		if (bMic) C.Add(TEXT("Microphone"), TEXT("The one the caddie listens on when you talk to it."), SetDrop(MicPicker()));
