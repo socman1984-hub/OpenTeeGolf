@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { initVoice, isVoiceStyle, setVoiceEngine, voiceId, voiceList, voiceSay, voiceWarm, voiceReady, speakable, voiceName } from '../lib/voice.js';
+import { initVoice, isVoiceStyle, setVoiceEngine, voiceId, voiceList, voiceSay, voiceWarm, voiceReady, speakable, tidy, voiceName } from '../lib/voice.js';
 import { caddieSay, caddieStatus, caddieWarm, initCaddie } from '../lib/caddie.js';
 
 // units written short are said in full (a voice reads "yd" as "Y D"); words that look alike are left
@@ -104,6 +104,20 @@ setVoiceEngine('bad', { id: 'bad', name: 'Bad', needs: [], voices: [['x', 'X', '
 await assert.rejects(voiceSay({ text: 'Hello there.', voice: 'bad:x' }), /no sound card/);
 assert.equal((await voiceSay({ text: 'Still here.', voice: 'tone:one' })).kept, false);
 assert.ok(!fs.readdirSync(path.join(dir, 'caddie', 'said')).some((f) => f.endsWith('.part')));
+
+// a commentator's line: the silence off its ends but for a breath, and as loud as any other
+const speech = (loud, rate = 24000) => Float32Array.from({ length: rate * 2 }, (_, i) => (i < rate * 0.3 || i > rate * 1.5 || (i > rate * 0.8 && i < rate) ? 0 : Math.sin(i / 20) * loud));
+const rmsOf = (x) => Math.sqrt(x.reduce((a, v) => a + v * v, 0) / x.length);
+const [soft, loud] = [tidy(speech(0.05), 24000), tidy(speech(0.8), 24000)];
+for (const x of [soft, loud]) assert.ok(Math.abs(x.length / 24000 - 1.31) < 0.03, `${x.length / 24000} s`);   // (its own pause, in the middle, kept)
+assert.ok(Math.abs(rmsOf(soft) / rmsOf(loud) - 1) < 0.02);
+assert.ok(Math.abs(soft[0]) < 1e-6 && Math.abs(soft.at(-1)) < 1e-6);
+const click = new Float32Array(24000).fill(0.001); click[12000] = 0.9;
+assert.ok(tidy(click, 24000).every((v) => Math.abs(v) <= 0.971));   // (never turned up till it clips)
+assert.equal(tidy(new Float32Array(2400), 24000).length, 2400);   // (nothing but silence: left)
+const trimmed = await voiceSay({ text: 'Pin high, twelve feet.', voice: 'tone:one', trim: true });
+assert.equal(trimmed.kept, false);   // (not the caddie's own copy of the same words)
+assert.notEqual(trimmed.file, a.file);
 
 // the caddie's side of it
 initCaddie(dir);

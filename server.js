@@ -935,7 +935,7 @@ const httpServer = http.createServer(async (req, res) => {
       try {
         if (p === '/api/helper/caddie/ask') return json(res, await caddieAsk(b));
         if (p === '/api/helper/caddie/hear') return json(res, await caddieHear(String(b.file || '')));
-        if (p === '/api/helper/caddie/say') return json(res, await caddieSay({ text: b.text, voice: b.voice, speed: b.speed }));
+        if (p === '/api/helper/caddie/say') return json(res, await caddieSay({ text: b.text, voice: b.voice, speed: b.speed, trim: b.trim === true }));
         if (p === '/api/helper/caddie/warm') return json(res, caddieWarm({ brain: b.brain, voice: b.voice === false ? false : typeof b.voice === 'string' ? b.voice : true }));
         if (p === '/api/helper/caddie/pull') return json(res, caddiePull(b.model));
       } catch (err) { return json(res, { error: err.message }, err.code >= 400 && err.code < 600 ? err.code : 500); }

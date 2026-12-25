@@ -64,6 +64,10 @@ void FOTGRoundCommentary::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(Wave);
 	Collector.AddReferencedObject(Sound);
+	Collector.AddReferencedObject(PrevWave);
+	Collector.AddReferencedObject(PrevSound);
+	Collector.AddReferencedObject(UnderWave);
+	Collector.AddReferencedObject(UnderSound);
 	Collector.AddReferencedObject(CrowdWave);
 	Collector.AddReferencedObject(CrowdSound);
 }
@@ -221,7 +225,8 @@ bool FOTGRoundCommentary::ReadLine(const TSharedPtr<FJsonValue>& V, FLine& Out)
 	double N = 0;
 	if ((*L)->TryGetNumberField(TEXT("excite"), N)) Out.Excite = FMath::Clamp(int32(N), 0, 2);
 	if ((*L)->TryGetNumberField(TEXT("speed"), N)) Out.Speed = FMath::Clamp(float(N), 0.7f, 1.4f);
-	if ((*L)->TryGetNumberField(TEXT("gap"), N)) Out.Gap = FMath::Clamp(float(N), 0.f, 2.f);
+	if ((*L)->TryGetNumberField(TEXT("gap"), N)) Out.Gap = FMath::Clamp(float(N), -0.6f, 2.f);
+	if ((*L)->TryGetNumberField(TEXT("under"), N)) Out.Under = FMath::Clamp(float(N), 0.f, 0.9f);
 	FString At;
 	(*L)->TryGetStringField(TEXT("at"), At);
 	Out.When = At == TEXT("flight") ? EWhen::Flight : At == TEXT("rest") ? EWhen::Rest : EWhen::Now;
@@ -327,7 +332,11 @@ void FOTGRoundCommentary::Ask(const TCHAR* What, const TSharedRef<FJsonObject>& 
 		// said - and otherwise its moment has gone)
 		const int32 Stock = C.Lines.IndexOfByPredicate([Id](const FLine& X) { return X.AskId == Id && X.Who == 1 && !X.bExchange; });
 		const int32 Last = C.Lines.FindLastByPredicate([Id](const FLine& X) { return X.AskId == Id; });
-		if (Line.Who == 1 && Stock != INDEX_NONE) C.Lines[Stock] = Line;
+		if (Line.Who == 1 && Stock != INDEX_NONE)
+		{
+			if (!C.Lines[Stock].File.IsEmpty() && !C.Fits(Line, Id, 0.5)) return;   // (it'd keep the other waiting: the stock word's ready)
+			C.Lines[Stock] = Line;
+		}
 		else if (Last != INDEX_NONE) C.Lines.Insert(Line, Last + 1);
 		else if (C.LastPlayedAsk == Id && C.PlayUntil > 0 && Line.Since < C.PlayUntil + 2.5) C.Lines.Insert(Line, 0);
 		else { UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: a line of the moment came too late (\"%s\")"), *Line.Text); return; }
@@ -392,7 +401,9 @@ void FOTGRoundCommentary::TalkIn(int32 Id)
 	if (Keep < 0.5 && !bAll) while (New.Num() && New[0].Who == 0) New.RemoveAt(0);
 	const bool bStill = Lines.ContainsByPredicate([&](const FLine& X) { return Mine(X) && !X.bTail; });
 	const bool bInTime = bAll || bStill || (bSaid && !bLastTail && Now < PlayUntil + 1.5);
-	if (!New.Num() || !bInTime)
+	// (an answer that would leave the other waiting for it: the stock one, if that's ready, comes on time)
+	const bool bReady = Lines.ContainsByPredicate([&](const FLine& X) { return Mine(X) && X.bTail && !X.File.IsEmpty(); });
+	if (!New.Num() || !bInTime || (!bAll && !Fits(New[0], Id, bReady ? 0.5 : 1.2)))
 	{
 		if (New.Num()) UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: written too late (\"%s\")"), *New[0].Text);
 		return;
@@ -403,13 +414,29 @@ void FOTGRoundCommentary::TalkIn(int32 Id)
 	Lines.Insert(New, FMath::Clamp(At, 0, Lines.Num()));
 }
 
+// Could this be made into speech by the time it's to be said - after what's being said now, and what the lead
+// still has to say of it (Slack: how much later than that will do)
+bool FOTGRoundCommentary::Fits(const FLine& New, int32 Id, double Slack) const
+{
+	const double Now = FPlatformTime::Seconds();
+	double Due = FMath::Max(Now, PlayUntil);
+	for (const FLine& X : Lines)
+	{
+		if (X.AskId != Id || X.bTail || X.When == EWhen::Flight) continue;
+		if (X.When == EWhen::Rest && !bStopped) return true;
+		Due += 0.07 * X.Text.Len() + FMath::Max(0.f, X.Gap);   // (about how long it takes to say)
+	}
+	return (bMaking ? FMath::Max(Now, MakeUntil) : Now) + MakeTime(New.Text) <= Due + FMath::Max(0.f, New.Gap) + Slack;
+}
+
 // A stock line whose written one may yet be here in time: not made into speech until it has to be, so the
-// voice is free for the written one. The lead's call only waits for Claude, which writes that too
+// voice is free for the written one. Only for Claude, which writes all of it and is quick: a model on this
+// computer writes just the answer and takes longer, and the stock answer has to be ready when the lead stops
 bool FOTGRoundCommentary::Held(const FLine& L, double Now) const
 {
-	if (L.bWritten || L.When == EWhen::Flight || !TalkWaiting.Contains(L.AskId) || !(L.bTail || L.bWhole)) return false;
-	if (L.When == EWhen::Rest) return L.bTail ? !bStopped || Now < StoppedAt + 0.8 : !bStopped && Now < ShotAt + 4.0;
-	return Now < L.Since + (L.bTail ? 3.5 : 2.5);
+	if (L.bWritten || L.When == EWhen::Flight || !TalkWaiting.Contains(L.AskId) || !L.bWhole) return false;
+	if (L.When == EWhen::Rest) return !bStopped && Now < ShotAt + 4.0;
+	return Now < L.Since + 2.5;
 }
 
 void FOTGRoundCommentary::DropTalk()
@@ -432,7 +459,10 @@ void FOTGRoundCommentary::MakeNext()
 	Body->SetStringField(TEXT("text"), Next->Text);
 	Body->SetStringField(TEXT("voice"), Next->Voice);
 	Body->SetNumberField(TEXT("speed"), Next->Speed);
+	Body->SetBoolField(TEXT("trim"), true);   // (the silence off each end: the gaps are ours to keep, below)
 	bMaking = true;
+	MakeStart = FPlatformTime::Seconds();
+	MakeUntil = MakeStart + MakeTime(Next->Text);
 	const int32 Ev = Event;
 	const FString Text = Next->Text;
 	TWeakObjectPtr<AOTGRound> Weak(R);
@@ -444,6 +474,10 @@ void FOTGRoundCommentary::MakeNext()
 		const TSharedPtr<FJsonObject>* O = nullptr;
 		FString File;
 		const bool bOk = Code == 200 && Json.IsValid() && Json->TryGetObject(O) && (*O)->TryGetStringField(TEXT("file"), File) && !File.IsEmpty();
+		// (how quick the voice is here, by what it's just made - not by one it had kept)
+		bool bKept = false;
+		if (bOk && !((*O)->TryGetBoolField(TEXT("kept"), bKept) && bKept) && Text.Len())
+			C.MakeRate = FMath::Lerp(C.MakeRate, FMath::Clamp((FPlatformTime::Seconds() - C.MakeStart - 0.3) / Text.Len(), 0.005, 0.3), 0.5);
 		if (!bOk) UE_LOG(LogOTGCommentary, Warning, TEXT("Commentary: a line couldn't be spoken (%d: %s)"), Code, *Raw.Left(200));
 		if (C.Event == Ev)
 			if (FLine* L = C.Lines.FindByPredicate([&Text](const FLine& X) { return X.File.IsEmpty() && !X.bFailed && X.Text == Text; }))
@@ -470,6 +504,8 @@ void FOTGRoundCommentary::Tick(float Dt)
 	if (bFlying && bDown) { bFlying = false; bStopped = true; StoppedAt = Now; FakeStopAt = 0; }
 	// (a sound made as it plays never ends by itself: let go when its samples have run out)
 	if (Sound && PlayUntil > 0 && Now > PlayUntil + 0.5) { Sound->Stop(); Sound = nullptr; Wave = nullptr; }   // (PlayUntil kept: the next line's gap counts from it)
+	if (PrevSound && Now > PrevUntil + 0.5) { PrevSound->Stop(); PrevSound = nullptr; PrevWave = nullptr; }
+	if (UnderSound && Now > UnderUntil + 0.5) { UnderSound->Stop(); UnderSound = nullptr; UnderWave = nullptr; }
 	// (the crowd turned off: what's to come dropped, and what's playing stopped)
 	const bool bCrowd = otg::prefs::CommentaryCrowd();
 	if (!bCrowd) Crowd.Reset();
@@ -486,10 +522,24 @@ void FOTGRoundCommentary::Tick(float Dt)
 	}
 	// (a stock line that's waited long enough for the written one)
 	if (Lines.Num() && !bMaking) MakeNext();
-	if (!Lines.Num() || Now < PlayUntil) return;
+	if (!Lines.Num()) return;
 	FLine& L = Lines[0];
-	// (its moment after the line before: a reply comes quick, a punchline after a beat)
-	if (Now < PlayUntil + L.Gap && PlayUntil > 0 && !L.bFailed) return;
+	// (a word beneath the line being said: part way through it, or not at all - it never holds up what follows)
+	if (L.Under > 0)
+	{
+		const double At = LineStart + L.Under * LastSecs;
+		if (L.bFailed || L.AskId != LastPlayedAsk || L.Who == LastWho || PlayUntil <= 0 || Now > FMath::Min(At + 0.5, PlayUntil - 0.1) || !Wanted()) { Lines.RemoveAt(0); return; }
+		if (Now < At || L.File.IsEmpty() || R->CaddieTalk.Speaking() || R->CaddieTalk.Listening()) return;
+		const FLine Say = L;
+		Lines.RemoveAt(0);
+		Play(Say);
+		return;
+	}
+	// (its moment after the line before: a reply comes quick, a punchline after a beat, and the other one may cut
+	// in over its last words - no more than a quarter of it, and never over their own)
+	const double Gap = L.bFailed ? 0.0 : L.Gap >= 0 ? double(L.Gap) : L.Who == LastWho ? 0.1 : FMath::Max(double(L.Gap), -0.25 * LastSecs);
+	if (PlayUntil > 0 && Now < PlayUntil + Gap) return;
+	if (L.Who == UnderWho && Now < UnderUntil + 0.1) return;   // (their own word beneath it done with first)
 	// (too late to say: a flight's line with the ball down, a line the voice couldn't make, one that's waited
 	// its moment away - a slow voice on a slow computer. Counted from the line before, if that came since:
 	// an exchange under way is heard to its end)
@@ -498,6 +548,25 @@ void FOTGRoundCommentary::Tick(float Dt)
 	const bool bDue = L.When == EWhen::Flight ? Now > ShotAt + 1.0 : L.When == EWhen::Rest ? bStopped : true;
 	// (its turn: not over the caddie, and not while the player's talking to it)
 	if (!bDue || L.File.IsEmpty() || R->CaddieTalk.Speaking() || R->CaddieTalk.Listening()) return;
+	// (its answer still being made, and it'd be over first: said up to a second later, so that the two run on)
+	double Ready = Now;
+	bool bInHand = bMaking;   // (the first one not made yet is what the voice has now)
+	for (int32 i = 1; i < Lines.Num(); ++i)
+	{
+		const FLine& Next = Lines[i];
+		if (Next.AskId != L.AskId || Next.When != L.When) break;
+		if (Next.File.IsEmpty() && !Next.bFailed)
+		{
+			Ready = bInHand ? FMath::Max(Now, MakeUntil) : Ready + MakeTime(Next.Text);
+			bInHand = false;
+		}
+		if (Next.Under > 0) continue;   // (a word beneath this one: made on the way, and left out if it's late)
+		if (Next.Who == L.Who || !Next.File.IsEmpty()) break;
+		if (WaitSince <= 0) WaitSince = Now;
+		if (Ready > Now + 0.07 * L.Text.Len() + Next.Gap && Now < WaitSince + 1.0) return;
+		break;
+	}
+	WaitSince = 0;
 	const FLine Say = L;
 	Lines.RemoveAt(0);
 	Play(Say);
@@ -512,8 +581,34 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	uint32 Rate = 24000;
 	FMemory::Memcpy(&Rate, B.GetData() + 24, 4);
 	const int32 Bytes = (B.Num() - 44) & ~1;
+	// (a word beneath the line being said: quieter, in a sound of its own, and that line's still the last one said)
+	if (L.Under > 0)
+	{
+		if (UnderSound) UnderSound->Stop();
+		UnderWave = NewObject<USoundWaveProcedural>(R);
+		UnderWave->SetSampleRate(Rate);
+		UnderWave->NumChannels = 1;
+		UnderWave->Duration = INDEFINITELY_LOOPING_DURATION;
+		UnderWave->SoundGroup = SOUNDGROUP_Voice;
+		UnderWave->bLooping = false;
+		UnderWave->QueueAudio(B.GetData() + 44, Bytes);
+		UnderSound = UGameplayStatics::CreateSound2D(R, UnderWave, 0.6f, 1.0f, 0.0f, nullptr, false, false);
+		if (!UnderSound) { UnderWave = nullptr; return; }
+		UnderSound->bIsUISound = true;
+		UnderSound->Play();
+		const double Start = FPlatformTime::Seconds();
+		UnderUntil = Start + double(Bytes) / 2 / FMath::Max(1u, Rate);
+		UnderWho = L.Who;
+		UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\" (%s, beneath that, %.2f s into its %.2f)"), *L.Text, L.Who ? TEXT("the analyst") : TEXT("the lead"), Start - LineStart, LastSecs);
+		return;
+	}
 	// (each line its own sound: two commentators' voices may be made at different rates)
-	if (Sound) Sound->Stop();
+	// (the line before is left to finish by itself: what's heard runs a little behind the clock, and stopping it
+	// here would clip its last word)
+	if (PrevSound) PrevSound->Stop();
+	PrevSound = Sound;
+	PrevWave = Wave;
+	PrevUntil = PlayUntil;
 	Wave = NewObject<USoundWaveProcedural>(R);
 	Wave->SetSampleRate(Rate);
 	Wave->NumChannels = 1;
@@ -532,8 +627,14 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	LastPlayedWhen = L.When;
 	bLastTail = L.bTail || L.bWritten;
 	// (when it ends - higher is quicker too; the next line's own gap comes after)
-	PlayUntil = FPlatformTime::Seconds() + double(Bytes) / 2 / FMath::Max(1u, Rate) / Pitch[E];
-	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\" (%s%s, %.1f s after it was asked for)"), *L.Text, L.bWritten ? TEXT("written, ") : TEXT(""), L.Who ? TEXT("the analyst") : TEXT("the lead"), FPlatformTime::Seconds() - L.Since);
+	const double Now = FPlatformTime::Seconds();
+	const FString After = PlayUntil > 0 && Now < PlayUntil + 10 ? FString::Printf(TEXT(", %.2f s after the line before, meant %.2f"), Now - PlayUntil, L.Gap) : FString();
+	LastWho = L.Who;
+	LineStart = Now;
+	LastSecs = double(Bytes) / 2 / FMath::Max(1u, Rate) / Pitch[E];
+	// (a word said over a longer line's end doesn't bring the next one in on top of it)
+	PlayUntil = FMath::Max(PlayUntil, Now + LastSecs);
+	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\" (%s%s, %.1f s after it was asked for%s)"), *L.Text, L.bWritten ? TEXT("written, ") : TEXT(""), L.Who ? TEXT("the analyst") : TEXT("the lead"), Now - L.Since, *After);
 }
 
 // -commentarytest: a few seconds into a round on a course, a hole's worth of made-up calls
@@ -642,9 +743,12 @@ void FOTGRoundCommentary::Hush()
 	// (the crowd dies away rather than stopping dead)
 	if (CrowdSound) CrowdSound->FadeOut(0.6f, 0.f);
 	if (Sound) Sound->Stop();
-	Sound = nullptr;
-	Wave = nullptr;
-	PlayUntil = 0;
+	if (PrevSound) PrevSound->Stop();
+	if (UnderSound) UnderSound->Stop();
+	Sound = PrevSound = UnderSound = nullptr;
+	Wave = PrevWave = UnderWave = nullptr;
+	PlayUntil = PrevUntil = UnderUntil = 0;
+	WaitSince = 0;
 }
 
 void FOTGRoundCommentary::Highlight(const FOTGShotRecord& Shot, bool bFirst)

@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { rangeKey, crowdFor, commentaryScript, commentaryColour, commentaryTalk, talkTurns, keepOf, colourLine, roundSoFar, commentaryBank, levelOf, levelWords, strokesGiven, scoreKey, shotGrade, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
+import { rangeKey, reactionTo, crowdFor, commentaryScript, gapFor, commentaryColour, commentaryTalk, talkTurns, keepOf, colourLine, roundSoFar, commentaryBank, levelOf, levelWords, strokesGiven, scoreKey, shotGrade, shotKeys, holedKeys, distanceWords } from '../lib/commentary.js';
 
 const { LEAD, ANALYST, MOODS, TALK, RECALLS } = commentaryBank;
 
@@ -30,6 +30,9 @@ for (const [bank, name] of [[LEAD, 'lead'], [ANALYST, 'analyst']]) {
 assert.ok(count > 350, `a few hundred lines (${count})`);
 // the exchanges: each a few turns, the lead's first, each turn marked who and how soon, as sayable as a line
 let turns = 0;
+// (each exchange without what it's marked with; and the words a voice can't say on their own: heard as others)
+const bare = (x) => (/^[<>]/.test(x[0]) ? x.slice(1) : x);
+const NOISE = /\b(ooh|ah|aah|ha|hmm|mm|mm-hm|mhm|oof|ugh|uh-oh|uh|um|er|phew|whoa)\b/i;
 for (const [key, moods] of Object.entries(TALK)) {
   assert.ok(LEAD[key] || RECALLS[key], `an exchange about something that happens: ${key}`);
   if (RECALLS[key]) assert.ok(LEAD[RECALLS[key]], `${key} stands in for a line there is`);
@@ -37,22 +40,37 @@ for (const [key, moods] of Object.entries(TALK)) {
   for (const exchanges of moods) {
     assert.ok(exchanges.length >= 2, `talk ${key}: at least two to choose from`);
     // (one with no names: there's something to say when the voices have none)
-    assert.ok(exchanges.some((x) => !/\{[la]\}/.test(x.join(' '))), `talk ${key}: one without names`);
-    for (const x of exchanges) {
-      assert.ok(x.length >= 2 && x.length <= 4, `talk ${key}: two to four turns: ${x[0]}`);
+    assert.ok(exchanges.some((x) => !/^</.test(x[0]) && !/\{[la]\}/.test(x.join(' '))), `talk ${key}: one without names`);
+    for (const marked of exchanges) {
+      const x = bare(marked);
+      assert.ok(marked === x || /^[<>][a-z]+$/.test(marked[0]), `talk ${key}: marked with a word: ${marked[0]}`);
+      assert.ok(x.length >= 2 && x.length <= 5, `talk ${key}: two to five turns: ${x[0]}`);
+      x.forEach((t, i) => {
+        // (nobody answers themselves; a word under a line is short, the other one's, and said under a longer one)
+        if (i && t[1] === '+') assert.ok(t[0] !== x[i - 1][0] && t.split(' ').length <= 5 && x[i - 1].split(' ').length >= 6, `talk ${key}: a word under the other's line: ${t}`);
+        else if (i) assert.ok(t[0] !== x[i - 1][0] || x[i - 1][1] === '+', `talk ${key}: the turns take turns: ${t}`);
+        // (cut off: never the first, which is said alone by one commentator, and always by the next)
+        if (/\u2014$/.test(t)) assert.ok(i > 0 && x[i + 1]?.[1] === '!', `talk ${key}: cut off by the next: ${t}`);
+      });
       assert.match(x[0], /^L[:!]/, `talk ${key}: the lead starts: ${x[0]}`);
       if (key.startsWith('c_') && !/again|another|\{nth\}|after|wipes|response|over|forgotten|revenge|bounced/i.test(x[0])) assert.fail(`talk ${key}: its first turn says it's happened before: ${x[0]}`);
       for (const t of x) {
         turns++;
-        const m = t.match(/^([LA])([:~!]) (.+)$/);
+        const m = t.match(/^([LA])([:~!+]) (.+)$/);
+        assert.ok(m && !NOISE.test(m[3]), `talk ${key}: a word a voice says as another: ${t}`);
         assert.ok(m, `talk ${key}: who and how soon: ${t}`);
-        assert.ok(m[3].length <= 110 && /[.!?]$/.test(m[3]) && !/[*_#<>\[\]]/.test(m[3]), `talk ${key}: a line to say: ${t}`);
+        assert.ok(m[3].length <= 110 && /[.!?\u2014]$/.test(m[3]) && !/[*_#<>\[\]]/.test(m[3]), `talk ${key}: a line to say: ${t}`);
         for (const w of m[3].matchAll(/\{(\w+)\}/g)) assert.ok(KNOWN.has(w[1]), `talk ${key}: {${w[1]}} isn't filled: ${t}`);
       }
     }
   }
 }
 count += turns;
+// (what's come back to has been brought up, in the same mood - and the other way round)
+for (let m = 0; m < MOODS.length; m++) {
+  const marks = (c) => new Set(Object.values(TALK).flatMap((k) => k[m]).filter((x) => x[0][0] === c).map((x) => x[0].slice(1)));
+  assert.deepEqual([...marks('<')].sort(), [...marks('>')].sort(), `${MOODS[m]}: brought up, and come back to`);
+}
 for (const key of Object.keys(ANALYST)) assert.ok(LEAD[key], `the analyst answers a line the lead has: ${key}`);
 
 // distances as they're said
@@ -158,7 +176,7 @@ assert.match(s.lines[1].text, /254 yards/);
 assert.ok(!/\{/.test(s.lines.map((l) => l.text).join(' ')));
 // (two: the analyst after the lead's word as it stops, in the other voice)
 s = commentaryScript({ event: 'shot', round: 'a', mood: 'funny', count: 2, level: 'all', voices: ['supertonic:M1', 'supertonic:F1'], facts: approach, random: first });
-assert.deepEqual(s.lines.map((l) => [l.at, l.who, l.voice]), [['flight', 0, 'supertonic:M1'], ['rest', 0, 'supertonic:M1'], ['rest', 1, 'supertonic:F1']]);
+assert.deepEqual(s.lines.slice(0, 3).map((l) => [l.at, l.who, l.voice]), [['flight', 0, 'supertonic:M1'], ['rest', 0, 'supertonic:M1'], ['rest', 1, 'supertonic:F1']]);
 assert.match(s.lines[1].text, /7 feet/);
 // (a voice there isn't: the usual one)
 assert.equal(commentaryScript({ event: 'shot', round: 'a', count: 1, level: 'all', voices: ['nobody:x'], facts: drive, random: first }).lines[0].voice, 'kokoro:am_michael');
@@ -196,8 +214,9 @@ assert.equal(new Set(heard.slice(0, 3)).size, 3);
 
 // (an exchange answers in turn: the reply quick, the lead first at an ordinary pace; nothing left unfilled)
 s = commentaryScript({ event: 'shot', round: 'x', mood: 'funny', count: 2, level: 'all', facts: { ...drive, finish: 'Rough' }, random: first });
-assert.deepEqual(s.lines.map((l) => l.who), [0, 1, 0]);
-assert.deepEqual(s.lines.map((l) => l.gap), [0.3, 0.2, 0.2]);
+assert.deepEqual(s.lines.map((l) => l.who), [0, 1, 0, 1]);
+assert.equal(s.lines[0].gap, 0.4);
+assert.ok(s.lines.slice(1, 3).every((l) => l.gap >= 0 && l.gap < 0.35) && s.lines[3].gap < 0, JSON.stringify(s.lines.map((l) => l.gap)));
 // (marked as an exchange: the game never puts a model's line in place of one of its turns)
 assert.ok(s.lines.every((l) => l.exchange === true));
 assert.ok(commentaryScript({ event: 'shot', round: 'x1', mood: 'funny', count: 1, level: 'all', facts: { ...drive, finish: 'Rough' }, random: first }).lines.every((l) => !l.exchange));
@@ -210,7 +229,13 @@ for (let i = 0; i < 6; i++) {
 s = commentaryScript({ event: 'holed', round: 'e', mood: 'serious', count: 2, level: 'all', facts: { strokes: 1, par: 3, lastShot: 150 }, random: first });
 assert.equal(s.lines[0].excite, 2);
 assert.equal(s.lines[0].speed, 1.14);
-assert.ok(s.lines[1].excite >= 1 && s.lines[1].gap === 0.05);
+assert.ok(s.lines[1].excite >= 1 && s.lines[1].gap < 0 && s.lines[1].gap >= -0.3);
+// (how soon: cutting in overlaps, a beat waits, a word or two is quicker; varied, but the same words the same)
+const gaps = (mark) => Array.from({ length: 60 }, (_, i) => gapFor(mark, `Some words to say, number ${i}.`));
+assert.ok(gaps('!').every((g) => g >= -0.3 && g <= -0.15) && gaps('~').every((g) => g >= 0.6 && g <= 0.9) && gaps(':').every((g) => g >= 0.1 && g <= 0.32));
+assert.ok(new Set(gaps(':')).size > 5);
+assert.equal(gapFor(':', 'He knows it.'), gapFor(':', 'He knows it.'));
+assert.ok(gapFor(':', 'Oh, lovely.') <= 0.24 && gapFor(':', 'Oh, lovely.', 2) < gapFor(':', 'Oh, lovely.'));
 assert.ok(commentaryScript({ event: 'holed', round: 'e', mood: 'mean', count: 2, level: 'all', facts: { strokes: 1, par: 3, lastShot: 150 }, random: first }).lines.every((l) => l.excite <= 1));
 assert.ok(commentaryScript({ event: 'holed', round: 'e2', mood: 'serious', count: 2, level: 'all', facts: { strokes: 4, par: 4, fromGreen: true, lastShot: 1 }, random: first }).lines.every((l) => l.excite === 0 && l.speed === 1));
 // (the round remembered: the second ball in the water is the second; a birdie after a bogey bounces back)
@@ -224,6 +249,44 @@ commentaryScript({ event: 'shot', round: 'one', mood: 'mean', count: 1, level: '
 s = commentaryScript({ event: 'shot', round: 'one', mood: 'mean', count: 1, level: 'all', facts: wet, random: first });
 assert.ok(s.lines.every((l) => l.who === 0));
 assert.match(s.lines.at(-1).text, /second/);
+// (what the booth's brought up: come back to later in the round, once; never without it, in another round or by one alone)
+{
+  const talkOf = (round, count, event, facts, random = Math.random) => commentaryScript({ event, round, mood: 'funny', count, level: 'all', facts, random }).lines.map((l) => l.text).join(' ');
+  const start = { hole: 1, par: 4, length: 380, first: true }, bird = { strokes: 3, par: 4, fromGreen: true, lastShot: 2 };
+  const back = /left knee/;
+  let came = 0;
+  for (let r = 0; r < 60; r++) {
+    const intro = talkOf(`joke${r}`, 2, 'intro', start);
+    let times = 0;
+    for (let i = 0; i < 6; i++) times += back.test(talkOf(`joke${r}`, 2, 'holed', bird)) ? 1 : 0;
+    assert.ok(times <= 1, 'come back to once');
+    if (times) { came++; assert.match(intro, /good feeling/, 'only if it was brought up'); }
+  }
+  assert.ok(came >= 3, `it is come back to (${came} of 60)`);
+  for (let i = 0; i < 40; i++) { talkOf('alone', 1, 'intro', start); assert.ok(!back.test(talkOf('alone', 1, 'holed', bird))); }
+}
+// (a word under a line: the other one's, quiet, under a long enough line, and not the word its reply starts with)
+{
+  const long = { at: 'rest', who: 0, text: 'That is in the water, and that is a penalty.', excite: 1, gap: 0.4 };
+  const reply = { at: 'rest', who: 1, text: 'Ouch. Drop it and go again.', excite: 0, gap: 0.2 };
+  for (let i = 0; i < 1; i += 0.1) {
+    const seq = [0.9, i], got = reactionTo([long, reply], 'r_water', 'serious', ['v0', 'v1'], () => seq.shift());
+    assert.deepEqual(got.map((l) => [l.who, l.voice ?? '', !!l.under]), [[0, '', false], [1, 'v1', true], [1, '', false]]);
+    assert.ok(!/^Ouch/.test(got[1].text) && !NOISE.test(got[1].text) && got[1].under > 0 && got[1].under < 1, got[1].text);
+  }
+  assert.equal(reactionTo([long, reply], 'r_water', 'serious', ['v0', 'v1'], () => 0.5).length, 2);   // (not every time)
+  assert.equal(reactionTo([{ ...long, text: 'In the water.' }, reply], 'r_water', 'serious', ['v0', 'v1'], () => 0.9).length, 2);
+  assert.equal(reactionTo([long, reply], 'h_par', 'serious', ['v0', 'v1'], () => 0.9).length, 2);   // (nothing to react to)
+}
+// (whole rounds, by chance: every line sayable, the lead first at each moment, nobody under themselves)
+for (let r = 0; r < 60; r++) for (const [event, facts] of [['intro', { hole: 1, par: 4, length: 380, first: true }], ['shot', { ...drive, result: r % 3 ? 'rest' : 'water' }], ['shot', approach], ['shot', { ...putt, toPinAfter: 0.5 }], ['holed', { strokes: 3 + (r % 5), par: 4, fromGreen: true, lastShot: 9 }]]) {
+  const ls = commentaryScript({ event, round: `whole${r % 6}`, mood: MOODS[r % 3], count: 2, level: 'all', facts }).lines;
+  ls.forEach((l, i) => {
+    assert.ok(/[.!?\u2014]$/.test(l.text) && !/[{}<>]|undefined/.test(l.text), l.text);
+    if (!i || l.at !== ls[i - 1].at) assert.equal(l.who, 0, 'the lead first');
+    if (l.under) assert.ok(l.who !== ls[i - 1].who && !ls[i - 1].under, l.text);
+  });
+}
 // (a new round forgets)
 assert.ok(!/second/.test(commentaryScript({ event: 'shot', round: 'fresh', mood: 'mean', count: 1, level: 'all', facts: wet, random: first }).lines.map((l) => l.text).join(' ')));
 
@@ -333,11 +396,14 @@ assert.deepEqual(tt('LEAD: In the rough. LEAD: And again in the rough.'), ['0In 
 assert.deepEqual(tt('LEAD: One line here. ANALYST: Two lines here. LEAD: Three lines here.', { most: 2 }), ['0One line here.', '1Two lines here.']);
 assert.deepEqual(tt('What a lovely shot', { two: false }), ['0What a lovely shot.']);
 assert.deepEqual(tt('LEAD: Good. ANALYST: See https://x.com'), []);
+assert.deepEqual(tt('LEAD: That is in the sand. ANALYST: No! LEAD: It is.'), ['0That is in the sand.', '1No!', '0It is.']);   // (a word or two, once it's going)
+// (one cut off, and the one who cuts in; left hanging with nobody after, it isn't said)
+assert.deepEqual(tt('LEAD: On in two. ANALYST: You know, back in my day I\u2014 LEAD: Not now.'), ['0On in two.', '1You know, back in my day I\u2014', '0Not now.']);
 // (which stock lines stand when only the reply's written: to the lead's last call)
-assert.equal(keepOf([{ who: 0, gap: 0.3 }, { who: 1, gap: 0.2 }, { who: 0, gap: 0.2 }]), 1);
-assert.equal(keepOf([{ who: 0, gap: 0.3 }, { who: 1, gap: 0.05 }, { who: 0, gap: 0.3 }]), 3);
+assert.equal(keepOf([{ who: 0, gap: 0.4 }, { who: 1, gap: 0.2 }, { who: 0, gap: 0.2 }]), 1);
+assert.equal(keepOf([{ who: 0, gap: 0.4 }, { who: 1, gap: -0.2 }, { who: 0, gap: 0.4 }]), 3);
 s = commentaryScript({ event: 'shot', round: 'tail', id: 1, mood: 'funny', count: 2, level: 'all', facts: { ...drive, finish: 'Rough' }, random: first });
-assert.deepEqual(s.lines.map((l) => !!l.tail), [false, true, true]);
+assert.deepEqual(s.lines.map((l) => !!l.tail), [false, true, true, true]);
 
 // (Claude: the whole of it, in both voices, in place of the stock lines)
 const by = (source, text) => async (q) => { asked = q; return { text, source }; };
@@ -467,7 +533,7 @@ for (const say of ['4 points  ·  9 yd from the middle', '22 ft from the pin', '
   assert.equal(rangeKey(say), 'g_ok', say);
 assert.equal(rangeKey(''), '');
 const range = (facts, extra = {}) => commentaryScript({ event: 'range', round: 'range', mood: 'funny', count: 2, level: 'all', facts, random: first, ...extra }).lines;
-assert.deepEqual(range({ game: 'targets', say: 'Bullseye! 10 points' }).map((l) => [l.at, l.who]), [['now', 0], ['now', 1]]);
+assert.deepEqual(range({ game: 'targets', say: 'Bullseye! 10 points' }).slice(0, 2).map((l) => [l.at, l.who]), [['now', 0], ['now', 1]]);
 assert.equal(range({ game: 'targets', say: '4 points  ·  9 yd from the middle' }).length, 1);
 // (the last ball: the game's end after it - a new best its own line)
 assert.match(range({ game: 'targets', say: '4 points', over: true }).at(-1).text, /lot|game|done/i);

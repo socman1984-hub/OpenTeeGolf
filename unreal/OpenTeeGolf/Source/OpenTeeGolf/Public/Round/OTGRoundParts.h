@@ -749,7 +749,8 @@ private:
 		int32 AskId = 0, Who = 0;        // (which shot's or hole's; the lead 0 or the analyst 1)
 		int32 Excite = 0;                // (0 level, 1 up, 2 a big moment: a touch higher and louder)
 		float Speed = 1.f;               // (how quick the voice says it)
-		float Gap = 0.3f;                // (seconds after the line before ends: a quick reply, or a beat)
+		float Gap = 0.4f;                // (seconds after the line before's last word: a quick reply, or a beat - under 0, cutting in on it)
+		float Under = 0;                 // (over 0: a word said beneath the line before, this far through it, without taking the turn)
 		bool bExchange = false;          // (a turn of a written exchange: a model's line never takes its place)
 		bool bTail = false;              // (what's said back to the lead's call: a model's words may stand in for it)
 		bool bWhole = false;             // (Claude's likely to write the lead's call too: worth a moment's wait)
@@ -785,6 +786,13 @@ private:
 	TArray<FLine> Lines;                 // (still to say, in order)
 	TObjectPtr<class USoundWaveProcedural> Wave;
 	TObjectPtr<class UAudioComponent> Sound;
+	TObjectPtr<class USoundWaveProcedural> PrevWave;   // (the line before, left to finish: the other voice may start over its last words)
+	TObjectPtr<class UAudioComponent> PrevSound;
+	double PrevUntil = 0;
+	TObjectPtr<class USoundWaveProcedural> UnderWave;  // (the other one's word beneath a line: "Oh no.")
+	TObjectPtr<class UAudioComponent> UnderSound;
+	double UnderUntil = 0;
+	int32 UnderWho = -1;
 	TArray<FCrowd> Crowd;                // (reactions still to come)
 	TObjectPtr<class USoundWaveProcedural> CrowdWave;
 	TObjectPtr<class UAudioComponent> CrowdSound;
@@ -796,6 +804,12 @@ private:
 	int32 AskSeq = 0, LastPlayedAsk = 0; // (each thing asked about numbered; whose line was last said)
 	EWhen LastPlayedWhen = EWhen::Now;   // (and which moment's it was)
 	bool bLastTail = false;
+	int32 LastWho = -1;                  // (who said it: only the other one can cut in on it)
+	double LastSecs = 0, LineStart = 0;  // (how long it was, and when it began)
+	double MakeRate = 0.06, MakeStart = 0, MakeUntil = 0;   // (the voice's own pace, seconds a letter, as it's been; and when it should be done with the line it has)
+	double WaitSince = 0;                // (a line ready to say, waiting a moment for its answer to be)
+	double MakeTime(const FString& Text) const { return 0.3 + MakeRate * Text.Len(); }
+	bool Fits(const FLine& New, int32 Id, double Slack) const;   // (a written line: could it be made by the time it's to be said)
 	TSet<int32> TalkWaiting, ScriptsIn;  // (asks whose written talk is still to come; whose stock lines are here)
 	TMap<int32, TSharedPtr<class FJsonObject>> Talks;   // (written talk here before its moment)
 	int32 HolingId = 0, HolingStrokes = 0;   // (a ball that's going in: the score's talk, asked for as it's struck)
