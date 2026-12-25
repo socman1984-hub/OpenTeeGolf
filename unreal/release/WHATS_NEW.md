@@ -9,6 +9,7 @@ and GitHub put them in order by label. The newest version should have a title on
 
 ## 0.46.1 - not out yet
 - [Improved] **Water that moves when a ball lands in it.** The surface dips where the ball goes in, then a swell rolls out and bends the reflections as it passes. It replaces the pale rings and white froth. A faster ball makes bigger waves, and they stop at the bank.
+- [Fixed] **Loading screen text stays one size.** While a course loaded, the text could shrink and grow again, most of all at 1440p and 4K.
 
 ## 0.46.0 - 24 December 2026
 - [News] **The game is now called Big Splash Golf.** It was OpenTeeGolf, a name already used elsewhere. Your courses, players, settings and rounds stay where they are, and it still updates itself. The website and downloads are at https://socman1984-hub.github.io/BigSplashGolf/

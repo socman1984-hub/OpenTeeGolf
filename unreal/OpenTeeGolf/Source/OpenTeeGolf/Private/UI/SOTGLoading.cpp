@@ -206,13 +206,22 @@ void SOTGLoading::WhileBusy(const TFunctionRef<void()>& Work)
 	A.bAutoCompleteWhenLoadingCompletes = true;
 	A.bMoviesAreSkippable = false;
 	A.MinimumLoadingScreenDisplayTime = -1.f;
+	// (at the size the game draws it: the movie player knows nothing of the game's UI scale - 1.33 at
+	// 1440p, 2 at 4K - so the text shrank and grew each time a step went to it and came back. The scale
+	// this one was last drawn at, less Slate's own, which the movie player puts on itself)
+	if (DrawnFrame != MAX_uint64)
+	{
+		const float AppScale = FSlateApplication::Get().GetApplicationScale();
+		const float Scale = GetCachedGeometry().Scale / (AppScale > 0.f ? AppScale : 1.f);
+		if (Scale > 0.f) Player->SetViewportDPIScale(Scale);
+	}
 	Player->SetupLoadingScreen(A);
 	if (!Player->PlayMovie()) { Work(); return; }
 	const double T0 = FPlatformTime::Seconds();
 	Work();
 	const double Took = FPlatformTime::Seconds() - T0;
 	Player->WaitForMovieToFinish();
-	if (Took > 1.0) UE_LOG(LogTemp, Display, TEXT("Loading screen: '%s' took %.1f s, the screen drawn %d times meanwhile"), *Step, Took, Shown->Paints.Load());
+	if (Took > 1.0) UE_LOG(LogTemp, Display, TEXT("Loading screen: '%s' took %.1f s, the screen drawn %d times meanwhile, at scale %.3f (the game's %.3f)"), *Step, Took, Shown->Paints.Load(), Shown->GetCachedGeometry().Scale, GetCachedGeometry().Scale);
 	// (the keys back to the game's view: the loading screen had the focus)
 	FSlateApplication::Get().SetAllUserFocusToGameViewport();
 }
