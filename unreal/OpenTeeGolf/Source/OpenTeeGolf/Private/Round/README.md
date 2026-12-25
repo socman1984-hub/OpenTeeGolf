@@ -15,7 +15,7 @@ rest is in parts, each a class of its own (`Public/Round/OTGRoundParts.h`):
 | `FOTGRoundScene` | `OTGRoundLook.cpp`, `OTGSky.cpp`, `OTGRoundExtras.cpp` | The course's look, the weather on the sky, sun and fog, the Meridian sky, storms and the weather's sound. |
 | `FOTGRoundChanging` | `OTGRoundExtras.cpp` | Changing weather, blended from one state to the next. |
 | `FOTGRoundRain` | `OTGRoundRain.cpp`, `OTGRoundExtras.cpp` | The rain near and far, splashes, and the ground getting wet. |
-| `FOTGRoundWaterFx` | `OTGRoundExtras.cpp`, `OTGSplash.cpp` | A ball going into the water: its splash (`NS_WaterSplash`, made by `unreal/make_splash.py`) and the rings that spread from it, both by its speed and angle. And the rain's rings. |
+| `FOTGRoundWaterFx` | `OTGRoundExtras.cpp`, `OTGSplash.cpp` | A ball going into the water: its splash (`NS_WaterSplash`, made by `unreal/make_splash.py`) and the waves that spread from it (`M_WaterRing` bends the picture of the water), both by its speed and angle. And the rain's rings. |
 | `FOTGRoundFlag` | `OTGRoundExtras.cpp` | The flag's cloth in the wind. |
 | `FOTGRoundSlopeGrid` | `OTGRoundSlopeGrid.cpp` | The slopes (off till a putt, which has the grid, or the G key): the grid of lines on the green, or the heatmap over the green or the fairway too (`M_GreenHeat`, make_game_assets.py), with dots sliding downhill. |
 | `FOTGRoundRangeMode` | `OTGRoundRange.cpp` | The driving range, and its games: target practice, closest to the pin, long drive, golf bocce (on a course's par 3 too), knock-down, balloon pop, hoops, sink the boats and exactly 21. |

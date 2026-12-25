@@ -867,18 +867,22 @@ double AOTGRound::WindFromRelative() const
 
 namespace
 {
-	constexpr int32 RingSeg = 72;   // (the pieces a splash's ring is drawn in)
+	constexpr int32 RingSeg = 120;   // (the pieces a splash's ring is drawn in)
 	// How long a splash's rings last (s): the harder the splash, the longer
-	float RingLife(const FOTGRoundWaterFx::FRipple& R) { return 2.2f + 0.6f * R.Strength; }
+	float RingLife(const FOTGRoundWaterFx::FRipple& R) { return 2.4f + 0.5f * R.Strength; }
+	// How far out its waves can be seen by then (cm)
+	double WaveReach(const FOTGRoundWaterFx::FRipple& R, double Age) { return 3.0 * R.Hollow + 110.0 * Age; }
+	TAutoConsoleVariable<float> CVarWaveHeight(TEXT("OTG.Look.WaveHeight"), 1.f, TEXT("How high a splash's waves are (1: as water goes)"));
 }
 
 // ------------------------------------------------------------------ a ball into the water
 // Tidewright's water takes nothing thrown into it (its ripples are its own simulation's), so the
 // game draws it: the splash (NS_WaterSplash: a crown of drops leaning the way the ball was going, a jet,
-// mist and froth), then rings spreading over the surface and fading, as a stone dropped in a pond, and a
-// small one where each of the splash's drops comes down. All of it by the ball's speed and angle
-// (OTGSplash.h): a chip plops, a drive throws up a plume. The rings are M_WaterRing (lit water, UV.y its
-// opacity; the rain's own are M_Rain). OTG.Look.Ripple splashes in front of the camera (testing).
+// and fine spray), then the water itself moving: a hollow that closes and sends a swell out over the pond, as a
+// stone dropped in one does (otg::splash::WaveAt), and a small ring where each of the bigger drops comes down.
+// All of it by the ball's speed and angle (OTGSplash.h): a chip plops, a drive throws up a crown. The waves are
+// drawn with M_WaterRing: the picture of the water there, bent by them. (The rain's rings are M_Rain.)
+// OTG.Look.Ripple splashes in front of the camera (testing).
 void FOTGRoundWaterFx::AddRipple(const FVector& WorldAt, const FVector& Mps)
 {
 	FVector P = WorldAt;
@@ -900,22 +904,22 @@ void FOTGRoundWaterFx::AddRipple(const FVector& WorldAt, const FVector& Mps)
 	const otg::splash::FRings Rings = otg::splash::RingsFor(Speed, Shape);
 	FRipple R;
 	R.P = P;
-	R.Radius = float(Rings.Radius);
+	R.Hollow = float(Rings.Hollow);
 	R.Turn = FMath::FRandRange(0.f, 2.f * PI);
 	R.Strength = float(Rings.Strength);
 	for (int32 i = 0; i < Rings.Drops; i++)
 	{
-		const double A = FMath::FRandRange(0.0, 2 * PI), Out = FMath::Sqrt(FMath::FRand()) * Rings.DropRadius;
+		const double A = FMath::FRandRange(0.0, 2 * PI), Out = FMath::Lerp(1.6 * Rings.Hollow, FMath::Max(Rings.DropRadius, 5.0 * Rings.Hollow), FMath::FRand());   // (clear of the hollow, which swallows the rest)
 		FRainRing D;
 		D.P = P + FVector(FMath::Cos(A), FMath::Sin(A), 0) * Out + Along * Shape.Lean * 0.5 * Out;
 		D.Age = -float(Rings.DropStart + FMath::FRand() * Rings.DropLife);
-		D.Size = FMath::FRandRange(0.6f, 1.2f);
+		D.Size = FMath::FRandRange(0.4f, 1.0f);
 		if (Wet(D.P)) R.Drops.Add(D);
 	}
 	if (Course)
 	{
 		// as far as its rings get in their life
-		const double Far = Rings.Radius + 70.0 * RingLife(R) + 40.0;
+		const double Far = WaveReach(R, RingLife(R));
 		R.Shore.Init(float(Far), RingSeg);
 		for (int32 s = 0; s < RingSeg; s++)
 		{
@@ -939,8 +943,6 @@ void FOTGRoundWaterFx::AddRipple(const FVector& WorldAt, const FVector& Mps)
 	Fx->SetVariableFloat(TEXT("User.FineSpraySpeed"), float(Shape.FineSpraySpeed));
 	Fx->SetVariableFloat(TEXT("User.JetCount"), float(Shape.JetCount));
 	Fx->SetVariableFloat(TEXT("User.JetSpeed"), float(Shape.JetSpeed));
-	Fx->SetVariableFloat(TEXT("User.MistCount"), float(Shape.MistCount));
-	Fx->SetVariableFloat(TEXT("User.FoamScale"), float(Shape.FoamCm / 100.0));   // (a plane a metre across)
 	Fx->SetVariableVec3(TEXT("User.Direction"), Along);
 	double WindMps, FromDeg;
 	Round->HoleWind(WindMps, FromDeg);
@@ -1064,31 +1066,28 @@ void FOTGRoundWaterFx::UpdateRipples(float Dt)
 		}
 	}
 	TArray<FVector> V; TArray<int32> T; TArray<FVector2D> UV;
-	TArray<FVector> N;
+	TArray<FVector> N; TArray<FLinearColor> Shown;
 	auto Quad = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& D, float Fade) {
 		const int32 I = V.Num();
 		V.Append({ A, B, C, D });
 		UV.Append({ FVector2D(0, Fade), FVector2D(1, Fade), FVector2D(0, Fade), FVector2D(1, Fade) });
 		T.Append({ I, I + 2, I + 1, I + 1, I + 2, I + 3 });
 	};
-	// A ring of the splash: a low wave W to either side of its crest, flat but for its normals, so its two sides mirror
-	// other parts of the sky than the water round it does (M_WaterRing); never quite round or even
-	auto Ring = [&](const FVector& P, double Rad, double W, float Fade, float Turn, int32 Seg, const TArray<float>* Shore = nullptr) {
+	// A drop's own small ring: flat but for its normals, which bend the water's picture (M_WaterRing)
+	auto Ring = [&](const FVector& P, double Rad, double W, float Fade, int32 Seg) {
 		constexpr int32 Across = 8;
 		const int32 I = V.Num();
 		for (int32 s = 0; s <= Seg; s++)
 		{
 			const double A = 2 * PI * (s % Seg) / Seg;
 			const FVector D(FMath::Cos(A), FMath::Sin(A), 0);
-			const double Mid = Rad * (1.0 + 0.012 * FMath::Sin(3 * A + Turn) + 0.008 * FMath::Sin(7 * A - 2 * Turn));
-			double F = Fade * (0.8 + 0.2 * FMath::Sin(5 * A + 3 * Turn));
-			if (Shore && Shore->Num() == Seg) F *= FMath::Clamp(((*Shore)[s % Seg] - Mid - W) / 20.0, 0.0, 1.0);
 			for (int32 k = 0; k <= Across; k++)
 			{
 				const double U = 2.0 * k / Across - 1.0;   // -1 its inside, 0 the crest, 1 its outside
-				V.Add(P + D * FMath::Max(0.0, Mid + U * W));
-				N.Add((FVector::UpVector + D * FMath::Sin(PI * U) * 0.4 * F).GetSafeNormal());
-				UV.Add(FVector2D(0.5 * (U + 1.0), FMath::Abs(FMath::Sin(PI * U)) * FMath::Sqrt(FMath::Clamp(F, 0.0, 1.0))));
+				V.Add(P + D * FMath::Max(0.0, Rad + U * W));
+				N.Add((FVector::UpVector + D * FMath::Sin(PI * U) * 0.2 * Fade).GetSafeNormal());
+				UV.Add(FVector2D(V.Last() - P) * 0.1);
+				Shown.Add(FLinearColor(0, 0, 0, float(1.0 - U * U)));
 			}
 		}
 		for (int32 s = 0; s < Seg; s++)
@@ -1098,6 +1097,57 @@ void FOTGRoundWaterFx::UpdateRipples(float Dt)
 				T.Append({ A, B, A + 1, A + 1, B, B + 1 });
 			}
 	};
+	// The water moving after the splash: a round sheet of it, its height the wave's (otg::splash::WaveAt), a little out of
+	// round and uneven as real ones are, dying out at the shore
+	struct FCell { double Off; int32 A, B, C, D; };
+	TArray<FCell> Cells;
+	const FVector Eye = Round->Camera.Cam ? Round->Camera.EyePos() : FVector::ZeroVector;
+	auto Waves = [&](const FRipple& R) {
+		constexpr int32 Out = 70;
+		const double Far = WaveReach(R, R.Age), DR = Far / Out;
+		TArray<double> H; H.SetNumUninitialized(Out + 1);
+		otg::splash::WaveAt(R.Age, R.Hollow, Far * 1.1, H);
+		const double Left = FMath::Clamp((RingLife(R) - R.Age) / (0.45 * RingLife(R)), 0.0, 1.0) * CVarWaveHeight.GetValueOnGameThread();
+		TArray<double> Z; Z.SetNumUninitialized((Out + 1) * RingSeg);
+		for (int32 s = 0; s < RingSeg; s++)
+		{
+			const double A = 2 * PI * s / RingSeg;
+			const double Round1 = 1.0 + 0.03 * FMath::Sin(3 * A + R.Turn) + 0.018 * FMath::Sin(7 * A - 2 * R.Turn);
+			const double Even = 1.0 + 0.16 * FMath::Sin(2 * A + 3 * R.Turn) + 0.12 * FMath::Sin(5 * A - R.Turn) + 0.1 * FMath::Sin(13 * A + 5 * R.Turn) + 0.08 * FMath::Sin(21 * A - 4 * R.Turn);
+			for (int32 k = 0; k <= Out; k++)
+			{
+				const double X = FMath::Min(k * Round1 / 1.1, double(Out) - 1e-6);
+				const int32 I = int32(X);
+				double Up = FMath::Lerp(H[I], H[I + 1], X - I) * Left * FMath::Lerp(1.0, Even, FMath::Square(FMath::Min(1.0, k * DR / (2.5 * R.Hollow)))) * FMath::Min(1.0, (Out - k) / 8.0);
+				if (R.Shore.Num() == RingSeg) Up *= FMath::Clamp((R.Shore[s] - k * DR) / 25.0, 0.0, 1.0);
+				Z[s * (Out + 1) + k] = Up;
+			}
+		}
+		const int32 I0 = V.Num();
+		for (int32 s = 0; s < RingSeg; s++)
+		{
+			const double A = 2 * PI * s / RingSeg;
+			const FVector D(FMath::Cos(A), FMath::Sin(A), 0), Along(-D.Y, D.X, 0);
+			const double* Row = &Z[s * (Out + 1)];
+			const double* Next = &Z[((s + 1) % RingSeg) * (Out + 1)];
+			const double* Prev = &Z[((s + RingSeg - 1) % RingSeg) * (Out + 1)];
+			for (int32 k = 0; k <= Out; k++)
+			{
+				const double Slope = k == 0 ? 0.0 : (Row[FMath::Min(k + 1, Out)] - Row[k - 1]) / (2 * DR);
+				const double Turn = k == 0 ? 0.0 : (Next[k] - Prev[k]) / (2 * k * DR * 2 * PI / RingSeg);
+				V.Add(R.P + D * (k * DR) + FVector(0, 0, Row[k]));
+				N.Add((FVector::UpVector - D * Slope - Along * Turn).GetSafeNormal());
+				UV.Add(FVector2D(D * (k * DR)) * 0.1 + FVector2D(R.Turn * 7.0, R.Turn * 3.0));
+				Shown.Add(FLinearColor(0, 0, 0, float(FMath::SmoothStep(0.0, 0.025, FMath::Abs(Slope) + FMath::Abs(Turn) + FMath::Abs(Row[k]) * 0.02) * FMath::Min(1.0, (Out - k) / 6.0))));
+			}
+		}
+		for (int32 s = 0; s < RingSeg; s++)
+			for (int32 k = 0; k < Out; k++)
+			{
+				const int32 A = I0 + s * (Out + 1) + k, B = I0 + ((s + 1) % RingSeg) * (Out + 1) + k;
+				Cells.Add({ FVector::DistSquared(V[A], Eye), A, B, A + 1, B + 1 });
+			}
+	};
 	for (int32 i = Ripples.Num() - 1; i >= 0; i--)
 	{
 		Ripples[i].Age += Dt;
@@ -1105,28 +1155,17 @@ void FOTGRoundWaterFx::UpdateRipples(float Dt)
 		// (a harder splash: longer till its rings are gone)
 		if (Ripples[i].Age > RingLife(Ripples[i])) Ripples.RemoveAtSwap(i);
 	}
+	for (const FRipple& R : Ripples) Waves(R);
+	// (the far side first: a crest hides what is behind it, and see-through things have no depth to do that by)
+	Cells.Sort([](const FCell& A, const FCell& B) { return A.Off > B.Off; });
+	for (const FCell& C : Cells) T.Append({ C.A, C.B, C.C, C.C, C.B, C.D });
 	for (const FRipple& R : Ripples)
-	{
-		// the rings: from the edge of the hole the ball opened, spreading at 70 cm/s, each 0.3 s after the last;
-		// a harder splash has more of them, and stronger
-		const float Life = RingLife(R);
-		const int32 Count = FMath::Clamp(FMath::RoundToInt32(1.f + R.Strength), 2, 5);
-		const float Hard = FMath::Clamp(0.35f + 0.2f * R.Strength, 0.4f, 1.f);
-		for (int32 k = 0; k < Count; k++)
-		{
-			const float A = R.Age - k * 0.3f;
-			if (A <= 0) continue;
-			const float Left = FMath::Clamp(1.f - A / (Life - k * 0.3f), 0.f, 1.f);
-			Ring(R.P, R.Radius + A * 70.0, 4.0 + A * 2.5, Left * Left * (k == 0 ? 1.f : 0.75f) * FMath::Clamp(A * 4.f, 0.f, 1.f) * Hard, R.Turn + k * 1.7f, RingSeg, &R.Shore);
-		}
-		// and one where each of the splash's drops comes down, a hand's width
 		for (const FRainRing& D : R.Drops)
 			if (D.Age > 0.f && D.Age < RainRingLife)
-				Ring(D.P, (1.5 + D.Age * 24.0) * D.Size, 1.5 + D.Age * 1.5, FMath::Square(1.f - D.Age / RainRingLife) * FMath::Clamp(D.Age * 12.f, 0.f, 1.f) * 0.7f, D.Size * 9.f, 20);
-	}
+				Ring(D.P, (1.5 + D.Age * 26.0) * D.Size, 2.0 + D.Age * 3.0, FMath::Square(1.f - D.Age / RainRingLife) * FMath::Clamp(D.Age * 12.f, 0.f, 1.f), 20);
 	if (V.Num())
 	{
-		RippleMesh->CreateMeshSection_LinearColor(0, V, T, N, UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+		RippleMesh->CreateMeshSection_LinearColor(0, V, T, N, UV, Shown, TArray<FProcMeshTangent>(), false);
 		if (RippleMat) RippleMesh->SetMaterial(0, RippleMat);
 	}
 	else if (RippleMesh->GetNumSections() > 0) RippleMesh->ClearMeshSection(0);

@@ -298,7 +298,7 @@ struct FOTGRoundWaterFx
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 	struct FRainRing { FVector P; float Age = 0; float Size = 1; float Width = 1; };
-	struct FRipple { FVector P; float Age = 0; float Radius = 12; float Strength = 2; float Turn = 0; TArray<FRainRing> Drops; TArray<float> Shore; };   // (Drops: the splash's, falling back - an Age below 0 is one still in the air; Shore: how far the water goes each way, cm - none: all water)
+	struct FRipple { FVector P; float Age = 0; float Hollow = 25; float Strength = 2; float Turn = 0; TArray<FRainRing> Drops; TArray<float> Shore; };   // (Drops: the splash's, falling back - an Age below 0 is one still in the air; Shore: how far the water goes each way, cm - none: all water)
 	TArray<FRipple> Ripples;
 	TObjectPtr<UNiagaraSystem> SplashFx;   // (NS_WaterSplash: make_splash.py)
 	bool bSplashAsked = false;

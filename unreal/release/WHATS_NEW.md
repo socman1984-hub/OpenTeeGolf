@@ -7,6 +7,9 @@ A version's heading is "## <version> - <date>", and its changes are "- " lines u
 (about the game itself). Keep a title to a few words and the rest to two or three short sentences. The game
 and GitHub put them in order by label. The newest version should have a title on every line.
 
+## 0.46.1 - not out yet
+- [Improved] **Water that moves when a ball lands in it.** The surface dips where the ball goes in, then a swell rolls out and bends the reflections as it passes. It replaces the pale rings and white froth. A faster ball makes bigger waves, and they stop at the bank.
+
 ## 0.46.0 - 24 December 2026
 - [News] **The game is now called Big Splash Golf.** It was OpenTeeGolf, a name already used elsewhere. Your courses, players, settings and rounds stay where they are, and it still updates itself. The website and downloads are at https://socman1984-hub.github.io/BigSplashGolf/
 - [News] **A new license.** The game is now under the Mozilla Public License 2.0, which suits a game made with Unreal Engine. The course helper stays under the GNU GPL v3. It's all still free and open source.

@@ -1,6 +1,7 @@
 // See OTGSplash.h (from uopengolf's OpenGolfWaterEffects.cpp, MIT).
 
 #include "Round/OTGSplash.h"
+#include <cmath>
 
 namespace
 {
@@ -27,8 +28,6 @@ otg::splash::FShape otg::splash::ShapeFor(double Mps, double AngleDeg)
 	S.FineSpraySpeed = 1.15 * S.CrownSpeed;
 	S.JetCount = FMath::Clamp(int32(6 + V * 0.3), 6, 18);
 	S.JetSpeed = 100.0 + 8.0 * V;
-	S.MistCount = V > 18.0 ? FMath::Clamp(int32((V - 18.0) / 2.5) + 1, 1, 10) : 0;
-	S.FoamCm = 4.4 * CavityCm(V);
 	return S;
 }
 
@@ -57,12 +56,44 @@ otg::splash::FRings otg::splash::RingsFor(double Mps, const FShape& Shape)
 {
 	FRings R;
 	R.Radius = CavityCm(Mps);
+	R.Hollow = FMath::Min(2.9 * R.Radius, 25.0);   // (most shots come down at about 20 m/s: 23 cm)
 	R.Strength = FMath::Clamp(2.0 * FMath::Pow(FMath::Max(Mps, 0.5) / 12.0, 0.6), 0.3, 4.5);
 	if (Mps < SplashMinMps) return R;
 	// (the slowest, lowest of the crown's drops land first, the jet's last)
 	R.DropStart = FlightS(0.6 * Shape.CrownSpeed, 55.0);
 	R.DropLife = FMath::Max(FMath::Max(FlightS(Shape.CrownSpeed, 80.0), 0.12 + FlightS(Shape.JetSpeed, 90.0)) - R.DropStart, 0.1);
 	R.DropRadius = RangeCm(Shape.CrownSpeed, 55.0) + R.Radius;
-	R.Drops = Shape.CrownCount + Shape.JetCount;
+	R.Drops = (Shape.CrownCount + Shape.JetCount) / 7;   // (the biggest: the rest leave no mark)
 	return R;
+}
+
+// The water after a hollow opens in it, exactly as small waves on deep water go: the hollow and its rim are a sum of
+// rings of every wavelength (Bessel functions), and each rises and falls at its own rate, the long ones slower and
+// travelling faster. Added up again T seconds later: the hollow fills, throws up a hump, and a swell rolls out from it.
+void otg::splash::WaveAt(double T, double HollowCm, double FarCm, TArray<double>& OutCm)
+{
+	constexpr int32 Waves = 56;
+	constexpr double Step = 0.05, Most = 260.0;
+	static const TArray<double> J0 = [] {
+		TArray<double> J;
+		for (double X = 0; X <= Most; X += Step) J.Add(std::cyl_bessel_j(0.0, X));
+		return J;
+	}();
+	const int32 Num = OutCm.Num();
+	for (double& H : OutCm) H = 0;
+	if (T <= 0 || Num < 2) return;
+	const double R = HollowCm, DK = 7.0 / R / Waves;
+	const double Deep = 0.6 * R * FMath::SmoothStep(0.0, 0.07, T);
+	for (int32 w = 0; w < Waves; w++)
+	{
+		const double K = (w + 0.5) * DK;
+		// (the short ones die first)
+		const double A = -Deep * (K * K * R * R * R * R / 8.0) * FMath::Exp(-K * K * R * R / 4.0) * FMath::Cos(FMath::Sqrt(GravityCmS2 * K) * T) * FMath::Exp(-RippleDamping * K * K * T) * K * DK;
+		for (int32 i = 0; i < Num; i++)
+		{
+			const double X = K * FarCm * i / (Num - 1) / Step;
+			const int32 I = int32(X);
+			if (I + 1 < J0.Num()) OutCm[i] += A * FMath::Lerp(J0[I], J0[I + 1], X - I);
+		}
+	}
 }
