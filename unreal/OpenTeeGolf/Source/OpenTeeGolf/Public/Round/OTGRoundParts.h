@@ -115,6 +115,12 @@ struct FOTGRoundCamera
 	// replay, the free view, a broadcast camera), it's back in the middle
 	void UpdateShift(float Dt);
 	double Shift = 0;          // (now: a share of the picture's width, + right)
+	// (aimed at the middle of the screen instead, otg::prefs::AimMiddle: the view AddressView made for it - the
+	// ball's place in it, a share of the picture's width, 0 not used; and the way it faces, degrees)
+	double Aside = 0, AsideYaw = 0;
+	double AsideWant() const;
+	// (that view turns to the ball over the shot's first second: at once, the picture jumped sideways)
+	FVector EaseLook(const FVector& Look) const;
 	bool bShiftSnap = true;    // (the view's just cut to the ball: no sliding there)
 	bool bCutAway = false;     // (a broadcast camera's view on now, not the player's)
 

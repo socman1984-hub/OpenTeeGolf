@@ -71,7 +71,13 @@ of the real one. It is a lens shift (`AOTGRoundCamera`), so the view isn't turne
 and the target line stays straight ahead. `FOTGRoundCamera::UpdateShift` applies
 it at address and until the camera goes after the ball; flyovers, replays, the
 free view and broadcast cameras stay centered. The round menu's Camera tab has
-"Line it up by eye". `OTG.Round.LineUp [percent]` does the same from the console.
+"Line it up by eye". `OTG.Round.LineUp [percent] [ahead|middle]` does the same from the console.
+
+Where you aim (`otg::prefs::AimMiddle`, off by default) is for a launch monitor pointed
+at the middle of the screen. There's no lens shift then: `FOTGRoundCamera::AddressView`
+stands the camera to the other side of the ball and turns it to the aim, so the aim is
+in the middle and the ball where it was lined up. `EaseLook` turns it to the ball over
+the shot's first second. Replays stay centered.
 
 ## The yardage at the flag, and who's up next
 

@@ -195,6 +195,24 @@ namespace otg::prefs
 		GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BallOffset"), FMath::Clamp(N, -40, 40), GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	// With the ball off to a side, where the shot's aimed: false, straight ahead of it (the picture's slid);
+	// true, at the middle of the screen (the camera stands to the other side of the ball, turned to the aim:
+	// FOTGRoundCamera::AddressView). It has to be where the launch monitor's aimed
+	inline bool AimMiddle()
+	{
+		bool b = false;
+		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("BallOffsetAimMiddle"), b, GGameUserSettingsIni);
+		return b;
+	}
+	inline void SetAimMiddle(bool b)
+	{
+		if (!GConfig) return;
+		GConfig->SetBool(TEXT("OpenTeeGolf"), TEXT("BallOffsetAimMiddle"), b, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline TArray<FString> AimMiddleKeys() { return { TEXT("ahead"), TEXT("middle") }; }
+	inline FString AimMiddleKey() { return AimMiddle() ? TEXT("middle") : TEXT("ahead"); }
+	inline FString AimMiddleLabel(const FString& K) { return K == TEXT("middle") ? TEXT("The middle of the screen") : TEXT("Straight ahead of the ball"); }
 	inline FString BallOffsetLabel(int32 N)
 	{
 		return N == 0 ? FString(TEXT("The middle")) : FString::Printf(TEXT("%d%% to the %s"), FMath::Abs(N), N > 0 ? TEXT("right") : TEXT("left"));

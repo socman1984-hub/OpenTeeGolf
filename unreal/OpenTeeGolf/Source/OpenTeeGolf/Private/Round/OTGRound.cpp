@@ -1321,8 +1321,7 @@ void AOTGRound::Tick(float Dt)
 			const FVector Dh = FVector(Pw.X - Camera.ShotFrom.X, Pw.Y - Camera.ShotFrom.Y, 0).GetSafeNormal();
 			Camera.CamGoal = B - Dh * 330 + FVector(0, 0, 300);
 			Camera.CamSpeed = 2.f;
-			Camera.CamLook = B;
-			Camera.CamLookNow = B;
+			Camera.CamLook = Camera.CamLookNow = Camera.EaseLook(B);
 		}
 		else if (bPutt)
 		{
@@ -1332,8 +1331,7 @@ void AOTGRound::Tick(float Dt)
 				Camera.CamGoal = B - U * 450 + FVector(0, 0, FMath::Max(B.Z, Camera.ShotFrom.Z) - B.Z + 160);
 				Camera.CamSpeed = 3.f;
 			}
-			Camera.CamLook = B;
-			Camera.CamLookNow = B;
+			Camera.CamLook = Camera.CamLookNow = Camera.EaseLook(B);
 		}
 		else
 		{
@@ -1553,6 +1551,7 @@ void AOTGRound::Tick(float Dt)
 					Look = Eye + FVector(D.X, D.Y, H * FMath::Tan(MaxPitch)).GetSafeNormal() * D.Size();
 			}
 		}
+		Look = Camera.EaseLook(Look);
 		Camera.CamLook = Look;
 		Camera.CamLookNow = Look;
 		if (Camera.Cam) Camera.Cam->SetActorRotation((Camera.CamLookNow - Camera.CamPos).Rotation());

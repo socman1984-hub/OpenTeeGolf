@@ -150,6 +150,19 @@ void AOTGRound::ClearTracer()
 	TracerLandedAt = -1;
 }
 
+double FOTGRoundCamera::AsideWant() const
+{
+	return otg::prefs::AimMiddle() && !Round->Replay.bOn && !Round->Replay.bWatch ? otg::prefs::BallOffset() / 100.0 : 0.0;
+}
+
+FVector FOTGRoundCamera::EaseLook(const FVector& Look) const
+{
+	if (Aside == 0 || bChasing || Round->Replay.bOn || Round->AnimT >= 1.2) return Look;
+	const FVector D = Look - CamPos;
+	const double Left = 1.0 - FMath::SmoothStep(0.0, 1.2, FMath::Max(0.0, Round->AnimT));
+	return CamPos + D.RotateAngleAxis(FRotator::NormalizeAxis(AsideYaw - D.Rotation().Yaw) * Left, FVector::UpVector);
+}
+
 void FOTGRoundCamera::AddressView(bool bSnap)
 {
 	ResetLens();
@@ -165,6 +178,33 @@ void FOTGRoundCamera::AddressView(bool bSnap)
 	{
 		CamGoal = B - D * 350 + FVector(0, 0, 135);
 		CamLook = B + D * 700;
+	}
+	Aside = AsideWant();
+	if (Aside != 0)
+	{
+		// The aim in the middle of the picture, the ball off to a side: the camera over the other way, turned to
+		// the aim. A is how far over puts the ball that share of the width across (its depth in the picture
+		// changes with the turn, so by steps). Too near a putt would need a big turn: a point further along
+		// the line's used then, the cup a little to the ball's side of the middle
+		const double Back = FVector::DotProduct(B - CamGoal, D), Up = CamGoal.Z - B.Z, Ahead = FVector::DotProduct(CamLook - B, D);
+		const double Pitch = FMath::Atan2(Up, Back + Ahead), K = FMath::Abs(Aside) * 2 * FMath::Tan(FMath::DegreesToRadians(30.0));
+		double A = 0, Turn = 0;
+		for (double T = FMath::Max(300.0, Round->AimDist * 100); T < 1e6; T *= 1.25)
+		{
+			A = Turn = 0;
+			for (int32 i = 0; i < 30 && Turn < 1.2; i++)
+			{
+				const double Depth = (Back * FMath::Cos(Turn) + A * FMath::Sin(Turn)) * FMath::Cos(Pitch) + Up * FMath::Sin(Pitch);
+				A = K * Depth * (Back + T) / (T * FMath::Cos(Turn));
+				Turn = FMath::Atan2(A, Back + T);
+			}
+			if (Turn < FMath::DegreesToRadians(20.0)) break;
+		}
+		const double Side = Aside > 0 ? 1 : -1;
+		CamGoal -= FVector::CrossProduct(FVector::UpVector, D) * (A * Side);
+		const FVector Face = D.RotateAngleAxis(FMath::RadiansToDegrees(Turn) * Side, FVector::UpVector);
+		CamLook = FVector(CamGoal.X, CamGoal.Y, B.Z) + Face * (Back + Ahead);
+		AsideYaw = Face.Rotation().Yaw;
 	}
 	CamSpeed = 2.5f;
 	OverviewLeft = 0;
@@ -436,7 +476,9 @@ void FOTGRoundCamera::UpdateShift(float Dt)
 	// (views the camera cuts to: the shift goes at once with them; the free view and the chase glide away)
 	const bool bCut = Round->Flyover.bOn || Round->Replay.bOn || OverviewLeft > 0 || bCutAway;
 	const bool bHere = !bCut && !bFreeView && (bReady || !bChasing);
-	const double Want = bHere ? otg::prefs::BallOffset() / 100.0 : 0.0;
+	// (the setting changed: the view behind the ball again)
+	if (bReady && !bCut && !bFreeView && Aside != AsideWant()) AddressView(false);
+	const double Want = bHere && !otg::prefs::AimMiddle() ? otg::prefs::BallOffset() / 100.0 : 0.0;
 	if (bCut || bShiftSnap) Shift = Want;
 	else Shift += (Want - Shift) * (1.0 - FMath::Exp(-Dt * 3.0));
 	if (FMath::Abs(Want - Shift) < 1e-4) Shift = Want;
