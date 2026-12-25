@@ -85,6 +85,8 @@ Pick yours in the game's **Launch monitor** panel.
   unofficial, unsigned program that needs another simulator program installed (its instructions
   say which). Keep that simulator closed, choose Connect on the R50 and pick it there, and run the
   connector in its muni mode (port 921).
+* **Uneekor (experimental, not yet tried with a real one):** through the community Uneekor Connector,
+  sending to this PC, port 921.
 * **Other launch monitors:** any that [rēlā](https://docs.rela.golf) supports (SkyTrak,
   GC2, Nova and more: in rēlā send to this PC, port 921), and any device or bridge that speaks the
   open [Flight Relay Protocol](https://github.com/flightrelay/spec).
@@ -110,6 +112,8 @@ no shots come, send `port921-log.txt` instead: everything the connector sent the
 * Your own AI assistant (Claude Code, Claude Desktop, Codex) can look at a course beside photos of
   the real one and fix its trees, grass, buildings and water: see
   [docs/ai-assistant.md](docs/ai-assistant.md).
+* A live data feed for floor projectors, dashboards and other programs on the same PC: see
+  [docs/live-feed.md](docs/live-feed.md).
 
 The [website](https://socman1984-hub.github.io/BigSplashGolf/) has screenshots and what's new in each
 version, and the [release notes](https://github.com/socman1984-hub/BigSplashGolf/releases) have the

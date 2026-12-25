@@ -14,6 +14,7 @@ do, its settings and its connection. The subsystem and the game's settings page 
 | `RapsodoMLM2PRO.cpp` | Rapsodo MLM2PRO, through the community MLM2PRO Connector | OpenConnect |
 | `ProTeeVX.cpp` | ProTee VX (experimental, not yet tried with a real one), through the community VX Connector | OpenConnect |
 | `GarminR50.cpp` | Garmin R50 (experimental, not yet tried with a real one), through the community KG2L Universal R50 Connector | OpenConnect |
+| `Uneekor.cpp` | Uneekor (experimental, not yet tried with a real one), through the community Uneekor Connector | OpenConnect |
 | `FlightRelay.cpp` | Any other Flight Relay Protocol device | FRP, at an address the player types |
 
 The ways in:
