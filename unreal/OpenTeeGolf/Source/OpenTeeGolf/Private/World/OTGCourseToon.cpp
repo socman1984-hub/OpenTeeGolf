@@ -3,6 +3,7 @@
 // exactly the trunks and crowns the ball meets (UOTGCourseData::FillTrees).
 
 #include "World/OTGRuntimeCourse.h"
+#include "App/OTGPrefs.h"
 
 #include "Course/OTGCourseData.h"
 #include "Physics/OTGPlayCourse.h"
@@ -56,7 +57,10 @@ UHierarchicalInstancedStaticMeshComponent* FOTGCourseTrees::ToonShapes(UStaticMe
 	if (!Mesh || !Xfs.Num()) return nullptr;
 	UHierarchicalInstancedStaticMeshComponent* C = Course->Instances(Mesh, Xfs, CullFrom, CullTo, 3);
 	if (Mat) for (int32 i = 0; i < FMath::Max(1, C->GetNumMaterials()); i++) C->SetMaterial(i, Mat);
-	for (int32 i = 0; i < Colours.Num() && i < Xfs.Num(); i++) C->SetCustomData(i, TArray<float>({ Colours[i].R, Colours[i].G, Colours[i].B }), false);
+	// (the colours are for the cartoon's own light: in the ordinary one - the tree packs missing - they
+	// read as a pale mint, so darker there)
+	const float K = otg::prefs::Cartoon() ? 1.f : 0.3f;
+	for (int32 i = 0; i < Colours.Num() && i < Xfs.Num(); i++) C->SetCustomData(i, TArray<float>({ Colours[i].R * K, Colours[i].G * K, Colours[i].B * K }), false);
 	C->SetCastShadow(bShadow);
 	C->SetEvaluateWorldPositionOffset(false);
 	C->bAffectDistanceFieldLighting = false;

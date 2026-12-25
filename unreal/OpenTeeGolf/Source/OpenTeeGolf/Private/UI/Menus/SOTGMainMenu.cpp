@@ -1029,7 +1029,7 @@ TSharedRef<SWidget> SOTGMainMenu::NoSceneryWindow()
 						SNew(STextBlock).Font(Font(14)).ColorAndOpacity(Soft).AutoWrapText(true).Text_Lambda([this]() {
 							UOTGUpdateSubsystem* U = Updater();
 							const double Gb = U ? U->SceneryBytesMissing() / (1024.0 * 1024.0 * 1024.0) : 0;
-							return FText::FromString(FString::Printf(TEXT("The game's scenery (%.1f GB) hasn't downloaded, so this course will have no trees, turf or water: just its shape and holes. Download it now and the game starts again by itself when it's in, or play the course bare."), Gb));
+							return FText::FromString(FString::Printf(TEXT("The game's scenery (%.1f GB) hasn't downloaded, so this course will be plain: simple shapes for trees, and no real turf or water. Download it now and the game starts again by itself when it's in, or play the course bare."), Gb));
 						})
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0).HAlign(HAlign_Right)

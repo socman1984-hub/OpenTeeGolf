@@ -143,8 +143,10 @@ void FOTGCourseTrees::BuildTrees()
 	SeeThroughKey.Empty();
 	TreeCount = 0;
 	if (!TreeRecs.Num()) return;
-	const TArray<FTreeModel> Broad = TreeModels(BroadleafFolders, UE_ARRAY_COUNT(BroadleafFolders), true);
-	const TArray<FTreeModel> Cones = TreeModels(ConiferFolders, UE_ARRAY_COUNT(ConiferFolders), false);
+	// (testing: -notreemodels, as if the tree packs weren't in the game)
+	const bool bNoModels = FParse::Param(FCommandLine::Get(), TEXT("notreemodels"));
+	const TArray<FTreeModel> Broad = bNoModels ? TArray<FTreeModel>() : TreeModels(BroadleafFolders, UE_ARRAY_COUNT(BroadleafFolders), true);
+	const TArray<FTreeModel> Cones = bNoModels ? TArray<FTreeModel>() : TreeModels(ConiferFolders, UE_ARRAY_COUNT(ConiferFolders), false);
 	TArray<FTreeModel> PineModels, Spruces, Beeches, Hornbeams;
 	for (const FTreeModel& M : Cones) (M.Name.Contains(TEXT("pine"), ESearchCase::IgnoreCase) ? PineModels : Spruces).Add(M);
 	for (const FTreeModel& M : Broad) (M.Name.Contains(TEXT("Hornbeam"), ESearchCase::IgnoreCase) ? Hornbeams : Beeches).Add(M);
@@ -152,7 +154,17 @@ void FOTGCourseTrees::BuildTrees()
 	if (!Spruces.Num()) Spruces = PineModels;
 	if (!Beeches.Num()) Beeches = Broad;
 	if (!Hornbeams.Num()) Hornbeams = Broad;
-	if (!Broad.Num() && !Cones.Num()) { UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("No tree models in the game")); return; }
+	// (none of the tree packs here - the scenery not downloaded yet, or the game built without them: the
+	// cartoon's plain shapes, which come with the game itself. The ball still meets every tree: with
+	// none drawn it hit things nobody could see)
+	if (!Broad.Num() && !Cones.Num())
+	{
+		UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("No tree models in the game: the trees drawn as plain shapes"));
+		DrawnTrees.Reset();
+		bTreesAsModels = false;
+		BuildToonTrees();
+		return;
+	}
 	const FOTGTreeDesign& Design = Course->Data->TreeDesign;
 	// (KiteDemo's models the design uses, where the pack is in the game: else a tree drawn as one is
 	// drawn as its species)

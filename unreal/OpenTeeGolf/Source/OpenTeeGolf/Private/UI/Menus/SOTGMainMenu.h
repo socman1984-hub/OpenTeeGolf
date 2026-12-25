@@ -206,8 +206,8 @@ private:
 	FString VoiceNote;                       // (what Hear it is doing, or why it couldn't)
 	bool bVoiceTrying = false;
 	TSharedRef<SWidget> UpdateBar();
-	// The scenery (pakchunk1 on) missing from the installed game: every course would load bare, with
-	// no trees, turf or water. A bar on the menu says so (Download the scenery), and Start the round
+	// The scenery (pakchunk1 on) missing from the installed game: every course would load bare, its
+	// trees plain shapes, with no turf or water. A bar on the menu says so (Download the scenery), and Start the round
 	// asks first: download it, or play the course bare (asked once a run)
 	TSharedRef<SWidget> SceneryBar();
 	TSharedRef<SWidget> NoSceneryWindow();
