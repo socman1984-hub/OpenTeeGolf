@@ -205,6 +205,7 @@ void FOTGRoundReplay::Start(const FOTGShotRecord& Rec)
 	R->LastShot = Rec.Shot;
 	R->Phase = AOTGRound::EPhase::Flying;
 	R->AnimT = -0.5;   // (a moment behind the ball first: it waits on its first point)
+	R->WaterFx.NewFlight();
 	R->bCarryShown = false;
 	R->BlendT0 = -1;
 	R->Camera.ShotFrom = R->World(R->Ball);
@@ -223,7 +224,7 @@ void FOTGRoundReplay::Finished()
 	bOn = false;
 	bPaused = false;
 	AOTGRound* R = Round;
-	if (R->Res.result == "water") R->WaterFx.BallIn(R->Res);
+	R->WaterFx.BallIn(R->Res);   // (skipped to its end, say: a splash all the same)
 	R->Camera.ResetLens();
 	if (R->Hud) R->Hud->SetReplayTag(false, FString());
 	R->Phase = AOTGRound::EPhase(KeptPhase);

@@ -881,7 +881,7 @@ namespace
 // and fine spray), then the water itself moving: a hollow that closes and sends a swell out over the pond, as a
 // stone dropped in one does (otg::splash::WaveAt), and a small ring where each of the bigger drops comes down.
 // All of it by the ball's speed and angle (OTGSplash.h): a chip plops, a drive throws up a crown. The waves are
-// drawn with M_WaterRing: the picture of the water there, bent by them. (The rain's rings are M_Rain.)
+// drawn with M_WaterRing: the picture of the water there, bent by them; the rain's rings too.
 // OTG.Look.Ripple splashes in front of the camera (testing).
 void FOTGRoundWaterFx::AddRipple(const FVector& WorldAt, const FVector& Mps)
 {
@@ -965,10 +965,15 @@ FVector FOTGRoundWaterFx::PathMps(const otg::ShotResult& Res, double T) const
 	return FVector::ZeroVector;
 }
 
-void FOTGRoundWaterFx::BallIn(const otg::ShotResult& Res)
+bool FOTGRoundWaterFx::EndsInWater(const otg::ShotResult& Res) const
 {
-	FVector At = Round->World(Res.rest);
-	double T = Res.points.empty() ? 0.0 : Res.points.back().t;
+	return Res.result == "water" || Round->Course.SurfaceAt(Res.rest.x, Res.rest.z) == otg::Surface::Water;
+}
+
+bool FOTGRoundWaterFx::Entry(const otg::ShotResult& Res, FVector& At, double& T) const
+{
+	At = Round->World(Res.rest);
+	T = Res.points.empty() ? 0.0 : Res.points.back().t;
 	// (the shot ends on the pond's bed, metres past where a deep pond's surface took the ball: splash where its path
 	// came down through that surface)
 	for (TActorIterator<AOTGRuntimeCourse> It(Round->GetWorld()); It; ++It)
@@ -981,46 +986,70 @@ void FOTGRoundWaterFx::BallIn(const otg::ShotResult& Res)
 			const FVector PA = Round->World(otg::V3{ A.x, A.y, A.z }), PB = Round->World(otg::V3{ B.x, B.y, B.z });
 			if (PA.Z < Top || PB.Z >= Top) continue;
 			const double F = (PA.Z - Top) / FMath::Max(PA.Z - PB.Z, 1e-3);
-			UE_LOG(LogTemp, Verbose, TEXT("Ball in the water: %.0f cm short of where it stopped, %.0f cm down"), FVector::Dist2D(FMath::Lerp(PA, PB, F), At), Top - At.Z);
 			At = FMath::Lerp(PA, PB, F);
 			T = FMath::Lerp(A.t, B.t, F);
-			break;
+			return true;
 		}
 		break;
 	}
+	return false;
+}
+
+void FOTGRoundWaterFx::Follow(const otg::ShotResult& Res, double T)
+{
+	// (only the last of the path can be in the water: a pond's bed is well under a second below its surface, a ball
+	// running down a bank a few)
+	if (bIn || Res.points.empty() || T < Res.points.back().t - 6.0 || !EndsInWater(Res)) return;
+	FVector At;
+	double In;
+	if (!Entry(Res, At, In) || T < In) return;
+	UE_LOG(LogTemp, Display, TEXT("Ball meets the water at %.2f s (now %.2f), on the bed at %.2f"), In, T, Res.points.back().t);
+	bIn = true;
+	AddRipple(At, PathMps(Res, In));
+}
+
+void FOTGRoundWaterFx::BallIn(const otg::ShotResult& Res)
+{
+	if (bIn || !EndsInWater(Res)) return;
+	FVector At;
+	double T;
+	Entry(Res, At, T);
+	bIn = true;
 	AddRipple(At, PathMps(Res, T));
 }
 
 // Rain on the water: where the drops land, small rings - a couple of centimetres growing to a
 // hand's width in under a second, one and a fainter one inside it - scattered over the water ahead
-// of the camera out to 35 m, as many as the rain is hard (drizzle a few a second on a pond, heavy
+// of the camera out to 22 m, as many as the rain is hard (drizzle a few a second on a pond, heavy
 // rain dozens). Only on open water (AOTGRuntimeCourse::OpenWaterAt), at most RainRingMax at once;
-// further off a ring's line is drawn wider, so it doesn't break up into flicker.
+// further off a ring's wave is drawn wider, so it doesn't break up into flicker. Drawn as the splash's are: the water's
+// picture bent by them (UpdateRipples).
 namespace
 {
 	constexpr float RainRingLife = 0.75f;
-	constexpr int32 RainRingMax = 400;
+	constexpr int32 RainRingMax = 450;   // (1000, out to 35 m, took 7 ms a frame)
+	TAutoConsoleVariable<int32> CVarRainRings(TEXT("OTG.Look.RainRings"), 1, TEXT("Rings where the rain lands on water (0: none, to measure them)"));
 }
 
 void FOTGRoundWaterFx::SpawnRainRings(float Dt)
 {
 	const double Mm = Round->Weather.RainMm;
 	APlayerController* PC = Round->GetWorld() ? Round->GetWorld()->GetFirstPlayerController() : nullptr;
-	if (Mm <= 0.05 || !PC || !PC->PlayerCameraManager) { RainRingCarry = 0; return; }
+	if (Mm <= 0.05 || !CVarRainRings.GetValueOnGameThread() || !PC || !PC->PlayerCameraManager) { RainRingCarry = 0; return; }
 	AOTGRuntimeCourse* Built = nullptr;
 	for (TActorIterator<AOTGRuntimeCourse> It(Round->GetWorld()); It; ++It) { Built = *It; break; }
 	if (!Built) return;
 	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
 	const double Yaw = PC->PlayerCameraManager->GetCameraRotation().Yaw;
-	// (spots tried a second: 300 a mm of rain an hour, most of them on dry ground)
-	RainRingCarry += Dt * float(FMath::Min(Mm, 10.0) * 300.0);
+	// (spots tried a second: 200 a mm of rain an hour, most of them on dry ground)
+	RainRingCarry += Dt * float(FMath::Min(Mm, 10.0) * 200.0);
 	int32 Tries = FMath::FloorToInt(RainRingCarry);
 	RainRingCarry -= Tries;
 	Tries = FMath::Min(Tries, 60);
 	for (int32 n = 0; n < Tries && RainRings.Num() < RainRingMax; n++)
 	{
-		// (even over the ground: a sector 50 degrees either side of the view, 2 to 35 m out)
-		const double Dist = FMath::Sqrt(FMath::FRandRange(0.0033, 1.0)) * 3500.0;
+		// (a sector 50 degrees either side of the view, 1.5 to 22 m out: thicker near the eye, where a ring can be made out)
+		const double Dist = FMath::Pow(FMath::FRandRange(0.02, 1.0), 0.72) * 2200.0;
 		const double A = FMath::DegreesToRadians(Yaw + FMath::FRandRange(-50.0, 50.0));
 		const FVector At = Eye + FVector(FMath::Cos(A), FMath::Sin(A), 0) * Dist;
 		const double Top = Built->OpenWaterAt(At);
@@ -1028,7 +1057,7 @@ void FOTGRoundWaterFx::SpawnRainRings(float Dt)
 		FOTGRoundWaterFx::FRainRing R;
 		R.P = FVector(At.X, At.Y, Top + 1.0);
 		R.Size = FMath::FRandRange(0.7f, 1.3f);
-		R.Width = float(FMath::Max(0.6, FVector::Dist(Eye, R.P) * 0.0012));
+		R.Width = float(FMath::Max(1.2, FVector::Dist(Eye, R.P) * 0.003));
 		RainRings.Add(R);
 	}
 }
@@ -1056,26 +1085,13 @@ void FOTGRoundWaterFx::UpdateRipples(float Dt)
 		RippleMesh->RegisterComponent();
 		RippleMesh->SetWorldLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 		RippleMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/M_WaterRing.M_WaterRing"));
-		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/OpenTeeGolf/Game/M_Rain.M_Rain")))
-		{
-			// (the rain's rings, their own: much darker - unlit, in the dim light of a rainy day the
-			// camera's exposure made them chalk-white whatever their opacity)
-			RainRingMat = UMaterialInstanceDynamic::Create(M, Round);
-			RainRingMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.16f, 0.18f, 0.2f, 1));
-			RainRingMat->SetScalarParameterValue(TEXT("Opacity"), 0.3f);
-		}
 	}
 	TArray<FVector> V; TArray<int32> T; TArray<FVector2D> UV;
 	TArray<FVector> N; TArray<FLinearColor> Shown;
-	auto Quad = [&](const FVector& A, const FVector& B, const FVector& C, const FVector& D, float Fade) {
-		const int32 I = V.Num();
-		V.Append({ A, B, C, D });
-		UV.Append({ FVector2D(0, Fade), FVector2D(1, Fade), FVector2D(0, Fade), FVector2D(1, Fade) });
-		T.Append({ I, I + 2, I + 1, I + 1, I + 2, I + 3 });
-	};
 	// A drop's own small ring: flat but for its normals, which bend the water's picture (M_WaterRing)
-	auto Ring = [&](const FVector& P, double Rad, double W, float Fade, int32 Seg) {
-		constexpr int32 Across = 8;
+	// (bRain: a raindrop's, hidden by whatever stands in front of it, however close - the splash's sheet has a hollow
+	// below the water to show: M_WaterRing's Front)
+	auto Ring = [&](const FVector& P, double Rad, double W, float Fade, int32 Seg, int32 Across = 8, double Steep = 0.2, bool bRain = false) {
 		const int32 I = V.Num();
 		for (int32 s = 0; s <= Seg; s++)
 		{
@@ -1085,9 +1101,9 @@ void FOTGRoundWaterFx::UpdateRipples(float Dt)
 			{
 				const double U = 2.0 * k / Across - 1.0;   // -1 its inside, 0 the crest, 1 its outside
 				V.Add(P + D * FMath::Max(0.0, Rad + U * W));
-				N.Add((FVector::UpVector + D * FMath::Sin(PI * U) * 0.2 * Fade).GetSafeNormal());
+				N.Add((FVector::UpVector + D * FMath::Sin(PI * U) * Steep * Fade).GetSafeNormal());
 				UV.Add(FVector2D(V.Last() - P) * 0.1);
-				Shown.Add(FLinearColor(0, 0, 0, float(1.0 - U * U)));
+				Shown.Add(FLinearColor(bRain ? 1.f : 0.f, 0, 0, float(1.0 - U * U)));
 			}
 		}
 		for (int32 s = 0; s < Seg; s++)
@@ -1163,40 +1179,27 @@ void FOTGRoundWaterFx::UpdateRipples(float Dt)
 		for (const FRainRing& D : R.Drops)
 			if (D.Age > 0.f && D.Age < RainRingLife)
 				Ring(D.P, (1.5 + D.Age * 26.0) * D.Size, 2.0 + D.Age * 3.0, FMath::Square(1.f - D.Age / RainRingLife) * FMath::Clamp(D.Age * 12.f, 0.f, 1.f), 20);
+	// the rain's: the same small ring where each drop lands, two waves of it near the eye, one further off
+	for (int32 i = RainRings.Num() - 1; i >= 0; i--)
+	{
+		FRainRing& R = RainRings[i];
+		R.Age += Dt;
+		if (R.Age > RainRingLife) { RainRings.RemoveAtSwap(i); continue; }
+		const bool bNear = FVector::DistSquared(Eye, R.P) < FMath::Square(800.0);
+		for (int32 k = 0; k < (bNear ? 2 : 1); k++)
+		{
+			const float A = R.Age - k * 0.14f;
+			if (A <= 0) continue;
+			const float Fade = FMath::Square(1.f - A / RainRingLife) * FMath::Clamp(A * 14.f, 0.f, 1.f) * (k == 0 ? 1.f : 0.6f);
+			Ring(R.P, (1.0 + A * 24.0) * R.Size, R.Width * (1.0 + A * 1.5), Fade, bNear ? 14 : 8, 3, 0.5, true);
+		}
+	}
 	if (V.Num())
 	{
 		RippleMesh->CreateMeshSection_LinearColor(0, V, T, N, UV, Shown, TArray<FProcMeshTangent>(), false);
 		if (RippleMat) RippleMesh->SetMaterial(0, RippleMat);
 	}
 	else if (RippleMesh->GetNumSections() > 0) RippleMesh->ClearMeshSection(0);
-	V.Reset(); T.Reset(); UV.Reset();
-	// the rain's rings (section 1): an outer ring and, a moment behind it, a fainter one inside
-	for (int32 i = RainRings.Num() - 1; i >= 0; i--)
-	{
-		FOTGRoundWaterFx::FRainRing& R = RainRings[i];
-		R.Age += Dt;
-		if (R.Age > RainRingLife) { RainRings.RemoveAtSwap(i); continue; }
-		for (int32 k = 0; k < 2; k++)
-		{
-			const float A = R.Age - k * 0.12f;
-			if (A <= 0) continue;
-			const double Rad = (2.0 + A * 32.0) * R.Size, W = R.Width * (1.0 + A * 1.5);
-			const float Fade = FMath::Clamp(1.f - A / (RainRingLife - k * 0.12f), 0.f, 1.f) * FMath::Clamp(A * 12.f, 0.f, 1.f) * (k == 0 ? 0.7f : 0.4f);
-			constexpr int32 Seg = 16;
-			for (int32 s = 0; s < Seg; s++)
-			{
-				const double a0 = 2 * PI * s / Seg, a1 = 2 * PI * (s + 1) / Seg;
-				const FVector D0(FMath::Cos(a0), FMath::Sin(a0), 0), D1(FMath::Cos(a1), FMath::Sin(a1), 0);
-				Quad(R.P + D0 * FMath::Max(0.0, Rad - W), R.P + D0 * (Rad + W), R.P + D1 * FMath::Max(0.0, Rad - W), R.P + D1 * (Rad + W), Fade);
-			}
-		}
-	}
-	if (V.Num())
-	{
-		RippleMesh->CreateMeshSection_LinearColor(1, V, T, TArray<FVector>(), UV, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
-		if (RainRingMat) RippleMesh->SetMaterial(1, RainRingMat);
-	}
-	else if (RippleMesh->GetNumSections() > 1) RippleMesh->ClearMeshSection(1);
 }
 
 namespace

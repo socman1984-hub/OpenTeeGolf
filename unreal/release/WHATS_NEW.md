@@ -9,6 +9,8 @@ and GitHub put them in order by label. The newest version should have a title on
 
 ## 0.46.1 - not out yet
 - [Improved] **Water that moves when a ball lands in it.** The surface dips where the ball goes in, then a swell rolls out and bends the reflections as it passes. It replaces the pale rings and white froth. A faster ball makes bigger waves, and they stop at the bank.
+- [Improved] **Rain ripples to match.** Raindrops on ponds and creeks now make small moving ripples in the water, more of them the harder it rains.
+- [Fixed] **Splashes come on time.** The splash waited until the ball reached the bottom of the pond, and even longer in a slow-motion replay. Now it comes as the ball meets the water.
 
 ## 0.46.0 - 24 December 2026
 - [News] **The game is now called Big Splash Golf.** It was OpenTeeGolf, a name already used elsewhere. Your courses, players, settings and rounds stay where they are, and it still updates itself. The website and downloads are at https://socman1984-hub.github.io/BigSplashGolf/

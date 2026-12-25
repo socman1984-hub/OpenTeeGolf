@@ -178,7 +178,7 @@ void AOTGRound::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 void FOTGRoundTurns::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObjects(OtherBalls); }
 void FOTGRoundCamera::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(Cam); }
 void FOTGRoundRain::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RainMesh); Collector.AddReferencedObject(RainMat); }
-void FOTGRoundWaterFx::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RainRingMat); Collector.AddReferencedObject(RippleMesh); Collector.AddReferencedObject(RippleMat); Collector.AddReferencedObject(SplashFx); }
+void FOTGRoundWaterFx::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RippleMesh); Collector.AddReferencedObject(RippleMat); Collector.AddReferencedObject(SplashFx); }
 void FOTGRoundFlag::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(FlagCloth); Collector.AddReferencedObject(OtherCloth); }
 void FOTGRoundSlopeGrid::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(GridMesh); Collector.AddReferencedObject(GridDots); Collector.AddReferencedObjects(GridMats); Collector.AddReferencedObject(HeatMesh); Collector.AddReferencedObject(HeatMat); for (FHeatPicture& P : HeatPictures) Collector.AddReferencedObject(P.Tex); }
 void FOTGRoundRangeMode::AddReferencedObjects(FReferenceCollector& Collector) { Collector.AddReferencedObject(RangeProps); Collector.AddReferencedObject(Knock); Collector.AddReferencedObject(Targets); Collector.AddReferencedObject(RangeDots); Collector.AddReferencedObject(RangeDotMat); }
@@ -1286,6 +1286,7 @@ void AOTGRound::Tick(float Dt)
 			const bool bIn = Dist(P, Pin()) <= PuttCircleRadiusM() && P.y - OnGround(P.x, P.z).y < 0.1;
 			if (bIn != bPuttCircleIn) { bPuttCircleIn = bIn; SetPuttCircleIn(bIn); }
 		}
+		if (!RangeMode.Targets) WaterFx.Follow(Res, AnimT);   // (the range's boats splash their own pond: FlyBy)
 		UpdateTracer(N, World(P));
 		if (Res.hasCarryPoint && AnimT >= Res.carryPoint.t && !bCarryShown)
 		{

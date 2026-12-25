@@ -214,6 +214,7 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	Strokes++;
 	Phase = EPhase::Flying;
 	AnimT = 0;
+	WaterFx.NewFlight();
 	bCarryShown = false;
 	Camera.ShotFrom = World(Ball);
 	bLandedMark=false;
@@ -323,8 +324,7 @@ void AOTGRound::FinishShotHere()
 	Replay.Record();   // (kept to watch again: V, and to save)
 	History.OnShot();  // (and in the round's history)
 	const otg::Surface Surface = Course.SurfaceAt(Res.rest.x, Res.rest.z);
-	// (into the water: a splash and rings where it went in)
-	if (Res.result == "water" || Surface == otg::Surface::Water) WaterFx.BallIn(Res);
+	WaterFx.BallIn(Res);   // (into the water, and no splash yet)
 	if (DrillShot()) return ScoreDrill();
 	FString Title, Small;
 	if (Res.result == "holed")

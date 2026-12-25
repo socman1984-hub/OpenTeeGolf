@@ -225,12 +225,16 @@ return Seen * lerp(1.0, Mirror, Shine) * lerp(float3(1, 1, 1), Water, Dark);
 def ring():
     """M_WaterRing: the waves a splash sends out, on the game's own mesh. It paints nothing of its own: it shows the
     water already drawn there, bent and lit by the wave's slope (the mesh's normals), so it is any water, in any light.
-    The vertices' alpha is its opacity. No depth test, as the hollow lies under the flat water's surface: Front does that job."""
+    The vertices' alpha is its opacity (their red: 1 for a raindrop's ring). No depth test, as the hollow lies under the flat water's surface: Front does that job."""
     water = material(RING)
     water.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
     water.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
     water.set_editor_property("two_sided", True)
     water.set_editor_property("disable_depth_test", True)
+    # (with the water, before the weather's haze - a post-process - goes over it: drawn after, as see-through things are
+    # by default, it wiped the haze off in dark patches. And the picture it shows has the height fog in it already)
+    water.set_editor_property("translucency_pass", ue.MaterialTranslucencyPass.MTP_BEFORE_DOF)
+    water.set_editor_property("use_translucency_vertex_fog", False)
     normal = custom(water, "Rough", RING_ROUGH_HLSL, {
         "N": (node(water, ue.MaterialExpressionVertexNormalWS, "Normal"), ""), "P": (node(water, ue.MaterialExpressionTextureCoordinate, "Place"), ""),
         "Rough": (scalar(water, "Rough", 0.22, "Ring", 3), ""),
@@ -251,8 +255,9 @@ def ring():
         "Water": (vector(water, "Water", (0.75, 0.85, 0.6, 1.0), "Ring", 0), ""), "Shine": (scalar(water, "Shine", 0.75, "Ring", 2), ""),
     }, ue.CustomMaterialOutputType.CMOT_FLOAT3)
     output(water, shade, ue.MaterialProperty.MP_EMISSIVE_COLOR)
-    front = custom(water, "Front", "return Alpha * saturate((Scene - Depth + 160.0) / 40.0);", {
-        "Alpha": (node(water, ue.MaterialExpressionVertexColor, "Alpha"), "A"), "Scene": (here_depth, ""), "Depth": (depth, ""),
+    front = custom(water, "Front", "return Alpha * saturate((Scene - Depth + lerp(160.0, 20.0 + Depth * 0.02, Rain)) / lerp(40.0, 15.0, Rain));", {
+        "Alpha": (node(water, ue.MaterialExpressionVertexColor, "Alpha"), "A"),
+        "Rain": (node(water, ue.MaterialExpressionVertexColor, "Rain"), "R"), "Scene": (here_depth, ""), "Depth": (depth, ""),
     }, ue.CustomMaterialOutputType.CMOT_FLOAT1)
     output(water, front, ue.MaterialProperty.MP_OPACITY)
     return finish_material(water)

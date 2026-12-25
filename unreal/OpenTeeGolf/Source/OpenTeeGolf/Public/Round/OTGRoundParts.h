@@ -291,7 +291,11 @@ struct FOTGRoundWaterFx
 	AOTGRound* Round = nullptr;
 
 	void AddRipple(const FVector& WorldAt, const FVector& Mps);   // (Mps: the ball's velocity going in, the level's axes)
-	void BallIn(const otg::ShotResult& Res);                      // (a shot that ended in the water: where, and how fast by its path)
+	void NewFlight() { bIn = false; }                             // (a shot or a replay setting off)
+	void Follow(const otg::ShotResult& Res, double T);            // (each frame of its flight: the splash the moment it meets the water, not once it's on the bed)
+	void BallIn(const otg::ShotResult& Res);                      // (a shot that ended in the water: its splash, unless Follow has made it)
+	bool EndsInWater(const otg::ShotResult& Res) const;
+	bool Entry(const otg::ShotResult& Res, FVector& At, double& T) const;   // (where and when its path comes down through the surface; false: where it stopped)
 	FVector PathMps(const otg::ShotResult& Res, double T) const;  // (the ball's velocity T seconds into a shot, the level's axes)
 	void UpdateRipples(float Dt);
 	void SpawnRainRings(float Dt);
@@ -300,11 +304,11 @@ struct FOTGRoundWaterFx
 	struct FRainRing { FVector P; float Age = 0; float Size = 1; float Width = 1; };
 	struct FRipple { FVector P; float Age = 0; float Hollow = 25; float Strength = 2; float Turn = 0; TArray<FRainRing> Drops; TArray<float> Shore; };   // (Drops: the splash's, falling back - an Age below 0 is one still in the air; Shore: how far the water goes each way, cm - none: all water)
 	TArray<FRipple> Ripples;
+	bool bIn = false;   // (this flight's ball has made its splash)
 	TObjectPtr<UNiagaraSystem> SplashFx;   // (NS_WaterSplash: make_splash.py)
 	bool bSplashAsked = false;
 	TArray<FRainRing> RainRings;
 	float RainRingCarry = 0;
-	TObjectPtr<UMaterialInstanceDynamic> RainRingMat;
 	TObjectPtr<UProceduralMeshComponent> RippleMesh;
 	TObjectPtr<UMaterialInterface> RippleMat;
 };
