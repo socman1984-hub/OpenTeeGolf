@@ -4,143 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Course guide · Big Splash Golf</title>
-  <meta name="description" content="How to build a real golf course in Big Splash Golf from the world map, then change it in the course editor or during a round with the course designer.">
-  <meta property="og:title" content="Big Splash Golf course guide: build a course and change it">
-  <meta property="og:description" content="Step by step, with pictures: find a course on the world map, build it, check its holes in the course editor, and change its trees, grass, buildings and bridges during a round.">
-  <meta property="og:image" content="https://bigsplashgolf.com/img/guide-builder-picked.jpg?v=bsg1">
+  <meta name="description" content="Learn how to build a course, check its layout in the editor and change the scenery during a round.">
+  <meta name="theme-color" content="#0d291f">
+  <meta property="og:title" content="Course guide · Big Splash Golf">
+  <meta property="og:description" content="Learn how to build a course, check its layout in the editor and change the scenery during a round.">
+  <meta property="og:image" content="https://bigsplashgolf.com/img/ue-morning.jpg">
   <link rel="icon" type="image/svg+xml" href="img/logo.svg">
-  <style>
-    :root {
-      --bg: #0d140e; --bg2: #132016; --card: #17261a; --line: #2a3f2d;
-      --text: #e8f1e9; --muted: #a2b5a5; --accent: #3fae63; --accent2: #6fd38a; --link: #9fd7ff;
-      color-scheme: dark;
-    }
-    @media (prefers-color-scheme: light) {
-      :root:not([data-theme="dark"]) {
-        --bg: #f4f8f3; --bg2: #e8f0e6; --card: #ffffff; --line: #d3e0d2;
-        --text: #142016; --muted: #4f6152; --accent: #2b8a4a; --accent2: #2b8a4a; --link: #1d6fb8;
-        color-scheme: light;
-      }
-    }
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-    a { color: var(--link); }
-    img { max-width: 100%; height: auto; display: block; }
-    .wrap { width: min(1120px, 100% - 32px); margin: 0 auto; }
-
-    header.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-    header.top .wrap { display: flex; align-items: center; gap: 18px; height: 60px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--text); text-decoration: none; letter-spacing: 0.3px; white-space: nowrap; }
-    .brand img { width: 32px; height: 32px; }
-    nav { margin-left: auto; display: flex; gap: 18px; align-items: center; white-space: nowrap; }
-    nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
-    nav a:hover { color: var(--text); }
-    @media (max-width: 1040px) { nav .opt { display: none; } }
-    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--card); white-space: nowrap; }
-    .btn:hover { border-color: var(--accent); }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn.discord { background: #5865f2; border-color: #5865f2; color: #fff; }
-    .btn svg { width: 18px; height: 18px; flex: none; }
-    .btn.small { padding: 7px 14px; font-size: 14px; }
-
-    .intro { padding: 56px 0 34px; }
-    .intro .wrap { display: grid; grid-template-columns: 1fr 1.2fr; gap: 40px; align-items: center; }
-    @media (max-width: 900px) { .intro .wrap { grid-template-columns: 1fr; } }
-    .intro h1 { font-size: clamp(30px, 4.6vw, 46px); line-height: 1.12; margin: 0 0 14px; letter-spacing: -0.5px; }
-    .intro p.lead { font-size: 18px; color: var(--muted); margin: 0 0 18px; }
-    .shot { border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,0.35); }
-    figure { margin: 0; }
-    figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
-
-    .toc { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 8px; }
-    @media (max-width: 900px) { .toc { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 520px) { .toc { grid-template-columns: 1fr; } }
-    .toc a { display: block; padding: 16px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; text-decoration: none; color: var(--text); }
-    .toc a:hover { border-color: var(--accent); }
-    .toc .n { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; margin-bottom: 8px; }
-    .toc b { display: block; }
-    .toc span.s { color: var(--muted); font-size: 14px; }
-
-    section { padding: 56px 0; scroll-margin-top: 60px; }
-    section.alt { background: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-    h2 { font-size: 30px; margin: 0 0 8px; }
-    .kicker { color: var(--accent2); font-size: 13px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; margin: 0 0 4px; }
-    .sub { color: var(--muted); margin: 0 0 30px; max-width: 720px; }
-
-    ol.walk { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 34px; }
-    ol.walk > li { counter-increment: s; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); gap: 28px; align-items: start; }
-    ol.walk > li.text-only { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
-    @media (max-width: 860px) { ol.walk > li { grid-template-columns: 1fr; } }
-    ol.walk h3 { position: relative; margin: 0 0 8px; padding-left: 44px; font-size: 20px; line-height: 1.35; min-height: 32px; }
-    ol.walk h3::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; display: grid; place-items: center; }
-    ol.walk p { margin: 0 0 10px; color: var(--muted); }
-    ol.walk ul { margin: 0 0 10px; padding-left: 20px; color: var(--muted); }
-    ol.walk li li { margin-bottom: 4px; }
-    ol.walk b, ol.walk strong { color: var(--text); }
-    .ui { font-weight: 600; color: var(--text); white-space: nowrap; }
-    kbd { font: 600 0.9em ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px 7px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--card); color: var(--text); }
-    .tip { margin: 10px 0 0; padding: 10px 14px; border-left: 4px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--muted); font-size: 15px; }
-    .tip b { color: var(--text); }
-
-    table.which { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 15px; }
-    table.which th, table.which td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-    table.which th { color: var(--text); }
-    table.which td { color: var(--muted); }
-    .tablewrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; }
-
-    footer { padding: 34px 0 50px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
-    footer p { margin: 0 0 8px; }
-  </style>
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
 </head>
-<body>
+<body id="top" class="course-guide">
+  <a class="skip" href="#main">Skip to content</a>
   <header class="top">
-    <div class="wrap">
-      <a class="brand" href="index.html">
-        <img src="img/logo.svg" alt="" width="32" height="32">
-        Big Splash Golf
-      </a>
-      <nav>
-        <a class="opt" href="#build">Build</a>
-        <a class="opt" href="#editor">Editor</a>
-        <a class="opt" href="#looks">Trees and grass</a>
-        <a class="opt" href="#round">In a round</a>
-        <a class="opt" href="index.html">Home</a>
-        <a class="btn discord small" href="https://discord.gg/YNsyWkCayd">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.5C.6 9.1-.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.7-3.6-13.7ZM8 15.3c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.5 8 10.5s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4Z"/></svg>
-          Discord
-        </a>
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="img/logo.svg" width="40" height="40" alt="">Big Splash Golf<span class="alpha">Alpha</span></a>
+      <button id="menu" aria-expanded="false" aria-controls="nav" hidden>Menu</button>
+      <nav id="nav" aria-label="Main">
+        <a href="index.html#features">The game</a>
+        <a href="index.html#monitors">Launch monitors</a>
+        <a href="course-guide.html" aria-current="page">Course guide</a>
+        <a href="index.html#faq">FAQ</a>
+        <a class="outline" href="index.html#community">Community <span aria-hidden="true">↘</span></a>
       </nav>
     </div>
   </header>
-
-  <main>
-    <section class="intro">
+  <main id="main">
+    <section class="banner scenic">
+      <img class="backdrop" src="img/ue-morning.jpg" alt="" fetchpriority="high">
       <div class="wrap">
-        <div>
-          <h1>Make your own course, and make it yours.</h1>
-          <p class="lead">Almost every golf course in the world has been mapped by someone in OpenStreetMap. Big Splash Golf turns that map into a course you can play, on the real terrain, with the real trees around it. This guide walks you through building one, checking it over, and changing anything you like, in the course editor or right there in a round.</p>
-          <p class="lead" style="font-size:16px">The game has the same lessons built in: open the <span class="ui">How to</span> tab at the top of the menu. Each step lights up the part of the screen to look at, and has a button that takes you there.</p>
-        </div>
-        <figure>
-          <img class="shot" src="img/guide-howto.jpg?v=bsg1" width="1600" height="900" alt="The game's How to page: five lessons listed on the left, the second lesson's six steps in the middle with the first one open, and on the right a sketch of the Play page with the selected course's card lit up, a course picked in a dropdown and an Open it in the editor button">
-          <figcaption>The How to tab in the game: the step you're on, where to look, and a button to try it.</figcaption>
-        </figure>
+        <p class="kicker">Course guide</p>
+        <h1>Make a course <em>your own.</em></h1>
+        <p class="lead">Start with a real course on OpenStreetMap. Build it on your PC, check the holes and fine-tune the scenery as you play.</p>
       </div>
     </section>
-
-    <section class="alt" id="contents" style="padding:34px 0">
-      <div class="wrap">
-        <div class="toc">
-          <a href="#build"><span class="n">1</span><b>Build a course</b><span class="s">Find it on the world map and put it in the game.</span></a>
-          <a href="#editor"><span class="n">2</span><b>Look it over in the editor</b><span class="s">Holes, tees, pins and shapes.</span></a>
-          <a href="#looks"><span class="n">3</span><b>Trees, tall grass and looks</b><span class="s">The editor's other tabs, and your own grass biomes.</span></a>
-          <a href="#round"><span class="n">4</span><b>Change it in a round</b><span class="s">Press R and watch it change.</span></a>
-        </div>
+    <div id="contents">
+      <div class="wrap toc">
+        <a href="#build"><span class="n">01</span>Build a course</a>
+        <a href="#editor"><span class="n">02</span>Check the layout</a>
+        <a href="#looks"><span class="n">03</span>Trees and grass</a>
+        <a href="#round"><span class="n">04</span>Edit in a round</a>
       </div>
-    </section>
+    </div>
+    <aside class="wrap lesson-tip">
+      <p>Prefer to follow along in the game? Open the <b>How to</b> tab for guided lessons that highlight each control.</p>
+      <a href="img/guide-howto.jpg" data-zoom>See the How to tab ↗</a>
+    </aside>
 
-    <!-- 1 ------------------------------------------------------------------------------------------>
     <section id="build">
       <div class="wrap">
         <p class="kicker">Lesson 1</p>
@@ -211,7 +120,6 @@
       </div>
     </section>
 
-    <!-- 2 ------------------------------------------------------------------------------------------>
     <section class="alt" id="editor">
       <div class="wrap">
         <p class="kicker">Lesson 2</p>
@@ -283,7 +191,6 @@
       </div>
     </section>
 
-    <!-- 3 ------------------------------------------------------------------------------------------>
     <section id="looks">
       <div class="wrap">
         <p class="kicker">Lesson 3</p>
@@ -372,7 +279,6 @@
       </div>
     </section>
 
-    <!-- 4 ------------------------------------------------------------------------------------------>
     <section class="alt" id="round">
       <div class="wrap">
         <p class="kicker">Lesson 4</p>
@@ -460,15 +366,27 @@
       <div class="wrap">
         <h2>Stuck?</h2>
         <p class="sub">Ask on the <a href="https://discord.gg/YNsyWkCayd">Discord</a>: someone has probably built that course, or one like it. If the map of a course is wrong or missing parts, you can fix it for everyone on <a href="https://www.openstreetmap.org/">OpenStreetMap</a>, then use <span class="ui">Update its map data</span> on the Play page to bring the changes in.</p>
-        <p><a class="btn primary" href="index.html">Back to Big Splash Golf</a></p>
+        <p><a class="button dark" href="index.html">Back to Big Splash Golf</a></p>
       </div>
     </section>
   </main>
-
   <footer>
     <div class="wrap">
-      <p>Big Splash Golf is free software: the game is under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/unreal/LICENSING.md">Mozilla Public License 2.0</a>, the course helper under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/LICENSE">GNU GPL v3</a>. Built with Unreal Engine 5.</p>
-      <p>Course data © OpenStreetMap contributors (ODbL). <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/NOTICE.md">Full credits</a>.</p>
+      <div class="footlinks">
+        <a class="brand" href="index.html"><img src="img/logo.svg" width="40" height="40" alt="">Big Splash Golf<span class="alpha">Alpha</span></a>
+        <nav aria-label="Resources">
+          <a href="index.html#start">Get started</a>
+          <a href="gallery.html">Screenshots</a>
+          <a href="updates.html">What’s new</a>
+          <a href="developers.html">Developers</a>
+          <a href="https://github.com/socman1984-hub/BigSplashGolf">GitHub ↗</a>
+          <a href="https://discord.gg/YNsyWkCayd">Discord ↗</a>
+        </nav>
+      </div>
+      <div class="credits">
+      <p>Big Splash Golf is free software: the game is under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/unreal/LICENSING.md">Mozilla Public License 2.0</a>, the course helper under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/LICENSE">GNU GPL v3</a>. It is not affiliated with FlightScope, Garmin, Square Golf or Rapsodo. Built with Unreal Engine 5.</p>
+      <p>Course data © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP, national lidar (AHN, Environment Agency, Scottish Government, IGN, Digitaal Vlaanderen, Geobasis NRW, Kartverket, SDFI, NRCan, GSI, Geoscience Australia) and Terrarium tiles. Tree heights: Meta &amp; WRI (CC BY 4.0). Buildings: Overture Maps Foundation (ODbL). <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/NOTICE.md">Full credits</a>.</p>
+    </div>
     </div>
   </footer>
 </body>
