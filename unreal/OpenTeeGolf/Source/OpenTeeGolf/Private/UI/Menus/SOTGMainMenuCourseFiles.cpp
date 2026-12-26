@@ -40,7 +40,9 @@ namespace
 	const TCHAR* DesignFiles[] = { TEXT("grass.json"), TEXT("turf.json"), TEXT("trees_design.json"), TEXT("structures.json"), TEXT("ground_edits.json"),
 		TEXT("bridges.json"), TEXT("biomes.json") };
 
-	FString SharedDir() { return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Shared")); }
+	// (-shareddir=<folder>: the tests' own, and only that one looked in)
+	bool TestSharedDir(FString& Dir) { return FParse::Value(FCommandLine::Get(), TEXT("shareddir="), Dir) && !Dir.IsEmpty(); }
+	FString SharedDir() { FString T; return TestSharedDir(T) ? T : FPaths::Combine(FPlatformProcess::UserDir(), TEXT("OpenTeeGolf"), TEXT("Shared")); }
 	FString DownloadsDir() { return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserDir(), TEXT(".."), TEXT("Downloads"))); }
 
 	TSharedPtr<FJsonObject> ReadJsonObject(const FString& File)
@@ -63,6 +65,49 @@ namespace
 		FString Out;
 		for (const TCHAR C : In) Out.AppendChar(FChar::IsAlnum(C) || C == TEXT('_') || C == TEXT('-') ? C : TEXT('_'));
 		return Out.Left(80);
+	}
+	// A course's place on the map as text (its builder's osmType and osmId; empty: none)
+	FString MapSource(const TSharedPtr<FJsonObject>& Course, FString* OutId = nullptr)
+	{
+		const TSharedPtr<FJsonObject>* B = nullptr;
+		if (!Course.IsValid() || !Course->TryGetObjectField(TEXT("GolfSimBuilder"), B)) return FString();
+		FString Type, Id;
+		double N = 0;
+		(*B)->TryGetStringField(TEXT("osmType"), Type);
+		// (a number on the map, a name for a lost course)
+		if ((*B)->HasTypedField<EJson::Number>(TEXT("osmId")) && (*B)->TryGetNumberField(TEXT("osmId"), N)) Id = FString::Printf(TEXT("%lld"), int64(N));
+		else (*B)->TryGetStringField(TEXT("osmId"), Id);
+		if (OutId) *OutId = Id;
+		return Id.IsEmpty() ? FString() : Type + TEXT("/") + Id;
+	}
+	// The folder a shared course goes in: its sharer's, unless that is another course's here - then with the
+	// map's number on the end, as the course builder names them (lib/builder.js courseFolder). bHave: this
+	// course is there already, and loading replaces it.
+	FString SharedFolder(const FString& Sources, const FString& Games, const FString& Id, const TSharedPtr<FJsonObject>& Course, bool& bHave)
+	{
+		FString MapId;
+		const FString Map = MapSource(Course, &MapId);
+		enum class EThere { Free, Same, Other };
+		auto Look = [&](const FString& Folder) {
+			const FString Src = FPaths::Combine(Sources, Folder, Folder + TEXT(".course.json"));
+			if (FPaths::FileExists(Src)) return !Map.IsEmpty() && MapSource(ReadJsonObject(Src)) == Map ? EThere::Same : EThere::Other;
+			// (only the game's copy, which doesn't say where on the map it's from: the same course if it's in the same place)
+			const FString Game = FPaths::Combine(Games, Folder, TEXT("course.json"));
+			if (Games.IsEmpty() || !FPaths::FileExists(Game)) return EThere::Free;
+			const TSharedPtr<FJsonObject> G = ReadJsonObject(Game);
+			double La = 0, Lo = 0, CLa = 0, CLo = 0;
+			if (!G.IsValid() || !G->TryGetNumberField(TEXT("lat"), La) || !G->TryGetNumberField(TEXT("lon"), Lo)
+				|| !Course->TryGetNumberField(TEXT("CourseLat"), CLa) || !Course->TryGetNumberField(TEXT("CourseLong"), CLo)) return EThere::Other;
+			return FMath::Abs(La - CLa) < 0.005 && FMath::Abs(Lo - CLo) < 0.005 ? EThere::Same : EThere::Other;
+		};
+		const FString Own = Id + TEXT("_") + SafeId(MapId);
+		bHave = true;
+		for (const FString& F : { Id, Own }) if (Look(F) == EThere::Same) return F;
+		bHave = false;
+		if (Look(Id) == EThere::Free) return Id;
+		FString F = Own;
+		for (int32 N = 2; Look(F) != EThere::Free; ++N) F = FString::Printf(TEXT("%s_%d"), *Own, N);
+		return F;
 	}
 	int64 FolderBytes(const FString& Dir)
 	{
@@ -210,8 +255,10 @@ TSharedRef<SWidget> SOTGMainMenu::CourseFileRow(const FOTGCourseInfo* Info)
 TArray<FString> SOTGMainMenu::SharedFilesFound() const
 {
 	TArray<FString> Out;
-	for (const FString& Dir : { SharedDir(), DownloadsDir() })
+	FString Test;
+	for (const FString& Dir : { SharedDir(), TestSharedDir(Test) ? FString() : DownloadsDir() })
 	{
+		if (Dir.IsEmpty()) continue;
 		TArray<FString> Names;
 		IFileManager::Get().FindFiles(Names, *FPaths::Combine(Dir, FString(TEXT("*")) + ShareExt), true, false);
 		for (const FString& N : Names) Out.AddUnique(FPaths::Combine(Dir, N));
@@ -228,11 +275,14 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 	if (!J.IsValid() || !J->TryGetStringField(TEXT("format"), Format) || Format != ShareFormat || !J->TryGetObjectField(TEXT("course"), Course)) { Note = TEXT("That isn't a shared course file"); return false; }
 	const TSharedPtr<FJsonObject>* B = nullptr;
 	if (!(*Course)->TryGetObjectField(TEXT("GolfSimBuilder"), B) || !(*B)->HasField(TEXT("osmId"))) { Note = TEXT("This shared course has no map source to build it from"); return false; }
-	const FString Id = SafeId(J->GetStringField(TEXT("id")));
-	if (Id.IsEmpty()) { Note = TEXT("This shared course has no name"); return false; }
+	const FString TheirId = SafeId(J->GetStringField(TEXT("id")));
+	if (TheirId.IsEmpty()) { Note = TEXT("This shared course has no name"); return false; }
 	UOTGHelperSubsystem* H = Helper();
 	FString Why;
 	if (!H || !H->Available(&Why)) { Note = Why.IsEmpty() ? FString(TEXT("Loading a shared course needs the course helper")) : Why; return false; }
+	UOTGCourseSubsystem* Subs = Courses();
+	bool bHave = false;
+	const FString Id = SharedFolder(H->SourcesDir(), Subs ? Subs->CoursesFolder() : FString(), TheirId, *Course, bHave);
 	if (H->ActiveFor(Id)) { Note = TEXT("That course is being built already: see the Course builder page"); return false; }
 	// (its design where the helper keeps courses' sources, with the shared shapes and edits beside it)
 	const FString Src = FPaths::Combine(H->SourcesDir(), Id);
@@ -248,7 +298,6 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 	}
 	// (the game's settings for it, in its folder - the export adds the rest)
 	const TSharedPtr<FJsonObject>* Files = nullptr;
-	UOTGCourseSubsystem* Subs = Courses();
 	if (Subs && J->TryGetObjectField(TEXT("files"), Files))
 	{
 		const FString Game = FPaths::Combine(Subs->CoursesFolder(), Id);
@@ -262,7 +311,9 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 	FString Name = Id.Replace(TEXT("_"), TEXT(" "));
 	J->TryGetStringField(TEXT("name"), Name);
 	TWeakObjectPtr<UOTGHelperSubsystem> WeakH(H);
-	H->Start([WeakH, Id](bool bOk) { if (bOk && WeakH.IsValid()) WeakH->Update(Id); });
+	UE_LOG(LogTemp, Display, TEXT("Shared course %s (%s): into %s%s"), *TheirId, *MapSource(*Course), *Id, bHave ? TEXT(", over the copy here") : TEXT(""));
+	// (-sharedloadtest: written, nothing downloaded)
+	if (!FParse::Param(FCommandLine::Get(), TEXT("sharedloadtest"))) H->Start([WeakH, Id](bool bOk) { if (bOk && WeakH.IsValid()) WeakH->Update(Id); });
 	Note = FString::Printf(TEXT("Loading %s: its map data, heights and photos are downloading, then it's put in the game (see the Course builder page). It shows in your courses when it's ready."), *Name);
 	return true;
 }
@@ -270,6 +321,8 @@ bool SOTGMainMenu::LoadShared(const FString& File, FString& Note)
 TSharedRef<SWidget> SOTGMainMenu::LoadSharedPanel()
 {
 	const TArray<FString> Found = SharedFilesFound();
+	UOTGHelperSubsystem* H = Helper();
+	UOTGCourseSubsystem* Subs = Courses();
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	V->AddSlot().AutoHeight()
 	[
@@ -285,7 +338,10 @@ TSharedRef<SWidget> SOTGMainMenu::LoadSharedPanel()
 		const TSharedPtr<FJsonObject> J = ReadJsonObject(F);
 		FString Name = FPaths::GetBaseFilename(F), Where, Id;
 		if (J.IsValid()) { J->TryGetStringField(TEXT("name"), Name); J->TryGetStringField(TEXT("location"), Where); J->TryGetStringField(TEXT("id"), Id); }
-		const bool bHave = CourseList.ContainsByPredicate([&](const FOTGCourseInfo& C) { return C.Id == SafeId(Id); });
+		bool bHave = false;
+		const TSharedPtr<FJsonObject>* Course = nullptr;
+		if (H && J.IsValid() && !Id.IsEmpty() && J->TryGetObjectField(TEXT("course"), Course))
+			SharedFolder(H->SourcesDir(), Subs ? Subs->CoursesFolder() : FString(), SafeId(Id), *Course, bHave);
 		V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
 		[
 			SNew(SHorizontalBox)
@@ -308,7 +364,8 @@ TSharedRef<SWidget> SOTGMainMenu::LoadSharedPanel()
 
 // -coursefilestest=<id>: the Play page on that course photographed with its Share and Delete (play_files),
 // shared (the file left in Documents\OpenTeeGolf\Shared), its are-you-sure (play_delete - nothing deleted),
-// the Load shared panel (play_loadshared - nothing loaded), then the game closed
+// the Load shared panel (play_loadshared - nothing loaded), then the game closed. With -sharedloadtest every
+// shared file in -shareddir is loaded too, twice, without its downloads (play_loadedshared)
 void SOTGMainMenu::CourseFilesTest(const FString& Id)
 {
 	Page = EPage::Play;
@@ -331,7 +388,13 @@ void SOTGMainMenu::CourseFilesTest(const FString& Id)
 		case 6: Shot(TEXT("play_delete")); break;
 		case 7: ConfirmDelete.Empty(); bShowLoadShared = true; Rebuild(); break;
 		case 8: Shot(TEXT("play_loadshared")); UE_LOG(LogTemp, Display, TEXT("coursefilestest found %d shared files"), SharedFilesFound().Num()); break;
-		case 10: if (GEngine) GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop;
+		case 9:
+			if (FString T; TestSharedDir(T) && FParse::Param(FCommandLine::Get(), TEXT("sharedloadtest")))
+				for (int32 Pass = 0; Pass < 2; ++Pass) for (const FString& F : SharedFilesFound()) LoadShared(F, LoadSharedNote);
+			Rebuild();
+			break;
+		case 10: Shot(TEXT("play_loadedshared")); break;
+		case 12: if (GEngine) GEngine->Exec(nullptr, TEXT("quit")); return EActiveTimerReturnType::Stop;
 		default: break;
 		}
 		return EActiveTimerReturnType::Continue;
