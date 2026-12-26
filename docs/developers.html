@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer resources · Big Splash Golf</title>
+  <meta name="description" content="Explore the Unreal Engine plugins, live data feed, course tools and source code behind Big Splash Golf.">
+  <meta name="theme-color" content="#0d291f">
+  <meta property="og:title" content="Developer resources · Big Splash Golf">
+  <meta property="og:description" content="Explore the Unreal Engine plugins, live data feed, course tools and source code behind Big Splash Golf.">
+  <meta property="og:image" content="https://bigsplashgolf.com/img/ue-bunker.jpg">
+  <link rel="icon" type="image/svg+xml" href="img/logo.svg">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+</head>
+<body id="top" class="developers">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="img/logo.svg" width="40" height="40" alt="">Big Splash Golf<span class="alpha">Alpha</span></a>
+      <button id="menu" aria-expanded="false" aria-controls="nav" hidden>Menu</button>
+      <nav id="nav" aria-label="Main">
+        <a href="index.html#features">The game</a>
+        <a href="index.html#monitors">Launch monitors</a>
+        <a href="course-guide.html">Course guide</a>
+        <a href="index.html#faq">FAQ</a>
+        <a class="outline" href="index.html#community">Community <span aria-hidden="true">↘</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">
+    <section class="banner scenic">
+      <img class="backdrop" src="img/ue-bunker.jpg" alt="" fetchpriority="high">
+      <div class="wrap">
+        <p class="kicker">For developers</p>
+        <h1>Build <em>with us.</em></h1>
+        <p class="lead">Explore the source, reuse a plugin or connect your own tools to the simulator.</p>
+      </div>
+    </section>
+    <section class="wrap block">
+      <p class="kicker">Open source</p>
+      <h2>Inside Big Splash Golf</h2>
+      <p class="sub">Start with the <a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Source/OpenTeeGolf">Unreal source guide</a> for an overview of the game, or explore a specific integration below.</p>
+      <div class="resource-links">
+        <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/modding.md">Modding guide ↗</a>
+        <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/live-feed.md">Live data feed ↗</a>
+        <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/ai-assistant.md">Course assistants ↗</a>
+        <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/unreal/LICENSING.md">Licensing ↗</a>
+      </div>
+    </section>
+    <section class="alt block">
+      <div class="wrap">
+        <p class="kicker">Unreal Engine 5</p>
+        <h2>Reusable plugins</h2>
+        <p class="sub">Copy a plugin folder into your project’s <code>Plugins</code> directory. Each link opens the source and README for that plugin.</p>
+        <div class="plugins">
+          <div class="plugin"><h3>Ball physics</h3><p>The ball's flight, bounce and roll (the OpenFairway model), and a course for it to play on. Plain C++.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGBallPhysics">OTGBallPhysics</a></p></div>
+          <div class="plugin"><h3>Launch monitor client</h3><p>Shots from FS Golf and other OpenConnect apps (rēlā and the MLM2PRO Connector among them), straight from the Mevo+ over its Wi-Fi, and from Flight Relay Protocol devices like the Garmin R10.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGLaunchMonitor">OTGLaunchMonitor</a></p></div>
+          <div class="plugin"><h3>Minimap</h3><p>A hole's map from its aerial photo, turned so the hole runs up the screen, with the yardages and click or drag to aim.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGMinimap">OTGMinimap</a></p></div>
+          <div class="plugin"><h3>Wind box</h3><p>An arrow showing how the wind blows against your aim, with its speed and how it plays.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGWindIndicator">OTGWindIndicator</a></p></div>
+          <div class="plugin"><h3>Shot tracer</h3><p>The ball's flight drawn as a ribbon that faces the camera and stays readable from the tee.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGShotTracer">OTGShotTracer</a></p></div>
+          <div class="plugin"><h3>Weather sound</h3><p>Rain, wind and rolling thunder made as they play, with no recordings to license.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGWeatherSound">OTGWeatherSound</a></p></div>
+          <div class="plugin"><h3>.glb reader</h3><p>Reads glTF binary models at run time: positions, normals, colours, UVs and triangles.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGGlb">OTGGlb</a></p></div>
+          <div class="plugin"><h3>UI kit</h3><p>The game's Slate look: fonts, colours, glass panels and rounded buttons.</p><p class="plugin-link"><a href="https://github.com/socman1984-hub/BigSplashGolf/tree/main/unreal/OpenTeeGolf/Plugins/OTGUiKit">OTGUiKit</a></p></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <div class="footlinks">
+        <a class="brand" href="index.html"><img src="img/logo.svg" width="40" height="40" alt="">Big Splash Golf<span class="alpha">Alpha</span></a>
+        <nav aria-label="Resources">
+          <a href="index.html#start">Get started</a>
+          <a href="gallery.html">Screenshots</a>
+          <a href="updates.html">What’s new</a>
+          <a href="developers.html">Developers</a>
+          <a href="https://github.com/socman1984-hub/BigSplashGolf">GitHub ↗</a>
+          <a href="https://discord.gg/YNsyWkCayd">Discord ↗</a>
+        </nav>
+      </div>
+      <div class="credits">
+      <p>Big Splash Golf is free software: the game is under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/unreal/LICENSING.md">Mozilla Public License 2.0</a>, the course helper under the <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/LICENSE">GNU GPL v3</a>. It is not affiliated with FlightScope, Garmin, Square Golf or Rapsodo. Built with Unreal Engine 5.</p>
+      <p>Course data © OpenStreetMap contributors (ODbL). Elevation: USGS 3DEP, national lidar (AHN, Environment Agency, Scottish Government, IGN, Digitaal Vlaanderen, Geobasis NRW, Kartverket, SDFI, NRCan, GSI, Geoscience Australia) and Terrarium tiles. Tree heights: Meta &amp; WRI (CC BY 4.0). Buildings: Overture Maps Foundation (ODbL). <a href="https://github.com/socman1984-hub/BigSplashGolf/blob/main/NOTICE.md">Full credits</a>.</p>
+    </div>
+    </div>
+  </footer>
+</body>
+</html>
