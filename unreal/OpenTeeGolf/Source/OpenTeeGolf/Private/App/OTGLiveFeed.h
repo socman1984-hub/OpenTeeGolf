@@ -5,6 +5,7 @@
 //
 //  - "hello" once connected, then "state" - everything as it stands - then and whenever it changes
 //  - "shot" as a ball's struck, "result" when it stops, "hole" as each player finishes one
+//  - "roundStart", "holeStart", "turn" (a player to hit), "mulligan", "replay" and "roundEnd"
 //
 // The port: [OpenTeeGolf.LiveFeed] Port in GameUserSettings.ini, or -feedport=.
 
@@ -25,13 +26,22 @@ struct FOTGRoundFeed
 	static FString State(AOTGRound* Round);                        // (null: the menu)
 
 private:
+	void WatchPlay(const AOTGRound* Round, TArray<FString>& Events);   // (whose turn, the holes, the scores)
 	TWeakObjectPtr<const AOTGRound> Seen;
 	bool bFlying = false;
 	int32 Shot = 0;                 // (the round's shots, counted: ties a result to its shot)
 	FString Who, Club, From;        // (the shot in the air: whose, with what, off what)
 	int32 Hole = 0, Stroke = 0;
 	bool bTheirs = false;           // (another computer's, online)
-	TArray<TArray<int32>> Scores;   // (each side's, as last seen)
+	TArray<TArray<int32>> Scores, Mulligans;   // (each side's, as last seen)
+	FString WhoId, Out;             // (... whose, by id; how the last one ended)
+	int32 OutSide = -1;             // (... and which side's it was)
+	bool bReplay = false;
+	bool bRound = false, bEnded = false;   // (a scored round begun; and finished)
+	FString Course;
+	int32 HoleAt = -1;              // (the hole last said to have started)
+	FString Turn;                   // (the turn last told: the hole, the player, the stroke)
+	int32 DueStrokes = -1;          // (auto-putt's or a gimme's putts about to be counted: the strokes before them)
 };
 
 UCLASS()

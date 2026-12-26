@@ -40,7 +40,8 @@ bool UOTGLiveFeed::Tick(float)
 		if (GConfig) GConfig->GetInt(TEXT("OpenTeeGolf.LiveFeed"), TEXT("Port"), Port, GGameUserSettingsIni);
 		FParse::Value(FCommandLine::Get(), TEXT("feedport="), Port);
 		if (Port < 1 || Port > 65535) Port = DefaultPort;
-		Server = MakeShared<FOTGFeedServer>(Port, FString::Printf(TEXT("{\"type\":\"hello\",\"app\":\"Big Splash Golf\",\"version\":\"%s\",\"feed\":%d}"),
+		Server = MakeShared<FOTGFeedServer>(Port, FString::Printf(TEXT("{\"type\":\"hello\",\"app\":\"Big Splash Golf\",\"version\":\"%s\",\"feed\":%d,"
+			"\"units\":{\"distance\":\"yd\",\"height\":\"ft\",\"speed\":\"mph\",\"angle\":\"deg\",\"spin\":\"rpm\"}}"),
 			*GetDefault<UGeneralProjectSettings>()->ProjectVersion, FeedVersion));
 		Last.Reset();
 		Joined = 0;
