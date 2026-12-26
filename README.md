@@ -20,13 +20,13 @@ Big Splash Golf is open source: you can use, study, change and share it. It has 
 * **The course helper and web version** (everything else) are under the **GNU GPL v3** (see
   [LICENSE](LICENSE)). Any version you share must stay open source under the same license.
 
-**Website:** https://socman1984-hub.github.io/BigSplashGolf/ · **Discord:** https://discord.gg/YNsyWkCayd
+**Website:** https://bigsplashgolf.com/ · **Discord:** https://discord.gg/YNsyWkCayd
 
 ## Download and play (Windows)
 
 1. Download the **installer** (the file with `Setup` in its name) from the latest release on the
    [Releases page](https://github.com/socman1984-hub/BigSplashGolf/releases) (about 1 GB), or use
-   the download button on the [website](https://socman1984-hub.github.io/BigSplashGolf/).
+   the download button on the [website](https://bigsplashgolf.com/).
 2. Run it. No account and no admin rights are needed. The first time, Windows may say
    **"Windows protected your PC"**: choose *More info → Run anyway*.
 3. Start Big Splash Golf from the Start menu or desktop shortcut. On its first start it downloads
@@ -56,7 +56,7 @@ that doesn't update itself.
 1. **Build a course.** Open the **Course builder**, find a course on the world map (all ~40,000
    courses mapped in OpenStreetMap are on it) or search by name, and build it. You can keep
    playing while it builds. The game's **How to** tab and the
-   [course guide](https://socman1984-hub.github.io/BigSplashGolf/course-guide.html) walk you through
+   [course guide](https://bigsplashgolf.com/course-guide.html) walk you through
    building a course and changing it afterwards.
 2. **Connect your launch monitor** (below).
 3. **Tee off.** Pick your course, players, tees and weather, and press **Start**.
@@ -115,7 +115,7 @@ no shots come, send `port921-log.txt` instead: everything the connector sent the
 * A live data feed for floor projectors, dashboards and other programs on the same PC: see
   [docs/live-feed.md](docs/live-feed.md).
 
-The [website](https://socman1984-hub.github.io/BigSplashGolf/) has screenshots and what's new in each
+The [website](https://bigsplashgolf.com/) has screenshots and what's new in each
 version, and the [release notes](https://github.com/socman1984-hub/BigSplashGolf/releases) have the
 full list.
 
