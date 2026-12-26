@@ -338,9 +338,11 @@ void AOTGRound::ShowMenu(int32 Tab)
 		Row(TEXT("Ball on the screen"), Dropdown(otg::prefs::BallOffsetKeys(), FString::FromInt(otg::prefs::BallOffset()),
 			[](const FString& V) { return otg::prefs::BallOffsetLabel(FCString::Atoi(*V)); },
 			[Again](const FString& V) { otg::prefs::SetBallOffset(FCString::Atoi(*V)); Again(); }, 14));
+		Row(TEXT("Ball when putting"), Dropdown(otg::prefs::PuttOffsetKeys(), otg::prefs::PuttOffsetKey(), [](const FString& V) { return otg::prefs::PuttOffsetLabel(V); },
+			[Again](const FString& V) { otg::prefs::SetPuttOffset(V); Again(); }, 14));
 		Row(TEXT("Where you aim"), Dropdown(otg::prefs::AimMiddleKeys(), otg::prefs::AimMiddleKey(), [](const FString& V) { return otg::prefs::AimMiddleLabel(V); },
 			[Again](const FString& V) { otg::prefs::SetAimMiddle(V == TEXT("middle")); Again(); }, 14));
-		Note(TEXT("Not hitting from the middle of the screen? This moves the picture so the ball on it lines up with yours. Set Where you aim to match where your launch monitor points."));
+		Note(TEXT("Not hitting from the middle of the screen? This moves the picture so the ball on it lines up with yours. If you putt from another spot, set Ball when putting. Set Where you aim to match where your launch monitor points."));
 		Btn(TEXT("Line it up by eye"), Closed([](AOTGRound& R) { R.LineUpBall(); }), Phase == EPhase::Ready && !Replay.bOn && HoleVote.State == FOTGRoundHoleVote::EState::None);
 		Section(TEXT("The flight camera"));
 		// (the flight camera: the same choices as the main menu's Settings > Camera)
@@ -399,11 +401,12 @@ void AOTGRound::LineUpBall()
 	Flyover.Stop(false);
 	if (!bLiningUp) Camera.AddressView(true);
 	bLiningUp = true;
-	const int32 Now = otg::prefs::BallOffset();
+	const int32 Now = otg::prefs::BallOffsetFor(Putting());
 	TWeakObjectPtr<AOTGRound> Self(this);
 	auto By = [Self](int32 N) { return [Self, N]() { if (Self.IsValid()) Self->LineUpBy(N); }; };
 	Hud->ShowVote(TEXT("Line the ball up with yours"), TEXT("Now: ") + otg::prefs::BallOffsetLabel(Now) + TEXT(". Move the picture until the ball on the screen is straight ahead of your real one.")
-		+ (otg::prefs::AimMiddle() ? TEXT(" Your aim stays in the middle.") : TEXT("")), {
+		+ (otg::prefs::AimMiddle() ? TEXT(" Your aim stays in the middle.") : TEXT(""))
+		+ (!otg::prefs::PuttOffsetOwn() ? TEXT("") : Putting() ? TEXT(" This is for putts only.") : TEXT(" Putts have their own place.")), {
 		{ TEXT("Left 5%"), By(-5) }, { TEXT("Left 1%"), By(-1) },
 		{ TEXT("The middle"), By(-Now), Now == 0 },
 		{ TEXT("Right 1%"), By(1) }, { TEXT("Right 5%"), By(5) },
@@ -412,7 +415,9 @@ void AOTGRound::LineUpBall()
 
 void AOTGRound::LineUpBy(int32 Percent)
 {
-	otg::prefs::SetBallOffset(otg::prefs::BallOffset() + Percent);
+	// (a putt with a place of its own: that one)
+	if (Putting() && otg::prefs::PuttOffsetOwn()) otg::prefs::SetPuttOffset(FString::FromInt(otg::prefs::BallOffsetFor(true) + Percent));
+	else otg::prefs::SetBallOffset(otg::prefs::BallOffset() + Percent);
 	LineUpBall();
 }
 

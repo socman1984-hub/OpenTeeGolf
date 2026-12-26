@@ -150,9 +150,11 @@ void AOTGRound::ClearTracer()
 	TracerLandedAt = -1;
 }
 
+double FOTGRoundCamera::OffsetNow() const { return otg::prefs::BallOffsetFor(Round->Putting()) / 100.0; }
+
 double FOTGRoundCamera::AsideWant() const
 {
-	return otg::prefs::AimMiddle() && !Round->Replay.bOn && !Round->Replay.bWatch ? otg::prefs::BallOffset() / 100.0 : 0.0;
+	return otg::prefs::AimMiddle() && !Round->Replay.bOn && !Round->Replay.bWatch ? OffsetNow() : 0.0;
 }
 
 FVector FOTGRoundCamera::EaseLook(const FVector& Look) const
@@ -478,7 +480,7 @@ void FOTGRoundCamera::UpdateShift(float Dt)
 	const bool bHere = !bCut && !bFreeView && (bReady || !bChasing);
 	// (the setting changed: the view behind the ball again)
 	if (bReady && !bCut && !bFreeView && Aside != AsideWant()) AddressView(false);
-	const double Want = bHere && !otg::prefs::AimMiddle() ? otg::prefs::BallOffset() / 100.0 : 0.0;
+	const double Want = bHere && !otg::prefs::AimMiddle() ? OffsetNow() : 0.0;
 	if (bCut || bShiftSnap) Shift = Want;
 	else Shift += (Want - Shift) * (1.0 - FMath::Exp(-Dt * 3.0));
 	if (FMath::Abs(Want - Shift) < 1e-4) Shift = Want;

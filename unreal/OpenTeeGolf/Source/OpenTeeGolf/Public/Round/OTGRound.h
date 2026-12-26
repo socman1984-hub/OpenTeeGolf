@@ -370,6 +370,7 @@ private:
 	otg::V3 AimPoint() const;
 	double DistToPin() const;
 	bool OnGreen() const { return Lie == otg::Surface::Green; }
+	bool Putting() const { return OnGreen() || Club == TEXT("PT"); }   // (from the fringe too: the putter's in hand)
 	int32 MaxStrokes() const;
 	// The player whose turn it is plays left-handed
 	bool HitterLeftHanded() const;

@@ -80,6 +80,11 @@ stands the camera to the other side of the ball and turns it to the aim, so the 
 in the middle and the ball where it was lined up. `EaseLook` turns it to the ball over
 the shot's first second. Replays stay centered.
 
+Ball when putting (`otg::prefs::PuttOffsetKey`, "same" by default) gives putts a place of
+their own, for a putting mat beside the hitting mat. It counts on the green and whenever
+the putter is in hand (`AOTGRound::Putting`). Line it up by eye changes it on a putt once
+it's set. `OTG.Round.PuttPlace <percent|same>` does the same from the console.
+
 ## The yardage at the flag, and who's up next
 
 Settings > Screen layout > The yardage at the flag (`otg::prefs::PinTagPlace`) puts

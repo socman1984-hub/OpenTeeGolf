@@ -457,6 +457,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 			W.Add(TEXT("Ball on the screen"), TEXT("If you don't hit from the middle of the screen, this moves the picture so the ball on it lines up with your real one. The percentage is of the picture's width. To line it up by eye, open the menu's Camera tab in a round."),
 				SetDrop(Dropdown(otg::prefs::BallOffsetKeys(), FString::FromInt(otg::prefs::BallOffset()), [](const FString& V) { return otg::prefs::BallOffsetLabel(FCString::Atoi(*V)); },
 					[this](const FString& V) { otg::prefs::SetBallOffset(FCString::Atoi(*V)); Rebuild(); }, 14)));
+			W.Add(TEXT("Ball when putting"), TEXT("If you putt from a different spot, such as a smoother mat beside your hitting mat, pick where that is. The picture moves there whenever you're on the green or have the putter out."),
+				SetDrop(Dropdown(otg::prefs::PuttOffsetKeys(), otg::prefs::PuttOffsetKey(), [](const FString& V) { return otg::prefs::PuttOffsetLabel(V); },
+					[this](const FString& V) { otg::prefs::SetPuttOffset(V); Rebuild(); }, 14)));
 			W.Add(TEXT("Where you aim"), TEXT("For when you hit from one side. Straight ahead of the ball suits a launch monitor pointed square at the screen. Pick the middle of the screen if yours points there: your aim stays in the middle and you hit across to it."),
 				SetDrop(Dropdown(otg::prefs::AimMiddleKeys(), otg::prefs::AimMiddleKey(), [](const FString& V) { return otg::prefs::AimMiddleLabel(V); },
 					[this](const FString& V) { otg::prefs::SetAimMiddle(V == TEXT("middle")); Rebuild(); }, 14)));

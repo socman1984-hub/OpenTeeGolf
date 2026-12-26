@@ -119,6 +119,7 @@ struct FOTGRoundCamera
 	// ball's place in it, a share of the picture's width, 0 not used; and the way it faces, degrees)
 	double Aside = 0, AsideYaw = 0;
 	double AsideWant() const;
+	double OffsetNow() const;   // (where the ball goes for this shot, a share of the width: putts can have their own)
 	// (that view turns to the ball over the shot's first second: at once, the picture jumped sideways)
 	FVector EaseLook(const FVector& Look) const;
 	bool bShiftSnap = true;    // (the view's just cut to the ball: no sliding there)

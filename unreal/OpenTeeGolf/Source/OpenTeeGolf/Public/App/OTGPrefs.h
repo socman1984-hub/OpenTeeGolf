@@ -195,6 +195,21 @@ namespace otg::prefs
 		GConfig->SetInt(TEXT("OpenTeeGolf"), TEXT("BallOffset"), FMath::Clamp(N, -40, 40), GGameUserSettingsIni);
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	// The same for putts, hit from another mat maybe: "same" as the other shots, or its own percent
+	inline FString PuttOffsetKey()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("PuttOffset"), S, GGameUserSettingsIni);
+		return S.IsNumeric() ? FString::FromInt(FMath::Clamp(FCString::Atoi(*S), -40, 40)) : FString(TEXT("same"));
+	}
+	inline void SetPuttOffset(const FString& K)
+	{
+		if (!GConfig) return;
+		GConfig->SetString(TEXT("OpenTeeGolf"), TEXT("PuttOffset"), K.IsNumeric() ? *FString::FromInt(FMath::Clamp(FCString::Atoi(*K), -40, 40)) : TEXT("same"), GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	inline bool PuttOffsetOwn() { return PuttOffsetKey().IsNumeric(); }
+	inline int32 BallOffsetFor(bool bPutt) { return bPutt && PuttOffsetOwn() ? FCString::Atoi(*PuttOffsetKey()) : BallOffset(); }
 	// With the ball off to a side, where the shot's aimed: false, straight ahead of it (the picture's slid);
 	// true, at the middle of the screen (the camera stands to the other side of the ball, turned to the aim:
 	// FOTGRoundCamera::AddressView). It has to be where the launch monitor's aimed
@@ -228,6 +243,17 @@ namespace otg::prefs
 		for (int32 i : N) K.Add(FString::FromInt(i));
 		return K;
 	}
+	inline TArray<FString> PuttOffsetKeys()
+	{
+		TArray<int32> N;
+		for (int32 i = -40; i <= 40; i += 5) N.Add(i);
+		if (PuttOffsetOwn()) N.AddUnique(FCString::Atoi(*PuttOffsetKey()));
+		N.Sort();
+		TArray<FString> K = { TEXT("same") };
+		for (int32 i : N) K.Add(FString::FromInt(i));
+		return K;
+	}
+	inline FString PuttOffsetLabel(const FString& K) { return K.IsNumeric() ? BallOffsetLabel(FCString::Atoi(*K)) : FString(TEXT("Same as other shots")); }
 
 	inline FString BrightnessKey()
 	{
