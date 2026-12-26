@@ -186,6 +186,9 @@ void otg::FGrass::SetKinds(const TArray<FGrassKind>& InKinds, const TMap<FString
 		float& By = StandIn.Add_GetRef(1.f);
 		if (KindList[k].IsMod() && KindList[k].ModM > 0 && M.Num() && !otg::IsModMesh(M[0]))
 			if (const float Cm = MeshHeightCm(k); Cm > 1) By = KindList[k].ModM * 100.f / Cm;
+		// (a mod's rough: as tall as it was made, at the size the rough grows unless the designer changes it)
+		if (!KindList[k].TurfMod.IsEmpty() && !KindList[k].bMown && KindList[k].BandM <= 0)
+			if (const FGrassKind* D = DefaultKinds().FindByPredicate([&](const FGrassKind& X) { return X.Name == KindList[k].BaseName(); })) By = 2.f / FMath::Max(.01f, D->ScaleLo + D->ScaleHi);
 		if (M.Num() && KindList[k].bOn && KindList[k].Density > 0) KindIndex.Add(k);
 	}
 	// (what's near is grown first: a plant just added, last in the list, waited on all the rough far off)

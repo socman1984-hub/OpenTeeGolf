@@ -6,6 +6,8 @@
 // OTGRoundExtras.cpp, OTGSky.cpp, and the console commands: OTGRoundCommands.cpp.
 
 #include "Round/OTGRound.h"
+#include "Round/OTGRoundTee.h"
+#include "UI/Menus/OTGMenuTheme.h"
 #include "Round/OTGRoundCamera.h"
 #include "Round/OTGKnockdown.h"
 #include "Round/OTGRangeTargets.h"
@@ -576,7 +578,24 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			case 3: UE_LOG(LogTemp, Display, TEXT("roundmenutest: flyover %s"), R->Flyover.bOn ? TEXT("flying") : TEXT("not flying")); Shot(TEXT("roundmenu_flyover")); Wait(1); return true;
 			case 4: R->FlyoverKey(); UE_LOG(LogTemp, Display, TEXT("roundmenutest: after the key again, flyover %s"), R->Flyover.bOn ? TEXT("flying") : TEXT("stopped")); Wait(3); return true;
 			case 5: if (!R->bPaused) R->TogglePause(); R->ShowMenu(0); Wait(1.5); return true;
-			case 6: Shot(TEXT("roundmenu_round")); Wait(1); return true;
+			case 6:
+				// Optional side-by-side check in the temporary Classic launch profile.
+				if (FParse::Param(FCommandLine::Get(), TEXT("comparepause")) && otg::menu::ClassicLaunch() && !otg::menu::Modern())
+				{
+					Shot(TEXT("roundmenu_classic")); *Step = 19; Wait(1); return true;
+				}
+				Shot(TEXT("roundmenu_round")); Wait(1);
+				if (FParse::Param(FCommandLine::Get(), TEXT("pausepreview")) && otg::menu::Modern() && !R->bRange && !R->Replay.bWatch)
+					*Step = 20;
+				return true;
+			case 19: otg::menu::bModernForClassicLaunch = true; R->ShowMenu(0); *Step = 6; Wait(1.5); return true;
+			case 20: R->SetMenuDialog(EMenuDialog::Change); Wait(1); return true;
+			case 21: Shot(TEXT("roundmenu_holes")); if (R->bPractice) *Step = 24; Wait(1); return true;
+			case 22: R->SetMenuDialog(EMenuDialog::Finish); Wait(1); return true;
+			case 23: Shot(TEXT("roundmenu_finish")); Wait(1); return true;
+			case 24: R->SetMenuDialog(EMenuDialog::Exit); Wait(1); return true;
+			case 25: Shot(TEXT("roundmenu_exit")); Wait(1); return true;
+			case 26: R->MenuKey(); ensure(R->IsPaused() && R->MenuDialog == EMenuDialog::None); *Step = 7; return true;
 			case 7: R->ShowMenu(1); Wait(1.5); return true;
 			case 8: Shot(TEXT("roundmenu_settings")); Wait(1); return true;
 			case 9: R->ShowMenu(2); Wait(1.5); return true;
@@ -586,6 +605,7 @@ void AOTGRound::Setup(UOTGCourseData* InData, const FOTGRoundSetup& InSetup)
 			case 13: otg::prefs::SetHudPlace(TEXT("keys"), TEXT("off")); R->Hud->LayoutHud(); R->TogglePause(); Wait(1.5); return true;
 			case 14: Shot(TEXT("roundmenu_nokeys")); Wait(1); return true;
 			default:
+				if (FParse::Param(FCommandLine::Get(), TEXT("comparepause"))) otg::menu::bModernForClassicLaunch = false;
 				otg::prefs::SetHudPlace(TEXT("keys"), KeysWas);
 				UE_LOG(LogTemp, Display, TEXT("roundmenutest: done"));
 				FPlatformMisc::RequestExit(false, TEXT("roundmenutest"));
@@ -883,16 +903,7 @@ void AOTGRound::PlaceCourseMarks()
 		return C;
 	};
 	// (the colours the menus give the tees)
-	auto TeeColour = [](const FString& T) {
-		if (T == TEXT("Black")) return FLinearColor(0.02f, 0.02f, 0.02f);
-		if (T == TEXT("Blue")) return FLinearColor(0.1f, 0.25f, 0.9f);
-		if (T == TEXT("White")) return FLinearColor(0.9f, 0.9f, 0.9f);
-		if (T == TEXT("Gold") || T == TEXT("Yellow")) return FLinearColor(1.f, 0.72f, 0.1f);
-		if (T == TEXT("Green")) return FLinearColor(0.12f, 0.55f, 0.2f);
-		if (T == TEXT("Red")) return FLinearColor(0.85f, 0.08f, 0.06f);
-		if (T == TEXT("Junior")) return FLinearColor(1.f, 0.45f, 0.1f);
-		return FLinearColor(0.6f, 0.6f, 0.6f);
-	};
+	using otg::tees::TeeColour;
 	if (!MarkSticks) MarkSticks = Make(ShapeCyl, FLinearColor(0.9f, 0.9f, 0.85f), true);
 	if (!MarkCups) MarkCups = Make(ShapeCyl, FLinearColor(0.01f, 0.012f, 0.01f), false);
 	MarkSticks->ClearInstances();
@@ -1640,6 +1651,8 @@ void AOTGRound::TogglePause()
 {
 	// (the round's menu: OTGRoundMenu.cpp - play waits while it's open)
 	bPaused = !bPaused;
+	MenuDialog = EMenuDialog::None;
+	MenuScroll.Reset();
 	if (Hud)
 	{
 		if (bPaused) ShowMenu();

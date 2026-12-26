@@ -4,6 +4,7 @@
 #include "UI/Designer/SOTGCourseDesigner.h"
 
 #include "UI/OTGUi.h"
+#include "App/OTGMods.h"
 #include "World/OTGRuntimeCourse.h"
 #include "World/OTGBiomes.h"
 #include "World/OTGCourseDefaults.h"
@@ -187,6 +188,9 @@ TSharedRef<SWidget> SOTGGrassDesigner::KindRow(int32 I)
 	if (K.bAdded)
 		Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)[Button(TEXT("Remove"), [this, I]() { Edit.RemoveAt(I); Apply(); Rebuild(); }, 11)];
 	V->AddSlot().AutoHeight().Padding(0, 6, 0, 2)[Head];
+	// (its blades out of a mod: they grow whatever the box says)
+	if (const otg::mods::FThing* T = K.bMown || K.Name == TEXT("cut1") || K.Name == TEXT("rough") ? otg::mods::Turf(K.Name == TEXT("cut1") ? FString(TEXT("first_cut")) : K.Name) : nullptr)
+		V->AddSlot().AutoHeight().Padding(18, 0, 0, 2)[Text(TEXT("Drawn with a mod's blades. To stop that, turn the mod off in Add-ons > Mods."), 11, Soft)];
 	if (!K.bOn || !Opened.Contains(K.Name)) return V;
 
 	// its numbers: sliders, the grass grown again when one is let go

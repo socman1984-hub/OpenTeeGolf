@@ -6,6 +6,7 @@
 #include "Glb/OTGGlbModel.h"
 #include "World/OTGGrassFwd.h"
 
+#include "Algo/Find.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Texture2D.h"
 #include "HAL/FileManager.h"
@@ -67,8 +68,12 @@ namespace
 	constexpr float LeastM = 0.05f, MostM = 200.f;
 
 	// (each model read once for its size and outline: read again when its file changes)
-	struct FShape { FDateTime Stamp; int64 Size = 0; TArray<FVector2f> Hull; FBox3f Box = FBox3f(ForceInit); int32 Triangles = 0; FString Problem; };
+	struct FShape { FDateTime Stamp; int64 Size = 0; TArray<FVector2f> Hull; FBox3f Box = FBox3f(ForceInit); int32 Triangles = 0; FString Problem; FBox2f Feet = FBox2f(ForceInit); bool bSeeThrough = false; };
 	TMap<FString, FShape> Shapes;
+
+	// (the mown cuts a mod can have blades for, and how tall they can be, m: past it they'd be another cut)
+	struct FCut { const TCHAR* Key; float Lo, Hi; };
+	constexpr FCut Cuts[] = { { TEXT("green"), .002f, .015f }, { TEXT("fringe"), .003f, .03f }, { TEXT("fairway"), .003f, .03f }, { TEXT("first_cut"), .005f, .06f }, { TEXT("rough"), .02f, .25f } };
 
 	const FShape& ShapeOf(const FString& File)
 	{
@@ -81,6 +86,12 @@ namespace
 		if (!otg::ReadGlbModel(File, G, S.Problem, true)) return S;
 		S.Box = G.Box;
 		S.Triangles = G.Triangles;
+		// (its feet: the lowest seventh of it)
+		for (const otg::FGlbPart& P : G.Parts)
+		{
+			for (int32 i : P.Indices) if (P.Positions[i].Y <= G.Box.Min.Y + G.Box.GetSize().Y * .15f) S.Feet += FVector2f(P.Positions[i].X, P.Positions[i].Z);
+			S.bSeeThrough |= G.Materials.IsValidIndex(P.Material) && G.Materials[P.Material].Mode != otg::FGlbMaterial::EMode::Solid;
+		}
 		TArray<FVector2f> Pts;
 		for (const otg::FGlbPart& P : G.Parts) for (int32 i : P.Indices) Pts.Add(FVector2f(P.Positions[i].X, P.Positions[i].Z));
 		// (thinned first: the outermost of a fine grid is all the hull needs)
@@ -136,7 +147,7 @@ namespace
 		return Tidy(S, 40);
 	}
 
-	// The buildings, objects, trees and tall grass in a mod's folder, and what its mod.json says of them ("models": { "<the
+	// The buildings, objects, trees, tall grass and mown blades in a mod's folder, and what its mod.json says of them ("models": { "<the
 	// file's name>": { "name", "width" or "height" (m), "turn" (degrees), "sink" (m), "solid", "seasons" } })
 	void ReadThings(otg::mods::FMod& M, const TSharedPtr<FJsonObject>& About)
 	{
@@ -151,7 +162,7 @@ namespace
 				if (P.Value.IsValid() && P.Value->TryGetObject(O)) Said.Add(Key, *O);
 			}
 		// (a folder inside trees or grass: one of them, of several models)
-		TArray<FString> Dirs = { TEXT("buildings"), TEXT("objects"), TEXT("trees"), TEXT("grass") };
+		TArray<FString> Dirs = { TEXT("buildings"), TEXT("objects"), TEXT("trees"), TEXT("grass"), TEXT("turf") };
 		for (const FString Plants : { TEXT("trees"), TEXT("grass") })
 		{
 			TArray<FString> Kinds;
@@ -173,6 +184,8 @@ namespace
 				otg::mods::FThing T;
 				T.bTree = Dir.StartsWith(TEXT("trees"));
 				T.bGrass = Dir.StartsWith(TEXT("grass"));
+				T.bTurf = Dir == TEXT("turf");
+				const FCut* Cut = T.bTurf ? Algo::FindByPredicate(Cuts, [&](const FCut& X) { return Key == X.Key; }) : nullptr;
 				const FString Set = T.IsPlant() && Dir.Contains(TEXT("/")) ? Dir.Mid(6) : FString();   // (past "trees/", "grass/")
 				T.Type = FString::Printf(TEXT("%s%s/%s%s"), ThingMark, *M.Id, T.IsPlant() ? *(Dir.ToLower() + TEXT("/")) : TEXT(""), *Key);
 				if (T.IsPlant()) T.Tree = Set.IsEmpty() ? T.Type : FString::Printf(TEXT("%s%s/%s"), ThingMark, *M.Id, *Dir.ToLower());
@@ -193,7 +206,8 @@ namespace
 					T.Turn = float(Num(TEXT("turn"), -360, 360));
 					T.Sink = float(Num(TEXT("sink"), -20, 20));
 				}
-				if (!bGlb) T.Problem = TEXT("it has to be a .glb: export it as glTF Binary (in Blender, File > Export > glTF 2.0)");
+				if (T.bTurf && !Cut) T.Problem = Key == TEXT("tee") ? TEXT("the tees have the fairway's blades") : TEXT("the game doesn't know that name: call it green, fringe, fairway, first_cut or rough");
+				else if (!bGlb) T.Problem = TEXT("it has to be a .glb: export it as glTF Binary (in Blender, File > Export > glTF 2.0)");
 				else
 				{
 					const FShape& Sh = ShapeOf(T.File);
@@ -213,6 +227,14 @@ namespace
 						T.Width = float(W0 * K); T.Depth = float(D0 * K); T.Height = float(H0 * K);
 						if (T.bTree && (T.Height > 100.f || T.Height < 0.5f)) T.Problem = FString::Printf(TEXT("it's %s m tall: give its height in metres in mod.json"), *FString::SanitizeFloat(FMath::RoundToDouble(T.Height * 1000.0) / 1000));
 						else if (T.bGrass && (T.Height > 4.f || T.Height < 0.03f)) T.Problem = FString::Printf(TEXT("it's %s m tall: give its height in metres in mod.json (0.03 to 4)"), *FString::SanitizeFloat(FMath::RoundToDouble(T.Height * 1000.0) / 1000));
+						else if (T.bTurf)
+						{
+							const FVector2f Stand = Sh.Feet.bIsValid ? Sh.Feet.GetSize() * float(K) : FVector2f::ZeroVector;
+							T.Tile = Stand.GetMin();
+							if (T.Height < Cut->Lo || T.Height > Cut->Hi) T.Problem = FString::Printf(TEXT("it's %s cm tall: this cut can be %s to %s, so give its height in metres in mod.json"), *FString::SanitizeFloat(FMath::RoundToDouble(T.Height * 1000) / 10, 0), *FString::SanitizeFloat(FMath::RoundToDouble(Cut->Lo * 1000) / 10, 0), *FString::SanitizeFloat(FMath::RoundToDouble(Cut->Hi * 1000) / 10, 0));
+							else if (T.Tile < (Key == TEXT("rough") ? .17f : .08f) || Stand.GetMax() > 1.1f || T.Tile < Stand.GetMax() * .7f) T.Problem = FString::Printf(TEXT("its blades stand on %d x %d cm: make it a square patch, %d to 100 cm a side"), FMath::RoundToInt32(Stand.X * 100), FMath::RoundToInt32(Stand.Y * 100), Key == TEXT("rough") ? 20 : 10);
+							else if (Sh.bSeeThrough) T.Problem = TEXT("it has see-through parts: mown blades have to be modelled, not cut out of a picture");
+						}
 						else if (T.bGrass) {}   // (a single upright card has no size on the ground: it needs none)
 						else if (Big > MostM || Big < LeastM) T.Problem = FString::Printf(TEXT("it's %s m across: give its width or height in metres in mod.json"), *FString::SanitizeFloat(FMath::RoundToDouble(Big * 1000) / 1000));
 						else if (P.Num() < 3 || T.Width < 0.01f || T.Depth < 0.01f) T.Problem = TEXT("it's flat: it has no size on the ground");
@@ -319,7 +341,7 @@ void otg::mods::Scan()
 		ReadFolder(M);
 		// (unzipped into a folder of its own name inside another: the inner one)
 		auto Exists = [&M](const TCHAR* Sub) { return IFileManager::Get().DirectoryExists(*FPaths::Combine(M.Dir, Sub)); };
-		if (!M.Files.Num() && !M.Unused.Num() && !M.Bad.Num() && !Exists(TEXT("buildings")) && !Exists(TEXT("objects")) && !Exists(TEXT("trees")) && !Exists(TEXT("grass")))
+		if (!M.Files.Num() && !M.Unused.Num() && !M.Bad.Num() && !Exists(TEXT("buildings")) && !Exists(TEXT("objects")) && !Exists(TEXT("trees")) && !Exists(TEXT("grass")) && !Exists(TEXT("turf")))
 		{
 			TArray<FString> In;
 			IFileManager::Get().FindFiles(In, *FPaths::Combine(M.Dir, TEXT("*")), false, true);
@@ -449,6 +471,13 @@ TArray<const otg::mods::FThing*> otg::mods::GrassOf(const FString& Grass)
 	return L;
 }
 
+const otg::mods::FThing* otg::mods::Turf(const FString& Cut)
+{
+	for (const FMod& M : All())
+		if (On(M.Id)) for (const FThing& T : M.Things) if (T.bTurf && T.Problem.IsEmpty() && T.Type.EndsWith(TEXT("/turf/") + Cut, ESearchCase::CaseSensitive)) return &T;
+	return nullptr;
+}
+
 bool otg::mods::IsGrass(const FString& Plant) { return IsThing(Plant) && Plant.Contains(TEXT("/grass/"), ESearchCase::CaseSensitive); }
 
 bool otg::mods::IsTree(const FString& Model) { return IsThing(Model) && Model.Contains(TEXT("/trees/"), ESearchCase::CaseSensitive); }
@@ -505,8 +534,9 @@ FString otg::mods::MakeStarter()
 		"Your own 3D models (.glb) go in a folder called buildings or objects in here. Put them up in a round: press R, then Structures.%s"
 		"Trees go in a folder called trees. In a round, press R, then Trees, and pick yours under Drawn as.%s"
 		"Tall grass goes in a folder called grass. In a round, press R, then Grass, and add yours under Add a plant.%s"
+		"Blades for the mown grass go in a folder called turf, named for what they replace: green.glb, fringe.glb, fairway.glb, first_cut.glb, rough.glb.%s"
 		"The guide has the details: https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/modding.md%s%s"
-		"Changes show the next time you start a round or the range. To share a mod, zip its folder.%s"), NL, NL, NL, NL, *Names, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL),
+		"Changes show the next time you start a round or the range. To share a mod, zip its folder.%s"), NL, NL, NL, NL, *Names, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL),
 		*FPaths::Combine(Dir, TEXT("README.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	Scan();
 	return bOk ? Dir : FString();

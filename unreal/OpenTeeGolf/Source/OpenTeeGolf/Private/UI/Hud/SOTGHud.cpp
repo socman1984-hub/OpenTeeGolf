@@ -8,6 +8,7 @@
 #include "UI/OTGUi.h"
 #include "UI/OTGUnits.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
+#include "UI/Menus/OTGMenuTheme.h"
 #include "Minimap/SOTGMinimap.h"
 #include "UI/Hud/SOTGPanels.h"
 #include "UI/Designer/SOTGCourseDesigner.h"
@@ -327,6 +328,9 @@ void SOTGHud::Construct(const FArguments&)
 	ChildSlot
 	[
 		SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+		SAssignNew(PlayLayer, SOverlay)
 		// the places the parts go (LayoutHud): a stack in each corner and the top and bottom middle - the
 		// bottom ones above the keys
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24)[SAssignNew(Stacks[0], SVerticalBox)]
@@ -486,6 +490,7 @@ void SOTGHud::Construct(const FArguments&)
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0, 108, 0, 0)
 		[
 			SAssignNew(VoteSlot, SBox).Visibility(EVisibility::Collapsed)
+		]
 		]
 		// the round's menu
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Fill)
@@ -1726,6 +1731,13 @@ void SOTGHud::HideScorecard()
 
 void SOTGHud::ShowMenu(const TSharedRef<SWidget>& Content)
 {
+	if (otg::menu::Modern())
+	{
+		PlayLayer->SetVisibility(EVisibility::Collapsed);
+		PauseSlot->SetContent(Content);
+		PauseSlot->SetVisibility(EVisibility::Visible);
+		return;
+	}
 	PauseSlot->SetContent(
 		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0, 0, 0, 0.45f)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		.Padding(FMargin(24, 24))
@@ -1837,6 +1849,7 @@ bool SOTGHud::IsShotPanelShown() const
 
 void SOTGHud::HidePause()
 {
+	PlayLayer->SetVisibility(EVisibility::SelfHitTestInvisible);
 	PauseSlot->SetVisibility(EVisibility::Collapsed);
 	PauseSlot->SetContent(SNullWidget::NullWidget);
 }

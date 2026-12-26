@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Big Splash Golf · Majestic Springs · Pause menu concept</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="round.css">
+</head>
+<body>
+<main id="stage">
+  <div class="course"></div>
+  <div class="shade"></div>
+  <header>
+    <div class="brand">
+      <svg width="54" height="52" viewBox="0 0 60 58" fill="var(--lime)" aria-hidden="true">
+        <path d="M25 35V3h3l24 8-24 9v14z"/>
+        <path d="M1 39c11 1 15-7 28-7 10 0 17 9 30-1-9 14-18 13-30 9-11-4-17 6-28-1Zm6 8c9 2 15-7 26-3 8 3 13 4 22-1-13 17-22 3-34 7-7 2-10 0-14-3Z"/>
+        <circle cx="14" cy="23" r="3.7"/><circle cx="6" cy="29" r="2"/>
+      </svg>
+      <b>BIG SPLASH<span>GOLF</span></b>
+    </div>
+    <nav aria-label="Round menu">
+      <button data-tab="round" aria-current="page">This round</button>
+      <button data-tab="settings">Settings</button>
+      <button data-tab="camera">Camera</button>
+      <button data-tab="monitor">Launch monitor</button>
+    </nav>
+    <button class="leave outline" data-open="exit"><i data-icon="LogOut"></i>Exit to menu</button>
+  </header>
+  <section id="home">
+    <div class="hero">
+      <div class="eyebrow"><svg viewBox="0 0 14 16" width="14" height="16" fill="currentColor"><rect width="5" height="16" rx="1"/><rect x="9" width="5" height="16" rx="1"/></svg>Round paused</div>
+      <h1>Majestic Springs</h1>
+      <div class="stats"><b>Hole 1 <span>of 18</span></b><b>Par 4</b><b class="dist">375 yd</b><b><em></em>Blue tees</b></div>
+      <div class="actions">
+        <button class="primary" data-open="resume"><svg width="20" height="21" viewBox="0 0 20 21" fill="currentColor"><path d="M3 3q0-3 3-1.5l12 7.3q2.5 1.7 0 3.4L6 19.5Q3 21 3 18Z"/></svg>Resume round</button>
+        <button class="outline" data-open="score"><i data-icon="Table2"></i>Scorecard</button>
+      </div>
+    </div>
+    <div class="pin" aria-hidden="true"><span><i data-icon="Flag"></i><b class="dist">375 yd</b></span><div></div></div>
+    <div class="bottom">
+      <div class="sectionhead"><h2>Hole actions</h2><div></div><span>Stroke play</span><small></small><span>0 strokes</span></div>
+      <div class="tiles">
+        <button class="tile fly" data-open="fly"><div class="tiletext"><i data-icon="CirclePlay"></i><strong>Watch flyover</strong><span>Preview the route to the green</span></div></button>
+        <button class="tile change" data-open="change"><div class="tiletext"><i data-icon="MapPinned"></i><strong>Change hole</strong><span>Skip ahead or choose a hole</span></div></button>
+        <button class="tile finish" data-open="finish"><div class="tiletext"><i data-icon="FlagTriangleRight"></i><strong>Finish hole</strong><span>Review your score first</span></div></button>
+      </div>
+    </div>
+  </section>
+  <section id="options" hidden></section>
+  <div id="overlay" hidden></div>
+</main>
+<script src="art/icons.js"></script>
+<script src="round.js"></script>
+</body>
+</html>

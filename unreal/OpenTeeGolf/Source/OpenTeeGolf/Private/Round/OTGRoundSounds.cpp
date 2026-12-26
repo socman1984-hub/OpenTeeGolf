@@ -14,6 +14,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Round/OTGBallRecordings.h"
 #include "Round/OTGRound.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -155,12 +156,12 @@ void FOTGRoundSounds::PlayCue(const FCue& C)
 		const EClub Kind = bPutt ? EClub::Putter : bWood && !Code.Contains(TEXT("WEDGE")) ? EClub::Driver : Vla > 24 || (Code.Len() == 2 && Code.EndsWith(TEXT("W"))) ? EClub::Wedge : EClub::Iron;
 		UE_LOG(LogOTGSounds, Display, TEXT("Club: %s (kind %d) at %.1f m/s"), *Club, int32(Kind), C.Mps);
 		// (at your feet, whichever way the camera stands)
-		Play(otg::sound::Strike(Kind, C.Mps, Lie == otg::Surface::Sand, Seed), C.At, FMath::Max(0.35f, Near(C.At)));
+		Play(otg::sound::StrikeClip(Kind, C.Mps, Lie == otg::Surface::Sand, Seed), C.At, FMath::Max(0.35f, Near(C.At)));
 		return;
 	}
 	case EWhat::Land:
 		UE_LOG(LogOTGSounds, Display, TEXT("Down at %.2f s on ground %d, %.1f m/s, heard at %.2f"), C.T, int32(C.Ground), C.Mps, Near(C.At));
-		Play(otg::sound::Landing(C.Ground, C.Mps, Seed), C.At, Near(C.At));
+		Play(otg::sound::LandingClip(C.Ground, C.Mps, Seed), C.At, Near(C.At));
 		return;
 	case EWhat::Knock:
 		UE_LOG(LogOTGSounds, Display, TEXT("Knock at %.2f s off object %d, %.1f m/s, heard at %.2f"), C.T, int32(C.Object), C.Mps, Near(C.At));
@@ -168,7 +169,7 @@ void FOTGRoundSounds::PlayCue(const FCue& C)
 		return;
 	case EWhat::Cup:
 		UE_LOG(LogOTGSounds, Display, TEXT("In the cup at %.2f s"), C.T);
-		Play(otg::sound::Cup(Seed), C.At, FMath::Max(0.5f, Near(C.At)));
+		Play(otg::sound::CupClip(Seed), C.At, FMath::Max(0.5f, Near(C.At)));
 		return;
 	}
 }
@@ -225,6 +226,7 @@ void FOTGRoundSounds::Play(const otg::sound::Clip& Clip, const FVector& At, floa
 
 void FOTGRoundSounds::Tick(float Dt)
 {
+	otg::sound::LoadRecordings();
 	const double Now = FPlatformTime::Seconds();
 	for (int32 i = Playing.Num() - 1; i >= 0; i--)
 	{
@@ -308,9 +310,9 @@ void FOTGRoundSounds::Test()
 	using namespace otg::sound;
 	const APlayerController* PC = Round->GetWorld()->GetFirstPlayerController();
 	if (!PC || !PC->PlayerCameraManager) return;
-	const TArray<Clip> All = { Strike(EClub::Driver, 72, false, 1), Strike(EClub::Iron, 54, false, 2), Strike(EClub::Wedge, 35, false, 3), Strike(EClub::Wedge, 20, true, 4), Strike(EClub::Putter, 4, false, 5),
-		Landing(EGround::Short, 24, 6), Landing(EGround::Long, 24, 7), Landing(EGround::Sand, 24, 8), Landing(EGround::Hard, 20, 9),
-		Knock(EObject::Leaves, 20, 10), Knock(EObject::Wood, 20, 11), Knock(EObject::Pole, 10, 12), otg::sound::Cup(13), otg::sound::Splash(20, 14), otg::sound::Splash(6, 15) };
+	const TArray<Clip> All = { StrikeClip(EClub::Driver, 72, false, 1), StrikeClip(EClub::Iron, 54, false, 2), StrikeClip(EClub::Wedge, 35, false, 3), StrikeClip(EClub::Wedge, 20, true, 4), StrikeClip(EClub::Putter, 4, false, 5),
+		LandingClip(EGround::Short, 24, 6), LandingClip(EGround::Long, 24, 7), LandingClip(EGround::Sand, 24, 8), LandingClip(EGround::Hard, 20, 9),
+		Knock(EObject::Leaves, 20, 10), Knock(EObject::Wood, 20, 11), Knock(EObject::Pole, 10, 12), CupClip(13), otg::sound::Splash(20, 14), otg::sound::Splash(6, 15) };
 	TWeakObjectPtr<AOTGRound> R = Round;
 	for (int32 i = 0; i < All.Num(); i++)
 	{

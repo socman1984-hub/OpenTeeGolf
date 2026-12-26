@@ -6,6 +6,9 @@ public class OpenTeeGolf : ModuleRules
 	public OpenTeeGolf(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		RuntimeDependencies.Add("$(ProjectDir)/MenuArt/...", StagedFileType.UFS);
+		// (the ball's recorded sounds: OTGBallRecordings.cpp)
+		RuntimeDependencies.Add("$(ProjectDir)/BallSounds/...", StagedFileType.UFS);
 		// (every header by its folder - "Round/OTGRound.h", "UI/SOTGHud.h" - public or private; see README.md)
 		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Private"));
 		// (clang - the Linux build - stops on two things MSVC never sees: "find the first one" loops,

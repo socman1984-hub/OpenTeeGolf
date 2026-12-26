@@ -5,6 +5,7 @@
 #include "App/OTGAddOns.h"
 
 #include "UI/OTGUi.h"
+#include "UI/Menus/OTGMenuTheme.h"
 #include "Course/OTGTextures.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "App/OTGHelperSubsystem.h"
@@ -273,7 +274,11 @@ TSharedRef<SWidget> SOTGCourseBuilder::PickedCard()
 		// (Build opens the box to choose what's built; there, it builds)
 		TSharedRef<SHorizontalBox> Go = SNew(SHorizontalBox);
 		if (bBusy) Go->AddSlot().AutoWidth()[Text(TEXT("In the queue: ") + Queued->Message, 12, Soft)];
-		else if (!bChoosing) Go->AddSlot().AutoWidth()[Button(TEXT("Build this course"), [this]() { if (OwnArea.IsValid()) OpenArea(); else StartBuild(); }, 15, true)];
+		else if (!bChoosing)
+		{
+			auto Build = [this]() { if (OwnArea.IsValid()) OpenArea(); else StartBuild(); };
+			Go->AddSlot().AutoWidth()[otg::menu::Modern() ? otg::menu::Action(TEXT("Build this course"), Build, true, 15) : Button(TEXT("Build this course"), Build, 15, true)];
+		}
 		else
 		{
 			Go->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(bLine ? TEXT("Add it to the queue") : TEXT("Build what's in the box"), [this]() { StartBuild(); }, 15, !bChecking)];

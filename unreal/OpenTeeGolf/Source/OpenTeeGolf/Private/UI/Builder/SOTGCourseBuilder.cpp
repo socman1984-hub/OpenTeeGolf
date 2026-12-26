@@ -4,6 +4,7 @@
 #include "App/OTGAddOns.h"
 
 #include "UI/OTGUi.h"
+#include "UI/Menus/OTGMenuTheme.h"
 #include "Course/OTGTextures.h"
 #include "Course/OTGCourseSubsystem.h"
 #include "App/OTGHelperSubsystem.h"
@@ -160,7 +161,9 @@ void SOTGCourseBuilder::Construct(const FArguments&)
 						+ SVerticalBox::Slot().AutoHeight()
 						[
 							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Find a course"), 15, Gold, "Bold")]
+							+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+							[SNew(STextBlock).Text(FText::FromString(TEXT("Find a course"))).Font(otg::menu::Modern() ? otg::menu::Display(22) : Font(15,"Bold"))
+								.ColorAndOpacity(otg::menu::Modern() ? otg::menu::Lime : Gold)]
 							// (new to it: the How to page's lesson, a step at a time)
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("How to build one"), [this]() { if (OnHowTo) OnHowTo(); }, 11)]
 						]

@@ -1,6 +1,6 @@
 // The course's sounds as a round is played (the weather's own are FOTGRoundScene's): the club on the
-// ball, the ball coming down, into a tree, the flagstick, the water and the cup (made in code:
-// OTGBallSounds.h), and birds singing on a dry day (the sky pack's recordings; without it, none).
+// ball, the ball coming down and into the cup (recordings: OTGBallRecordings.h), into a tree, the
+// flagstick and the water (made in code: OTGBallSounds.h), and birds singing on a dry day (the sky pack's recordings; without it, none).
 // The ball's are worked out from its path, so a replay, an online player's shot and the range all have
 // them, at the speed they're shown at. How loud each is: Settings > Game > Sound (otg::prefs).
 

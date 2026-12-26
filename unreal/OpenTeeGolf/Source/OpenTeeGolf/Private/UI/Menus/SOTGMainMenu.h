@@ -12,7 +12,7 @@
 // SOTGMainMenuPlay.cpp (the courses and the round's setup), SOTGMainMenuPractice.cpp (Practice and
 // Players), SOTGMainMenuInfo.cpp (Settings and What's new), SOTGMainMenuOnline.cpp (Online, and the
 // window that asks what to do with a different version of the host's course), SOTGMainMenuGuide.cpp
-// (How to: making a course and changing it, step by step), SOTGMainMenuShots.cpp (Saved shots), SOTGMainMenuAddOns.cpp (Add-ons), SOTGMainMenuClubs.cpp (Clubs, beside Players); their shared look:
+// (How to: making a course and changing it, step by step), SOTGMainMenuShots.cpp (Saved shots), SOTGMainMenuAddOns.cpp (Add-ons), SOTGMainMenuAddOnTour.cpp (the walkthrough of them), SOTGMainMenuClubs.cpp (Clubs, beside Players); their shared look:
 // SOTGMenuStyle.h.
 
 #pragma once
@@ -61,10 +61,26 @@ private:
 	bool PageOn(EPage P) const;
 	void AskForAddOn(const FString& Id);
 	FString AddOnWanted;
+	// The add-ons' walkthrough (SOTGMainMenuAddOnTour.cpp): a window over the menu, one add-on at a time -
+	// all of them for a new player, the ones added since for anyone else, all again from the Add-ons page
+	enum class ETour : uint8 { None, Welcome, Added, Again };
+	TSharedRef<SWidget> TourWindow();
+	void TourOnStart();
+	void StartTour(ETour Kind);
+	void RebuildTour();
+	void TourAnswer(bool bOn);
+	void EndTour();
+	ETour Tour = ETour::None;
+	TArray<FString> TourIds;     // (the add-ons it goes through)
+	int32 TourAt = 0;            // (which it's on: -1 the welcome, past the last what was picked)
+	TSet<FString> TourSeen;      // (answered this time)
+	TSharedPtr<SBox> TourBox;
 	// History (SOTGMainMenuHistory.cpp): every round played (OTGHistory.h) - the list, filtered by
 	// player and course, with the space they take, deleted one or many at a time; a round's scorecard,
 	// numbers and shots; a player's trends over their rounds
 	TSharedRef<SWidget> HistoryPage();
+	bool bHistoryOverview = false;
+	TSharedRef<SWidget> HistoryOverview(const TArray<otg::history::FSaved>& All);
 	TSharedRef<SWidget> HistoryRound(TSharedPtr<const struct FOTGHistoryRound> R, const FString& Path, int64 Bytes);
 	TSharedRef<SWidget> HistoryTrends(const TArray<otg::history::FSaved>& Shown);
 	TSharedRef<SWidget> HistoryGames(const FString& PlayerName);   // (the range's games: OTGGameHistory.h)
@@ -87,6 +103,30 @@ private:
 	TSharedPtr<class SScrollBox> CommentaryScroll; // (the same)
 	TSharedPtr<class SScrollBox> PracticeScroll;   // (a dropdown's choice rebuilds the page: it stays where it was scrolled to)
 	void Rebuild();
+	enum class EPlayView : uint8 { Home, Library, Setup };
+	EPlayView PlayView = EPlayView::Home;
+	bool bModern = true, bCourseMap = false, bFavoritesOnly = false;
+	TArray<FString> Favorites;
+	TSharedPtr<SBox> ModernBar, ModernScene;
+	TWeakObjectPtr<UOTGCourseData> MappedCourse;
+	TStrongObjectPtr<UTexture2D> MapTexture, CoverTexture;
+	FSlateBrush MapBrush, CoverBrush;
+	FString CoverPath, CoverCredit;
+	void SetModern(bool bOn);
+	void OpenPlay(EPlayView View);
+	TSharedRef<SWidget> Navigation();
+	const FSlateBrush* MenuArt(const FString& File);
+	TSharedRef<SWidget> Scene(const FSlateBrush* Picture, bool bMap);
+	const FSlateBrush* CoursePicture(const FOTGCourseInfo& Info, UOTGCourseData* Course);
+	TSharedRef<SWidget> ModernPlay(const FOTGCourseInfo& Info, UOTGCourseData* Course, int32 Par, double LengthM,
+		const TSharedRef<SWidget>& Browser, const TSharedRef<SWidget>& Action);
+	TSharedRef<SWidget> PracticeHome();
+	int32 CoursesPage = 0;
+	FString StripSelection; // Follow a new library selection, but keep the page while browsing.
+	int32 PracticeGamesPage = 0; // Keep our place when returning from a game's setup.
+	FString PracticeFocus;
+	bool bPracticeAll = false;
+	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	// What's new: each version's changes (WHATS_NEW.md, next to OpenTeeGolf.exe: unreal/release in the repo)
 	TSharedRef<SWidget> WhatsNewPage();
 	TSharedRef<SWidget> PlayPage();

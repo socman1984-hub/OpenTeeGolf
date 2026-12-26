@@ -3,6 +3,7 @@
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGAddOns.h"
 #include "Round/OTGKnockdown.h"
+#include "Round/OTGClubs.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
@@ -431,6 +432,7 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 	for (int32 i = 0; i < PracticeModes.Num(); i++)
 	{
 		const FPracticeMode& M = PracticeModes[i];
+		if (bModern && !PracticeFocus.IsEmpty() && PracticeFocus != M.Name) continue;
 		if (!ModeOn(M.Name)) continue;
 		const bool bReady = bool(M.Open);
 		const TFunction<void()> Open = M.Open;
@@ -464,8 +466,8 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 					[
 						SNew(SBox).IsEnabled(bReady)
 						[
-							SNew(SButton).ButtonStyle(&ButtonStyle(bReady)).ContentPadding(FMargin(26, 10)).OnClicked_Lambda([Open]() { if (Open) Open(); return FReply::Handled(); })
-							[Text(bReady ? TEXT("Start") : TEXT("Not ready yet"), 16, bReady ? Ink : Dim, "Bold")]
+							SNew(SButton).ButtonStyle(bModern ? &otg::menu::Style(bReady) : &ButtonStyle(bReady)).ContentPadding(FMargin(26, 10)).OnClicked_Lambda([Open]() { if (Open) Open(); return FReply::Handled(); })
+							[Text(bReady ? TEXT("Start") : TEXT("Not ready yet"), 16, bModern && bReady ? otg::menu::Forest : bReady ? Ink : Dim, "Bold")]
 						]
 					], FMargin(16, 16, 16, 20))
 			]
@@ -475,9 +477,9 @@ TSharedRef<SWidget> SOTGMainMenu::PracticePage()
 	TSharedRef<SWidget> Out = SAssignNew(PracticeScroll, SScrollBox) + SScrollBox::Slot()
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("Practice"), 30, Ink, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[bModern ? Ghost(TEXT("Back to practice"), [this]() { GoToPage(EPage::Practice); }, 16) : StaticCastSharedRef<SWidget>(Text(TEXT("Practice"), 30, Ink, "Bold"))]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 22)[Para(TEXT("Warm up before a round, or work on one part of your game."), 15)]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 22)[PracticePlan()]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 22)[bModern && !PracticeFocus.IsEmpty() ? SNullWidget::NullWidget : PracticePlan()]
 			+ SVerticalBox::Slot().AutoHeight()[Cards]
 		];
 	if (float Down = 0; FParse::Value(FCommandLine::Get(), TEXT("practicescroll="), Down)) PracticeScroll->SetScrollOffset(Down);
@@ -575,7 +577,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 		Cards.Add(Card(CardBody, FMargin(24, 18)));
 	}
 	if (!Draft.Num()) Cards.Add(Card(Para(TEXT("No players yet. Add a player to give them a name, color, hand and tees."), 14, Soft), FMargin(24, 18)));
-	return SetPage(SetHeader(TEXT("Players"), TEXT("Everyone who plays on this computer: their name, color, handicap, which hand they play with and their usual tees. Save to keep your changes."),
+	auto EditorPage = SetPage(SetHeader(TEXT("Players"), TEXT("Everyone who plays on this computer: their name, color, handicap, which hand they play with and their usual tees. Save to keep your changes."),
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[Button(TEXT("Add a player"), [this]() { Draft.Add(FOTGPlayers::NewProfile(FString::Printf(TEXT("Player %d"), Draft.Num() + 1), Draft.Num())); Rebuild(); }, 15)]
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save the players"), [this]() {
@@ -587,4 +589,34 @@ TSharedRef<SWidget> SOTGMainMenu::PlayersPage()
 			Page = EPage::Play;
 			Rebuild();
 		}, 15, true)]), Cards, 1100.f);
+	if (!bModern || !PageOn(EPage::Clubs)) return EditorPage;
+	TArray<FString> Ids{FString()};
+	TMap<FString,FString> Names;
+	Names.Add(FString(),TEXT("Everyone"));
+	for (const auto& P : Profiles) { Ids.Add(P.Id); Names.Add(P.Id,P.Name); }
+	if (!Ids.Contains(ClubsPlayer)) ClubsPlayer.Reset();
+	auto Chart = SNew(SVerticalBox);
+	for (const FString& Code : otg::clubs::Bag(ClubsPlayer))
+	{
+		const auto* Club = otg::clubs::Find(Code);
+		if (!Club || Club->Group == otg::clubs::EGroup::Putter) continue;
+		const float Fraction = FMath::Clamp(float(Club->CarryYd / 300.), .02f, 1.f);
+		Chart->AddSlot().AutoHeight().Padding(0,10)
+		[SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(65)[Text(Code,14,Ink,"Bold")]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SBox).HeightOverride(9)
+				[SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(Fraction)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(otg::menu::Lime)]
+					+ SHorizontalBox::Slot().FillWidth(1-Fraction)[SNullWidget::NullWidget]]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(otg::units::Distance(Club->CarryYd / 1.09361),14,otg::menu::Mist)]];
+	}
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(.65f)[EditorPage]
+		+ SHorizontalBox::Slot().FillWidth(.35f).Padding(16,0,0,0)
+		[SNew(SScrollBox)+SScrollBox::Slot()[Card(SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("My clubs"),22,Ink,"Bold")]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,16)[Dropdown(Ids,ClubsPlayer,[Names](const FString& Key){ return Names.FindRef(Key); },[this](const FString& Key){ ClubsPlayer=Key; Rebuild(); },15)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,10)[Caps(TEXT("Typical carry"),11,Dim)]
+			+ SVerticalBox::Slot().AutoHeight()[Chart]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0,16,0,0)[Ghost(TEXT("Edit clubs"),[this]() { GoToPage(EPage::Clubs); },15)],FMargin(25,22))]];
 }

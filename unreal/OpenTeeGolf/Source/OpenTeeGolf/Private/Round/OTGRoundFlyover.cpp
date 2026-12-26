@@ -6,6 +6,8 @@
 
 #include "Round/OTGRound.h"
 #include "UI/OTGUi.h"
+#include "UI/Menus/OTGMenuTheme.h"
+#include "UnrealClient.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Misc/FileHelper.h"
@@ -75,6 +77,19 @@ bool FOTGRoundFlyover::Tick(float Dt)
 	if (T >= Duration + HoldS) { Stop(true); return false; }
 	// (easing in and out: slow off the tee, slowing into the green)
 	const double U = FMath::Clamp(T / FMath::Max(0.1, Duration), 0.0, 1.0);
+	// Only a rendered game frame, before Slate draws the HUD. Never take over another screenshot
+	// request or modify the installed course. Skipped flyovers can seed the cache on a later hole.
+	const double CaptureAt = Duration * .65;
+	if (T >= CaptureAt && T - Dt < CaptureAt && otg::menu::Modern() && !FScreenshotRequest::IsScreenshotRequested()
+		&& !GIsHighResScreenshot && !GIsDumpingMovie && !R->Data->CourseId.IsEmpty())
+	{
+		const FString File = otg::menu::CoverFile(R->Data->CourseId);
+		if (!FPaths::FileExists(File))
+		{
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(File), true);
+			FScreenshotRequest::RequestScreenshot(File, false, false);
+		}
+	}
 	const double E = 0.5 - 0.5 * FMath::Cos(U * UE_DOUBLE_PI);
 	FVector P, L;
 	Sample(E, P, L);

@@ -48,9 +48,16 @@ namespace otg::mods
 		FString Problem;      // (why it can't be used, if it can't)
 		// (more than this and it slows a round down where there are a few: the Mods page says so)
 		static constexpr int32 Many = 100000, ManyTree = 50000, ManyGrass = 5000;
-		bool IsHeavy() const { return Triangles > (bTree ? ManyTree : bGrass ? ManyGrass : Many); }
+		bool IsHeavy() const { return Triangles > (bTree ? ManyTree : bGrass ? ManyGrass : bTurf ? MostTurf() : Many); }
 		bool bTree = false, bGrass = false;
-		bool IsPlant() const { return bTree || bGrass; }
+		// (a patch of a mown cut's blades, in a folder called turf: which cut its file's name says - green, fringe, fairway,
+		// first_cut, rough. It's drawn in place of the game's on every course while the mod is on, as a picture is)
+		bool bTurf = false;
+		float Tile = 0;       // (turf: how far apart its patches go, m, as big as its blades' feet reach)
+		// (turf: the most triangles it's drawn with close by. By the ground it covers: 2500 for 20 cm of fairway, 2700 for
+		// 30 cm of rough, which is drawn much further out)
+		int32 MostTurf() const { return FMath::Clamp(FMath::RoundToInt32((Height > .06f || Type.EndsWith(TEXT("/rough")) ? 30000.f : 62500.f) * Tile * Tile), 600, 60000); }
+		bool IsPlant() const { return bTree || bGrass || bTurf; }
 		FString Tree;         // ("mod:<the mod's folder>/trees/<the file's or folder's name>": what a course's trees_design.json keeps; grass/... its grass.json)
 		bool bSeasons = false;   // (its leaves turn with the seasons, as the game's broadleaf trees' do)
 	};
@@ -90,6 +97,8 @@ namespace otg::mods
 	OPENTEEGOLF_API TArray<FString> GrassTypes();
 	OPENTEEGOLF_API TArray<const FThing*> GrassOf(const FString& Grass);
 	OPENTEEGOLF_API bool IsGrass(const FString& Plant);
+	// The blades a mod has for a mown cut (green, fringe, fairway - the tees too -, first_cut, rough): the first mod that has them
+	OPENTEEGOLF_API const FThing* Turf(const FString& Cut);
 	// One by its type (null: its mod isn't here, is off, or its model can't be used)
 	OPENTEEGOLF_API const FThing* Thing(const FString& Type);
 	OPENTEEGOLF_API bool IsThing(const FString& Type);

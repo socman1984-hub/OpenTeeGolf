@@ -62,6 +62,9 @@ namespace otg
 		bool IsMod() const { return Fab.Num() && Fab[0].StartsWith(TEXT("mod:")); }
 		float ModM = 0;                // (a mod's: how tall its clumps are, m, kept with the course - where its mod isn't here, the game's
 		                               // own tall wild grass grows that tall in its place)
+		// (a mown cut's or the rough's blades out of a mod - its type, OTGMods.h Turf - in place of our own patch, in the same
+		// material. Only on the kinds as they're grown, FOTGCourseTurf::Grown: never kept with the course)
+		FString TurfMod;
 		bool IsKite() const { return Fab.Num() && (Fab[0].StartsWith(TEXT("kite_")) || Fab[0].StartsWith(TEXT("gv_"))); }
 		bool IsShrub() const { return Fab.Num() && Fab[0].StartsWith(TEXT("gv_")); }   // (Greenleaf's: drawn as the trees are, no wind)
 		// (the golf turf pack's tufts - Content/GolfTurf/Grass/SM_GT_Tuft_<name>, Fab "gt_<name>": a 44 cm patch of

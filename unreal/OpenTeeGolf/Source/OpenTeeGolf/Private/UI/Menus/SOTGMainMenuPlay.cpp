@@ -87,6 +87,7 @@ TArray<int32> SOTGMainMenu::ShownCourses() const
 	for (int32 i = 0; i < CourseList.Num(); i++)
 	{
 		const FOTGCourseInfo& I = CourseList[i];
+		if (bModern && bFavoritesOnly && !Favorites.Contains(I.Id)) continue;
 		const FString Hay = I.Name + TEXT(" ") + I.Location + TEXT(" ") + I.Id;
 		bool bAll = true;
 		for (const FString& W : Words) if (!Hay.Contains(W, ESearchCase::IgnoreCase)) { bAll = false; break; }
@@ -130,7 +131,7 @@ void SOTGMainMenu::FillCourseList()
 	}
 	if (!Shown.Num())
 	{
-		CourseRows->AddSlot().AutoHeight().Padding(4, 8, 4, 6)[Para(FString::Printf(TEXT("No courses match “%s”."), *Search.TrimStartAndEnd()), 14)];
+		CourseRows->AddSlot().AutoHeight().Padding(4, 8, 4, 6)[Para(bModern && bFavoritesOnly && Search.IsEmpty() ? FString(TEXT("No favorites yet. Pick a course and choose Favorite.")) : FString::Printf(TEXT("No courses match “%s”."), *Search.TrimStartAndEnd()), 14)];
 		CourseRows->AddSlot().AutoHeight().HAlign(HAlign_Left)[Ghost(TEXT("Clear the search"), [this]() { Search.Empty(); Rebuild(); }, 13)];
 		return;
 	}
@@ -231,7 +232,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(TEXT("Courses"), 20, Ink, "Bold")]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(bModern ? TEXT("Library") : TEXT("Courses"), 20, Ink, "Bold")]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 2, 0, 0)
 			[
 				SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(FLinearColor(1, 1, 1, 0.10f)).Padding(FMargin(9, 2))
@@ -241,6 +242,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).ToolTipText(FText::FromString(TEXT("Load a course a friend shared with you (an .otgcourse file)")))[Ghost(TEXT("Load shared"), [this]() { bShowLoadShared = !bShowLoadShared; LoadSharedNote.Empty(); Rebuild(); }, 13)]]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Ghost(TEXT("+ New course"), ToBuild, 13)]
 		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[bModern ? Chip(TEXT("Favorites only"), [this]() { bFavoritesOnly = !bFavoritesOnly; Rebuild(); }, bFavoritesOnly, FLinearColor::Transparent, 12) : SNullWidget::NullWidget]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[bShowLoadShared ? LoadSharedPanel() : SNullWidget::NullWidget]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 10)
 		[
@@ -301,9 +303,11 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Caps(TEXT("Courses folder"), 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Open"), OpenFolder, 12)]
-			+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Refresh"), [this]() { if (UOTGCourseSubsystem* S = Courses()) CourseList = S->ListCourses(); AddedAt.Reset(); CourseCards.Reset(); Photos.Reset(); Rebuild(); }, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("Refresh"), [this]() { if (UOTGCourseSubsystem* S = Courses()) CourseList = S->ListCourses(); AddedAt.Reset(); CourseCards.Reset(); Photos.Reset(); CoverPath.Reset(); MappedCourse.Reset(); Rebuild(); }, 12)]
 		], FMargin(18, 16));
-	FillCourseList();
+	if (!bModern || PlayView == EPlayView::Library || !CourseList.Num()) FillCourseList();
+	if (bModern && !CourseList.IsEmpty() && !CourseList.ContainsByPredicate([this](const FOTGCourseInfo& Item) { return Item.Id == Setup.CourseId; }))
+		Setup.CourseId = CourseList[0].Id;
 
 	// ---- no courses at all: how to get one
 	if (!CourseList.Num())
@@ -355,7 +359,11 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 			]
 			+ SVerticalBox::Slot().AutoHeight()[Rows], FMargin(20, 16));
 	};
-	auto Chips = [this](const TArray<FString>& Values, TFunction<FString()> Get, TFunction<void(const FString&)> Set, TFunction<FString(const FString&)> Name = nullptr, bool bDots = false) {
+	auto Chips = [this](const TArray<FString>& Values, TFunction<FString()> Get, TFunction<void(const FString&)> Set, TFunction<FString(const FString&)> Name = nullptr, bool bDots = false) -> TSharedRef<SWidget> {
+		if (bModern)
+			return SNew(SBox).MinDesiredHeight(47)[Box(Dropdown(Values, Get(), Name, [this, Set](const FString& V) {
+				Set(V); Remember(); Rebuild();
+			}, 16), FMargin(6), FLinearColor(FColor(33,55,45)))];
 		TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
 		for (const FString& V : Values)
 			W->AddSlot().Padding(0, 0, 6, 6)[Chip(Name ? Name(V) : V, [this, Set, V]() { Set(V); Remember(); Rebuild(); }, Get() == V, bDots ? TeeColour(V) : FLinearColor::Transparent)];
@@ -367,6 +375,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 	TArray<FString> Tees, Pins;
 	int32 Par = 0;
 	double LengthM = 0;
+	bool bFullLength = true;
 	if (Course)
 	{
 		for (const TCHAR* T : TeeOrder) for (const FOTGHole& H : Course->Holes) if (H.Tees.Contains(T)) { Tees.AddUnique(T); break; }
@@ -380,7 +389,7 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		{
 			Par += H.Par;
 			const FVector* T = H.Tees.Find(Setup.Tee);
-			if (!T) continue;
+			if (!T) { bFullLength = false; continue; }
 			FVector2D At(T->X, T->Z);
 			auto Walk = [&](const FVector& P) { LengthM += FVector2D::Distance(At, FVector2D(P.X, P.Z)); At = FVector2D(P.X, P.Z); };
 			for (const FVector& A : H.Aims) Walk(A);
@@ -481,7 +490,8 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 	{
 		TArray<FString> Keys;
 		for (const FOTGFormat& X : FOTGGame::Formats()) Keys.Add(X.Key);
-		GameRows->AddSlot().AutoHeight()[Chips(Keys, [this]() { return Setup.Format; }, [this](const FString& V) { Setup.Format = V; }, [](const FString& K) { return FOTGGame::FormatOf(K).Name; })];
+		auto FormatChoice = Chips(Keys, [this]() { return Setup.Format; }, [this](const FString& V) { Setup.Format = V; }, [](const FString& K) { return FOTGGame::FormatOf(K).Name; });
+		GameRows->AddSlot().AutoHeight()[bModern ? StaticCastSharedRef<SWidget>(Option(TEXT("Game format"),FormatChoice)) : FormatChoice];
 		GameRows->AddSlot().AutoHeight().Padding(0, 2, 0, 14)[Para(F.About, 12, Dim)];
 		GameRows->AddSlot().AutoHeight()
 		[
@@ -541,6 +551,9 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		}
 	}
 
+	if (bModern && !bFullLength) LengthM = 0;
+	if (bModern && Info && PlayView != EPlayView::Setup)
+		return ModernPlay(*Info, Course, Par, LengthM, Browser, SNullWidget::NullWidget);
 	OptionsScroll = SNew(SScrollBox);
 	OptionsScroll->AddSlot().Padding(0, 0, 6, 0)
 	[
@@ -637,11 +650,12 @@ TSharedRef<SWidget> SOTGMainMenu::PlayPage()
 		[
 			SNew(SBox).IsEnabled(bCanStart)
 			[
-				SNew(SButton).ButtonStyle(&ButtonStyle(true)).ContentPadding(FMargin(40, 14)).OnClicked_Lambda([this]() { Start(); return FReply::Handled(); })
-				[Text(TEXT("Start the round"), 20, Ink, "Bold")]
+				SNew(SButton).ButtonStyle(bModern ? &otg::menu::Style(true) : &ButtonStyle(true)).ContentPadding(FMargin(40, 14)).OnClicked_Lambda([this]() { Start(); return FReply::Handled(); })
+				[Text(TEXT("Start the round"), 20, bModern ? otg::menu::Forest : Ink, "Bold")]
 			]
 		], FMargin(22, 14));
 
+	if (bModern && Info) return ModernPlay(*Info, Course, Par, LengthM, Browser, Action);
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(0.34f).Padding(0, 0, 20, 0)[Browser]
 		+ SHorizontalBox::Slot().FillWidth(0.66f)
@@ -684,8 +698,18 @@ TSharedRef<SWidget> SOTGMainMenu::UnfinishedCard()
 	else
 	{
 		Buttons->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Ghost(TEXT("Discard"), [this]() { bUnfinishedDiscard = true; Rebuild(); }, 13)];
-		if (bHere) Buttons->AddSlot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Resume round"), [this]() { Resume(); }, 16, true)];
+		if (bHere) Buttons->AddSlot().AutoWidth().VAlign(VAlign_Center)[bModern ?
+			otg::menu::Action(TEXT("Resume round"), [this]() { Resume(); }, true, 14) :
+			Button(TEXT("Resume round"), [this]() { Resume(); }, 16, true)];
 	}
+	if (bModern && bHere && !bUnfinishedDiscard)
+		return SNew(SBox).WidthOverride(715).ToolTipText(FText::FromString(When))
+			[Card(SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(8,0)
+				[SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(U->CourseName)).Font(Font(14,"Bold")).ColorAndOpacity(Ink).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
+					+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(U->Line)).Font(Font(12)).ColorAndOpacity(Dim).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]]
+				+ SHorizontalBox::Slot().AutoWidth()[Buttons], FMargin(10,7))];
 	return SNew(SBox).Padding(FMargin(0, 0, 0, 16))
 	[
 		Card(SNew(SHorizontalBox)

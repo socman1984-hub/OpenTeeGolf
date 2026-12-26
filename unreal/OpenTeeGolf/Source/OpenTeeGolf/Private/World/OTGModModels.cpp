@@ -83,6 +83,8 @@ namespace
 	// (a clump of grass's: a metre high, about 25, 60 and 130 m off. And the most any is drawn with close by)
 	constexpr FFurther FurtherGrass[] = { { .5f, 60, 1200, .045f }, { .2f, 24, 300, .02f }, { .07f, 12, 80, .009f } };
 	constexpr int32 GrassNear = otg::mods::FThing::ManyGrass;
+	// (a patch of mown blades: a 20 cm one about 5, 12 and 24 m off)
+	constexpr FFurther FurtherTurf[] = { { .3f, 40, 500, .05f }, { .1f, 16, 120, .02f }, { .04f, 8, 40, .01f } };
 
 	// Its bits that hang together: which one each point is in
 	TArray<int32> Bits(const otg::FGlbPart& P)
@@ -119,6 +121,57 @@ namespace
 			Q.Indices.Add(To[i]);
 		}
 		P = MoveTemp(Q);
+	}
+
+	// A patch of mown blades as one part, points in the same place made one: a blade then hangs together however its
+	// faces were cut up by the program that made it, and each can be told from the next
+	otg::FGlbPart Welded(const TArray<otg::FGlbPart>& Parts, const FBox3f& Box)
+	{
+		otg::FGlbPart Q;
+		TMap<FIntVector, int32> At;
+		const float Cell = FMath::Max(Box.GetSize().GetMax() * 1e-5f, 1e-9f);   // (from the box's corner: it may stand far from the file's middle)
+		for (const otg::FGlbPart& P : Parts)
+			for (int32 t = 0; t + 2 < P.Indices.Num(); t += 3)
+			{
+				int32 To[3];
+				for (int32 c = 0; c < 3; c++)
+				{
+					const int32 i = P.Indices[t + c];
+					const FVector3f& V = P.Positions[i];
+					const FVector3f C = (V - Box.Min) / Cell;
+					int32& Is = At.FindOrAdd(FIntVector(FMath::RoundToInt32(C.X), FMath::RoundToInt32(C.Y), FMath::RoundToInt32(C.Z)), -1);
+					if (Is < 0)
+					{
+						Is = Q.Positions.Add(V);
+						Q.Normals.Add(P.Normals[i]); Q.Tangents.Add(P.Tangents[i]); Q.UVs.Add(P.UVs[i]); Q.Colors.Add(P.Colors[i]);
+					}
+					To[c] = Is;
+				}
+				if (To[0] != To[1] && To[1] != To[2] && To[0] != To[2]) Q.Indices.Append({ To[0], To[1], To[2] });
+			}
+		return Q;
+	}
+
+	// What the turf's material asks of each point (make_turf.py cut_patch): its blade's foot (the file's x and z), how far up
+	// the blade it is, and a number of the blade's own
+	struct FOnBlade { FVector2f Foot = FVector2f::ZeroVector; float Up = 0, Rand = 0; };
+	TArray<FOnBlade> OnBlades(const otg::FGlbPart& P)
+	{
+		const TArray<int32> Of = Bits(P);
+		struct FB { float Lo = UE_MAX_FLT, Hi = -UE_MAX_FLT; FVector3f Sum = FVector3f::ZeroVector; };
+		TMap<int32, FB> Blades;
+		for (int32 i = 0; i < Of.Num(); i++) { FB& B = Blades.FindOrAdd(Of[i]); B.Lo = FMath::Min(B.Lo, P.Positions[i].Y); B.Hi = FMath::Max(B.Hi, P.Positions[i].Y); }
+		for (int32 i = 0; i < Of.Num(); i++) { FB& B = Blades[Of[i]]; if (P.Positions[i].Y <= B.Lo + (B.Hi - B.Lo) * .03f) B.Sum += FVector3f(P.Positions[i].X, P.Positions[i].Z, 1); }
+		TArray<FOnBlade> Out;
+		Out.SetNum(Of.Num());
+		for (int32 i = 0; i < Of.Num(); i++)
+		{
+			const FB& B = Blades[Of[i]];
+			Out[i].Foot = FVector2f(B.Sum.X, B.Sum.Y) / FMath::Max(B.Sum.Z, 1.f);
+			Out[i].Up = FMath::Clamp((P.Positions[i].Y - B.Lo) / FMath::Max(B.Hi - B.Lo, 1e-9f), 0.f, 1.f);
+			Out[i].Rand = (MurmurFinalize32(uint32(Of[i]) + 1) & 0xffff) / 65535.f;
+		}
+		return Out;
 	}
 
 	// A part of a tree with about Most triangles, for further off. Leaf cards: some of them left out, the rest
@@ -222,11 +275,21 @@ namespace
 			Bases[1] = Bases[2] = Load<UMaterialInterface>(TEXT("M_ModTreeLeaf"));
 		}
 		if (T.bGrass) Bases[0] = Bases[1] = Bases[2] = Load<UMaterialInterface>(TEXT("M_ModGrass"));
-		if (!Bases[0]) { UE_LOG(LogOTGModModels, Warning, TEXT("The materials for models aren't in the game: models from mods can't be drawn")); return nullptr; }
+		if (!Bases[0] && !T.bTurf) { UE_LOG(LogOTGModModels, Warning, TEXT("The materials for models aren't in the game: models from mods can't be drawn")); return nullptr; }
 		otg::FGlbModel G;
 		FString Problem;
 		if (!otg::ReadGlbModel(T.File, G, Problem)) { X.bBad = true; return nullptr; }
 		G.Turn(T.Turn);
+		// (mown blades: one part, in the game's own turf's material. None of its pictures or colours)
+		if (T.bTurf)
+		{
+			otg::FGlbPart One = Welded(G.Parts, G.Box);
+			G.Triangles = One.Indices.Num() / 3;
+			G.Parts = { MoveTemp(One) };
+			G.Pictures.Reset();
+			if (!G.Triangles) { X.bBad = true; return nullptr; }
+		}
+		const bool bBlades = T.bGrass || T.bTurf;
 
 		// its pictures, each made once for what it's for (a colour, or numbers)
 		int64 Bytes = 0;
@@ -254,24 +317,26 @@ namespace
 		TArray<float> Screens = { 1.f };
 		Copies.Add(MoveTemp(G.Parts));
 		int32 Had = G.Triangles;
-		if (T.bGrass && Had > GrassNear)
+		if (const int32 MostNear = T.bTurf ? T.MostTurf() : GrassNear; bBlades && Had > MostNear)
 		{
-			const float K = float(GrassNear) / Had;
+			const float K = float(MostNear) / Had;
 			Had = 0;
 			for (otg::FGlbPart& P : Copies[0]) { P = Simpler(P, FMath::Max(24, FMath::RoundToInt32(P.Indices.Num() / 3 * K)), G.Box.GetSize().GetMax(), true); Had += P.Indices.Num() / 3; }
 		}
 		const int32 Near = Had;
+		// (a bigger patch of mown blades fills more of the screen, and covers more ground)
+		const float Wide = T.bTurf ? T.Tile / .2f : 1.f;
 		if (T.IsPlant())
-			for (const FFurther& F : T.bGrass ? TConstArrayView<FFurther>(FurtherGrass) : TConstArrayView<FFurther>(Further))
+			for (const FFurther& F : T.bTurf ? TConstArrayView<FFurther>(FurtherTurf) : T.bGrass ? TConstArrayView<FFurther>(FurtherGrass) : TConstArrayView<FFurther>(Further))
 			{
-				const float K = FMath::Min(1.f, FMath::Clamp(F.Share * Near, float(F.Least), float(F.Most)) / FMath::Max(1, Near));
+				const float K = FMath::Min(1.f, FMath::Clamp(F.Share * Near, float(F.Least), F.Most * FMath::Max(.25f, Wide * Wide)) / FMath::Max(1, Near));
 				TArray<otg::FGlbPart> L;
 				int32 N = 0;
-				for (const otg::FGlbPart& P : Copies[0]) { L.Add(Simpler(P, FMath::Max(T.bGrass ? 8 : 24, FMath::RoundToInt32(P.Indices.Num() / 3 * K)), G.Box.GetSize().GetMax(), T.bGrass)); N += L.Last().Indices.Num() / 3; }
+				for (const otg::FGlbPart& P : Copies[0]) { L.Add(Simpler(P, FMath::Max(bBlades ? 8 : 24, FMath::RoundToInt32(P.Indices.Num() / 3 * K)), G.Box.GetSize().GetMax(), bBlades)); N += L.Last().Indices.Num() / 3; }
 				if (N * 4 > Had * 3) continue;   // (hardly any fewer)
 				Had = N;
 				Copies.Add(MoveTemp(L));
-				Screens.Add(F.Screen);
+				Screens.Add(F.Screen * Wide);
 			}
 		const TArray<otg::FGlbPart>& Own = Copies[0];
 
@@ -280,10 +345,16 @@ namespace
 		float Cm = 100.f;
 		if (T.IsPlant())
 		{
-			const FVector2f At = T.bGrass ? FVector2f(Mid.X, Mid.Z) : Foot(G, Own);
+			FVector2f At = T.bGrass ? FVector2f(Mid.X, Mid.Z) : T.bTurf ? FVector2f::ZeroVector : Foot(G, Own);
+			if (T.bTurf)   // (the middle of its blades' feet: it's laid as a tile)
+			{
+				FBox2f Feet(ForceInit);
+				for (const FVector3f& V : Own[0].Positions) if (V.Y <= G.Box.Min.Y + G.Box.GetSize().Y * .15f) Feet += FVector2f(V.X, V.Z);
+				At = Feet.GetCenter();
+			}
 			Cm *= T.Scale;
 			// (grass: a little into the ground, which is never quite as flat as its foot)
-			Mid = FVector3f(At.X, G.Box.Min.Y + T.Sink / FMath::Max(T.Scale, 1e-6f) + (T.bGrass ? G.Box.GetSize().Y * .04f : 0.f), At.Y);
+			Mid = FVector3f(At.X, G.Box.Min.Y + T.Sink / FMath::Max(T.Scale, 1e-6f) + (bBlades ? G.Box.GetSize().Y * .04f : 0.f), At.Y);
 		}
 		TArray<FMeshDescription> MDs;
 		MDs.SetNum(Copies.Num());
@@ -309,7 +380,8 @@ namespace
 		{
 			const otg::FGlbPart& P = Parts[k];
 			const FName Name(*FString::Printf(TEXT("Part%d"), k));
-			if (!c)
+			if (!c && T.bTurf) Mesh->GetStaticMaterials().Add(FStaticMaterial(UMaterial::GetDefaultMaterial(MD_Surface), Name));
+			else if (!c)
 			{
 			const otg::FGlbMaterial M = G.Materials.IsValidIndex(P.Material) ? G.Materials[P.Material] : otg::FGlbMaterial();
 			UMaterialInterface* Base = Bases[int32(M.Mode)] ? Bases[int32(M.Mode)] : Bases[0];
@@ -332,6 +404,10 @@ namespace
 			Slot[Grp] = Name;
 			TArray<FVertexInstanceID> Inst;
 			Inst.SetNumUninitialized(P.Positions.Num());
+			const TArray<FOnBlade> Blade = T.bTurf ? OnBlades(P) : TArray<FOnBlade>();
+			// (how far a mown blade's face is turned up to the sky, as make_turf.py's "up": the shorter the cut, the more it's
+			// lit as the ground is, the rough least)
+			const float SkyUp = T.Height > .06f ? .6f : .95f;
 			for (int32 i = 0; i < P.Positions.Num(); i++)
 			{
 				// (the file's y up to Unreal's z up: y and z change places, which its left-handed axes undo)
@@ -340,7 +416,8 @@ namespace
 				Pos[V] = FVector3f(Q.X, Q.Z, Q.Y);
 				const FVertexInstanceID VI = MD.CreateVertexInstance(V);
 				// (grass: turned half way up, so a clump is lit as the ground it stands on is, not card by card)
-				const FVector3f N = T.bGrass ? (P.Normals[i] + FVector3f(0, 1.2f, 0)).GetSafeNormal(UE_SMALL_NUMBER, FVector3f(0, 1, 0)) : P.Normals[i];
+				const FVector3f N = T.bGrass ? (P.Normals[i] + FVector3f(0, 1.2f, 0)).GetSafeNormal(UE_SMALL_NUMBER, FVector3f(0, 1, 0))
+					: T.bTurf ? FMath::Lerp(P.Normals[i].Y < 0 ? -P.Normals[i] : P.Normals[i], FVector3f(0, 1, 0), SkyUp).GetSafeNormal(UE_SMALL_NUMBER, FVector3f(0, 1, 0)) : P.Normals[i];
 				Nrm[VI] = FVector3f(N.X, N.Z, N.Y);
 				Tan[VI] = FVector3f(P.Tangents[i].X, P.Tangents[i].Z, P.Tangents[i].Y);
 				// (a cross product turns about when two axes change places)
@@ -348,6 +425,12 @@ namespace
 				UV.Set(VI, 0, P.UVs[i]);
 				UV.Set(VI, 1, FVector2f(P.Colors[i].R, P.Colors[i].G));
 				UV.Set(VI, 2, FVector2f(P.Colors[i].B, P.Colors[i].A));
+				if (T.bTurf)
+				{
+					UV.Set(VI, 0, FVector2f(Blade[i].Up, Blade[i].Rand));
+					UV.Set(VI, 1, FVector2f(Blade[i].Rand > .99f ? 1.f : 0.f, 0.f));   // (one in a hundred dry)
+					UV.Set(VI, 2, (Blade[i].Foot - FVector2f(Mid.X, Mid.Z)) * Cm / 100.f);
+				}
 				if (T.IsPlant()) UV.Set(VI, 3, FVector2f(Q.Y / 100.f, T.Height));   // (how high up it is, and how tall it all is, for the wind: m)
 				Inst[i] = VI;
 			}

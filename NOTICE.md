@@ -59,6 +59,31 @@ building from source:
 
 Cut from Freesound's previews, faded, levelled and made mono WAVs; CC0 needs no attribution, but credit is given here anyway.
 
+## The ball's sounds in the Unreal game (`unreal/OpenTeeGolf/BallSounds/`)
+
+| File | Source (Freesound) | Licence |
+|---|---|---|
+| `driver_1-6` | [Golf-driving-rage](https://freesound.org/people/xserra/sounds/78413/) by xserra | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `driver_7` | [Driver hitting golf ball](https://freesound.org/people/Scottrex05/sounds/593483/) by Scottrex05 | CC0 1.0 |
+| `iron_1-4` | [Golf](https://freesound.org/people/CGEffex/sounds/98334/) by CGEffex | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `iron_5` | [HSN golf iron five](https://freesound.org/people/Bluesy1905/sounds/349320/) by Bluesy1905 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `iron_6` | [golf-ball-hit-3](https://freesound.org/people/CosmicEmbers/sounds/160761/) by CosmicEmbers | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `wedge_1` | [HSN golf pitch](https://freesound.org/people/Bluesy1905/sounds/349325/) by Bluesy1905 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `wedge_2`, `bunker_1` | [HSN golf chip](https://freesound.org/people/Bluesy1905/sounds/349322/) by Bluesy1905 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `wedge_3`, `bunker_2` | [Placing wedge hitting golf ball](https://freesound.org/people/bigal13/sounds/654498/) by bigal13 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `wedge_4`, `bunker_3` | [golf ball hits](https://freesound.org/people/fluctuating_frequency/sounds/622414/) by fluctuating_frequency | CC0 1.0 |
+| `wedge_5`, `bunker_4` | [golf_hitting_ball](https://freesound.org/people/inbeeld/sounds/21877/) by inbeeld | CC0 1.0 |
+| `putter_1-6` | [putt](https://freesound.org/people/170129/sounds/408260/) by 170129 | CC0 1.0 |
+| `grass_1-5`, `rough_1-5` | Stone, Paver and Brick Drop on Grass ([570971](https://freesound.org/people/dichardson/sounds/570971/), [570972](https://freesound.org/people/dichardson/sounds/570972/), [570974](https://freesound.org/people/dichardson/sounds/570974/), [570976](https://freesound.org/people/dichardson/sounds/570976/), [570966](https://freesound.org/people/dichardson/sounds/570966/)) by dichardson | CC0 1.0 |
+| rough_1-5 (the grass brushed aside) | [Hiking Boot Footsteps on Grass](https://freesound.org/people/Fission9/sounds/521587/) by Fission9 | CC0 1.0 |
+| `sand_1-4`, `bunker_1-4` | [Heavy sand impacts](https://freesound.org/people/200221-WeanBekker/sounds/543699/) by 200221-WeanBekker | CC0 1.0 |
+| `hard_1-3` | Golf ball, single bounce, double bounce, bounce and roll ([655635](https://freesound.org/people/221098HariPotter/sounds/655635/), [655636](https://freesound.org/people/221098HariPotter/sounds/655636/), [655637](https://freesound.org/people/221098HariPotter/sounds/655637/)) by 221098HariPotter | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `hard_4` | [Golf Ball](https://freesound.org/people/mkoenig/sounds/81172/) by mkoenig | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `cup_1-2` | [Golf ball in hole](https://freesound.org/people/Scottrex05/sounds/593482/) by Scottrex05 | CC0 1.0 |
+| `cup_3` | [Drop ball in cup-1](https://freesound.org/people/AGFX/sounds/20428/) by AGFX | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+Cut from Freesound's previews by `unreal/make_ball_sounds.py`: trimmed, filtered, levelled, faded and made mono WAVs, some sped up or layered.
+
 ## Textures (in `public/textures/`)
 
 | File | Source | License |

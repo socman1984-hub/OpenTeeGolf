@@ -36,6 +36,7 @@ class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
 class ACameraActor;
 class SOTGHud;
+class SWidget;
 class UOTGShotTracerComponent;
 
 UCLASS()
@@ -193,6 +194,7 @@ public:
 	const FOTGWeather& GetWeather() const { return Weather; }
 	void TogglePause();                // (Esc, or the Menu button: the round's menu - OTGRoundMenu.cpp)
 	bool IsPaused() const { return bPaused; }
+	void MenuKey();
 	double RoundSeconds() const { return RoundTime; }   // (these three: testing, -sticktest)
 	double AimHeading() const { return Heading; }
 	const FString& ClubNow() const { return Club; }
@@ -277,6 +279,14 @@ private:
 	FOTGRoundFlyover Flyover;   // (the camera down the hole as it starts)
 	FOTGRoundHoleVote HoleVote; // (online: everyone agrees before going to another hole)
 	int32 MenuTab = 0, MenuHolePick = -1;
+	enum class EMenuDialog : uint8 { None, Change, Finish, Exit, Turn };
+	EMenuDialog MenuDialog = EMenuDialog::None;
+	TSharedPtr<struct FOTGPauseArt> PauseArt;
+	TSharedPtr<class SScrollBox> MenuScroll;
+	void ShowModernMenu(const TSharedRef<SWidget>& Options);
+	TSharedRef<SWidget> PauseHome();
+	TSharedRef<SWidget> PauseConfirmation();
+	void SetMenuDialog(EMenuDialog Dialog);
 	bool bFinishingHole = false;   // (HoleOut from the menu's Finish this hole: the others told so)
 	void HoleIntro();           // (the hole's start, as the settings have it: the flyover, the view from above the tee, or the ball)
 	TSet<int32> HolesStarted;   // (the holes started this round: the next hole is the next one not yet started)

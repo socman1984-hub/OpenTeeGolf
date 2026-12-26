@@ -183,6 +183,7 @@ private:
 	TSharedPtr<SBorder> BannerBox, ToastBox, ShotBox, StandBox;
 	TSharedPtr<SVerticalBox> StandList, PlayerList;
 	TSharedPtr<SBox> CardSlot, PauseSlot, MapBox, ChoiceSlot, VoteSlot;
+	TSharedPtr<SOverlay> PlayLayer;
 	TSharedPtr<SWidget> MenuButton;
 	TSharedPtr<SBox> PracticeBarBox;
 	float BannerLeft = 0, ToastLeft = 0;

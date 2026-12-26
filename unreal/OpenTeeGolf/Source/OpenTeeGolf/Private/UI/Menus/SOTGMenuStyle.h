@@ -4,6 +4,7 @@
 #pragma once
 
 #include "UI/Menus/SOTGMainMenu.h"
+#include "UI/Menus/OTGMenuTheme.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
 #include "Round/OTGMiniGolf.h"
 #include "UI/Builder/SOTGCourseBuilder.h"
@@ -96,6 +97,8 @@ namespace
 
 	const FSlateBrush* CardBrush()
 	{
+		static const FSlateRoundedBoxBrush Modern(FLinearColor(FColor(21,39,33)), 16.f, FLinearColor(1,1,1,.12f), 1.f);
+		if (otg::menu::Modern()) return &Modern;
 		static const FSlateRoundedBoxBrush B(FLinearColor(0.018f, 0.03f, 0.022f, 0.90f), 12.f, FLinearColor(1, 1, 1, 0.07f), 1.f);
 		return &B;
 	}
@@ -145,6 +148,11 @@ namespace
 	// a course's row in the list: faint, lighter under the mouse; the one picked green-edged
 	const FButtonStyle& RowStyle(bool bOn)
 	{
+		static const FButtonStyle Selected = FButtonStyle()
+			.SetNormal(FSlateRoundedBoxBrush(FLinearColor(FColor(39,60,44)), 10.f, otg::menu::Lime, 1.5f))
+			.SetHovered(FSlateRoundedBoxBrush(FLinearColor(FColor(52,77,56)), 10.f, otg::menu::Lime, 2.f))
+			.SetPressed(FSlateRoundedBoxBrush(otg::menu::Forest, 10.f, otg::menu::Lime, 2.f));
+		if (bOn && otg::menu::Modern()) return Selected;
 		static const FButtonStyle Off = FButtonStyle()
 			.SetNormal(FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.025f), 9.f))
 			.SetHovered(FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.08f), 9.f, FLinearColor(1, 1, 1, 0.12f), 1.f))
@@ -166,7 +174,10 @@ namespace
 			[
 				SNew(SBox).WidthOverride(10).HeightOverride(10)[SNew(SBorder).BorderImage(PillBrush()).BorderBackgroundColor(Dot).Padding(0)]
 			];
-		H->AddSlot().AutoWidth().VAlign(VAlign_Center)[SNew(STextBlock).Text(FText::FromString(Label)).Font(Font(Size, bOn ? "Bold" : "Regular")).ColorAndOpacity(bOn ? Ink : Soft)];
+		const bool Modern = otg::menu::Modern();
+		H->AddSlot().AutoWidth().VAlign(VAlign_Center)[SNew(STextBlock).Text(FText::FromString(Label)).Font(Font(Size, bOn ? "Bold" : "Regular")).ColorAndOpacity(Modern && bOn ? otg::menu::Forest : bOn ? Ink : Soft)];
+		if (Modern) return SNew(SButton).ButtonStyle(&otg::menu::Style(bOn)).ContentPadding(FMargin(14, 8))
+			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })[H];
 		return SNew(SButton).ButtonStyle(&ButtonStyle(bOn)).ContentPadding(FMargin(12, 6))
 			.OnClicked_Lambda([OnClick]() { if (OnClick) OnClick(); return FReply::Handled(); })[H];
 	}
@@ -174,7 +185,7 @@ namespace
 	{
 		return SNew(SButton).ButtonStyle(&TabStyle()).ContentPadding(FMargin(10, 5))
 			.OnClicked_Lambda([OnClick]() { if (OnClick) OnClick(); return FReply::Handled(); })
-			[SNew(STextBlock).Text(FText::FromString(Label)).Font(Font(Size, "Bold")).ColorAndOpacity(Accent)];
+			[SNew(STextBlock).Text(FText::FromString(Label)).Font(Font(Size, "Bold")).ColorAndOpacity(otg::menu::Modern() ? otg::menu::Lime : Accent)];
 	}
 	// where players talk, and every release's notes (opened in the browser)
 	const TCHAR* DiscordUrl = TEXT("https://discord.gg/YNsyWkCayd");
@@ -269,7 +280,7 @@ namespace
 		TSharedRef<SWidget> Make(const FString& Title, const FString& About = FString(), const TSharedRef<SWidget>& Action = SNullWidget::NullWidget) const
 		{
 			TSharedRef<SVerticalBox> Head = SNew(SVerticalBox);
-			Head->AddSlot().AutoHeight()[Caps(Title, 12, Accent)];
+			Head->AddSlot().AutoHeight()[Caps(Title, 12, otg::menu::Modern() ? otg::menu::Lime : Accent)];
 			if (!About.IsEmpty()) Head->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(About, 13, Dim)];
 			return Card(SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
@@ -288,7 +299,7 @@ namespace
 			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[Text(Title, 24, Ink, "Bold")]
+				+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Title)).Font(otg::menu::Modern() ? otg::menu::Display(34) : Font(24,"Bold")).ColorAndOpacity(Ink)]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[Para(About, 13, Dim)]
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16, 0, 0, 0)[Action];

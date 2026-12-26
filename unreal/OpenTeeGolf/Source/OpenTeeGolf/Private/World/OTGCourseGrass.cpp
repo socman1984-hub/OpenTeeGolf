@@ -75,7 +75,7 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 		// (each kind's meshes found once: the designer asks again whenever it changes something. The rough's by
 		// its blades' width too: a copy of its patch each)
 		const FString MeshName = TEXT("SM_Turf_") + K.BaseName() + (K.Name == TEXT("rough") ? RoughWidthSuffix(K) : FString());
-		const FString CacheKey = K.Name + MeshName;
+		const FString CacheKey = K.Name + MeshName + K.TurfMod;
 		if (const TArray<TPair<UStaticMesh*, UMaterialInterface*>>* Was = GrassMeshCache.Find(CacheKey)) { Have.Add(K.Name, *Was); continue; }
 		TArray<TPair<UStaticMesh*, UMaterialInterface*>>& V = Have.Add(K.Name);
 		if (K.IsGolfTurf())
@@ -223,7 +223,10 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 		}
 		else
 		{
-			UStaticMesh* Mesh = Find<UStaticMesh>(MeshName);
+			// (or a mod's patch of blades, made as ours are: OTGModModels.cpp)
+			const otg::mods::FThing* Modded = K.TurfMod.IsEmpty() ? nullptr : otg::mods::Thing(K.TurfMod);
+			UStaticMesh* Mesh = Modded ? otg::ModPlantMesh(*Modded) : nullptr;
+			if (!Mesh) Mesh = Find<UStaticMesh>(MeshName);
 			if (!Mesh) Mesh = Find<UStaticMesh>(TEXT("SM_Turf_") + K.BaseName());   // (a game made before the copies)
 			UMaterialInterface* Base = Load<UMaterialInterface>(TEXT("M_Turf_") + K.BaseName());
 			if (!Mesh || !Base) { UE_LOG(LogOTGRuntimeCourse, Warning, TEXT("Grass %s: not in the game's content"), *K.Name); }
@@ -252,7 +255,25 @@ TArray<otg::FGrassKind> FOTGCourseTurf::Grown() const
 {
 	static const TArray<otg::FGrassKind> None;
 	const TArray<otg::FGrassKind>& O = OwnKindsP.IsValid() ? *OwnKindsP : None;
-	return Biomes.IsValid() ? Biomes->Grow(O) : O;
+	TArray<otg::FGrassKind> L = Biomes.IsValid() ? Biomes->Grow(O) : O;
+	// The mown cuts and the rough a mod has blades for: grown whether or not the course's designer has them on (the game's
+	// own greens' and fairways' are off, their ground's texture enough), as many as cover the ground the way ours do
+	for (otg::FGrassKind& K : L)
+	{
+		const FString Cut = K.Name == TEXT("cut1") ? FString(TEXT("first_cut")) : K.Name;
+		const otg::mods::FThing* T = K.bMown || K.Name == TEXT("cut1") || K.Name == TEXT("rough") ? otg::mods::Turf(Cut) : nullptr;
+		const otg::FGrassKind* D = T ? otg::FGrass::DefaultKinds().FindByPredicate([&](const otg::FGrassKind& X) { return X.Name == K.Name; }) : nullptr;
+		if (!D || !otg::ModPlantMesh(*T)) continue;
+		K.TurfMod = T->Type;
+		K.bOn = true;
+		const float Cm = T->Tile * 100.f, Asked = K.Density / FMath::Max(1.f, D->Density);
+		if (K.Name == TEXT("rough"))
+			K.Density = Asked * 1e6f / (Cm * Cm);   // (scattered, one to each patch's worth of ground: further apart and it stands in rows)
+		else { K.TileCm = Cm; K.Density = Asked * 1e6f / (Cm * Cm); K.CellM = 8; }
+		// (and not the golf turf pack's tufts among them)
+		for (otg::FGrassKind& X : L) if (X.IsGolfTurf() && X.Name == TEXT("gt_") + (K.Name == TEXT("cut1") ? FString(TEXT("semirough")) : K.Name)) X.bOn = false;
+	}
+	return L;
 }
 
 void FOTGCourseTurf::BuildGrassFrom(const TArray<otg::FGrassKind>& Kinds)
@@ -477,6 +498,16 @@ static TAutoConsoleVariable<float> CVarNativePlantSat(TEXT("OTG.Grass.NativePlan
 // air or a raised tee, Banff Springs 1st, 2026-12-21. Only the cards: the plants close by keep their colour)
 static TAutoConsoleVariable<float> CVarFarPlantLight(TEXT("OTG.Grass.FarPlantLight"), 0.45f, TEXT("The deep rough's Megascans plants far off (their billboards): their lightness against the plants close by (a new hole or OTG.Grass.Set)"));
 static TAutoConsoleVariable<float> CVarFarPlantSat(TEXT("OTG.Grass.FarPlantSat"), 1.f, TEXT("The deep rough's Megascans plants far off (their billboards): how strong their colour is against the plants close by"));
+// (and their blades' backs: that control isn't a plain multiplier - under about 0.6 the back loses its colour a
+// channel at a time, purple at 0.45, black by 0.3 - so with an aerial photo's dark deep rough, down at 0.2, every
+// clump of wild and tundra grass seen from behind was a black tuft, Majestic Springs 1st, 2026-12-26. Kept above
+// that: from this up to 1 as the fronts go from nothing to 1; at 0.6 the backs read as the fronts' straw)
+static TAutoConsoleVariable<float> CVarNativePlantBack(TEXT("OTG.Grass.NativePlantBack"), 0.6f, TEXT("The deep rough's Megascans plants: the least their blades' backs are brought down to (Leaf Backside Controls; 0 as far as their fronts, which turned them black; a new hole or OTG.Grass.Set)"));
+static float PlantBackLight(float Front)
+{
+	const float Least = FMath::Clamp(CVarNativePlantBack.GetValueOnGameThread(), 0.f, 1.f);
+	return Front >= 1.f ? Front : FMath::Lerp(Least, 1.f, FMath::Max(0.f, Front));
+}
 static float NativePlantLight()
 {
 	auto Lum = [](const FLinearColor& C) { return C.R * 0.2126f + C.G * 0.7152f + C.B * 0.0722f; };
@@ -671,7 +702,7 @@ void FOTGCourseTurf::TintGrass()
 				const float Xs = (bNative ? FMath::Max(0.f, CVarNativePlantSat.GetValueOnGameThread()) : 1.f) * (bCard ? FMath::Max(0.f, CVarFarPlantSat.GetValueOnGameThread()) : 1.f);
 				M->SetVectorParameterValue(TEXT("Base Color Controls"), FLinearColor(T.Controls.R * X * Xs, T.Controls.G * Y * L, T.Controls.B, T.Controls.A));
 				M->SetVectorParameterValue(TEXT("Translucency Controls"), FLinearColor(T.ThroughControls.R * Xs, T.ThroughControls.G * Y * L, T.ThroughControls.B, T.ThroughControls.A));
-				M->SetVectorParameterValue(TEXT("Base Color Controls Leaf Backside"), FLinearColor(T.BackControls.R, T.BackControls.G * Y * L, T.BackControls.B, T.BackControls.A));
+				M->SetVectorParameterValue(TEXT("Base Color Controls Leaf Backside"), FLinearColor(T.BackControls.R, T.BackControls.G * PlantBackLight(Y * L), T.BackControls.B, T.BackControls.A));
 			}
 }
 

@@ -462,9 +462,92 @@ namespace
 
 // ------------------------------------------------------------------ the page
 
+// Aggregate by hole, so a partial round does not count as an 18-hole score.
+TSharedRef<SWidget> SOTGMainMenu::HistoryOverview(const TArray<otg::history::FSaved>& All)
+{
+	TArray<FString> Keys;
+	TMap<FString,FString> Names;
+	for (const auto& S : All) for (const auto& P : S.Rec->Players)
+		if (!Names.Contains(P.Key())) { Keys.Add(P.Key()); Names.Add(P.Key(),P.Name); }
+	const FString Who = Names.Contains(HistoryPlayerKey) ? HistoryPlayerKey : Keys[0];
+	auto Details = [this](int32 View, const FString& Path) {
+		bHistoryOverview = false;
+		HistoryCourse.Reset();
+		HistoryView = View;
+		HistoryPath = Path;
+		HistoryConfirm = HistoryHole = HistoryRoundPlayer = 0;
+		HistoryShot = -1;
+		HistoryScroll.Reset();
+		HistoryListScroll.Reset();
+		Rebuild();
+	};
+	auto Rows = SNew(SVerticalBox);
+	int32 Holes = 0, Over = 0, FW = 0, FWCount = 0, GIR = 0, GIRCount = 0;
+	SOTGHistLine::FSeries Line;
+	Line.Colour = otg::menu::Lime;
+	Line.Width = 3;
+	TArray<FString> Dates;
+	for (const auto& S : All)
+	{
+		const auto& R = *S.Rec;
+		const int32 P = R.PlayerOf(Who);
+		if (P == INDEX_NONE || !R.HolesPlayed(P)) continue;
+		const auto Stat = otg::history::Stats(R,P);
+		if (!Stat.Holes) continue;
+		Holes += Stat.Holes; Over += Stat.ToPar();
+		FW += Stat.Fairways; FWCount += Stat.FairwayChances;
+		GIR += Stat.Gir; GIRCount += Stat.GirChances;
+		Line.Y.Insert(double(Stat.ToPar()) / Stat.Holes,0);
+		Dates.Insert(R.Start.ToString(TEXT("%m/%d")),0);
+		const FString Path = S.Path;
+		const bool Installed = CourseList.ContainsByPredicate([&](const FOTGCourseInfo& C) { return C.Id == R.CourseId; });
+		Rows->AddSlot().AutoHeight().Padding(0,0,0,8)
+		[SNew(SButton).ButtonStyle(&RowStyle(false)).ContentPadding(FMargin(18,12))
+			.OnClicked_Lambda([this,Details,Path,Who]() { HistoryPlayerKey = Who; Details(0,Path); return FReply::Handled(); })
+			[SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0,0,20,0)[Installed ? CourseThumb(R.CourseId,96,64) : StaticCastSharedRef<SWidget>(SNew(SBox).WidthOverride(96))]
+				+ SHorizontalBox::Slot().FillWidth(2).VAlign(VAlign_Center)[SNew(STextBlock).Font(Font(18,"Bold")).Text(FText::FromString(R.CourseName)).ColorAndOpacity(Ink).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(R.Start.ToString(TEXT("%m/%d/%Y")),15,Dim)]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(R.FormatName,15)]
+				+ SHorizontalBox::Slot().FillWidth(.75f).VAlign(VAlign_Center)[Text(FString::Printf(TEXT("%d / %d holes"),Stat.Holes,R.HolesPlanned),15,Dim)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(FString::Printf(TEXT("%d  (%s)"),R.Strokes(P),*HToPar(Stat.ToPar())),18,otg::menu::Lime,"Bold")]]];
+		if (Dates.Num() == 10) break;
+	}
+	auto Metric = [](const FString& Label, const FString& Value) {
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Text(Label,15,Dim)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,4,0,0)[Text(Value,29,Ink,"Bold")];
+	};
+	TArray<SOTGHistLine::FSeries> Lines{Line};
+	auto Stats = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,24)[Metric(TEXT("Holes played"),FString::FromInt(Holes))]
+			+ SVerticalBox::Slot().AutoHeight()[Metric(TEXT("Fairways hit"),HPct(FW,FWCount))]]
+		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,24)[Metric(TEXT("Score to par per hole"),Holes ? FString::Printf(TEXT("%+.2f"),double(Over)/Holes) : FString(TEXT("-")))]
+			+ SVerticalBox::Slot().AutoHeight()[Metric(TEXT("Greens in regulation"),HPct(GIR,GIRCount))]]
+		+ SHorizontalBox::Slot().FillWidth(2.1f)
+		[Dates.Num()>1 ? HChart(TEXT("Score to par per hole"),FString::Printf(TEXT("Last %d rounds"),Dates.Num()),
+			SNew(SOTGHistLine, Lines, Dates, [](double V) { return HToParF(V); },155)) :
+			StaticCastSharedRef<SWidget>(Para(TEXT("Play another round to see your scoring trend.")))];
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0,10,0,26)[SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Text(FText::FromString(TEXT("History"))).Font(otg::menu::Display(42)).ColorAndOpacity(Ink)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,20,0)[SNew(SBox).MinDesiredWidth(200)
+				[Dropdown(Keys,Who,[Names](const FString& Key) { return Names.FindRef(Key); },[this](const FString& Key) { HistoryPlayerKey=Key; Rebuild(); },16)]]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[otg::menu::Action(TEXT("Trends and stats"),[this,Who,Details]() { HistoryPlayerKey=Who; Details(1,FString()); },false,15)]]
+		+ SVerticalBox::Slot().AutoHeight()[Card(Stats,FMargin(32,24))]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0,24,0,15)[SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1)[Text(TEXT("Recent rounds"),21,Ink,"Bold")]
+			+ SHorizontalBox::Slot().AutoWidth()[Ghost(TEXT("View all and export"),[this,Details]() { HistoryPlayerKey.Reset(); Details(0,FString()); },16)]]
+		+ SVerticalBox::Slot().FillHeight(1)[SNew(SScrollBox)+SScrollBox::Slot()[Rows]];
+}
+
 TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 {
 	const TArray<otg::history::FSaved> All = otg::history::List();
+	if (bModern && bHistoryOverview && All.ContainsByPredicate([](const auto& S) { return !S.Rec->Players.IsEmpty(); }))
+		return HistoryOverview(All);
 	int64 AllBytes = 0;
 	for (const otg::history::FSaved& S : All) AllBytes += S.Bytes;
 	// (the players and courses there are, for the filters: most rounds first)
@@ -487,11 +570,12 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryPage()
 		+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 		[
 			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("History"), 22, Ink, "Bold")]
+			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("History"))).Font(bModern ? otg::menu::Display(34) : Font(22,"Bold")).ColorAndOpacity(Ink)]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[Para(All.Num()
 				? FString::Printf(TEXT("%d round%s kept, %s on disk in all (about %s a round). Every round is kept as you play it, a hole at a time."), All.Num(), All.Num() == 1 ? TEXT("") : TEXT("s"), *HSized(AllBytes), *HSized(AllBytes / All.Num()))
 				: FString(TEXT("Every round you play is kept here as you play it, a hole at a time: scores, stats and every shot.")), 13, Dim)]
 		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[bModern && All.Num() ? Ghost(TEXT("Overview"),[this]() { bHistoryOverview = true; Rebuild(); },15) : SNullWidget::NullWidget]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Open the folder"), []() { IFileManager::Get().MakeDirectory(*otg::history::Folder(), true); FPlatformProcess::ExploreFolder(*otg::history::Folder()); }, 13)];
 	// (exporting: the rounds as the filters show them, in the format picked)
 	TSharedRef<SWidget> Export = SNew(SHorizontalBox)

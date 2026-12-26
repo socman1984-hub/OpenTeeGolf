@@ -67,7 +67,7 @@ UOTGCourseSubsystem* SOTGMainMenu::Courses() const
 
 const FSlateBrush* SOTGMainMenu::ThumbOf(const FString& Id)
 {
-	const FString Key = Id + TEXT("#thumb");
+	const FString Key = Id + (bModern ? TEXT("#modernThumb") : TEXT("#thumb"));
 	if (const TSharedPtr<FSlateBrush>* B = Photos.Find(Key)) return B->Get();
 	ThumbsWanted.AddUnique(Id);
 	static FSlateBrush Waiting = []() { FSlateBrush B; B.TintColor = FLinearColor(0.06f, 0.1f, 0.07f, 1.f); return B; }();
@@ -94,7 +94,7 @@ void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const floa
 			{
 				It.RemoveCurrent();
 				CourseCards.Remove(Id);
-				if (CardOf(Id)) { Photos.Remove(Id + TEXT("#thumb")); Photos.Remove(Id + TEXT("#header")); bNew = true; }
+				if (CardOf(Id)) { Photos.Remove(Id + TEXT("#thumb")); Photos.Remove(Id + TEXT("#modernThumb")); Photos.Remove(Id + TEXT("#header")); bNew = true; }
 			}
 		}
 		if (FPlatformTime::Seconds() - CardsAskedAt > 180) CardsAsked.Reset();
@@ -107,16 +107,37 @@ void SOTGMainMenu::Tick(const FGeometry& Geometry, const double Time, const floa
 	{
 		const bool bHadCourse = SeenNetRev >= 0;
 		SeenNetRev = N->Revision();
-		if (bHadCourse && N->CourseReady()) if (UOTGCourseSubsystem* C = Courses()) CourseList = C->ListCourses();
+		if (bHadCourse && N->CourseReady()) if (UOTGCourseSubsystem* C = Courses())
+		{
+			CourseList = C->ListCourses();
+			// The Play arrows use indices into the current library.
+			if (bModern && Page == EPage::Play && PlayView == EPlayView::Home) Rebuild();
+		}
 		if (Page == EPage::Online) Rebuild();
 	}
 }
 
 const FSlateBrush* SOTGMainMenu::PhotoOf(const FString& Id, EPhoto Kind)
 {
-	const FString Key = Id + (Kind == EPhoto::Thumb ? TEXT("#thumb") : Kind == EPhoto::Header ? TEXT("#header") : TEXT(""));
+	const FString Key = Id + (Kind == EPhoto::Thumb ? (bModern ? TEXT("#modernThumb") : TEXT("#thumb")) : Kind == EPhoto::Header ? TEXT("#header") : TEXT(""));
 	if (const TSharedPtr<FSlateBrush>* B = Photos.Find(Key)) return B->Get();
 	UTexture2D* Tex = nullptr;
+	if (bModern && Kind == EPhoto::Thumb)
+	{
+		const FOTGCourseInfo* Entry = CourseList.FindByPredicate([&](const FOTGCourseInfo& I) { return I.Id == Id; });
+		if (Entry) for (const FString& File : otg::menu::Covers(Id, Entry->ExportDir))
+		{
+			if (!FPaths::FileExists(File)) continue;
+			Tex = otg::LoadTexture(File, otg::ETexKind::Photo, 512, GetTransientPackage());
+			if (!Tex) continue;
+			FolderPhotos.Add(Key, TStrongObjectPtr<UTexture2D>(Tex));
+			TSharedPtr<FSlateBrush> Small = MakeShared<FSlateBrush>();
+			Small->SetResourceObject(Tex);
+			Small->ImageSize = FVector2D(108,72);
+			Photos.Add(Key,Small);
+			return Small.Get();
+		}
+	}
 	// (its picture from the web: the list's thumbnail, and the course picked's if it's a photo - a
 	// logo there goes over the aerial photo instead)
 	if (const FCard* C = Kind != EPhoto::Backdrop ? CardOf(Id) : nullptr; C && (Kind == EPhoto::Thumb || !C->bLogo))
@@ -278,6 +299,7 @@ void SOTGMainMenu::AskForCards()
 
 void SOTGMainMenu::Construct(const FArguments&)
 {
+	otg::addons::Begin();   // (before RenderScaleChosen below: it tells a new player by that)
 	// (the first start: render at 75% - see Settings > Render resolution)
 	if (UGameUserSettings* G = GEngine ? GEngine->GetGameUserSettings() : nullptr)
 	{
@@ -293,6 +315,9 @@ void SOTGMainMenu::Construct(const FArguments&)
 		}
 	}
 	Setup = FOTGPlayers::LoadSetup();
+	bModern = otg::menu::Modern();
+	bCourseMap = otg::menu::Read(TEXT("CourseMap"), false);
+	GConfig->GetArray(TEXT("OpenTeeGolf"), TEXT("FavoriteCourses"), Favorites, GGameUserSettingsIni);
 	Profiles = FOTGPlayers::Load();
 	LoadOnline();
 	// (back from an online round, or in a game still: its lobby)
@@ -320,6 +345,45 @@ void SOTGMainMenu::Construct(const FArguments&)
 	if (FParse::Param(FCommandLine::Get(), TEXT("howtotest"))) Page = EPage::Guide;
 	// (-menusettings: opens on the Settings page)
 	if (FParse::Param(FCommandLine::Get(), TEXT("menusettings"))) Page = EPage::Settings;
+#if !UE_BUILD_SHIPPING
+	// Exercise both views with the actual installed course data, without writing a new selection.
+	FString Preview;
+	if (FParse::Value(FCommandLine::Get(), TEXT("menupreview="), Preview))
+	{
+		if (CourseList.ContainsByPredicate([&](const FOTGCourseInfo& I) { return I.Id == Preview; })) Setup.CourseId = Preview;
+		Page = EPage::Play;
+		bCourseMap = false;
+		RegisterActiveTimer(1.f, FWidgetActiveTimerDelegate::CreateLambda([this, Step = -3](double, float) mutable {
+			if (!GEngine || ++Step < 0) return EActiveTimerReturnType::Continue;
+			if (!bModern)
+			{
+				if (Step == 0) GEngine->Exec(nullptr,TEXT("OTG.Shot classic_play"));
+				else { GEngine->Exec(nullptr,TEXT("quit")); return EActiveTimerReturnType::Stop; }
+				return EActiveTimerReturnType::Continue;
+			}
+			switch (Step)
+			{
+			case 0: GEngine->Exec(nullptr,TEXT("OTG.Shot modern_play")); break;
+			case 1: bCourseMap = true; Rebuild(); break;
+			case 2: GEngine->Exec(nullptr,TEXT("OTG.Shot modern_map")); break;
+			case 3: bCourseMap = false; OpenPlay(EPlayView::Library); break;
+			case 4: GEngine->Exec(nullptr,TEXT("OTG.Shot modern_library")); break;
+			case 5: OpenPlay(EPlayView::Setup); break;
+			case 6: GEngine->Exec(nullptr,TEXT("OTG.Shot modern_setup")); break;
+			case 7: GoToPage(EPage::Practice); break;
+			case 8: GEngine->Exec(nullptr,TEXT("OTG.Shot modern_practice")); break;
+			case 9: GoToPage(EPage::Settings); break;
+			case 10: GEngine->Exec(nullptr,TEXT("OTG.Shot modern_settings")); break;
+			case 11: GoToPage(EPage::History); break;
+			case 12: GEngine->Exec(nullptr,TEXT("OTG.Shot modern_history")); break;
+			case 13: GoToPage(EPage::Players); break;
+			case 14: GEngine->Exec(nullptr,TEXT("OTG.Shot modern_players")); break;
+			default: GEngine->Exec(nullptr,TEXT("quit")); return EActiveTimerReturnType::Stop;
+			}
+			return EActiveTimerReturnType::Continue;
+		}));
+	}
+#endif
 	// (testing, -settingstest: every Settings view photographed - Saved/Screenshots/settings_<n>.png -
 	// then the game closed; -menutest also the other tabs' pages)
 	if (FParse::Param(FCommandLine::Get(), TEXT("settingstest")) || FParse::Param(FCommandLine::Get(), TEXT("menutest")))
@@ -350,6 +414,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// page photographed - Saved/Screenshots/gimme.png - the setup put back, then the game closed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("gimmetest")))
 	{
+		PlayView = EPlayView::Setup;
 		Page = EPage::Play;
 		const FOTGRoundSetup Was = Setup;
 		Setup.bGimmes = true; Setup.bAutoPutt = false;
@@ -375,6 +440,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	// _compact, _list - the view put back as it was, then the game closed)
 	if (FParse::Param(FCommandLine::Get(), TEXT("courseviewtest")))
 	{
+		PlayView = EPlayView::Library;
 		Page = EPage::Play;
 		const FString Was = CourseView();
 		// (-courseviewpick=<id>,<id>...: those courses picked in turn too, shots courses_pick_<n> - their pictures)
@@ -692,21 +758,23 @@ void SOTGMainMenu::Construct(const FArguments&)
 		// (not over the studio's preview plot: it's drawn in the level behind)
 		+ SOverlay::Slot()
 		[
-			SNew(SBorder).Visibility_Lambda([this]() { return Page == EPage::Studio ? EVisibility::Collapsed : EVisibility::Visible; })
+			SNew(SBorder).Visibility_Lambda([this]() { return bModern || Page == EPage::Studio ? EVisibility::Collapsed : EVisibility::Visible; })
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.02f, 0.04f, 0.03f, 1.f)).Padding(0)
 			[
 				SNew(SScaleBox).Stretch(EStretch::ScaleToFill)[SAssignNew(Backdrop, SImage).ColorAndOpacity(FLinearColor(0.30f, 0.34f, 0.31f, 1.f))]
 			]
 		]
-		+ SOverlay::Slot()[SNew(SBorder).Visibility_Lambda([this]() { return Page == EPage::Studio ? EVisibility::Collapsed : EVisibility::Visible; })
+		+ SOverlay::Slot()[SNew(SBorder).Visibility_Lambda([this]() { return bModern || Page == EPage::Studio ? EVisibility::Collapsed : EVisibility::Visible; })
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.01f, 0.02f, 0.015f, 0.62f))]
+		+ SOverlay::Slot()[SAssignNew(ModernScene, SBox).Visibility(EVisibility::HitTestInvisible)]
 		+ SOverlay::Slot().Padding(FMargin(40, 22, 40, 16))
 		[
 			SNew(SVerticalBox)
 			// the top bar: the name, the pages, Quit
+			+ SVerticalBox::Slot().AutoHeight()[SAssignNew(ModernBar, SBox)]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(SHorizontalBox)
+				SNew(SHorizontalBox).Visibility_Lambda([this]() { return bModern ? EVisibility::Collapsed : EVisibility::Visible; })
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 40, 0)
 				[
 					SNew(SVerticalBox)
@@ -720,6 +788,10 @@ void SOTGMainMenu::Construct(const FArguments&)
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Bottom)[SAssignNew(TabBar, SBox)]
 				+ SHorizontalBox::Slot().FillWidth(1)[SNullWidget::NullWidget]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[SNew(SBox).Visibility_Lambda([this]() { return Page == EPage::Play ? EVisibility::Visible : EVisibility::Collapsed; })
+					.Padding(FMargin(0,0,10,0))
+					[Button(TEXT("Modern menus"), [this]() { SetModern(true); }, 14, true)]]
 				// the Discord: questions, problems, what's coming (in the browser)
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[DiscordButton()]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Quit"), []() {
@@ -753,6 +825,8 @@ void SOTGMainMenu::Construct(const FArguments&)
 		+ SOverlay::Slot()[NoSceneryWindow()]
 		// starting a round with another one unfinished: carry on with that, or play the new one in its place
 		+ SOverlay::Slot()[UnfinishedWindow()]
+		// a new player's walk through the add-ons, or anyone's through the ones just added
+		+ SOverlay::Slot()[TourWindow()]
 		// on start, over everything: checking for an update, then (one found) Update now or Not now, and
 		// its download - before the game starts
 		+ SOverlay::Slot()[StartupWindow()]
@@ -762,6 +836,7 @@ void SOTGMainMenu::Construct(const FArguments&)
 	OnlineTest();
 	GuideTest();
 	Rebuild();
+	TourOnStart();
 }
 
 TSharedRef<SWidget> SOTGMainMenu::StartupWindow()
@@ -1052,6 +1127,9 @@ TSharedRef<SWidget> SOTGMainMenu::NoSceneryWindow()
 
 void SOTGMainMenu::GoToPage(EPage P)
 {
+	if (P == EPage::Play) PlayView = EPlayView::Home;
+	if (P == EPage::History) bHistoryOverview = bModern;
+	if (P == EPage::Practice) { PracticeFocus.Reset(); bPracticeAll = false; PracticeScroll.Reset(); }
 	Page = P;
 	AddOnWanted.Reset();
 	KeyAction.Reset();
@@ -1086,6 +1164,7 @@ void SOTGMainMenu::Rebuild()
 	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
 	for (int32 G = 0; G < UE_ARRAY_COUNT(Groups); ++G)
 	{
+		if (Groups[G].Pages.IsEmpty()) continue;
 		const bool bOn = G == OnGroup;
 		const EPage To = GroupLast.Contains(G) && PageOn(GroupLast[G]) ? GroupLast[G] : Groups[G].Pages[0].Value;
 		Tabs->AddSlot().AutoWidth().Padding(0, 0, 6, 0)
@@ -1105,7 +1184,8 @@ void SOTGMainMenu::Rebuild()
 	// the group's pages, as chips under the bar (not in the studio: it has the whole screen)
 	if (SubBar)
 	{
-		if (OnGroup != INDEX_NONE && Groups[OnGroup].Pages.Num() > 1 && Page != EPage::Studio)
+		if (OnGroup != INDEX_NONE && Groups[OnGroup].Pages.Num() > 1 && Page != EPage::Studio &&
+			!(bModern && (Page == EPage::Play || (Page == EPage::Practice && !bPracticeAll && PracticeFocus.IsEmpty()))))
 		{
 			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
 			for (const auto& X : Groups[OnGroup].Pages)
@@ -1120,7 +1200,9 @@ void SOTGMainMenu::Rebuild()
 	if (TabBar) TabBar->SetContent(Tabs);
 	// (the studio's preview plot goes when it's left)
 	if (Page != EPage::Studio && Studio.IsValid()) { Body->SetContent(SNullWidget::NullWidget); Studio.Reset(); }
-	if (Backdrop) Backdrop->SetImage(Setup.CourseId.IsEmpty() ? nullptr : PhotoOf(Setup.CourseId, EPhoto::Backdrop));
+	if (Backdrop) Backdrop->SetImage(bModern || Setup.CourseId.IsEmpty() ? nullptr : PhotoOf(Setup.CourseId, EPhoto::Backdrop));
+	ModernBar->SetContent(bModern ? Navigation() : SNullWidget::NullWidget);
+	ModernScene->SetContent(bModern && Page != EPage::Studio ? Scene(nullptr, false) : SNullWidget::NullWidget);
 	if (Page == EPage::Play)
 	{
 		// (the lists stay where they were scrolled to)
@@ -1133,7 +1215,7 @@ void SOTGMainMenu::Rebuild()
 	{
 		// (a game's dropdowns rebuild the page: it stays where it was scrolled to)
 		const float At = PracticeScroll ? PracticeScroll->GetScrollOffset() : 0.f;
-		Body->SetContent(PracticePage());
+		Body->SetContent(bModern && !bPracticeAll && PracticeFocus.IsEmpty() ? PracticeHome() : PracticePage());
 		if (PracticeScroll && At > 0.f) PracticeScroll->SetScrollOffset(At);
 	}
 	else if (Page == EPage::Shots)
@@ -1189,6 +1271,7 @@ void SOTGMainMenu::Rebuild()
 				if (UOTGCourseSubsystem* S = Courses()) CourseList = S->ListCourses();
 				if (CourseList.ContainsByPredicate([&](const FOTGCourseInfo& I) { return I.Id == Id; })) { Setup.CourseId = Id; Remember(); }
 				Page = EPage::Play;
+				PlayView = EPlayView::Home;
 				Rebuild();
 			};
 			Builder->OnEdit = [this](const FString& Id) { OpenEditor(Id); };

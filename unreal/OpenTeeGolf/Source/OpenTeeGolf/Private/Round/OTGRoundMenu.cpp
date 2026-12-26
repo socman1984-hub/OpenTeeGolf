@@ -11,6 +11,7 @@
 #include "UI/OTGUi.h"
 #include "UI/OTGUnits.h"
 #include "UI/Menus/SOTGLaunchMonitorPanel.h"
+#include "UI/Menus/OTGMenuTheme.h"
 #include "UI/Designer/SOTGCourseDesigner.h"
 #include "Dom/JsonObject.h"
 #include "Widgets/Layout/SBox.h"
@@ -27,31 +28,40 @@ using namespace otg::ui;
 
 // ------------------------------------------------------------------ the menu
 
+void AOTGRound::MenuKey()
+{
+	if (bPaused && MenuDialog != EMenuDialog::None) SetMenuDialog(EMenuDialog::None);
+	else if (IsFreeView()) ToggleFreeView();
+	else TogglePause();
+}
+
 void AOTGRound::ShowMenu(int32 Tab)
 {
 	if (!Hud) return;
+	if (Tab >= 0 && Tab != MenuTab) MenuScroll.Reset();
+	if (Tab >= 0) MenuDialog = EMenuDialog::None;
 	if (Tab >= 0) MenuTab = FMath::Clamp(Tab, 0, 3);
+	const bool Modern = otg::menu::Modern();
+	if (Modern && MenuTab == 0)
+	{
+		ShowModernMenu(SNullWidget::NullWidget);
+		return;
+	}
 	TWeakObjectPtr<AOTGRound> Self(this);
 	auto Do = [Self](TFunction<void(AOTGRound&)> F) { return [Self, F]() { if (Self.IsValid()) F(*Self); }; };
 	// (the menu closed first: play goes on)
 	auto Closed = [Self](TFunction<void(AOTGRound&)> F) { return [Self, F]() { if (!Self.IsValid()) return; if (Self->bPaused) Self->TogglePause(); F(*Self); }; };
 	auto Again = [Self]() { if (Self.IsValid() && Self->bPaused) Self->ShowMenu(); };
 
-	// the tabs
-	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
-	const TCHAR* Names[] = { TEXT("This round"), TEXT("Settings"), TEXT("Launch monitor"), TEXT("Camera") };
-	for (int32 t : { 0, 1, 3, 2 })
-		Tabs->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(Names[t], Do([t](AOTGRound& R) { R.ShowMenu(t); }), 14, MenuTab == t)];
-
 	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
-	auto Section = [&](const FString& S) { Body->AddSlot().AutoHeight().Padding(0, 14, 0, 6)[Text(S.ToUpper(), 12, Gold, "Bold")]; };
+	auto Section = [&](const FString& S) { Body->AddSlot().AutoHeight().Padding(0, 14, 0, 6)[Text(S.ToUpper(), 12, Modern ? otg::menu::Lime : Gold, "Bold")]; };
 	auto Note = [&](const FString& S, const FLinearColor& C = Soft) { Body->AddSlot().AutoHeight().Padding(0, 2, 0, 4)[SNew(STextBlock).Text(FText::FromString(S)).Font(Font(12)).ColorAndOpacity(C).AutoWrapText(true)]; };
 	// (a setting: its name on the left, its dropdown or tick box on the right)
 	auto Row = [&](const FString& Label, const TSharedRef<SWidget>& Control, bool bEnabled = true) {
-		Body->AddSlot().AutoHeight().Padding(0, 3)
+		Body->AddSlot().AutoHeight().Padding(0, Modern ? 8 : 3)
 		[
 			SNew(SHorizontalBox).IsEnabled(bEnabled)
-			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 12, 0)[Text(Label, 14, Ink)]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center).Padding(0, 0, 12, 0)[Text(Label, Modern ? 16 : 14, Ink)]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(250)[Control]]
 		];
 	};
@@ -371,14 +381,25 @@ void AOTGRound::ShowMenu(int32 Tab)
 		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[SNew(SOTGLaunchMonitorPanel)];
 	}
 
+	if (Modern)
+	{
+		ShowModernMenu(Body);
+		return;
+	}
+	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
+	const TCHAR* Names[] = { TEXT("This round"), TEXT("Settings"), TEXT("Launch monitor"), TEXT("Camera") };
+	for (int32 t : { 0, 1, 3, 2 })
+		Tabs->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(Names[t], Do([t](AOTGRound& R) { R.ShowMenu(t); }), 14, MenuTab == t)];
+	auto ResumeGame = Do([](AOTGRound& R) { if (R.bPaused) R.TogglePause(); });
 	Hud->ShowMenu(SNew(SBox).MinDesiredWidth(560)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Text(TEXT("Menu"), 28, Ink, "Bold")]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Back to the game"), Do([](AOTGRound& R) { if (R.bPaused) R.TogglePause(); }), 15, true)]
+				+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+				[Text(TEXT("Menu"), 28, Ink, "Bold")]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("Back to the game"), ResumeGame, 15, true)]
 			]
 			+ SVerticalBox::Slot().AutoHeight()[Tabs]
 			+ SVerticalBox::Slot().AutoHeight()[Body]

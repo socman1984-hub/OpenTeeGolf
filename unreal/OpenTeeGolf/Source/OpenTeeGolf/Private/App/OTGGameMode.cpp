@@ -305,7 +305,7 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("replays"), [](AOTGRound* R) { R->ToggleReplays(); });
 	Action(TEXT("unplayable"), [](AOTGRound* R) { R->DropUnplayable(); });
 	Action(TEXT("flyover"), [](AOTGRound* R) { R->FlyoverKey(); });
-	Action(TEXT("menu"), [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); });
+	Action(TEXT("menu"), [](AOTGRound* R) { R->MenuKey(); });
 	Action(TEXT("shot_panel"), [](AOTGRound* R) { R->ToggleShotPanel(); });
 	Action(TEXT("free_view"), [](AOTGRound* R) { R->ToggleFreeView(); });
 	Action(TEXT("camera"), [](AOTGRound* R) { R->CameraKey(); });
@@ -316,7 +316,7 @@ void AOTGPlayerController::SetupInputComponent()
 	Action(TEXT("designer"), [](AOTGRound* R) { R->ToggleGrassDesigner(); });
 	// (Esc always leaves the free view and opens the menu, whatever the menu's key is: never stuck)
 	if (!otg::keys::Get(TEXT("menu")).Contains(EKeys::Escape))
-		Bind(EKeys::Escape, [](AOTGRound* R) { if (R->IsFreeView()) R->ToggleFreeView(); else R->TogglePause(); }, true);
+		Bind(EKeys::Escape, [](AOTGRound* R) { R->MenuKey(); }, true);
 	HeldAimLeft = Held(TEXT("aim_left"));
 	HeldAimRight = Held(TEXT("aim_right"));
 	HeldFast = Held(TEXT("aim_fast"));

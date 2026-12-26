@@ -1,7 +1,7 @@
 # Make a mod
 
 A mod is a folder of your own things for the game: pictures that replace the golf ball, the flag, the
-grass and the sand, and 3D models of buildings, objects, trees and tall grass to put on a course. Pictures need
+grass and the sand, and 3D models of buildings, objects, trees and grass to put on a course. Pictures need
 only a paint program; models need a 3D program such as Blender. Nothing in a mod runs as a program.
 Mods are in the Unreal version only.
 
@@ -105,7 +105,7 @@ Without the mod, the species' usual tree is drawn.
 ## Add tall grass
 
 Tall grass is not in 0.46.0 either; it comes with the next version. This is the grass of the deep rough and
-the wild places. For the mown grass, replace its picture (see **What you can replace**).
+the wild places. For the mown grass, see **Change the mown grass**.
 
 1. Model one clump, save it as a `.glb` file, as above, and put it in a folder called `grass` inside your
    mod: `My mod/grass/dune_fescue.glb`.
@@ -130,6 +130,40 @@ It's also in **Course builder > Grass biomes**, to make a mix you can use on any
 - **The ball** lies and flies as it does in the game's own tall grass.
 
 Without the mod, the game's own tall wild grass grows in its place, at the same height.
+
+## Change the mown grass
+
+Blades for the mown grass are not in 0.46.0 either; they come with the next version.
+
+The greens, fairways and rough are drawn in two layers: a picture on the ground, and close to you, blades
+standing on it. To change the picture, see **What you can replace**. To change the blades, model a small
+square patch of them:
+
+1. Save the patch as a `.glb` file, as above, named for the cut it replaces.
+2. Put it in a folder called `turf` inside your mod: `My mod/turf/fairway.glb`.
+3. Start a round. It's on every course while the mod is on, with nothing to place or save.
+
+| File name | Replaces the blades of | Height |
+| --- | --- | --- |
+| `green` | the greens | 0.2 to 1.5 cm |
+| `fringe` | the fringe around the greens | 0.3 to 3 cm |
+| `fairway` | the fairways and the tee boxes | 0.3 to 3 cm |
+| `first_cut` | the first cut, beside the fairways | 0.5 to 6 cm |
+| `rough` | the rough | 2 to 25 cm |
+
+- **The patch**: square, 10 cm to 1 m a side (the rough: 20 cm to 1 m), with its blades spread evenly
+  right to the edges. It's laid edge to edge like a tile, turned at random. The game's own are 20 cm. The
+  rough's patches are scattered instead, so they overlap a little.
+- **Blades**: model each one as a thin strip of its own. Cards with a picture of grass can't be used here.
+- **Color**: the blades take the color of the grass they stand on, stripes and all, so they match where
+  they stop. The model's own colors and pictures aren't used. To change the color, use the grass designer
+  or a picture.
+- **Detail**: 100 to 500 blades and 500 to 2,000 triangles in a 20 cm patch, and in step with its size.
+  Thousands of patches are on screen at once. Over about 2,500 triangles in 20 cm (or 30 cm of rough), the
+  game thins the patch out and the Mods page warns about it.
+- The game's own greens and fairways have no blades unless you turn them on in the grass designer, so
+  adding them costs some speed.
+- The ball rolls and bounces as before.
 
 ## Describe a model
 

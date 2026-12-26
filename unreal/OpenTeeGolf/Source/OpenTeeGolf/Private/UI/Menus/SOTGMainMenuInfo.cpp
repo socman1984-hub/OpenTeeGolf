@@ -200,6 +200,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 		// ---- the screen
 		{
 			FSetCard C;
+			C.Add(TEXT("Menu style"), otg::menu::ClassicLaunch() ? TEXT("Changes apply only to this session when using the Classic shortcut.")
+				: TEXT("Switch instantly. Your courses, players and round settings stay the same."),
+				SetDrop(Dropdown(bModern, TEXT("Classic"), TEXT("Modern"), [this](bool On) { SetModern(On); }, 14)));
 			const EWindowMode::Type Mode = GS->GetFullscreenMode();
 			C.Add(TEXT("Display mode"), TEXT("Borderless is quickest to switch away from; full screen can run a little faster."),
 				SetDrop(Dropdown({ TEXT("borderless"), TEXT("full"), TEXT("window") },
@@ -599,7 +602,19 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 
 	// (and the way to the keys, a page of their own)
 	const int32 KeysAt = Parts.Emplace(TEXT("Key bindings"), TEXT("The keys you play with"));
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 20, 0)[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[SideNav(Parts, SettingsCat, [this, KeysAt](int32 i) { if (i == KeysAt) { GoToPage(EPage::Keys); return; } SettingsCat = i; Rebuild(); })]]
+	auto Layout = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 20, 0)[SNew(SScrollBox) + SScrollBox::Slot()[SideNav(Parts, SettingsCat, [this, KeysAt](int32 i) { if (i == KeysAt) { GoToPage(EPage::Keys); return; } SettingsCat = i; Rebuild(); })]]
 		+ SHorizontalBox::Slot().FillWidth(1)[SetPage(SetHeader(Parts[SettingsCat].Key, About), Cards, 1150.f)];
+	if (bModern && SettingsCat == 0)
+	{
+		Layout->AddSlot().FillWidth(.38f).VAlign(VAlign_Top).Padding(12,0)
+			[Card(SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(210)
+					[SNew(SScaleBox).Stretch(EStretch::ScaleToFill).Clipping(EWidgetClipping::ClipToBounds)
+						[SNew(SImage).Image(MenuArt(TEXT("Majestic_Springs_Golf_Club.jpg")))]]]
+				+ SVerticalBox::Slot().AutoHeight().Padding(20,20,20,8)[Text(TEXT("Graphics quality"),18,Ink,"Bold")]
+				+ SVerticalBox::Slot().AutoHeight().Padding(20,0,20,20)[Para(TEXT("For a sharper picture, match your projector’s native resolution. If play feels slow, lower the render resolution under Quality and speed."),14,Dim)],
+				FMargin(6))];
+	}
+	return Layout;
 }
