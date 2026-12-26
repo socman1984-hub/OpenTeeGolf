@@ -546,7 +546,7 @@ void AOTGRound::DropUnplayable()
 	}
 	otg::V3 To;
 	if (bFound) To = OnGround(BX, BZ);
-	else if (Undo) { To = Undo->Ball; How = TEXT("replay from the last shot's spot"); }
+	else if (Undo && Undo->SideIdx == Turns.SideIdx) { To = Undo->Ball; How = TEXT("replay from the last shot's spot"); }
 	else { HudView.Toast(TEXT("Nowhere clear to drop"), 2.5f); return; }
 	UE_LOG(LogTemp, Display, TEXT("Unplayable: %s, %.1f m from where it lay (in a bush there: %s), stroke %d next"), *How, Dist(Ball, To), ClearOfBushes(Ball.x, Ball.z, 0.0) ? TEXT("no") : TEXT("yes"), Strokes + 2);
 	Strokes++;
@@ -597,16 +597,38 @@ void AOTGRound::Mulligan()
 	if (bRange) return RangeMode.NewBall();
 	if (Online.bOn) { HudView.Toast(TEXT("No mulligans in an online game"), 2.f); return; }
 	if (Undo && Phase == EPhase::Flying) { HudView.Toast(TEXT("The ball's still moving: Enter skips to where it stops"), 2.5f); return; }
-	if (!Undo || Phase != EPhase::Ready) return;
-	Ball = Undo->Ball; Strokes = Undo->Strokes; Lie = Undo->Lie; Heading = Undo->Heading;
+	if (Phase != EPhase::Ready) return;
+	if (!Undo) { HudView.Toast(TEXT("No shot to take back"), 2.f); return; }
+	const FUndo Back = *Undo;
+	// (several players: back to whoever hit it, the turn having gone on to the next - whose own ball stays as it is)
+	const bool bTurns = Turns.Game && !Turns.Game->Single() && Turns.Game->Sides.IsValidIndex(Back.SideIdx);
+	if (bTurns)
+	{
+		if (Turns.SideIdx != Back.SideIdx) Turns.SaveSide();
+		Turns.Game->Sides[Back.SideIdx] = Back.Side;
+		Turns.LoadSide(Back.SideIdx);
+	}
+	Ball = Back.Ball; Strokes = Back.Strokes; Lie = Back.Lie;
 	Undo.Reset();
+	if (Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx))
+		if (TArray<int32>& M = Turns.Game->Sides[Turns.SideIdx].Mulligans; M.IsValidIndex(HoleIndex)) M[HoleIndex]++;   // (the scorecard says so)
 	History.OnMulligan();   // (the shot taken back: not in the round's history either)
 	ClearTracer();
 	PlaceBall(Ball);
-	if (otg::prefs::CaddieAim() && !OnGreen()) ResetAim(Strokes > 0);   // (auto-aim: the club and the aim for this shot again)
+	if (bTurns) Turns.ShowOtherBalls();
+	// (the club and the aim it was hit with; auto-aim's for this shot again)
+	ResetAim(Strokes > 0);
+	if (!otg::prefs::CaddieAim() || OnGreen())
+	{
+		SetClub(Back.Club);
+		Heading = Back.Heading;
+		AimDist = Back.AimDist;
+	}
 	ShowAim();
 	Camera.AddressView(true);
 	HudView.UpdateHudInfo();
-	HudView.Toast(TEXT("Mulligan: replay the shot"));
+	const FString Who = bTurns ? Turns.Game->SideLabel(Turns.SideIdx) : FString();
+	UE_LOG(LogTemp, Display, TEXT("Mulligan: %s, stroke %d next, %s"), bTurns ? *Who : TEXT("replay the shot"), Strokes + 1, *Club);
+	HudView.Toast(bTurns ? FString::Printf(TEXT("Mulligan: %s plays the shot again"), *Who) : FString(TEXT("Mulligan: replay the shot")));
 	TellLaunchMonitor(true);
 }

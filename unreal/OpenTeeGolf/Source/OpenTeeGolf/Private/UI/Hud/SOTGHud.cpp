@@ -1564,11 +1564,24 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 		return O;
 	};
 
+	// (a hole with a mulligan: an M on a small tag beside the score, M2 for two - never over it, so the
+	// columns are wider on a card with any)
+	const FLinearColor Mull(0.36f, 0.08f, 0.01f, 1.f);
+	int32 AllMulls = 0;
+	for (const FOTGCard::FSide& S : Card.Sides) for (int32 M : S.Mulligans) AllMulls += M;
+	auto WithMulls = [&](const TSharedRef<SWidget>& Score, int32 Count) -> TSharedRef<SWidget> {
+		if (Count <= 0) return Score;
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Score]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(2, 1, 0, 0)
+			[SNew(SBorder).BorderImage(White).BorderBackgroundColor(Mull).Padding(FMargin(2, 0))[Text(Count > 1 ? FString::Printf(TEXT("M%d"), Count) : FString(TEXT("M")), 8, Paper, "Bold")]];
+	};
+
 	const int32 N = Card.Holes.Num();
 	const bool bNines = N > 9;
 	const int32 PerRow = bNines ? 9 : N;
 	const bool bYards = N > 0 && Card.Holes[0].Yards > 0;
-	const float LabelW = 112, HoleW = 40, SubW = 52;
+	const float LabelW = 112, HoleW = AllMulls ? 54 : 40, SubW = 52;
 	TArray<int32> Totals, PlayedPar;
 	Totals.Init(0, Card.Sides.Num());
 	PlayedPar.Init(0, Card.Sides.Num());
@@ -1618,7 +1631,7 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 			for (int32 i = Start; i < End; i++)
 			{
 				const int32 V = S.Scores.IsValidIndex(i) ? S.Scores[i] : -1;
-				Cell(1 + i - Start, Row, Mark(V, Card.Holes[i].Par), Paper, HoleW);
+				Cell(1 + i - Start, Row, WithMulls(Mark(V, Card.Holes[i].Par), S.Mulligans.IsValidIndex(i) ? S.Mulligans[i] : 0), Paper, HoleW);
 				if (V >= 0) { Sub += V; Totals[k] += V; PlayedPar[k] += Card.Holes[i].Par; }
 			}
 			Filler(Row);
@@ -1629,7 +1642,9 @@ void SOTGHud::ShowScorecard(const FOTGCard& Card)
 		// (a gap between the nines)
 		if (!bLast) { Grid->AddSlot(0, Row)[SNew(SBox).HeightOverride(10)]; Row++; }
 	}
-	const TSharedRef<SWidget> Ruled = SNew(SBorder).BorderImage(White).BorderBackgroundColor(Rule).Padding(FMargin(1, 1, 0, 0))[Grid];
+	const TSharedRef<SVerticalBox> Ruled = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[SNew(SBorder).BorderImage(White).BorderBackgroundColor(Rule).Padding(FMargin(1, 1, 0, 0))[Grid]];
+	if (AllMulls) Ruled->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Text(FString::Printf(TEXT("M  mulligan taken (%d in the round)"), AllMulls), 12, Mull, "Bold")];
 
 	// the foot: the totals, the countdown, the choice to skip
 	TSharedRef<SVerticalBox> Foot = SNew(SVerticalBox);

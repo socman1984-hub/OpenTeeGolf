@@ -174,6 +174,7 @@ FOTGGame::FOTGGame(const TArray<FOTGGamePlayer>& InPlayers, const FString& InFor
 	for (FOTGSide& S : Sides)
 	{
 		S.Scores.Init(-1, Holes.Num());
+		S.Mulligans.Init(0, Holes.Num());
 		// (a team's handicap: a tenth of everyone's together in a scramble, half in alternate shot)
 		double Sum = 0;
 		for (int32 M : S.Members) Sum += Players[M].Handicap;

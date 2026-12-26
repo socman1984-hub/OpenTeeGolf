@@ -471,7 +471,9 @@ private:
 	FString Club = TEXT("DR");
 	bool bAimPicked = false;            // (the player moved the aim: no auto-aim until they change club or play the next shot)
 	bool bClubPicked = false;           // (the player changed it: no auto club until the next shot)
-	struct FUndo { otg::V3 Ball; int32 Strokes; otg::Surface Lie; double Heading; };
+	// The last shot's start, to take it back (a mulligan): kept on into the next player's turn, with the side
+	// that hit it as it was then (its shots, a scramble's tries so far)
+	struct FUndo { otg::V3 Ball; int32 Strokes; otg::Surface Lie; double Heading, AimDist; FString Club; int32 SideIdx; FOTGSide Side; };
 	TOptional<FUndo> Undo;
 	TOptional<FOTGShot> PendingShot;
 	FString TeeName = TEXT("White"), PinName = TEXT("Saturday");

@@ -34,7 +34,7 @@ struct FOTGCard
 	TArray<TPair<FString, TFunction<void()>>> Actions;
 	bool bFinal = false;
 	TArray<FOTGScoreRow> Holes;
-	struct FSide { FString Name; FLinearColor Colour; TArray<int32> Scores; };
+	struct FSide { FString Name; FLinearColor Colour; TArray<int32> Scores, Mulligans; };
 	TArray<FSide> Sides;
 	TArray<FOTGStanding> Standings;
 	FString Tee;                          // (the tees played: the yardage row's name)

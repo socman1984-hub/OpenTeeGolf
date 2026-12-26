@@ -55,10 +55,11 @@ namespace
 	}
 	void HistScoreIO(FArchive& Ar, FOTGHistoryScore& S)
 	{
-		uint8 Flags = (S.bPicked ? 1 : 0) | (S.bShared ? 2 : 0);
+		uint8 Flags = (S.bPicked ? 1 : 0) | (S.bShared ? 2 : 0) | (FMath::Min<uint8>(S.Mulligans, 15) << 2);   // (the mulligans: 0 in older files)
 		Ar << S.Strokes << S.Putts << S.Penalties << S.Fairway << S.Gir << Flags;
 		S.bPicked = (Flags & 1) != 0;
 		S.bShared = (Flags & 2) != 0;
+		S.Mulligans = (Flags >> 2) & 15;
 	}
 	void HistHoleIO(FArchive& Ar, FOTGHistoryHole& H)
 	{

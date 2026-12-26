@@ -126,6 +126,7 @@ struct FOTGSide
 	TArray<int32> Members;     // player indices
 	TArray<int32> Scores;      // per hole (-1: not played)
 	TArray<int32> Received;    // handicap strokes per hole
+	TArray<int32> Mulligans;   // shots taken back per hole (marked on the scorecard, not counted in the score)
 	double Handicap = 0;
 	// on the hole being played
 	otg::V3 Ball, PrevBall;

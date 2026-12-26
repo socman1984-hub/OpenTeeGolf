@@ -158,8 +158,12 @@ FString FOTGRoundTurns::UpNext() const
 // The next player steps up: their ball, the view behind it, whose turn it is
 void FOTGRoundTurns::BeginTurn(int32 I, bool bSameSpot)
 {
+	// (the shot just played can still be taken back - Mulligan - until the next one's hit; not one that finished the hole)
+	const TOptional<AOTGRound::FUndo> Last = Round->Undo;
 	LoadSide(I);
+	if (Last && Game->Sides.IsValidIndex(Last->SideIdx) && !Game->Sides[Last->SideIdx].bHoled) Round->Undo = Last;
 	Round->Phase = AOTGRound::EPhase::Ready;
+	UE_LOG(LogOTGRound, Display, TEXT("Turn: %s, stroke %d next"), *Game->SideLabel(SideIdx), Round->Strokes + 1);
 	Round->ClearTracer();
 	Round->ResetAim(Round->Strokes > 0);
 	Round->Camera.AddressView(false);

@@ -209,7 +209,8 @@ void AOTGRound::StartShot(const otg::Shot& Play, otg::ShotOptions O, double FxSp
 	BlendT0 = -1;
 	UE_LOG(LogOTGRound, Display, TEXT("Shot from %s: %s -> %s, carry %.1f m, total %.1f m (%.0f ms)"), *SurfaceDisplay(Lie), *OTGShotLine(LastShot),
 		UTF8_TO_TCHAR(Res.result.c_str()), Res.carry, Res.total, (FPlatformTime::Seconds() - T0) * 1000);
-	Undo = FUndo{ Ball, Strokes, Lie, Heading };
+	Undo = FUndo{ Ball, Strokes, Lie, Heading, AimDist, Club, Turns.SideIdx };
+	if (Turns.Game && Turns.Game->Sides.IsValidIndex(Turns.SideIdx)) Undo->Side = Turns.Game->Sides[Turns.SideIdx];
 	PrevBall = Ball;
 	Strokes++;
 	Phase = EPhase::Flying;

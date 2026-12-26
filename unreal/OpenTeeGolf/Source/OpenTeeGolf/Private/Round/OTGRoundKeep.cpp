@@ -214,6 +214,7 @@ void FOTGRoundKeep::Save()
 	{
 		TSharedRef<FJsonObject> X = MakeShared<FJsonObject>();
 		X->SetArrayField(TEXT("scores"), KeepNums(Sd.Scores));
+		X->SetArrayField(TEXT("mulligans"), KeepNums(Sd.Mulligans));
 		KeepSetV3(X, TEXT("ball"), Sd.Ball);
 		KeepSetV3(X, TEXT("prev"), Sd.PrevBall);
 		X->SetNumberField(TEXT("lie"), int32(Sd.Lie));
@@ -402,6 +403,8 @@ bool FOTGRoundKeep::RestorePlay()
 	{
 		const TArray<double> Scores = KeepReadNums(Sides[i], TEXT("scores"));
 		for (int32 h = 0; h < Scores.Num() && h < G.Sides[i].Scores.Num(); h++) G.Sides[i].Scores[h] = int32(Scores[h]);
+		const TArray<double> Mulls = KeepReadNums(Sides[i], TEXT("mulligans"));   // (none in a round left before they were kept)
+		for (int32 h = 0; h < Mulls.Num() && h < G.Sides[i].Mulligans.Num(); h++) G.Sides[i].Mulligans[h] = int32(Mulls[h]);
 	}
 	{
 		TArray<int32> Order;
@@ -448,7 +451,11 @@ bool FOTGRoundKeep::RestorePlay()
 	// the hole changed in the course editor since: this one again from the tee, its shots so far forgotten
 	if (Phase != EPhase::Holed && HoleChanged(S))
 	{
-		for (FOTGSide& X : G.Sides) if (X.Scores.IsValidIndex(Hole)) X.Scores[Hole] = -1;
+		for (FOTGSide& X : G.Sides)
+		{
+			if (X.Scores.IsValidIndex(Hole)) X.Scores[Hole] = -1;
+			if (X.Mulligans.IsValidIndex(Hole)) X.Mulligans[Hole] = 0;
+		}
 		FOTGHistoryRound& Rec = R.History.Rec;
 		const int32 At = Rec.Holes.IndexOfByPredicate([&](const FOTGHistoryHole& X) { return X.Number == R.Hole().Number; });
 		if (At != INDEX_NONE)

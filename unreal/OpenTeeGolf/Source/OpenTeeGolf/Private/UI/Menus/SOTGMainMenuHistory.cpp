@@ -811,6 +811,9 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 	{
 		TSharedRef<SVerticalBox> Card_ = SNew(SVerticalBox);
 		const int32 NH = R.Holes.Num();
+		bool bMulls = false;   // (any mulligans: the key says what the M is, and the holes are wide enough for it)
+		for (const FOTGHistoryHole& X : R.Holes) for (const FOTGHistoryScore& Sc : X.Scores) bMulls |= Sc.Mulligans > 0;
+		const float HoleW = bMulls ? 50 : 38;
 		auto Cell = [](const FString& S, float W, const FLinearColor& Fill, const FLinearColor& Ink_, bool bBold = false) {
 			return SNew(SBox).WidthOverride(W).HeightOverride(26).Padding(1)
 				[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Fill).HAlign(HAlign_Center).VAlign(VAlign_Center)[Text(S, 12, Ink_, bBold ? "Bold" : "Regular")]];
@@ -831,9 +834,9 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 			int32 ParB = 0, LenB = 0, ParAll = 0, LenAll = 0;
 			for (int32 h = 0; h < NH; h++) { ParAll += R.Holes[h].Par; LenAll += FMath::RoundToInt(otg::units::DistanceValue(R.Holes[h].LengthM)); if (h >= b && h < e) { ParB += R.Holes[h].Par; LenB += FMath::RoundToInt(otg::units::DistanceValue(R.Holes[h].LengthM)); } }
 			const FString SumName = NH <= 9 ? TEXT("Total") : b == 0 ? TEXT("Out") : TEXT("In");
-			RowOf(TEXT("Hole"), [&](int32 h) { return StaticCastSharedRef<SWidget>(Cell(FString::FromInt(R.Holes[h].Number), 38, Head_, Ink, true)); }, Cell(SumName, 50, Head_, Ink, true), Cell(TEXT("Total"), 84, Head_, Ink, true));
-			RowOf(otg::units::Metric() ? TEXT("Metres") : TEXT("Yards"), [&](int32 h) { return StaticCastSharedRef<SWidget>(Cell(FString::FromInt(FMath::RoundToInt(otg::units::DistanceValue(R.Holes[h].LengthM))), 38, None, Dim)); }, Cell(FString::FromInt(LenB), 50, None, Dim), Cell(FString::FromInt(LenAll), 84, None, Dim));
-			RowOf(TEXT("Par"), [&](int32 h) { return StaticCastSharedRef<SWidget>(Cell(FString::FromInt(R.Holes[h].Par), 38, None, Soft)); }, Cell(FString::FromInt(ParB), 50, None, Soft), Cell(FString::FromInt(ParAll), 84, None, Soft));
+			RowOf(TEXT("Hole"), [&](int32 h) { return StaticCastSharedRef<SWidget>(Cell(FString::FromInt(R.Holes[h].Number), HoleW, Head_, Ink, true)); }, Cell(SumName, 50, Head_, Ink, true), Cell(TEXT("Total"), 84, Head_, Ink, true));
+			RowOf(otg::units::Metric() ? TEXT("Metres") : TEXT("Yards"), [&](int32 h) { return StaticCastSharedRef<SWidget>(Cell(FString::FromInt(FMath::RoundToInt(otg::units::DistanceValue(R.Holes[h].LengthM))), HoleW, None, Dim)); }, Cell(FString::FromInt(LenB), 50, None, Dim), Cell(FString::FromInt(LenAll), 84, None, Dim));
+			RowOf(TEXT("Par"), [&](int32 h) { return StaticCastSharedRef<SWidget>(Cell(FString::FromInt(R.Holes[h].Par), HoleW, None, Soft)); }, Cell(FString::FromInt(ParB), 50, None, Soft), Cell(FString::FromInt(ParAll), 84, None, Soft));
 			for (int32 p = 0; p < R.Players.Num(); p++)
 			{
 				int32 SB = 0, SA = 0, PB = 0, PA = 0;
@@ -846,15 +849,23 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 				}
 				RowOf(R.Players[p].Name, [&](int32 h) {
 					const FOTGHistoryScore& Sc = R.Holes[h].Scores.IsValidIndex(p) ? R.Holes[h].Scores[p] : FOTGHistoryScore();
-					if (Sc.Strokes < 0) return StaticCastSharedRef<SWidget>(Cell(TEXT("-"), 38, None, Dim));
-					return StaticCastSharedRef<SWidget>(Cell(FString::FromInt(Sc.Strokes) + (Sc.bPicked ? TEXT("*") : TEXT("")), 38, HScoreColour(Sc.Strokes - R.Holes[h].Par), Ink, true));
+					if (Sc.Strokes < 0) return StaticCastSharedRef<SWidget>(Cell(TEXT("-"), HoleW, None, Dim));
+					const FString Score = FString::FromInt(Sc.Strokes) + (Sc.bPicked ? TEXT("*") : TEXT(""));
+					const FLinearColor Fill = HScoreColour(Sc.Strokes - R.Holes[h].Par);
+					if (!Sc.Mulligans) return StaticCastSharedRef<SWidget>(Cell(Score, HoleW, Fill, Ink, true));
+					// (a mulligan taken: a small M beside the score)
+					return StaticCastSharedRef<SWidget>(SNew(SBox).WidthOverride(HoleW).HeightOverride(26).Padding(1)
+						[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Fill).Padding(0).HAlign(HAlign_Center).VAlign(VAlign_Center)
+							[SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot().AutoWidth()[Text(Score, 12, Ink, "Bold")]
+								+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(1, 0, 0, 0)[Text(Sc.Mulligans > 1 ? FString::Printf(TEXT("M%d"), Sc.Mulligans) : FString(TEXT("M")), 7, Ink, "Bold")]]]);
 				}, Cell(PB ? FString::FromInt(SB) : FString(TEXT("-")), 50, Head_, Ink, true), Cell(PA ? FString::Printf(TEXT("%d (%s)"), SA, *HToPar(SA - PA)) : FString(TEXT("-")), 84, Head_, Accent, true));
 				// (the picked player's putts under their score)
 				if (p == P && R.Players.Num() >= 1)
 				{
 					int32 PtB = 0, PtA = 0;
 					for (int32 h = 0; h < NH; h++) { const int32 Pt = R.Holes[h].Scores.IsValidIndex(p) ? R.Holes[h].Scores[p].Putts : -1; if (Pt > 0) { PtA += Pt; if (h >= b && h < e) PtB += Pt; } }
-					RowOf(TEXT("   putts"), [&](int32 h) { const int32 Pt = R.Holes[h].Scores.IsValidIndex(p) ? R.Holes[h].Scores[p].Putts : -1; return StaticCastSharedRef<SWidget>(Cell(Pt >= 0 ? FString::FromInt(Pt) : FString(), 38, None, Dim)); },
+					RowOf(TEXT("   putts"), [&](int32 h) { const int32 Pt = R.Holes[h].Scores.IsValidIndex(p) ? R.Holes[h].Scores[p].Putts : -1; return StaticCastSharedRef<SWidget>(Cell(Pt >= 0 ? FString::FromInt(Pt) : FString(), HoleW, None, Dim)); },
 						Cell(FString::FromInt(PtB), 50, None, Dim), Cell(FString::FromInt(PtA), 84, None, Dim));
 				}
 			}
@@ -867,6 +878,7 @@ TSharedRef<SWidget> SOTGMainMenu::HistoryRound(TSharedPtr<const FOTGHistoryRound
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 5, 0)[SNew(SBox).WidthOverride(12).HeightOverride(12)[SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(HScoreColour(K.Value))]]
 				+ SHorizontalBox::Slot().AutoWidth()[Text(K.Key, 10, Dim)]];
 		Key->AddSlot()[Text(TEXT("*  picked up"), 10, Dim)];
+		if (bMulls) Key->AddSlot()[Text(TEXT("M  mulligan taken"), 10, Dim)];
 		V->AddSlot().AutoHeight()[HSection(TEXT("Scorecard"), FString(), SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight()[SNew(SScrollBox).Orientation(Orient_Horizontal) + SScrollBox::Slot()[Card_]] + SVerticalBox::Slot().AutoHeight()[Key])];
 	}
 

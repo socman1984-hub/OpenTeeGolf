@@ -592,6 +592,7 @@ void FOTGSecondPanels::BuildCard()
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	V->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[Title(TEXT("Scorecard"), R ? R->CourseName : FString())];
 	if (!R || !R->Holes.Num()) { V->AddSlot().AutoHeight()[Note(TEXT("The scorecard fills in as the round's played."))]; Set(TEXT("card"), Card2(V)); return; }
+	bool bMulls = false;
 	// (nine holes a block: the hole, its par, then each player's score in its colour)
 	for (int32 B0 = 0; B0 < R->Holes.Num(); B0 += 9)
 	{
@@ -615,13 +616,19 @@ void FOTGSecondPanels::BuildCard()
 				const FOTGHistoryScore& Sc = H.Scores[p];
 				const bool bPlayed = Sc.Strokes > 0;
 				if (bPlayed) Tot[p] += Sc.Strokes;
+				bMulls |= Sc.Mulligans > 0;
 				G->AddSlot(Col, 2 + p).Padding(FMargin(2, 1))
 				[
-					SNew(SBox).WidthOverride(30).HeightOverride(24)
+					SNew(SBox).MinDesiredWidth(30).HeightOverride(24)
 					[
 						SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).HAlign(HAlign_Center).VAlign(VAlign_Center)
 						.BorderBackgroundColor(bPlayed ? ScoreColour(Sc.Strokes - H.Par) : FLinearColor(1, 1, 1, 0.03f))
-						[Text(bPlayed ? FString::FromInt(Sc.Strokes) : FString(), 13, Ink, "Bold")]
+						[
+							// (a mulligan taken: a small M beside the score)
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(bPlayed ? FString::FromInt(Sc.Strokes) : FString(), 13, Ink, "Bold")]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(Sc.Mulligans ? 1 : 0, 0, 0, 0)[Text(!Sc.Mulligans ? FString() : Sc.Mulligans > 1 ? FString::Printf(TEXT("M%d"), Sc.Mulligans) : FString(TEXT("M")), 7, Ink, "Bold")]
+						]
 					]
 				];
 			}
@@ -638,6 +645,7 @@ void FOTGSecondPanels::BuildCard()
 		if (R->HolesPlayed(p))
 			Sum->AddSlot().AutoWidth().Padding(0, 0, 16, 0)[Text(FString::Printf(TEXT("%s %s thru %d"), *R->Players[p].Name, *ToPar(R->Strokes(p) - R->Par(p)), R->HolesPlayed(p)), 13, R->Players[p].Colour, "Bold")];
 	V->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[Sum];
+	if (bMulls) V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Text(TEXT("M  mulligan taken"), 10, Soft)];
 	Set(TEXT("card"), Card2(V));
 }
 

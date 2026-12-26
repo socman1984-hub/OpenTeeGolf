@@ -67,7 +67,7 @@ namespace
 	FString CardsCsv(const TArray<otg::history::FSaved>& Rounds, const FString& OnlyPlayer)
 	{
 		TArray<FString> L;
-		L.Add(TEXT("date,course,format,tees,player,handicap,hole,par,stroke index,length yd,strokes,to par,putts,penalties,fairway,green in regulation,picked up"));
+		L.Add(TEXT("date,course,format,tees,player,handicap,hole,par,stroke index,length yd,strokes,to par,putts,penalties,fairway,green in regulation,picked up,mulligans"));
 		for (const otg::history::FSaved& S : Rounds)
 		{
 			const FOTGHistoryRound& R = *S.Rec;
@@ -83,7 +83,7 @@ namespace
 					const TCHAR* Gir = Sc.Gir == 1 ? TEXT("yes") : Sc.Gir == 0 ? TEXT("no") : TEXT("");
 					TArray<FString> F = { When(R.Start), Csv(R.CourseName), Csv(R.FormatName), Csv(P.Tee.IsEmpty() ? R.Tee : P.Tee), Csv(P.Name), Num(P.Handicap),
 						FString::FromInt(H.Number), FString::FromInt(H.Par), FString::FromInt(H.Index), Num(H.LengthM * Yd, 0), FString::FromInt(Sc.Strokes), FString::FromInt(Sc.Strokes - H.Par),
-						Sc.Putts >= 0 ? FString::FromInt(Sc.Putts) : FString(), FString::FromInt(Sc.Penalties), Fw, Gir, Sc.bPicked ? TEXT("yes") : TEXT("") };
+						Sc.Putts >= 0 ? FString::FromInt(Sc.Putts) : FString(), FString::FromInt(Sc.Penalties), Fw, Gir, Sc.bPicked ? TEXT("yes") : TEXT(""), FString::FromInt(Sc.Mulligans) };
 					L.Add(FString::Join(F, TEXT(",")));
 				}
 			}
@@ -122,7 +122,7 @@ namespace
 			{
 				const TSharedRef<FJsonObject> K = MakeShared<FJsonObject>();
 				K->SetNumberField(TEXT("strokes"), S.Strokes); K->SetNumberField(TEXT("putts"), S.Putts); K->SetNumberField(TEXT("penalties"), S.Penalties);
-				K->SetNumberField(TEXT("fairway"), S.Fairway); K->SetNumberField(TEXT("gir"), S.Gir); K->SetBoolField(TEXT("picked"), S.bPicked);
+				K->SetNumberField(TEXT("fairway"), S.Fairway); K->SetNumberField(TEXT("gir"), S.Gir); K->SetBoolField(TEXT("picked"), S.bPicked); K->SetNumberField(TEXT("mulligans"), S.Mulligans);
 				Sc.Add(MakeShared<FJsonValueObject>(K));
 			}
 			J->SetArrayField(TEXT("scores"), Sc);

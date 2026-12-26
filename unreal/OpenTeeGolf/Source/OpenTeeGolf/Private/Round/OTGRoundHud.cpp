@@ -693,7 +693,7 @@ void FOTGRoundHud::ShowScorecard(bool bShow)
 		TWeakObjectPtr<AOTGRound> Weak(Round);
 		Card.SecondsLeft = [Weak]() { return Weak.IsValid() ? float(Weak->PhaseTimer) : 0.f; };
 	}
-	for (const FOTGSide& S : Round->Turns.Game->Sides) Card.Sides.Add(FOTGCard::FSide{ Round->Turns.Game->Single() ? FString(TEXT("Score")) : S.Name, S.Colour, S.Scores });
+	for (const FOTGSide& S : Round->Turns.Game->Sides) Card.Sides.Add(FOTGCard::FSide{ Round->Turns.Game->Single() ? FString(TEXT("Score")) : S.Name, S.Colour, S.Scores, S.Mulligans });
 	if (!Round->Turns.Game->Single()) Card.Standings = Round->Turns.Game->Standings(Card.Summary);
 	if (Card.bFinal && !Round->Online.bOn && !Round->bMini && Round->History.Rec.Shots.Num())
 	{

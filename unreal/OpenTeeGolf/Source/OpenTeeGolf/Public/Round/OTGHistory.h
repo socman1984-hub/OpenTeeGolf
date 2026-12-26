@@ -96,6 +96,7 @@ struct FOTGHistoryScore
 	int8 Gir = -1;           // (-1 not known; 0 missed; 1 hit)
 	bool bPicked = false;
 	bool bShared = false;    // (a team's ball: the score is the team's)
+	uint8 Mulligans = 0;     // (shots taken back on the hole, up to 15: not in the strokes)
 };
 
 struct FOTGHistoryHole

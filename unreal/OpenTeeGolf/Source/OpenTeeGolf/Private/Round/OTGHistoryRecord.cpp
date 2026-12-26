@@ -217,6 +217,7 @@ void FOTGRoundHistory::OnHoleOut(int32 Side, int32 Total, bool bPicked)
 		Sc.Strokes = int8(FMath::Clamp(Total, 0, 127));
 		Sc.bPicked = bPicked;
 		Sc.bShared = bShared;
+		if (G.Sides[Side].Mulligans.IsValidIndex(CurHoleIndex)) Sc.Mulligans = uint8(FMath::Clamp(G.Sides[Side].Mulligans[CurHoleIndex], 0, 15));
 		if (bShared || !Mine.Num()) continue;
 		int32 Putts = 0, Pens = 0;
 		for (const FOTGHistoryShot* S : Mine) { if (S->IsPutt()) Putts++; Pens += S->Penalty; }
