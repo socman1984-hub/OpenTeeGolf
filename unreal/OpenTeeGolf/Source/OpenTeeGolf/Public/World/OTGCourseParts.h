@@ -354,6 +354,8 @@ struct FOTGCourseProps
 	class UStaticMeshComponent* MakeHouses(const FOTGPlacedBuilding* Placed);
 	// A building the player put on the course (OTGStructures.h), as a mesh in the course's Parts
 	class UStaticMeshComponent* BuildPlaced(const FOTGPlacedBuilding& P);
+	// (one from a mod, OTGModModels.cpp: its model and what's under it, or where the mod isn't here something its size)
+	bool BuildModded(const FOTGPlacedBuilding& P, TArray<class UStaticMeshComponent*>& Out);
 	class UStaticMeshComponent* DrawPlaced(const otg::FGlbMesh& Mesh);   // (OTGCourseStructures.cpp: in the buildings' material)
 	void PlacedShelter(otg::architecture::FBuilder& B, const FOTGPlacedBuilding& P, const FVector2D& C, const FVector2D& Fwd, const FVector2D& Rt, FRandomStream& R);
 	bool UnderHouse(const FVector2D& GlbXZ) const;
@@ -486,7 +488,7 @@ struct FOTGCourseTurf
 	// (each kind's materials the designer's colour tints: our turf's Tint, a Megascans plant's own
 	// tints - their copies drawn in place of its materials, GrassSwaps)
 	// (bGs: a Greensward mat's material - Base and BaseThrough its root and tip colours)
-	struct FGrassTint { TWeakObjectPtr<UMaterialInstanceDynamic> M; bool bFab = false; FLinearColor Base, BaseThrough, Controls; bool bGs = false; FString GtSurface;
+	struct FGrassTint { TWeakObjectPtr<UMaterialInstanceDynamic> M; bool bFab = false; FLinearColor Base, BaseThrough, Controls; bool bGs = false; FString GtSurface; bool bMod = false;
 		FLinearColor ThroughControls = FLinearColor(1, 1, 1, 0), BackControls = FLinearColor(1, 1, 1, 0); };   // (a Megascans plant's light through its blades and its blades' backs)
 	TMap<FString, TArray<FGrassTint>> GrassTints;
 	TMap<UMaterialInterface*, UMaterialInterface*> GrassSwaps;

@@ -134,7 +134,10 @@ struct OPENTEEGOLF_API FOTGTreeDesign
 	static const TArray<FString>& AllSpecies();                // (every species SpeciesLabel knows, for adding)
 	static bool IsConifer(const FString& Kind);
 
-	static const TArray<FString>& Models();                    // auto beech hornbeam spruce pine scotspine hilltree
+	// auto beech hornbeam spruce pine scotspine hilltree, then the mods' trees (OTGMods.h). Now: what's
+	// picked, for a list to have it even where its mod isn't here
+	static TArray<FString> Models(const FString& Now = FString());
+	static bool IsModel(const FString& Model);                 // (one of those, or a tree of a mod's that isn't here: kept, drawn as its species)
 	static FString ModelLabel(const FString& Model);
 	static const TArray<FString>& RockModels();                // "" (the game's stones) mossy grey river field plains volcanic
 	static FString RockModelLabel(const FString& Model);

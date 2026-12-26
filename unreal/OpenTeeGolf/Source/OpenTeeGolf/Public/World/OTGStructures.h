@@ -29,6 +29,11 @@ struct OPENTEEGOLF_API FOTGPlacedBuilding
 	// An odd shape drawn on the map: its corners, across (-0.5 left .. 0.5 right of the front) and
 	// forward (-0.5 back .. 0.5 front) as shares of Width and Depth. None: a rectangle
 	TArray<FVector2D> Shape;
+	// One from a mod (Type "mod:...": otg::mods::FThing): how high it is as a share of its Width, whether it
+	// stops the ball and whether it's an object, all kept with the course - its outline too, in Shape - so
+	// the ball meets the same thing where the mod isn't installed, and something of its size is drawn there
+	float Tall = 0;
+	bool bSolid = true, bObject = false;
 
 	static const TArray<FString>& Types();
 	static FString TypeLabel(const FString& Type);
@@ -48,6 +53,13 @@ struct OPENTEEGOLF_API FOTGPlacedBuilding
 	double HeightM() const;                              // (about how high, for the ball)
 	// (a drawn outline as a building: its middle, front, size and Shape from the corners)
 	void FromOutline(const TArray<FVector2D>& Pts);
+	bool IsMod() const;
+	// (one from a mod: its size as it was made, its outline and the rest from the mod, if it's here)
+	void FromMod(bool bSize);
+	// (its width set, a mod's keeping its proportions)
+	void SetWidth(float W);
+	// (a mod's: its size as a share of as it was made; 0: the mod isn't here)
+	float ModSize() const;
 	// Made another type, where it stands: a medium house a medium barn; a size of its own (or an
 	// outline drawn) kept, as near as the new type goes
 	void SetType(const FString& To);

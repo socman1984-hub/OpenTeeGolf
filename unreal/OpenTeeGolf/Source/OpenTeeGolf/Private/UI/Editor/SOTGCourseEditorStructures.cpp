@@ -4,6 +4,7 @@
 // saved with the editor's Save. (The map's side - drawing them, dragging - is in SOTGEditCanvas.cpp)
 
 #include "UI/Editor/SOTGEditorShared.h"
+#include "App/OTGMods.h"
 
 void SOTGCourseEditor::PutBuilding(const FVector2D& P)
 {
@@ -15,6 +16,7 @@ void SOTGCourseEditor::PutBuilding(const FVector2D& P)
 	const FVector2f Sz = FOTGPlacedBuilding::Sizes(B.Type)[1].Value;
 	const FVector2f* Own = StructSize.Find(B.Type);
 	B.Width = Own ? Own->X : Sz.X; B.Depth = Own ? Own->Y : Sz.Y;
+	B.FromMod(false);
 	B.Yaw = StructYaw;
 	B.Seed = FMath::RandRange(1, MAX_int32 - 1);
 	Struct.Buildings.Add(B);
@@ -77,6 +79,8 @@ TSharedRef<SWidget> SOTGCourseEditor::StructurePanel()
 	TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
 	TArray<FString> All = FOTGPlacedBuilding::Types();
 	All.Append(FOTGPlacedLine::Kinds());
+	All.Append(otg::mods::ThingTypes());
+	if (!All.Contains(StructWhat)) StructWhat = All[0];   // (a mod's, turned off since)
 	auto IsLine = [](const FString& K) { return FOTGPlacedLine::Kinds().Contains(K); };
 	auto Name = [IsLine](const FString& K) { return IsLine(K) ? FOTGPlacedLine::KindLabel(K) : FOTGPlacedBuilding::TypeLabel(K); };
 	V->AddSlot().AutoHeight()[Row(TEXT("Add a"), Dropdown(All, StructWhat, Name, [this](const FString& K) { StructWhat = K; SetMode(EMode::None); }))];
@@ -91,7 +95,7 @@ TSharedRef<SWidget> SOTGCourseEditor::StructurePanel()
 	const bool bDrawing = Mode == EMode::Draw && ModeKind == Kind;
 	TSharedRef<SWrapBox> W = SNew(SWrapBox).UseAllottedSize(true);
 	if (!bLine) W->AddSlot().Padding(0, 0, 6, 4)[Button(TEXT("Place it"), [this]() { SetMode(Mode == EMode::PutBuilding ? EMode::None : EMode::PutBuilding, FString(), StructWhat); }, 12, Mode == EMode::PutBuilding)];
-	W->AddSlot().Padding(0, 0, 6, 4)[Button(bLine ? TEXT("Draw it") : TEXT("Draw its outline"), [this, Kind, bLine, bDrawing]() {
+	if (!otg::mods::IsThing(StructWhat)) W->AddSlot().Padding(0, 0, 6, 4)[Button(bLine ? TEXT("Draw it") : TEXT("Draw its outline"), [this, Kind, bLine, bDrawing]() {
 		const FString* Own = StructLook.Find(StructWhat);
 		if (bDrawing) SetMode(EMode::None);
 		else SetMode(EMode::Draw, Kind, bLine ? (Own ? *Own : FOTGPlacedLine::Looks(StructWhat)[0]) : StructWhat);
@@ -139,17 +143,22 @@ TSharedRef<SWidget> SOTGCourseEditor::PlacedPanel()
 		const FOTGPlacedBuilding B = *Bp;
 		const FString Id2 = B.Id;
 		auto Set = [this, Id2](TFunction<void(FOTGPlacedBuilding&)> Fn) { if (!Struct.Building(Id2)) return; Change(); Fn(*Struct.Building(Id2)); Changed(); };
-		V->AddSlot().AutoHeight()[Row(TEXT("It's a"), Dropdown(FOTGPlacedBuilding::Types(), B.Type, &FOTGPlacedBuilding::TypeLabel, [Set](const FString& K) { Set([K](FOTGPlacedBuilding& X) { X.SetType(K); }); }))];
+		const bool bMod = B.IsMod(), bHere = otg::mods::Thing(B.Type) != nullptr;
+		TArray<FString> Types = FOTGPlacedBuilding::Types();
+		Types.Append(otg::mods::ThingTypes());
+		Types.AddUnique(B.Type);
+		V->AddSlot().AutoHeight()[Row(TEXT("It's a"), Dropdown(Types, B.Type, &FOTGPlacedBuilding::TypeLabel, [Set](const FString& K) { Set([K](FOTGPlacedBuilding& X) { X.SetType(K); }); }))];
 		const auto Sizes = FOTGPlacedBuilding::Sizes(B.Type);
 		TArray<FString> Names;
 		FString Cur = TEXT("Own size");
 		for (const auto& S : Sizes) { Names.Add(S.Key); if (FMath::IsNearlyEqual(S.Value.X, B.Width, .05f) && FMath::IsNearlyEqual(S.Value.Y, B.Depth, .05f)) Cur = S.Key; }
-		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Size"), Dropdown(Names, Cur, [Sizes](const FString& K) { for (const auto& S : Sizes) if (S.Key == K) return FString::Printf(TEXT("%s (%g x %g m)"), *K, S.Value.X, S.Value.Y); return K; },
+		if (!bMod || bHere) V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Size"), Dropdown(Names, Cur, [Sizes](const FString& K) { for (const auto& S : Sizes) if (S.Key == K) return FString::Printf(TEXT("%s (%g x %g m)"), *K, S.Value.X, S.Value.Y); return K; },
 			[this, Set, Sizes, B](const FString& K) { for (const auto& S : Sizes) if (S.Key == K) { const FVector2f Sz = S.Value; StructSize.Add(B.Type, Sz); Set([Sz](FOTGPlacedBuilding& X) { X.Width = Sz.X; X.Depth = Sz.Y; }); return; } }))];
 		float Lo, Hi;
 		FOTGPlacedBuilding::Limits(B.Type, Lo, Hi);
-		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Width (m)"), Num(Lo, Hi, 0.5f, B.Width, [this, Id2](float F) { if (FOTGPlacedBuilding* X = Struct.Building(Id2)) X->Width = F; }))];
-		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Depth (m)"), Num(Lo, Hi, 0.5f, B.Depth, [this, Id2](float F) { if (FOTGPlacedBuilding* X = Struct.Building(Id2)) X->Depth = F; }))];
+		if (bMod && bHere) V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Scale (%)"), Num(25, 400, 5, FMath::RoundToFloat(B.ModSize() * 100), [this, Id2](float F) { if (FOTGPlacedBuilding* X = Struct.Building(Id2); X && X->ModSize() > 0) X->SetWidth(X->Width / X->ModSize() * F / 100); }))];
+		if (!bMod) V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Width (m)"), Num(Lo, Hi, 0.5f, B.Width, [this, Id2](float F) { if (FOTGPlacedBuilding* X = Struct.Building(Id2)) X->Width = F; }))];
+		if (!bMod) V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Depth (m)"), Num(Lo, Hi, 0.5f, B.Depth, [this, Id2](float F) { if (FOTGPlacedBuilding* X = Struct.Building(Id2)) X->Depth = F; }))];
 		V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Turned (°)"), Num(0, 360, 1, B.Yaw, [this, Id2](float F) { if (FOTGPlacedBuilding* X = Struct.Building(Id2)) { X->Yaw = F; StructYaw = F; } }))];
 		if (const int32 Max = FOTGPlacedBuilding::MaxStoreys(B.Type); Max > 1)
 		{
@@ -159,11 +168,12 @@ TSharedRef<SWidget> SOTGCourseEditor::PlacedPanel()
 		}
 		if (B.Type == TEXT("house"))
 			V->AddSlot().AutoHeight().Padding(0, 2)[Row(TEXT("Style"), Dropdown(FOTGPlacedBuilding::Styles(), B.Style, &FOTGPlacedBuilding::StyleLabel, [Set](const FString& K) { Set([K](FOTGPlacedBuilding& X) { X.Style = K; }); }))];
-		V->AddSlot().AutoHeight()[Note(TEXT("Drag it to move it, its round handle to turn it (that side is its front). Its walls, roof and colors are best picked where you can see them: in a round, R, Structures, Randomize look."))];
+		V->AddSlot().AutoHeight()[Note(bMod ? (bHere ? TEXT("It's from a mod. Drag it to move it, its round handle to turn it (that side is its front).") : TEXT("It's from a mod that isn't here, or is turned off: something about its size stands in for it in a round."))
+			: TEXT("Drag it to move it, its round handle to turn it (that side is its front). Its walls, roof and colors are best picked where you can see them: in a round, R, Structures, Randomize look."))];
 		V->AddSlot().AutoHeight().Padding(0, 4)
 		[
 			SNew(SWrapBox).UseAllottedSize(true)
-			+ SWrapBox::Slot().Padding(0, 0, 6, 4)[Button(TEXT("Randomize look"), [this, Set]() { Set([](FOTGPlacedBuilding& X) { X.Seed = FMath::RandRange(1, MAX_int32 - 1); }); Status = TEXT("It has another look: see it in a round"); Changed(); }, 12)]
+			+ SWrapBox::Slot().Padding(0, 0, 6, 4)[bMod ? SNullWidget::NullWidget : StaticCastSharedRef<SWidget>(Button(TEXT("Randomize look"), [this, Set]() { Set([](FOTGPlacedBuilding& X) { X.Seed = FMath::RandRange(1, MAX_int32 - 1); }); Status = TEXT("It has another look: see it in a round"); Changed(); }, 12))]
 			+ SWrapBox::Slot().Padding(0, 0, 0, 4)[Button(TEXT("Delete building"), [this]() { DeleteSelected(); }, 12)]
 		];
 		return Section(TEXT("Your building"), V);

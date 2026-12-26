@@ -46,6 +46,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
+#include "World/OTGModModels.h"
 #include "World/OTGScenery.h"
 
 AOTGRuntimeCourse::AOTGRuntimeCourse()
@@ -1124,6 +1125,14 @@ UHierarchicalInstancedStaticMeshComponent* AOTGRuntimeCourse::Instances(UStaticM
 	C->SetMobility(EComponentMobility::Movable);
 	C->InstanceStartCullDistance = CullFrom;
 	C->InstanceEndCullDistance = CullTo;
+	if (otg::IsModMesh(Mesh))
+	{
+		// (a tree out of a mod has no Nanite: its shadow kept from frame to frame though its top sways a little,
+		// the sway itself only near by, and out of ray tracing, which would hold its every leaf)
+		C->bVisibleInRayTracing = false;
+		C->WorldPositionOffsetDisableDistance = 8000;
+		C->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Static;
+	}
 	C->SetupAttachment(RootComponent);
 	C->RegisterComponent();
 	C->AddInstances(Xfs, false, true);

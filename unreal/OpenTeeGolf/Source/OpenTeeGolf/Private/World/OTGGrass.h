@@ -57,7 +57,11 @@ namespace otg
 		bool bInvert = false;
 		float MinDrawM = 0;            // (drawn only beyond this, m: the far kinds)
 		TArray<FString> Fab;           // Megascans plants (their folders under Content/Fab/Megascans/Plants), or none: our own patch;
-		                               // or a KiteDemo or Greenleaf plant (kite_<name>, gv_<name>: OTGKiteDemo.h)
+		                               // or a KiteDemo or Greenleaf plant (kite_<name>, gv_<name>: OTGKiteDemo.h), or a mod's
+		                               // tall grass (mod:<mod>/grass/<name>: OTGMods.h)
+		bool IsMod() const { return Fab.Num() && Fab[0].StartsWith(TEXT("mod:")); }
+		float ModM = 0;                // (a mod's: how tall its clumps are, m, kept with the course - where its mod isn't here, the game's
+		                               // own tall wild grass grows that tall in its place)
 		bool IsKite() const { return Fab.Num() && (Fab[0].StartsWith(TEXT("kite_")) || Fab[0].StartsWith(TEXT("gv_"))); }
 		bool IsShrub() const { return Fab.Num() && Fab[0].StartsWith(TEXT("gv_")); }   // (Greenleaf's: drawn as the trees are, no wind)
 		// (the golf turf pack's tufts - Content/GolfTurf/Grass/SM_GT_Tuft_<name>, Fab "gt_<name>": a 44 cm patch of
@@ -205,6 +209,7 @@ namespace otg
 		TArray<int32> KindIndex;                              // (kinds on, that the game has a mesh for)
 		TArray<TArray<UStaticMesh*>> Meshes;                   // (by kind, its variants)
 		TArray<TArray<UMaterialInterface*>> Mats;
+		TArray<float> StandIn;                                 // (by kind: what its mesh is scaled by, 1 but for a missing mod's)
 		TMap<FCellKey, FCell> Cells;
 		float FirstCut = 0;                                    // (FirstCutM of the kinds growing)
 		TSharedPtr<TQueue<TPair<FCellKey, FPlaced>, EQueueMode::Mpsc>> Done;

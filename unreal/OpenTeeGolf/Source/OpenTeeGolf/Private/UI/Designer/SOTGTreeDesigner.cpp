@@ -109,7 +109,7 @@ bool SOTGTreeDesigner::WorldClick(const FVector& Origin, const FVector& Dir, boo
 		if (!AddKind.IsValid()) return true;
 		const FVector2D At = Course->CourseXZ(Ground);
 		FOTGTreeEdit& E = Edit.TreeEdit(At.X, At.Y);
-		E.bAdded = true; E.bRemoved = false; E.Kind = *AddKind; E.Height = AddHeight; E.Size = 1.f;
+		E.bAdded = true; E.bRemoved = false; E.Kind = *AddKind; E.Height = AddHeight; E.Size = 1.f; E.Model = AddModel;
 		Apply();
 		Status = FString::Printf(TEXT("%s added (not saved yet)"), *FOTGTreeDesign::SpeciesLabel(*AddKind));
 	}
@@ -169,7 +169,7 @@ void SOTGTreeDesigner::EditPicked(const FString& Field, const FString& Value)
 		else if (Field == TEXT("hue")) E.Hue = FMath::Clamp(V, FOTGTreeEdit::HueLo, FOTGTreeEdit::HueHi);
 		else if (Field == TEXT("bright")) E.Bright = FMath::Clamp(V, FOTGTreeEdit::BrightLo, FOTGTreeEdit::BrightHi);
 		else if (Field == TEXT("kind")) E.Kind = Value;
-		else if (Field == TEXT("model") && (Value.IsEmpty() || FOTGTreeDesign::Models().Contains(Value))) E.Model = Value;
+		else if (Field == TEXT("model") && (Value.IsEmpty() || FOTGTreeDesign::IsModel(Value))) E.Model = Value;
 	}
 	Apply();
 	Reselect();
@@ -390,7 +390,7 @@ TSharedRef<SWidget> SOTGTreeDesigner::PickPanel()
 		[SNew(STextBlock).Font(Font(12)).Text(FText::FromString(FOTGTreeDesign::SpeciesLabel(Picked.Kind)))]);
 	// its model, from a list (its species' own first)
 	{
-		TArray<FString> M = FOTGTreeDesign::Models();
+		TArray<FString> M = FOTGTreeDesign::Models(E0 ? E0->Model : FString());
 		M.Remove(FString());
 		M.Insert(FString(), 0);
 		Row(TEXT("Drawn as"), Dropdown(M, E0 ? E0->Model : FString(),
@@ -616,6 +616,16 @@ void SOTGTreeDesigner::Rebuild()
 				[SNew(STextBlock).Font(Font(12)).Text_Lambda([this]() { return FText::FromString(AddKind.IsValid() ? FOTGTreeDesign::SpeciesLabel(*AddKind) : FString()); })]
 			]
 		];
+		TArray<FString> M = FOTGTreeDesign::Models(AddModel);
+		M.Insert(FString(), 0);
+		List->AddSlot().AutoHeight().Padding(18, 4, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Drawn as"), 12, Soft)]]
+			+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Dropdown(M, AddModel,
+				[](const FString& K) { return K.IsEmpty() ? FString(TEXT("As its species")) : FOTGTreeDesign::ModelLabel(K); },
+				[this](const FString& K) { AddModel = K; Rebuild(); })]
+		];
 		Slider(List, TEXT("Height"), FOTGTreeEdit::HeightLo, FOTGTreeEdit::HeightHi, [this](FOTGTreeDesign&) { return &AddHeight; }, [](float F) { return FString::Printf(TEXT("%.1f m"), F); });
 	}
 	else if (Tool == 2)
@@ -674,7 +684,7 @@ void SOTGTreeDesigner::Rebuild()
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(112)[Text(TEXT("Drawn as"), 12, Soft)]]
-			+ SHorizontalBox::Slot().FillWidth(1)[Dropdown(FOTGTreeDesign::Models(), L.Model,
+			+ SHorizontalBox::Slot().FillWidth(1)[Dropdown(FOTGTreeDesign::Models(L.Model), L.Model,
 				[](const FString& K) { return FOTGTreeDesign::ModelLabel(K); },
 				[this, Kind](const FString& K) { Edit.Species.FindOrAdd(Kind).Model = K; Apply(); Rebuild(); })]
 		];

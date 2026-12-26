@@ -3,6 +3,7 @@
 
 #include "World/OTGGrass.h"
 #include "World/OTGPalette.h"
+#include "World/OTGModModels.h"
 
 #include "Course/OTGCourseData.h"
 #include "World/OTGKiteDemo.h"
@@ -173,7 +174,7 @@ void otg::FGrass::SetKinds(const TArray<FGrassKind>& InKinds, const TMap<FString
 {
 	Clear();
 	KindList = InKinds;
-	Meshes.Reset(); Mats.Reset(); KindIndex.Reset();
+	Meshes.Reset(); Mats.Reset(); KindIndex.Reset(); StandIn.Reset();
 	for (int32 k = 0; k < KindList.Num(); k++)
 	{
 		TArray<UStaticMesh*>& M = Meshes.AddDefaulted_GetRef();
@@ -181,8 +182,14 @@ void otg::FGrass::SetKinds(const TArray<FGrassKind>& InKinds, const TMap<FString
 		if (const TArray<TPair<UStaticMesh*, UMaterialInterface*>>* Have = KindsHave.Find(KindList[k].Name))
 			for (const TPair<UStaticMesh*, UMaterialInterface*>& V : *Have)
 				if (V.Key) { M.Add(V.Key); Mt.Add(V.Value); }
+		// (a mod's that isn't here: the game's own grass, as tall as its was)
+		float& By = StandIn.Add_GetRef(1.f);
+		if (KindList[k].IsMod() && KindList[k].ModM > 0 && M.Num() && !otg::IsModMesh(M[0]))
+			if (const float Cm = MeshHeightCm(k); Cm > 1) By = KindList[k].ModM * 100.f / Cm;
 		if (M.Num() && KindList[k].bOn && KindList[k].Density > 0) KindIndex.Add(k);
 	}
+	// (what's near is grown first: a plant just added, last in the list, waited on all the rough far off)
+	KindIndex.StableSort([this](int32 A, int32 B) { return KindList[A].MinDrawM <= 0 && KindList[B].MinDrawM > 0; });
 	FirstCut = 0;
 	for (int32 k : KindIndex) FirstCut = FMath::Max(FirstCut, KindList[k].BandM);
 }
@@ -198,7 +205,7 @@ float otg::FGrass::MeshHeightCm(int32 Kind) const
 {
 	if (!Meshes.IsValidIndex(Kind) || !Meshes[Kind].Num() || !Meshes[Kind][0]) return 0;
 	const FBox B = Meshes[Kind][0]->GetBoundingBox();
-	return float(B.Max.Z - FMath::Min(0.0, B.Min.Z));
+	return float(B.Max.Z - FMath::Min(0.0, B.Min.Z)) * (StandIn.IsValidIndex(Kind) ? StandIn[Kind] : 1.f);
 }
 
 // A mask's value (0..1: the distance fields, 0.5 on the outline) at a level position (cm)
@@ -393,6 +400,7 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 	FRandomStream R(int32(Hash(KindI, CX, CY)));
 	// (the mown cuts' square patches tile: on the grid exactly, turned by quarter turns, only their
 	// height varied)
+	const float Its = StandIn.IsValidIndex(KindI) ? StandIn[KindI] : 1.f;
 	const bool bTiled = !K.IsGolfTurf() && (K.bMown || K.BandM > 0 || K.TileCm > 0);
 	const double Tile = K.TileCm > 0 ? K.TileCm : 20.0;
 	const float Jit = bTiled ? 0.f : K.Jitter;
@@ -510,7 +518,7 @@ otg::FGrass::FPlaced otg::FGrass::Place(int32 KindI, int32 CX, int32 CY) const
 			const double Z = GroundZ(X, Y, &Nrm);
 			FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, Nrm);
 			const FQuat Turn(FVector::UpVector, bTiled ? R.RandRange(0, 3) * 0.5 * PI : R.FRand() * 2 * PI);
-			float Sc = FMath::Lerp(K.ScaleLo, K.ScaleHi, R.FRand());
+			float Sc = FMath::Lerp(K.ScaleLo, K.ScaleHi, R.FRand()) * Its;
 			// (and lower there: the deep rough rises out of the rough rather than starting as a step)
 			if (K.IsGreensward() && K.Masks.Contains(TEXT("native")))
 				Sc *= FMath::Lerp(0.8f, 1.f, DeepRamp(Mask(TEXT("native"), X, Y), X, Y));
@@ -600,6 +608,8 @@ void otg::FGrass::Update(const FVector& Camera)
 			// (the rough and the mown cuts stand still - make_turf.py, no wind: their blades write no motion. Written,
 			// TSR took the ground round every thin blade as moving and smeared it, in patches across the rough -
 			// 2026-12-11, Majestic Springs 1st. Only the tall grass, which sways, keeps its motion)
+			// (a mod's: no Nanite, so its bending is left out where it's too small to see)
+			if (K.IsMod()) ISM->SetWorldPositionOffsetDisableDistance(6000);
 			if (!K.Masks.Contains(TEXT("native"))) ISM->bWorldPositionOffsetWritesVelocity = false;
 			ISM->SetMobility(EComponentMobility::Movable);
 			ISM->InstanceStartCullDistance = int32(K.DrawFrom * 100);

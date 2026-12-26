@@ -5,6 +5,7 @@
 
 #include "Course/OTGCourseData.h"
 #include "World/OTGKiteDemo.h"
+#include "App/OTGMods.h"
 
 #include "Async/Async.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -243,6 +244,28 @@ otg::FGrassKind otg::FGrass::PlantKind(const FString& Folder)
 {
 	FGrassKind G;
 	G.Name = TEXT("fab_") + Folder;
+	if (otg::mods::IsThing(Folder))
+	{
+		// (a mod's: as many as cover a patch of ground, by how wide its clumps are; seen as far as they're tall)
+		G.Name = G.Name.Replace(TEXT("@"), TEXT("_"));   // (a biome's kinds end in @<biome>)
+		G.Label = otg::mods::ThingName(Folder);
+		float High = 0, Wide = 0;
+		const TArray<const otg::mods::FThing*> L = otg::mods::GrassOf(Folder);
+		for (const otg::mods::FThing* T : L) { High += T->Height / L.Num(); Wide += FMath::Max(T->Width, T->Depth) / L.Num(); }
+		if (L.Num()) G.Label += TEXT(" (mod)");
+		G.ModM = High;
+		G.Masks = { TEXT("native") };
+		const float W = FMath::Clamp(Wide > 0 ? Wide : .5f, .1f, 3.f);
+		G.Density = FMath::RoundToFloat(FMath::Clamp(120.f / (W * W), 30.f, 600.f));
+		G.DrawTo = FMath::RoundToFloat(FMath::Clamp((High > 0 ? High : .5f) * 200.f, 60.f, 200.f)); G.DrawFrom = G.DrawTo * .7f;
+		G.ScaleLo = .8f; G.ScaleHi = 1.2f;
+		G.PatchM = 22; G.PatchLo = 0.33f; G.PatchHi = 0.40f;
+		G.Margin = FMath::Clamp(W / 2, .1f, 1.5f);
+		G.CellM = 16;
+		G.Fab = { Folder };
+		G.bAdded = true;
+		return G;
+	}
 	if (const otgkite::FPlant* P = otgkite::Plant(Folder))
 	{
 		// (a KiteDemo or Greenleaf plant: its own numbers - they're real sizes, and some are thousands of triangles)
@@ -369,6 +392,7 @@ namespace
 			for (const FString& P : K.Fab) F.Add(MakeShared<FJsonValueString>(P));
 			O->SetArrayField(TEXT("fab"), F);
 			O->SetStringField(TEXT("label"), K.Label);
+			if (K.IsMod()) O->SetNumberField(TEXT("modHeight"), K.ModM);
 		}
 		return O;
 	}
@@ -420,7 +444,15 @@ bool otg::FGrass::ApplyKindJson(TArray<FGrassKind>& Out, const TSharedPtr<FJsonO
 			if (!Name.StartsWith(TEXT("fab_")) || !O->TryGetArrayField(TEXT("fab"), Fab) || !Fab->Num()) return false;
 			FGrassKind A = PlantKind((*Fab)[0]->AsString());
 			A.Name = Name;
-			O->TryGetStringField(TEXT("label"), A.Label);
+			// (a mod's by its name as it is now, or as missing. One not grown and not here isn't worth listing)
+			if (!A.IsMod()) O->TryGetStringField(TEXT("label"), A.Label);
+			else if (!otg::mods::GrassOf(A.Fab[0]).Num())
+			{
+				bool bGrown = true;
+				if (O->TryGetBoolField(TEXT("on"), bGrown) && !bGrown) return false;
+				double Tall = 0;
+				A.ModM = O->TryGetNumberField(TEXT("modHeight"), Tall) && FMath::IsFinite(Tall) ? FMath::Clamp(float(Tall), .03f, 4.f) : .5f;
+			}
 			K = &Out.Add_GetRef(A);
 		}
 		if (!K->FarOf.IsEmpty()) return true;   // (follows its near kind)

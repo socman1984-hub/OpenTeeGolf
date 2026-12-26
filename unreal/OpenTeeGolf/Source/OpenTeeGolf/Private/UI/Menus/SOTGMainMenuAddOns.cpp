@@ -1,5 +1,5 @@
 // The main menu's Add-ons page (see SOTGMainMenu.h): the optional parts of the game (OTGAddOns.h), each
-// a tick box, and the Mods page beside it: the player's own pictures (OTGMods.h). Also what each page needs: a link to a page whose add-on is off lands here instead.
+// a tick box, and the Mods page beside it: the player's own pictures, buildings and objects (OTGMods.h). Also what each page needs: a link to a page whose add-on is off lands here instead.
 
 #include "UI/Menus/SOTGMainMenu.h"
 #include "App/OTGAddOns.h"
@@ -76,20 +76,34 @@ TSharedRef<SWidget> SOTGMainMenu::ModsPage()
 			const otg::mods::FMod* By = otg::mods::Has(Key);
 			if (otg::mods::On(M.Id) && M.Files.Contains(Key) && By && By->Id != M.Id) Beaten.Add(FString::Printf(TEXT("the %s from %s"), P.Name, *By->Name));
 		}
+		// (its buildings, objects, trees and tall grass, those that can't be used, and any that would slow a round down)
+		TArray<FString> Adds, Trees, Grass, Broken, Heavy;
+		for (const otg::mods::FThing& T : M.Things)
+		{
+			if (!T.Problem.IsEmpty()) { Broken.Add(T.Name + TEXT(": ") + T.Problem); continue; }
+			(T.bTree ? Trees : T.bGrass ? Grass : Adds).AddUnique(T.Name);
+			if (T.IsHeavy()) Heavy.Add(FString::Printf(TEXT("%s (%s triangles)"), *T.Name, *FText::AsNumber(T.Triangles).ToString()));
+		}
+		auto Some = [](const TArray<FString>& L, int32 Most) { return FString::Join(TArray<FString>(L.GetData(), FMath::Min(L.Num(), Most)), TEXT(", ")) + (L.Num() > Most ? FString::Printf(TEXT(" and %d more"), L.Num() - Most) : FString()); };
 		FString Help = M.About.IsEmpty() ? FString() : M.About + TEXT("\n");
-		Help += Does.Num() ? TEXT("Changes the ") + FString::Join(Does, TEXT(", ")) + TEXT(".") : M.Bad.Num() ? FString() : FString(TEXT("Nothing in it the game knows. Its pictures' names say what they replace: ball.png, flag.png, fairway.jpg."));
+		Help += Does.Num() ? TEXT("Changes the ") + FString::Join(Does, TEXT(", ")) + TEXT(".") : M.Bad.Num() || M.Things.Num() ? FString() : FString(TEXT("Nothing in it the game knows. Its pictures' names say what they replace: ball.png, flag.png, fairway.jpg."));
+		if (Adds.Num()) Help += FString(Does.Num() ? TEXT(" ") : TEXT("")) + TEXT("To put on a course: ") + Some(Adds, 8) + TEXT(".");
+		if (Trees.Num()) Help += FString(Does.Num() || Adds.Num() ? TEXT(" ") : TEXT("")) + TEXT("Trees: ") + Some(Trees, 8) + TEXT(".");
+		if (Grass.Num()) Help += FString(Does.Num() || Adds.Num() || Trees.Num() ? TEXT(" ") : TEXT("")) + TEXT("Tall grass: ") + Some(Grass, 8) + TEXT(".");
+		if (Heavy.Num()) Help += TEXT(" Very detailed, so a few of them can slow the game down: ") + Some(Heavy, 3) + TEXT(".");
+		if (Broken.Num()) Help += FString(Does.Num() || Adds.Num() || Trees.Num() || Grass.Num() ? TEXT(" ") : TEXT("")) + TEXT("Can't be used: ") + Some(Broken, 3) + TEXT(".");
 		if (Beaten.Num()) Help += TEXT(" Another mod comes first, so you'll see ") + FString::Join(Beaten, TEXT(", ")) + TEXT(".");
 		if (M.Unused.Num() && Does.Num()) Help += TEXT(" Not used: ") + FString::JoinBy(TArray<FString>(M.Unused.GetData(), FMath::Min(M.Unused.Num(), 5)), TEXT(", "), [](const FString& S) { return S; }) + (M.Unused.Num() > 5 ? TEXT("...") : TEXT("."));
 		if (M.Bad.Num()) Help += FString::Printf(TEXT("%sCan't be read as a picture: %s."), Does.Num() ? TEXT(" ") : TEXT(""), *FString::Join(M.Bad, TEXT(", ")));
 		C.Add(M.Author.IsEmpty() ? M.Name : FString::Printf(TEXT("%s, by %s"), *M.Name, *M.Author), Help,
-			SetTick([Id = M.Id]() { return otg::mods::On(Id); }, [this, bShared, Id = M.Id](bool b) { otg::mods::Set(Id, b); if (bShared) Rebuild(); }), Does.Num() > 0);
+			SetTick([Id = M.Id]() { return otg::mods::On(Id); }, [this, bShared, Id = M.Id](bool b) { otg::mods::Set(Id, b); if (bShared) Rebuild(); }), Does.Num() + Adds.Num() + Trees.Num() + Grass.Num() > 0);
 	}
 	if (!otg::mods::All().Num()) C.Wide(Para(TEXT("No mods yet. Put a mod's folder in the mods folder, or start your own: it makes one with a ball and a flag you can paint over, and a list of what else you can change."), 13, Soft));
 	C.Wide(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Open the mods folder"), []() { const FString F = otg::mods::Folder(); IFileManager::Get().MakeDirectory(*F, true); FPlatformProcess::ExploreFolder(*F); }, 13)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Start a mod of your own"), [this]() { const FString D = otg::mods::MakeStarter(); if (!D.IsEmpty()) FPlatformProcess::ExploreFolder(*D); Rebuild(); }, 13)]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[Button(TEXT("Look again"), [this]() { Rebuild(); }, 13)]);
-	return SetPage(SetHeader(TEXT("Mods"), TEXT("Your own pictures on the ball, the flag, the grass and the sand. Changes show the next time you start a round or the range.")), { C.Make(TEXT("Your mods")) });
+	return SetPage(SetHeader(TEXT("Mods"), TEXT("Your own pictures on the ball, the flag, the grass and the sand, and your own buildings, objects, trees and tall grass to put on a course: press R in a round, then Structures, Trees or Grass. Changes show the next time you start a round or the range.")), { C.Make(TEXT("Your mods")) });
 }
 
 TSharedRef<SWidget> SOTGMainMenu::AddOnsPage()

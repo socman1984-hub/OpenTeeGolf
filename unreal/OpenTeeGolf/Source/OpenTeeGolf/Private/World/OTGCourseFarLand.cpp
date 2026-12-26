@@ -1,6 +1,7 @@
 // The land beyond the runtime course (see OTGRuntimeCourse.h): the real land round it (farland.json)
 // or rings of hills made up, out to the horizon.
 
+#include "World/OTGModModels.h"
 #include "World/OTGRuntimeCourse.h"
 #include "World/OTGTreeHabitat.h"
 
@@ -99,7 +100,7 @@ struct FOTGForestMix
 			{
 				for (const auto& T : Trees.DrawnTrees)
 				{
-					if (!T.Mesh || !Trees.MeshComps.Contains(T.Mesh) || T.H < 900.) continue;
+					if (!T.Mesh || !Trees.MeshComps.Contains(T.Mesh) || T.H < 900. || otg::IsModMesh(T.Mesh)) continue;
 					if (ConesOnly && !FOTGTreeDesign::IsConifer(T.Kind)) continue;
 					if (Models[Spruce].ContainsByPredicate([&](const FModel& M) { return M.Mesh == T.Mesh; })) continue;
 					Models[Spruce].Add({T.Mesh,T.Mesh->GetBoundingBox().GetSize().Z*.01,false});
@@ -118,6 +119,8 @@ struct FOTGForestMix
 			++Count[Shape];
 			if (Seen.Contains(T.Mesh)) continue;
 			Seen.Add(T.Mesh);
+			// (a mod's tree stays on the course: these woods are tens of thousands, which only Nanite can draw)
+			if (otg::IsModMesh(T.Mesh)) continue;
 			const double Height = T.Mesh->GetBoundingBox().GetSize().Z * .01;
 			if (Height > 3.) Models[Shape].Add({T.Mesh,Height,T.bColourable});
 		}

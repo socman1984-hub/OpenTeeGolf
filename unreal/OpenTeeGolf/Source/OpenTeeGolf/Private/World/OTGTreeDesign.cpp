@@ -1,6 +1,7 @@
 // See OTGTreeDesign.h.
 
 #include "World/OTGTreeDesign.h"
+#include "App/OTGMods.h"
 
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -97,11 +98,24 @@ bool FOTGTreeDesign::IsConifer(const FString& Kind)
 	return C.Contains(Kind);
 }
 
-const TArray<FString>& FOTGTreeDesign::Models()
+namespace
 {
-	static const TArray<FString> M = { TEXT("auto"), TEXT("beech"), TEXT("hornbeam"), TEXT("spruce"), TEXT("pine"), TEXT("scotspine"), TEXT("hilltree") };
+	const TArray<FString>& OwnModels()
+	{
+		static const TArray<FString> M = { TEXT("auto"), TEXT("beech"), TEXT("hornbeam"), TEXT("spruce"), TEXT("pine"), TEXT("scotspine"), TEXT("hilltree") };
+		return M;
+	}
+}
+
+TArray<FString> FOTGTreeDesign::Models(const FString& Now)
+{
+	TArray<FString> M = OwnModels();
+	M.Append(otg::mods::TreeTypes());
+	if (!Now.IsEmpty()) M.AddUnique(Now);
 	return M;
 }
+
+bool FOTGTreeDesign::IsModel(const FString& Model) { return OwnModels().Contains(Model) || otg::mods::IsTree(Model); }
 
 const TArray<FString>& FOTGTreeDesign::RockModels()
 {
@@ -136,6 +150,7 @@ FString FOTGTreeDesign::BushModelLabel(const FString& Model)
 
 FString FOTGTreeDesign::ModelLabel(const FString& Model)
 {
+	if (otg::mods::IsTree(Model)) return otg::mods::ThingName(Model);
 	if (Model == TEXT("beech")) return TEXT("European beech");
 	if (Model == TEXT("hornbeam")) return TEXT("Hornbeam");
 	if (Model == TEXT("spruce")) return TEXT("Norway spruce");
@@ -182,7 +197,7 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 			if (!O.IsValid()) continue;
 			FOTGSpeciesLook L;
 			FString M;
-			if (O->TryGetStringField(TEXT("model"), M) && Models().Contains(M)) L.Model = M;
+			if (O->TryGetStringField(TEXT("model"), M) && IsModel(M)) L.Model = M;
 			Num(O, TEXT("size"), L.Size, 0.3f, 2.5f);
 			Num(O, TEXT("density"), L.Density, 0.f, 3.f);
 			D.Species.Add(FString(KV.Key), L);
@@ -214,7 +229,7 @@ FOTGTreeDesign FOTGTreeDesign::Load(const FString& Dir)
 			O->TryGetBoolField(TEXT("added"), E.bAdded);
 			O->TryGetBoolField(TEXT("removed"), E.bRemoved);
 			O->TryGetStringField(TEXT("kind"), E.Kind);
-			if (O->TryGetStringField(TEXT("model"), E.Model) && !Models().Contains(E.Model)) E.Model.Empty();
+			if (O->TryGetStringField(TEXT("model"), E.Model) && !IsModel(E.Model)) E.Model.Empty();
 			Num(O, TEXT("size"), E.Size, FOTGTreeEdit::SizeLo, FOTGTreeEdit::SizeHi);
 			Num(O, TEXT("height"), E.Height, FOTGTreeEdit::HeightLo, FOTGTreeEdit::HeightHi);
 			Num(O, TEXT("hue"), E.Hue, FOTGTreeEdit::HueLo, FOTGTreeEdit::HueHi);
@@ -499,7 +514,7 @@ bool FOTGForestPreset::FromJson(const TSharedPtr<FJsonObject>& O, FOTGForestPres
 			if (!E.IsValid() || !E->TryGetStringField(TEXT("kind"), S.Kind) || !FOTGTreeDesign::AllSpecies().Contains(S.Kind)) continue;
 			double D;
 			if (E->TryGetNumberField(TEXT("share"), D) && FMath::IsFinite(D)) S.Share = FMath::Clamp(float(D), 0.f, 10.f);
-			if (E->TryGetStringField(TEXT("model"), S.Model) && !FOTGTreeDesign::Models().Contains(S.Model)) S.Model.Empty();
+			if (E->TryGetStringField(TEXT("model"), S.Model) && !FOTGTreeDesign::IsModel(S.Model)) S.Model.Empty();
 			P.Species.Add(S);
 		}
 	auto Num = [&](const TCHAR* F, float& Val, float Lo, float Hi) { double D; if (O->TryGetNumberField(F, D) && FMath::IsFinite(D)) Val = FMath::Clamp(float(D), Lo, Hi); };

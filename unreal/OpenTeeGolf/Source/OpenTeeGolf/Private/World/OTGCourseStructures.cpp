@@ -1,6 +1,6 @@
 // What the player put on the course by hand (OTGStructures.h), drawn: buildings (OTGHouses.cpp
 // BuildPlaced makes each), fences - the Fab wooden one, white pickets, chain-link, a dry stone wall -
-// roads, painted into the ground's road mask as the map's are with their lines laid on top, and train
+// buildings and objects out of mods (OTGModModels.cpp), roads, painted into the ground's road mask as the map's are with their lines laid on top, and train
 // tracks: a gravel bed, sleepers and rails. Each thing is its own mesh or two, made again only when it
 // changes, so turning a house or giving it another look doesn't touch the rest.
 
@@ -116,7 +116,9 @@ void AOTGRuntimeCourse::BuildStructures(bool bAll)
 		FDrawnStructure& D = DrawnStructures.Add(B.Id);
 		D.Sig = Want[B.Id];
 		D.Box = FBox2D(B.Footprint()).ExpandBy(1);
-		if (UStaticMeshComponent* C = Props.BuildPlaced(B)) D.Parts.Add(C);
+		TArray<UStaticMeshComponent*> Modded;
+		if (B.IsMod() && Props.BuildModded(B, Modded)) { for (UStaticMeshComponent* C : Modded) D.Parts.Add(C); }
+		else if (UStaticMeshComponent* C = B.IsMod() ? nullptr : Props.BuildPlaced(B)) D.Parts.Add(C);
 		else UE_LOG(LogOTGStructures, Warning, TEXT("Couldn't build the %s at %.1f %.1f"), *B.Type, B.X, B.Z);
 		Changed += D.Box;
 		Made++;

@@ -3,6 +3,7 @@
 #include "App/OTGMods.h"
 
 #include "Course/OTGTextures.h"
+#include "Glb/OTGGlbModel.h"
 #include "World/OTGGrassFwd.h"
 
 #include "Dom/JsonObject.h"
@@ -60,6 +61,173 @@ namespace
 		if (!In || In->TotalSize() < 4) return false;
 		In->Serialize(B, 4);
 		return (B[0] == 0x89 && B[1] == 'P' && B[2] == 'N' && B[3] == 'G') || (B[0] == 0xFF && B[1] == 0xD8);
+	}
+
+	const TCHAR* ThingMark = TEXT("mod:");
+	constexpr float LeastM = 0.05f, MostM = 200.f;
+
+	// (each model read once for its size and outline: read again when its file changes)
+	struct FShape { FDateTime Stamp; int64 Size = 0; TArray<FVector2f> Hull; FBox3f Box = FBox3f(ForceInit); int32 Triangles = 0; FString Problem; };
+	TMap<FString, FShape> Shapes;
+
+	const FShape& ShapeOf(const FString& File)
+	{
+		const FFileStatData D = IFileManager::Get().GetStatData(*File);
+		FShape& S = Shapes.FindOrAdd(File);
+		if (S.Stamp == D.ModificationTime && S.Size == D.FileSize) return S;
+		S = FShape();
+		S.Stamp = D.ModificationTime; S.Size = D.FileSize;
+		otg::FGlbModel G;
+		if (!otg::ReadGlbModel(File, G, S.Problem, true)) return S;
+		S.Box = G.Box;
+		S.Triangles = G.Triangles;
+		TArray<FVector2f> Pts;
+		for (const otg::FGlbPart& P : G.Parts) for (int32 i : P.Indices) Pts.Add(FVector2f(P.Positions[i].X, P.Positions[i].Z));
+		// (thinned first: the outermost of a fine grid is all the hull needs)
+		TSet<FIntPoint> Seen;
+		const float Cell = FMath::Max(S.Box.GetSize().GetMax() / 2000.f, 1e-6f);
+		TArray<FVector2f> Few;
+		for (const FVector2f& P : Pts)
+		{
+			bool bHad = false;
+			Seen.Add(FIntPoint(FMath::RoundToInt32((P.X - S.Box.Min.X) / Cell), FMath::RoundToInt32((P.Y - S.Box.Min.Z) / Cell)), &bHad);
+			if (!bHad) Few.Add(P);
+		}
+		// (Andrew's monotone chain)
+		Few.Sort([](const FVector2f& A, const FVector2f& B) { return A.X < B.X || (A.X == B.X && A.Y < B.Y); });
+		auto Left = [](const FVector2f& O, const FVector2f& A, const FVector2f& B) { return (double(A.X) - O.X) * (double(B.Y) - O.Y) - (double(A.Y) - O.Y) * (double(B.X) - O.X) > 0; };
+		TArray<FVector2f>& H = S.Hull;
+		for (int32 Way = 0; Way < 2; Way++)
+		{
+			const int32 From = H.Num();
+			for (int32 k = 0; k < Few.Num(); k++)
+			{
+				const FVector2f& P = Few[Way ? Few.Num() - 1 - k : k];
+				while (H.Num() >= From + 2 && !Left(H[H.Num() - 2], H.Last(), P)) H.Pop();
+				H.Add(P);
+			}
+			if (H.Num()) H.Pop();
+		}
+		return S;
+	}
+
+	// (its corners cut down to a dozen, each time the one that matters least)
+	void Simplify(TArray<FVector2D>& P)
+	{
+		while (P.Num() > 3)
+		{
+			int32 Least = 0;
+			double Best = TNumericLimits<double>::Max();
+			for (int32 i = 0; i < P.Num(); i++)
+			{
+				const FVector2D& A = P[(i + P.Num() - 1) % P.Num()], & C = P[(i + 1) % P.Num()];
+				const double Area = FMath::Abs(FVector2D::CrossProduct(P[i] - A, C - A)) / 2;
+				if (Area < Best) { Best = Area; Least = i; }
+			}
+			if (P.Num() <= 12 && Best > 0.002) break;
+			P.RemoveAt(Least);
+		}
+	}
+
+	FString Pretty(const FString& Key)
+	{
+		FString S = Key.Replace(TEXT("_"), TEXT(" ")).Replace(TEXT("-"), TEXT(" ")).TrimStartAndEnd();
+		if (S.Len()) S[0] = FChar::ToUpper(S[0]);
+		return Tidy(S, 40);
+	}
+
+	// The buildings, objects, trees and tall grass in a mod's folder, and what its mod.json says of them ("models": { "<the
+	// file's name>": { "name", "width" or "height" (m), "turn" (degrees), "sink" (m), "solid", "seasons" } })
+	void ReadThings(otg::mods::FMod& M, const TSharedPtr<FJsonObject>& About)
+	{
+		TMap<FString, TSharedPtr<FJsonObject>> Said;
+		const TSharedPtr<FJsonObject>* All = nullptr;
+		if (About.IsValid() && About->TryGetObjectField(TEXT("models"), All))
+			for (const auto& P : (*All)->Values)
+			{
+				const TSharedPtr<FJsonObject>* O = nullptr;
+				FString Key = FString(P.Key).ToLower();
+				Key.RemoveFromEnd(TEXT(".glb"));
+				if (P.Value.IsValid() && P.Value->TryGetObject(O)) Said.Add(Key, *O);
+			}
+		// (a folder inside trees or grass: one of them, of several models)
+		TArray<FString> Dirs = { TEXT("buildings"), TEXT("objects"), TEXT("trees"), TEXT("grass") };
+		for (const FString Plants : { TEXT("trees"), TEXT("grass") })
+		{
+			TArray<FString> Kinds;
+			IFileManager::Get().FindFiles(Kinds, *FPaths::Combine(M.Dir, Plants, TEXT("*")), false, true);
+			Kinds.Sort();
+			for (const FString& K : Kinds) Dirs.Add(Plants + TEXT("/") + K);
+		}
+		for (const FString& Dir : Dirs)
+		{
+			TArray<FString> Found;
+			IFileManager::Get().FindFiles(Found, *FPaths::Combine(M.Dir, Dir, TEXT("*")), true, false);
+			Found.Sort();
+			for (const FString& F : Found)
+			{
+				const FString Ext = FPaths::GetExtension(F).ToLower();
+				const bool bGlb = Ext == TEXT("glb");
+				if (!bGlb && Ext != TEXT("gltf") && Ext != TEXT("fbx") && Ext != TEXT("obj")) continue;
+				const FString Key = FPaths::GetBaseFilename(F).ToLower();
+				otg::mods::FThing T;
+				T.bTree = Dir.StartsWith(TEXT("trees"));
+				T.bGrass = Dir.StartsWith(TEXT("grass"));
+				const FString Set = T.IsPlant() && Dir.Contains(TEXT("/")) ? Dir.Mid(6) : FString();   // (past "trees/", "grass/")
+				T.Type = FString::Printf(TEXT("%s%s/%s%s"), ThingMark, *M.Id, T.IsPlant() ? *(Dir.ToLower() + TEXT("/")) : TEXT(""), *Key);
+				if (T.IsPlant()) T.Tree = Set.IsEmpty() ? T.Type : FString::Printf(TEXT("%s%s/%s"), ThingMark, *M.Id, *Dir.ToLower());
+				if (M.Things.ContainsByPredicate([&](const otg::mods::FThing& X) { return X.Type == T.Type; })) continue;
+				T.Name = Pretty(Set.IsEmpty() ? FPaths::GetBaseFilename(F) : Set);
+				T.File = FPaths::Combine(M.Dir, Dir, F);
+				T.bObject = Dir == TEXT("objects");
+				double Wide = 0, High = 0, V = 0;
+				if (const TSharedPtr<FJsonObject>* O = Said.Find(Set.IsEmpty() ? Key : Set.ToLower()))
+				{
+					FString S;
+					auto Num = [&](const TCHAR* K, double Lo, double Hi) { return (*O)->TryGetNumberField(K, V) && FMath::IsFinite(V) ? FMath::Clamp(V, Lo, Hi) : 0.0; };
+					if ((*O)->TryGetStringField(TEXT("name"), S) && !Tidy(S, 40).IsEmpty()) T.Name = Tidy(S, 40);
+					(*O)->TryGetBoolField(TEXT("solid"), T.bSolid);
+					(*O)->TryGetBoolField(TEXT("seasons"), T.bSeasons);
+					Wide = Num(TEXT("width"), 0, MostM);
+					High = Num(TEXT("height"), 0, MostM);
+					T.Turn = float(Num(TEXT("turn"), -360, 360));
+					T.Sink = float(Num(TEXT("sink"), -20, 20));
+				}
+				if (!bGlb) T.Problem = TEXT("it has to be a .glb: export it as glTF Binary (in Blender, File > Export > glTF 2.0)");
+				else
+				{
+					const FShape& Sh = ShapeOf(T.File);
+					T.Problem = Sh.Problem;
+					T.Triangles = Sh.Triangles;
+					if (T.Problem.IsEmpty())
+					{
+						// (turned as it will be, then its size, its front at +z: right of the front is -x)
+						const double A = FMath::DegreesToRadians(double(T.Turn)), C = FMath::Cos(A), S = FMath::Sin(A);
+						FBox2D B(ForceInit);
+						TArray<FVector2D> P;
+						for (const FVector2f& Q : Sh.Hull) { P.Add(FVector2D(-(Q.X * C - Q.Y * S), Q.X * S + Q.Y * C)); B += P.Last(); }
+						const double W0 = B.bIsValid ? B.GetSize().X : 0, D0 = B.bIsValid ? B.GetSize().Y : 0, H0 = Sh.Box.GetSize().Y;
+						const double K = Wide > 0 && W0 > 1e-6 ? Wide / W0 : High > 0 && H0 > 1e-6 ? High / H0 : 1.0;
+						const double Big = FMath::Max3(W0, D0, H0) * K;
+						T.Scale = float(K);
+						T.Width = float(W0 * K); T.Depth = float(D0 * K); T.Height = float(H0 * K);
+						if (T.bTree && (T.Height > 100.f || T.Height < 0.5f)) T.Problem = FString::Printf(TEXT("it's %s m tall: give its height in metres in mod.json"), *FString::SanitizeFloat(FMath::RoundToDouble(T.Height * 1000.0) / 1000));
+						else if (T.bGrass && (T.Height > 4.f || T.Height < 0.03f)) T.Problem = FString::Printf(TEXT("it's %s m tall: give its height in metres in mod.json (0.03 to 4)"), *FString::SanitizeFloat(FMath::RoundToDouble(T.Height * 1000.0) / 1000));
+						else if (T.bGrass) {}   // (a single upright card has no size on the ground: it needs none)
+						else if (Big > MostM || Big < LeastM) T.Problem = FString::Printf(TEXT("it's %s m across: give its width or height in metres in mod.json"), *FString::SanitizeFloat(FMath::RoundToDouble(Big * 1000) / 1000));
+						else if (P.Num() < 3 || T.Width < 0.01f || T.Depth < 0.01f) T.Problem = TEXT("it's flat: it has no size on the ground");
+						else
+						{
+							for (FVector2D& Q : P) Q = (Q - B.GetCenter()) / B.GetSize();
+							Simplify(P);
+							T.Outline = P;
+						}
+					}
+				}
+				if (!T.Problem.IsEmpty()) UE_LOG(LogOTGMods, Warning, TEXT("Mod %s: %s can't be used: %s"), *M.Id, *F, *T.Problem);
+				M.Things.Add(MoveTemp(T));
+			}
+		}
 	}
 
 	void ReadFolder(otg::mods::FMod& M)
@@ -150,16 +318,17 @@ void otg::mods::Scan()
 		M.Dir = FPaths::Combine(Folder(), D);
 		ReadFolder(M);
 		// (unzipped into a folder of its own name inside another: the inner one)
-		if (!M.Files.Num() && !M.Unused.Num() && !M.Bad.Num())
+		auto Exists = [&M](const TCHAR* Sub) { return IFileManager::Get().DirectoryExists(*FPaths::Combine(M.Dir, Sub)); };
+		if (!M.Files.Num() && !M.Unused.Num() && !M.Bad.Num() && !Exists(TEXT("buildings")) && !Exists(TEXT("objects")) && !Exists(TEXT("trees")) && !Exists(TEXT("grass")))
 		{
 			TArray<FString> In;
 			IFileManager::Get().FindFiles(In, *FPaths::Combine(M.Dir, TEXT("*")), false, true);
 			if (In.Num() == 1) { M.Dir = FPaths::Combine(M.Dir, In[0]); ReadFolder(M); }
 		}
 		FString Text;
+		TSharedPtr<FJsonObject> O;
 		if (FFileHelper::LoadFileToString(Text, *FPaths::Combine(M.Dir, TEXT("mod.json")), FFileHelper::EHashOptions::None, FILEREAD_Silent))
 		{
-			TSharedPtr<FJsonObject> O;
 			if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), O) && O.IsValid())
 			{
 				FString S;
@@ -169,7 +338,8 @@ void otg::mods::Scan()
 			}
 			else UE_LOG(LogOTGMods, Warning, TEXT("%s: its mod.json can't be read"), *D);
 		}
-		UE_LOG(LogOTGMods, Display, TEXT("Mod %s: %d picture(s)%s"), *D, M.Files.Num(), Off.Contains(D) ? TEXT(", off") : TEXT(""));
+		ReadThings(M, O);
+		UE_LOG(LogOTGMods, Display, TEXT("Mod %s: %d picture(s), %d model(s)%s"), *D, M.Files.Num(), M.Things.Num(), Off.Contains(D) ? TEXT(", off") : TEXT(""));
 		Mods.Add(MoveTemp(M));
 	}
 }
@@ -242,6 +412,66 @@ FLinearColor otg::mods::TurfTint(const FString& Surface, const FLinearColor& Fro
 	return FLinearColor(K(Mean.R, From.R), K(Mean.G, From.G), K(Mean.B, From.B), 1.f);
 }
 
+TArray<FString> otg::mods::ThingTypes()
+{
+	TArray<FString> L;
+	for (const FMod& M : All()) if (On(M.Id)) for (const FThing& T : M.Things) if (T.Problem.IsEmpty() && !T.IsPlant()) L.Add(T.Type);
+	return L;
+}
+
+TArray<FString> otg::mods::TreeTypes()
+{
+	TArray<FString> L;
+	for (const FMod& M : All()) if (On(M.Id)) for (const FThing& T : M.Things) if (T.Problem.IsEmpty() && T.bTree) L.AddUnique(T.Tree);
+	return L;
+}
+
+TArray<const otg::mods::FThing*> otg::mods::TreesOf(const FString& Tree)
+{
+	TArray<const FThing*> L;
+	if (IsTree(Tree))
+		for (const FMod& M : All()) if (On(M.Id)) for (const FThing& T : M.Things) if (T.bTree && T.Tree == Tree && T.Problem.IsEmpty()) L.Add(&T);
+	return L;
+}
+
+TArray<FString> otg::mods::GrassTypes()
+{
+	TArray<FString> L;
+	for (const FMod& M : All()) if (On(M.Id)) for (const FThing& T : M.Things) if (T.Problem.IsEmpty() && T.bGrass) L.AddUnique(T.Tree);
+	return L;
+}
+
+TArray<const otg::mods::FThing*> otg::mods::GrassOf(const FString& Grass)
+{
+	TArray<const FThing*> L;
+	if (IsGrass(Grass))
+		for (const FMod& M : All()) if (On(M.Id)) for (const FThing& T : M.Things) if (T.bGrass && T.Tree == Grass && T.Problem.IsEmpty()) L.Add(&T);
+	return L;
+}
+
+bool otg::mods::IsGrass(const FString& Plant) { return IsThing(Plant) && Plant.Contains(TEXT("/grass/"), ESearchCase::CaseSensitive); }
+
+bool otg::mods::IsTree(const FString& Model) { return IsThing(Model) && Model.Contains(TEXT("/trees/"), ESearchCase::CaseSensitive); }
+
+bool otg::mods::IsThing(const FString& Type) { return Type.StartsWith(ThingMark, ESearchCase::CaseSensitive); }
+
+const otg::mods::FThing* otg::mods::Thing(const FString& Type)
+{
+	if (!IsThing(Type)) return nullptr;
+	for (const FMod& M : All())
+		if (On(M.Id)) for (const FThing& T : M.Things) if (T.Type == Type && T.Problem.IsEmpty()) return &T;
+	return nullptr;
+}
+
+FString otg::mods::ThingName(const FString& Type)
+{
+	if (const FThing* T = Thing(Type)) return T->Name;
+	if (const TArray<const FThing*> Trees = TreesOf(Type); Trees.Num()) return Trees[0]->Name;
+	if (const TArray<const FThing*> Clumps = GrassOf(Type); Clumps.Num()) return Clumps[0]->Name;
+	int32 At = INDEX_NONE;
+	return Pretty(Type.FindLastChar(TEXT('/'), At) ? Type.Mid(At + 1) : Type) + TEXT(" (mod missing)");
+}
+
 FString otg::mods::MakeStarter()
 {
 	FString Id = TEXT("My mod");
@@ -272,7 +502,11 @@ FString otg::mods::MakeStarter()
 		"The ground's repeat every few metres, so use ones whose edges meet. Their colors are used as they are.%s"
 		"A ground picture can have a normal map (DirectX style) for its bumps: fairway_normal.png, for example.%s"
 		"Pictures bigger than 2048 are made smaller.%s%s"
-		"Changes show the next time you start a round or the range. To share a mod, zip its folder.%s"), NL, NL, NL, NL, *Names, NL, NL, NL, NL, NL, NL, NL, NL),
+		"Your own 3D models (.glb) go in a folder called buildings or objects in here. Put them up in a round: press R, then Structures.%s"
+		"Trees go in a folder called trees. In a round, press R, then Trees, and pick yours under Drawn as.%s"
+		"Tall grass goes in a folder called grass. In a round, press R, then Grass, and add yours under Add a plant.%s"
+		"The guide has the details: https://github.com/socman1984-hub/BigSplashGolf/blob/main/docs/modding.md%s%s"
+		"Changes show the next time you start a round or the range. To share a mod, zip its folder.%s"), NL, NL, NL, NL, *Names, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL, NL),
 		*FPaths::Combine(Dir, TEXT("README.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	Scan();
 	return bOk ? Dir : FString();

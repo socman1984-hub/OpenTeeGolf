@@ -3,6 +3,7 @@
 
 #include "World/OTGRuntimeCourse.h"
 #include "World/OTGTreeHabitat.h"
+#include "World/OTGModModels.h"
 #include "App/OTGPrefs.h"
 
 #include "Course/OTGCourseData.h"
@@ -167,12 +168,22 @@ void FOTGCourseTrees::BuildTrees()
 	}
 	const FOTGTreeDesign& Design = Course->Data->TreeDesign;
 	// (KiteDemo's models the design uses, where the pack is in the game: else a tree drawn as one is
-	// drawn as its species)
+	// drawn as its species. The mods' trees likewise)
 	TMap<FString, TArray<FTreeModel>> KiteModels;
+	TSet<FString> Seasonal;   // (the mods' whose leaves turn)
 	{
 		TSet<FString> Used;
 		for (const auto& KV : Design.Species) Used.Add(KV.Value.Model);
 		for (const FOTGTreeEdit& E : Design.Trees) Used.Add(E.Model);
+		for (const FOTGForest& F : Design.Forests) for (const FOTGForestSpecies& S : F.Preset.Species) Used.Add(S.Model);
+		if (!otg::prefs::Cartoon())
+			for (const FString& Model : Used)
+				for (const otg::mods::FThing* T : otg::mods::TreesOf(Model))
+					if (UStaticMesh* M = otg::ModPlantMesh(*T))
+					{
+						KiteModels.FindOrAdd(Model).Add({ M, double(T->Height) * 100.0 });
+						if (T->bSeasons) Seasonal.Add(Model);
+					}
 		for (const FString& Model : Used)
 			for (const TCHAR* Path : otgkite::TreeMeshes(Model))
 				if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, Path)) KiteModels.FindOrAdd(Model).Add({ M, M->GetBoundingBox().GetSize().Z });
@@ -194,7 +205,9 @@ void FOTGCourseTrees::BuildTrees()
 		const FTreeModel& M = Near[int32(Hash01(X, Y, 3.1) * Near.Num()) % Near.Num()];
 		if (!M.Get()) return;
 		// (scaled to its height within reason - further when the designer made it bigger or smaller)
-		const double S = FMath::Clamp(H / FMath::Max(1.0, M.Height), 0.7 * FMath::Min(1.0, Scale), 1.4 * FMath::Max(1.0, Scale)) * (0.92 + 0.16 * Hash01(X, Y, 5.3));
+		// (a mod's tree is often one model for every size of tree: further still)
+		const bool bMod = Kite && Kite->Num() && otg::mods::IsTree(Model);
+		const double S = FMath::Clamp(H / FMath::Max(1.0, M.Height), (bMod ? 0.3 : 0.7) * FMath::Min(1.0, Scale), (bMod ? 3.0 : 1.4) * FMath::Max(1.0, Scale)) * (0.92 + 0.16 * Hash01(X, Y, 5.3));
 		const double Yaw = Hash01(X, Y, 2.9) * 360;
 		FGroup& G = ByMesh.FindOrAdd(M.Mesh);
 		const FVector Foot = Course->Data->LevelOrigin + FVector(X, Y, Zc - 10);
@@ -208,7 +221,7 @@ void FOTGCourseTrees::BuildTrees()
 		{
 			T=(T+FLinearColor::White)*Course->Scenery->Profile().Leaf-FLinearColor::White;
 			const auto& Site=*Course->Scenery;
-			if (Site.SeasonMonth && !FOTGTreeDesign::IsConifer(Kind) && Model != TEXT("pine") && Model != TEXT("spruce"))
+			if (Site.SeasonMonth && !FOTGTreeDesign::IsConifer(Kind) && Model != TEXT("pine") && Model != TEXT("spruce") && (!bMod || Seasonal.Contains(Model)))
 			{
 				const double Stage=Hash01(X,Y,9.57);
 				FLinearColor Hue=FLinearColor::White;
@@ -266,7 +279,7 @@ void FOTGCourseTrees::BuildTrees()
 	bTreesAsModels = DrawnTrees.Num() > 0;
 	int32 Standins = 0, Kept = 0;
 	TSet<UStaticMesh*> Colourable;
-	auto TakesColour = [](UMaterialInterface* M) { return M && M->GetBaseMaterial() && M->GetBaseMaterial()->GetName() == TEXT("M_TreeLeaves"); };
+	auto TakesColour = [](UMaterialInterface* M) { return M && M->GetBaseMaterial() && (M->GetBaseMaterial()->GetName() == TEXT("M_TreeLeaves") || M->GetBaseMaterial()->GetName() == TEXT("M_ModTreeLeaf")); };
 	// (the stand-in materials by name, looked up once: a search of the game's assets for each material of
 	// each model was most of the time here)
 	TMap<FString, FAssetData> StandinNamed;
@@ -284,6 +297,8 @@ void FOTGCourseTrees::BuildTrees()
 		TreeSigs.Add(P.Key, P.Value.Sig);
 		TreeCount += P.Value.Xfs.Num();
 		const TArray<FStaticMaterial>& Mats = P.Key->GetStaticMaterials();
+		const bool bMod = otg::IsModMesh(P.Key);
+		if (bMod && Mats.ContainsByPredicate([&](const FStaticMaterial& M) { return TakesColour(M.MaterialInterface); })) Colourable.Add(P.Key);
 		// (its trees the same as before: left as they are)
 		const uint64* Was = OldSigs.Find(P.Key);
 		if (UHierarchicalInstancedStaticMeshComponent* Have = Was && *Was == P.Value.Sig ? OldMeshComps.FindRef(P.Key).Get() : nullptr; IsValid(Have) && Have->GetInstanceCount() == P.Value.Xfs.Num())

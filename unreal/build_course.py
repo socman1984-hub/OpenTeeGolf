@@ -4606,6 +4606,208 @@ def line_up(meshes, info):
     return loc, yaw, mirror, scale, err
 
 
+def mod_model_materials():
+    """The three materials models out of mods are drawn in (OTGModModels.cpp sets their pictures and
+    numbers): solid, cut out by its picture's see-through parts, and glass. Seen from both sides: plenty
+    of models have walls that face the wrong way"""
+    mp = unreal.MaterialProperty
+    out = unreal.CustomMaterialOutputType
+    for name, blend in (("M_ModModel", unreal.BlendMode.BLEND_OPAQUE), ("M_ModModelCut", unreal.BlendMode.BLEND_MASKED),
+                        ("M_ModModelGlass", unreal.BlendMode.BLEND_TRANSLUCENT)):
+        mat = new_material(name)
+        mat.set_editor_property("two_sided", True)
+        mat.set_editor_property("blend_mode", blend)
+        glass = blend == unreal.BlendMode.BLEND_TRANSLUCENT
+        if glass:
+            mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+
+        def expr(cls, x, y):
+            return mel.create_material_expression(mat, cls, x, y)
+
+        def pic(param, y):
+            # (white till one is set. A picture of numbers is made without sRGB, so this reads it as it is)
+            s = expr(unreal.MaterialExpressionTextureSampleParameter2D, -1100, y)
+            s.set_editor_property("parameter_name", param)
+            s.set_editor_property("texture", unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture"))
+            s.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+            s.set_editor_property("sampler_source", unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+            return s
+
+        def number(param, value, y):
+            s = expr(unreal.MaterialExpressionScalarParameter, -1100, y)
+            s.set_editor_property("parameter_name", param)
+            s.set_editor_property("default_value", value)
+            return s
+
+        def colour(param, value, y):
+            s = expr(unreal.MaterialExpressionVectorParameter, -1100, y)
+            s.set_editor_property("parameter_name", param)
+            s.set_editor_property("default_value", value)
+            return s
+
+        def custom(code, kind, args, y):
+            node = expr(unreal.MaterialExpressionCustom, -500, y)
+            node.set_editor_property("code", code)
+            node.set_editor_property("output_type", kind)
+            ports = []
+            for key, _, _ in args:
+                p = unreal.CustomInput()
+                p.set_editor_property("input_name", key)
+                ports.append(p)
+            node.set_editor_property("inputs", ports)
+            for key, src, pin in args:
+                if not mel.connect_material_expressions(src, pin, node, key):
+                    warn("%s: %s not connected" % (name, key))
+            return node
+
+        rg = expr(unreal.MaterialExpressionTextureCoordinate, -1100, 250)
+        rg.set_editor_property("coordinate_index", 1)
+        ba = expr(unreal.MaterialExpressionTextureCoordinate, -1100, 350)
+        ba.set_editor_property("coordinate_index", 2)
+        base, tint = pic("BasePic", -600), colour("BaseTint", unreal.LinearColor(1, 1, 1, 1), -300)
+        mr, metal, rough = pic("MetalRoughPic", 500), number("Metal", 0.0, 800), number("Rough", 1.0, 900)
+        bump, bump_on = pic("BumpPic", 1000), number("Bump", 0.0, 1300)
+        glow, glow_tint = pic("GlowPic", 1400), colour("Glow", unreal.LinearColor(0, 0, 0, 0), 1700)
+        # (half as light: the game's sun and exposure draw a colour a good deal lighter than its picture)
+        mel.connect_material_property(custom("return min(P.rgb*T.rgb*float3(RG.xy,BA.x),1)*.5;", out.CMOT_FLOAT3,
+            [("P", base, "RGB"), ("T", tint, ""), ("RG", rg, ""), ("BA", ba, "")], -600), "", mp.MP_BASE_COLOR)
+        mel.connect_material_property(custom("return M*P.b;", out.CMOT_FLOAT1, [("P", mr, "RGB"), ("M", metal, "")], 500), "", mp.MP_METALLIC)
+        mel.connect_material_property(custom("return max(R*P.g,.06);", out.CMOT_FLOAT1, [("P", mr, "RGB"), ("R", rough, "")], 750), "", mp.MP_ROUGHNESS)
+        # (glTF's normal maps have green up, Unreal's down)
+        mel.connect_material_property(custom("float2 n=(P.xy*2-1)*float2(B,-B); return normalize(float3(n,sqrt(saturate(1-min(dot(n,n),.98)))));",
+            out.CMOT_FLOAT3, [("P", bump, "RGB"), ("B", bump_on, "")], 1000), "", mp.MP_NORMAL)
+        mel.connect_material_property(custom("return P.rgb*T.rgb;", out.CMOT_FLOAT3, [("P", glow, "RGB"), ("T", glow_tint, "")], 1400), "", mp.MP_EMISSIVE_COLOR)
+        if blend != unreal.BlendMode.BLEND_OPAQUE:
+            args = [("P", base, "A"), ("T", tint, "A"), ("BA", ba, "")]
+            if glass:
+                mel.connect_material_property(custom("return saturate(P*T*BA.y);", out.CMOT_FLOAT1, args, 0), "", mp.MP_OPACITY)
+            else:
+                # (set against its own cutoff, so the material's stays a third)
+                args.append(("C", number("Cut", 0.5, 450), ""))
+                mel.connect_material_property(custom("return P*T*BA.y-C+.3333;", out.CMOT_FLOAT1, args, 0), "", mp.MP_OPACITY_MASK)
+        mel.recompile_material(mat)
+        unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    mod_tree_materials()
+    log("Materials for models out of mods saved")
+
+
+# (a mod's tall grass, against its picture: lit from above and through, it's drawn this much darker to read as it)
+MOD_GRASS_LIGHT = 0.36
+
+
+def mod_tree_materials():
+    """The two materials a mod's tree is drawn in: M_ModTreeBark (anything solid) and M_ModTreeLeaf (cut out
+    by its picture). Lit as M_ModModel; the leaves let light through, take a tree's own leaf colour and can
+    be seen through (per-instance data 0-2 and 3), as M_TreeLeaves. And M_ModGrass, a mod's tall grass: like
+    the leaves, its colour turned by the grass designer (Turn), not seen through"""
+    mp = unreal.MaterialProperty
+    out = unreal.CustomMaterialOutputType
+    for name in ("M_ModTreeBark", "M_ModTreeLeaf", "M_ModGrass"):
+        grass = name == "M_ModGrass"
+        leaf = grass or name.endswith("Leaf")
+        mat = new_material(name)
+        mat.set_editor_property("two_sided", True)
+        if leaf:
+            mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+            first_ok(mat, ("shading_model",), unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+
+        def expr(cls, x, y, **kw):
+            e = mel.create_material_expression(mat, cls, x, y)
+            for k, v in kw.items():
+                e.set_editor_property(k, v)
+            return e
+
+        def pic(param, y):
+            return expr(unreal.MaterialExpressionTextureSampleParameter2D, -1100, y, parameter_name=param,
+                        texture=unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture"),
+                        sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,
+                        sampler_source=unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
+
+        def number(param, value, y):
+            return expr(unreal.MaterialExpressionScalarParameter, -1100, y, parameter_name=param, default_value=value)
+
+        def uv(i, y):
+            return expr(unreal.MaterialExpressionTextureCoordinate, -1100, y, coordinate_index=i)
+
+        def custom(code, kind, args, y):
+            node = expr(unreal.MaterialExpressionCustom, -500, y, code=code, output_type=kind)
+            ports = []
+            for key, _, _ in args:
+                p = unreal.CustomInput()
+                p.set_editor_property("input_name", key)
+                ports.append(p)
+            node.set_editor_property("inputs", ports)
+            for key, src, pin in args:
+                if not mel.connect_material_expressions(src, pin, node, key):
+                    warn("%s: %s not connected" % (name, key))
+            return node
+
+        rg, ba = uv(1, 250), uv(2, 350)
+        base = pic("BasePic", -600)
+        tint = expr(unreal.MaterialExpressionVectorParameter, -1100, -300, parameter_name="BaseTint", default_value=unreal.LinearColor(1, 1, 1, 1))
+        glow_tint = expr(unreal.MaterialExpressionVectorParameter, -1100, 1700, parameter_name="Glow", default_value=unreal.LinearColor(0, 0, 0, 0))
+        args = [("P", base, "RGB"), ("T", tint, ""), ("RG", rg, ""), ("BA", ba, "")]
+        code = "min(P.rgb*T.rgb*float3(RG.xy,BA.x),1)*.5"
+        if grass:
+            args.append(("Turn", expr(unreal.MaterialExpressionVectorParameter, -1100, -100, parameter_name="Turn",
+                                      default_value=unreal.LinearColor(0, 1, 1, 0)), ""))
+            # (x a turn of its hue, y how strong, z how bright; a turn about the grey axis, so any colour will do.
+            # Less light than the leaves of a tree: open grass is lit from all over)
+            code = ("float3 c=" + code + "*float3(1.1,1.02,.8); float a=Turn.x*6.2832; float3 k=.57735;"
+                    "c=c*cos(a)+cross(k,c)*sin(a)+k*dot(k,c)*(1-cos(a)); float g=dot(c,float3(.2126,.7152,.0722));"
+                    "return saturate(lerp(g.xxx,max(c,0),Turn.y)*Turn.z)*%g*lerp(.3,1,smoothstep(0,.6,U.x/max(U.y,.03)))" % MOD_GRASS_LIGHT)
+            args.append(("U", uv(3, 1500), ""))   # (darker at its foot, in the shade of the rest)
+        elif leaf:
+            args.append(("Own", expr(unreal.MaterialExpressionPerInstanceCustomData3Vector, -1100, -100, data_index=0), ""))
+            # (warmer, as LEAF_TINT has the game's own: the sky's light turns a leaf's green to blue)
+            code += "*float3(1.15,1.02,.72)*max(Own+1,0)"
+        col = custom(("%s;" if grass else "return %s;") % code, out.CMOT_FLOAT3, args, -600)
+        mel.connect_material_property(col, "", mp.MP_BASE_COLOR)
+        mel.connect_material_property(custom("return max(R*P.g,%s);" % (".8" if grass else ".4" if leaf else ".5"), out.CMOT_FLOAT1,
+            [("P", pic("MetalRoughPic", 500), "RGB"), ("R", number("Rough", 1.0, 900), "")], 750), "", mp.MP_ROUGHNESS)
+        # (grass: hardly any shine - the sky's on thousands of blades washed their colour out to white)
+        mel.connect_material_property(expr(unreal.MaterialExpressionConstant, -500, 900, r=.05 if grass else .3), "", mp.MP_SPECULAR)
+        # (grass: both sides of a blade lit as its front, which faces half up. A back's normal is turned over by
+        # the engine, to face the ground: turned back here)
+        bumps = [("P", pic("BumpPic", 1000), "RGB"), ("B", number("Bump", 0.0, 1300), "")]
+        if grass:
+            bumps.append(("Side", expr(unreal.MaterialExpressionTwoSidedSign, -1100, 1350), ""))
+        mel.connect_material_property(custom("float2 n=(P.xy*2-1)*float2(B,-B); return normalize(float3(n,sqrt(saturate(1-min(dot(n,n),.98)))))%s;" % ("*Side" if grass else ""),
+            out.CMOT_FLOAT3, bumps, 1000), "", mp.MP_NORMAL)
+        mel.connect_material_property(custom("return P.rgb*T.rgb;", out.CMOT_FLOAT3, [("P", pic("GlowPic", 1400), "RGB"), ("T", glow_tint, "")], 1400), "", mp.MP_EMISSIVE_COLOR)
+        if leaf:
+            mel.connect_material_property(custom("return C*float3(%g,%g,%g);" % ((.45, .5, .25) if grass else LEAF_THROUGH), out.CMOT_FLOAT3, [("C", col, "")], 200), "", mp.MP_SUBSURFACE_COLOR)
+            # (far off, its picture's smaller sizes blur leaf and gap together: against one cutoff a card is then
+            # all there or all gone. So there, as many of its pixels are drawn as it has leaf, scattered and
+            # blended by the upscaler)
+            cut = [("P", base, "A"), ("T", tint, "A"), ("BA", ba, ""), ("UV", uv(0, 420), ""),
+                   ("S", number("PicSide", 0.0, 600), ""), ("C", number("Cut", 0.5, 450), "")]
+            if grass:   # (and thinned out, not cut off, where it's drawn to)
+                cut.append(("Fade", expr(unreal.MaterialExpressionPerInstanceFadeAmount, -1100, 480), ""))
+            mel.connect_material_property(custom(
+                "float a=P*T*BA.y;\n#if PIXELSHADER\nfloat2 dx=ddx(UV)*S,dy=ddy(UV)*S;\n"
+                "float m=.5*log2(max(max(dot(dx,dx),dot(dy,dy)),1e-6));\n"
+                "float n=InterleavedGradientNoise(Parameters.SvPosition.xy,GetShadowReplaceState()?0:View.StateFrameIndexMod8);\n"
+                "C=lerp(C,.04+.8*n,saturate(m*.5-.75));\n" + ("if(n>Fade*1.02-.01) return 0;\n" if grass else "") + "#endif\nreturn a-C+.3333;",
+                out.CMOT_FLOAT1, cut, 0), "", mp.MP_OPACITY_MASK)
+        # the wind, as the game's own trees. How high up a point is comes with the mesh (its 4th texture
+        # coordinates, m): for these instances "local" is the whole lot of them, not each tree
+        up = expr(unreal.MaterialExpressionConstant3Vector, -2200, 1300, constant=unreal.LinearColor(0, 0, 100, 1))
+        tr = expr(unreal.MaterialExpressionTransform, -2050, 1300,
+                  transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_INSTANCE,
+                  transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+        mel.connect_material_expressions(up, "", tr, "")
+        # (grass: bent by a share of its height at its tip, however tall)
+        height = custom("return max(U.x,0)*length(Z)%s;" % ("*rsqrt(max(U.y,.03))" if grass else ""), out.CMOT_FLOAT1, [("U", uv(3, 1400), ""), ("Z", tr, "")], 1300)
+        wind = (wind_offset(mat, height, GRASS_BEND / 100.0, 0.25, GRASS_WAVE_CM) if grass
+                else wind_offset(mat, height, LEAF_SWAY / 1000000.0, 0.0, flutter_rate=4.0, sway=0.4))
+        mel.connect_material_property(wind, "", mp.MP_WORLD_POSITION_OFFSET)
+        if not grass and not see_through(mat):
+            warn("%s: not see-through" % name)
+        mel.recompile_material(mat)
+        unreal.EditorAssetLibrary.save_loaded_asset(mat)
+
+
 def tee_materials():
     """Shared tee furniture, a dimpled urethane cover and local turf decals."""
     mp = unreal.MaterialProperty
@@ -6731,6 +6933,9 @@ def build_runtime_assets():
     if os.environ.get("OTG_ONLY") == "tee":
         tee_materials()
         return
+    if os.environ.get("OTG_ONLY") == "mods":
+        mod_model_materials()
+        return
     if os.environ.get("OTG_ONLY") == "species":
         for species in TURF_SPECIES:
             ground_maps("OTG_" + species, ".jpg")
@@ -6828,6 +7033,7 @@ def build_runtime_assets():
     step("Surf material", surf_material)
     step("Root bark", root_bark_material)
     step("Tee surfaces", tee_materials)
+    step("Models out of mods", mod_model_materials)
     for kind in ("path", "path_gravel", "building", "car", "bridge", "marsh"):
         step("Prop material " + kind, lambda kind=kind: prop_material(kind))
     wind_collection()

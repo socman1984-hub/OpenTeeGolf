@@ -146,7 +146,7 @@ namespace
 		else
 		{
 			FOTGSpeciesLook& L = D.Species.FindOrAdd(A[0]);
-			if (F == TEXT("model") && FOTGTreeDesign::Models().Contains(A[2])) L.Model = A[2];
+			if (F == TEXT("model") && FOTGTreeDesign::IsModel(A[2])) L.Model = A[2];
 			else if (F == TEXT("size")) L.Size = V;
 			else if (F == TEXT("density")) L.Density = V;
 		}

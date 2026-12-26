@@ -62,6 +62,7 @@ private:
 	TArray<TSharedPtr<FString>> SpeciesOpts;
 	TSharedPtr<FString> AddKind;
 	float AddHeight = 12.f, AddRock = 1.2f, AddBush = 1.f;
+	FString AddModel;               // (an added tree drawn as this: empty, as its species)
 	FString AddBushModel;
 	EMode Mode = ModeTrees;
 	TArray<TPair<FString, int32>> Species;

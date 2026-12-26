@@ -523,7 +523,7 @@ TSharedRef<SWidget> SOTGStudio::KindRow(int32 I)
 		Add(Text(TEXT("Its color: a modelled plant (KiteDemo, Greenleaf) keeps its own colors"), 11, Soft));
 	else
 	{
-		if (!K.Fab.Num())
+		if (!K.Fab.Num() || K.IsMod())
 			Add(Slider(TEXT("Color"), -G::HueMax, G::HueMax, Get([](const G& X) { return X.Hue; }), Put([](G& X, float F) { X.Hue = FMath::Abs(F) < 1.5f ? 0.f : FMath::RoundToFloat(F); }),
 				Say([](const G& X) { const int32 D = FMath::RoundToInt(X.Hue); return D == 0 ? FString(TEXT("as it grows")) : D < 0 ? FString::Printf(TEXT("%d° golder"), -D) : FString::Printf(TEXT("%d° bluer"), D); })));
 		else Add(Text(TEXT("Its color: a Megascans plant keeps its own hue"), 11, Soft));
@@ -640,7 +640,7 @@ TSharedRef<SWidget> SOTGStudio::ForestPanel()
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(120)[Text(TEXT("Drawn as"), 12, Soft)]]
-			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).MinDesiredWidth(200)[Dropdown(FOTGTreeDesign::Models(), S.Model.IsEmpty() ? FString(TEXT("auto")) : S.Model, [](const FString& M) { return FOTGTreeDesign::ModelLabel(M); }, [this, i](const FString& M) {
+			+ SHorizontalBox::Slot().AutoWidth()[SNew(SBox).MinDesiredWidth(200)[Dropdown(FOTGTreeDesign::Models(S.Model), S.Model.IsEmpty() ? FString(TEXT("auto")) : S.Model, [](const FString& M) { return FOTGTreeDesign::ModelLabel(M); }, [this, i](const FString& M) {
 				if (!Forest.Species.IsValidIndex(i)) return;
 				Forest.Species[i].Model = M;
 				Changed(); Rebuild();

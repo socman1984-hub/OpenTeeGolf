@@ -1,7 +1,8 @@
 # Make a mod
 
-A mod is a folder of pictures that replace the game's own: the golf ball, the flag, the grass and the
-sand. You need no tools beyond something that paints pictures, and nothing in a mod runs as a program.
+A mod is a folder of your own things for the game: pictures that replace the golf ball, the flag, the
+grass and the sand, and 3D models of buildings, objects, trees and tall grass to put on a course. Pictures need
+only a paint program; models need a 3D program such as Blender. Nothing in a mod runs as a program.
 Mods are in the Unreal version only.
 
 ## Start one
@@ -49,6 +50,119 @@ Each picture's name says what it replaces. PNG or JPEG.
 The Simple (cartoon) graphics quality draws the ground in flat colors, so only the ball and the flag
 change there.
 
+## Add buildings and objects
+
+Models are not in 0.46.0; they come with the next version.
+
+1. Save the model as a `.glb` file (in Blender: **File > Export > glTF 2.0**, format **glTF Binary**,
+   compression off).
+2. Put it in a folder called `buildings` or `objects` inside your mod: `My mod/buildings/pro_shop.glb`.
+3. In a round, press **R**, open **Structures**, and pick it from the list with the game's own
+   buildings. Place it, turn it, scale it, then press **Save for this course**. The course editor's
+   **Buildings, roads** tab has it too.
+
+| Folder | For | On sloping ground |
+| --- | --- | --- |
+| `buildings` | clubhouses, houses, sheds | stands level, with a foundation down to the ground |
+| `objects` | statues, signs, benches, arches | stands at the lowest ground under it |
+
+- **Size**: a model is as big as it was made, in metres, from 5 cm to 200 m.
+- **Front**: glTF's front (+Z), which is Blender's front view (-Y).
+- **Pictures**: PNG or JPEG inside the `.glb`. Over 2048 a side they are made smaller; over 8192 they are
+  left out. Normal maps, glass, cut-outs (such as a lattice) and glowing parts work.
+- **Detail**: 500,000 triangles and 200 MB at most. Over 100,000 triangles, the Mods page warns that a
+  few of them can slow the game down.
+- **Not used**: animation, and Draco, Meshopt, WebP or Basis compression.
+- **The ball** bounces off the model's outline seen from above, up to its full height. It can't go
+  through an archway unless you set `solid` to `false`, which lets it through all of the model.
+
+## Add trees
+
+Trees are not in 0.46.0 either; they come with the next version.
+
+1. Save the tree as a `.glb` file, as above, and put it in a folder called `trees` inside your mod:
+   `My mod/trees/sabal_palm.glb`.
+2. In a round, press **R** and open **Trees**. Under **Species on this course**, set a species'
+   **Drawn as** to your tree and all of that species change. To change one tree, click it and set its
+   own **Drawn as**. To add one, pick **Drawn as** before you click the ground.
+3. Press **Save for this course**.
+
+- **Several shapes of one tree**: put them in a folder of their own, `trees/red_oak/young.glb` and
+  `trees/red_oak/old.glb`. They're one tree in the lists, and the game mixes the ones nearest each
+  tree's height, so a wood doesn't look copied.
+- **Height**: make it the height the tree really is, in metres (0.5 to 100). The game scales it to each
+  tree on the course, from about a third to three times its size.
+- **Leaves**: cards with a picture of a twig, see-through round the leaves (alpha mode Mask or Blend).
+- **Detail**: aim for 5,000 to 30,000 triangles. A course can have thousands of trees, so the game
+  makes simpler copies for trees further off. Over 50,000, the Mods page warns it can slow the game down.
+- **Seasons**: a mod's tree keeps its own colors all year. Set `seasons` to `true` and its leaves turn
+  in the fall, on species that lose their leaves. The tree designer's leaf color works on leaf cards.
+- **The ball** hits the tree's trunk and crown, sized to fit your model.
+- **The woods beyond the course** keep the game's own trees.
+
+Without the mod, the species' usual tree is drawn.
+
+## Add tall grass
+
+Tall grass is not in 0.46.0 either; it comes with the next version. This is the grass of the deep rough and
+the wild places. For the mown grass, replace its picture (see **What you can replace**).
+
+1. Model one clump, save it as a `.glb` file, as above, and put it in a folder called `grass` inside your
+   mod: `My mod/grass/dune_fescue.glb`.
+2. In a round, press **R** and open **Grass**. Under **Add a plant**, pick yours. In a few seconds it grows where the
+   course's tall grass does.
+3. Set how thick, how tall and what color it is, and which other plants grow with it, then press **Save for
+   this course**.
+
+It's also in **Course builder > Grass biomes**, to make a mix you can use on any course.
+
+- **Several clumps of one grass**: put them in a folder of their own, `grass/fescue/a.glb` and
+  `grass/fescue/b.glb`. They're one grass in the lists, mixed as it grows. Two or three look far less copied
+  than one.
+- **Height**: make it the height it really is, in metres (0.03 to 4). Each clump grows from four fifths to
+  six fifths of that.
+- **Blades**: model them, or use two or three crossed cards with a picture of grass, see-through round the
+  blades (alpha mode Mask or Blend).
+- **Detail**: aim for 200 to 2,000 triangles. A course grows thousands of clumps, so the game makes simpler
+  copies for those further off, and uses 5,000 triangles at most up close. Over 5,000, the Mods page warns it
+  can slow the game down.
+- **Wind** bends it, more toward the tip. You don't need to animate it.
+- **The ball** lies and flies as it does in the game's own tall grass.
+
+Without the mod, the game's own tall wild grass grows in its place, at the same height.
+
+## Describe a model
+
+To change a model without exporting it again, describe it in `mod.json` by its file name:
+
+```json
+{
+  "name": "Village set",
+  "models": {
+    "pro_shop": { "name": "Pro shop", "width": 14, "turn": 90 },
+    "rose_arch": { "name": "Rose arch", "solid": false },
+    "red_oak": { "name": "Red oak", "seasons": true },
+    "dune_fescue": { "name": "Dune fescue", "height": 0.6 }
+  }
+}
+```
+
+| Field | What it does |
+| --- | --- |
+| `name` | its name in the game's lists |
+| `width` or `height` | its size in metres; the rest follows in proportion |
+| `turn` | degrees to turn it, if its front faces the wrong way |
+| `sink` | metres to lower it into the ground |
+| `solid` | `false` lets the ball through (not for trees or grass) |
+| `seasons` | `true` turns a tree's leaves with the seasons |
+
+For trees or grass in a folder of their own, use the folder's name; it's for all of them.
+
+A course remembers a model by its mod's folder and its file name, so don't rename either afterwards. The
+model itself isn't copied into the course. Without the mod, a building shows as one of the game's own
+of about its size, a solid object as a plain block, one the ball goes through not at all, a tree as the species' usual one, and tall
+grass as the game's own.
+
 ## Name it
 
 `mod.json` in the folder is what the Mods page shows. All of it is optional:
@@ -63,11 +177,13 @@ change there.
 
 ## Share it
 
-Zip the folder and send it. Only share pictures you made or are allowed to pass on.
+Zip the folder and send it. Only share pictures and models you made or are allowed to pass on: many
+models on the web don't allow it. If you share a course with your models on it, send the mod too.
 
 ## If it doesn't show
 
 - The Mods page says what each mod changes. A picture listed as **Not used** has a name the game doesn't
   know: check it against the table.
 - Press **Look again** after adding files while the page is open.
+- A model that can't be used is listed on the Mods page with the reason.
 - A picture that can't be read is skipped, and the game's own is used. The Mods page names it.

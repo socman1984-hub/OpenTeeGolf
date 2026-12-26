@@ -2,6 +2,7 @@
 
 #include "World/OTGStructures.h"
 #include "World/OTGBridges.h"
+#include "App/OTGMods.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -53,6 +54,12 @@ namespace
 		O->SetNumberField(TEXT("seed"), B.Seed);
 		if (!B.Style.IsEmpty()) O->SetStringField(TEXT("style"), B.Style);
 		if (B.Shape.Num() >= 3) O->SetArrayField(TEXT("shape"), PtsJson(B.Shape, 10000.0));
+		if (B.IsMod())
+		{
+			O->SetNumberField(TEXT("tall"), FMath::RoundToDouble(B.Tall * 10000.0) / 10000.0);
+			O->SetBoolField(TEXT("solid"), B.bSolid);
+			O->SetBoolField(TEXT("object"), B.bObject);
+		}
 		return O;
 	}
 	TSharedRef<FJsonObject> ToJson(const FOTGPlacedLine& L)
@@ -68,7 +75,7 @@ namespace
 	bool FromJson(const TSharedPtr<FJsonObject>& O, FOTGPlacedBuilding& B)
 	{
 		double V = 0;
-		if (!O.IsValid() || !O->TryGetStringField(TEXT("type"), B.Type) || !FOTGPlacedBuilding::Types().Contains(B.Type)) return false;
+		if (!O.IsValid() || !O->TryGetStringField(TEXT("type"), B.Type) || !(FOTGPlacedBuilding::Types().Contains(B.Type) || (B.IsMod() && B.Type.Len() < 300))) return false;
 		if (!O->TryGetNumberField(TEXT("x"), B.X) || !O->TryGetNumberField(TEXT("z"), B.Z) || !FMath::IsFinite(B.X + B.Z)) return false;
 		O->TryGetStringField(TEXT("id"), B.Id);
 		float Lo, Hi;
@@ -81,6 +88,13 @@ namespace
 		if (O->TryGetStringField(TEXT("style"), B.Style) && !FOTGPlacedBuilding::Styles().Contains(B.Style)) B.Style.Empty();
 		ReadPts(O, TEXT("shape"), B.Shape);
 		if (B.Shape.Num() < 3) B.Shape.Reset();
+		if (B.IsMod())
+		{
+			if (O->TryGetNumberField(TEXT("tall"), V) && FMath::IsFinite(V)) B.Tall = float(FMath::Clamp(V, 0.0, 1000.0));
+			O->TryGetBoolField(TEXT("solid"), B.bSolid);
+			O->TryGetBoolField(TEXT("object"), B.bObject);
+			B.Storeys = 0;
+		}
 		return true;
 	}
 	bool FromJson(const TSharedPtr<FJsonObject>& O, FOTGPlacedLine& L)
@@ -128,6 +142,7 @@ const TArray<FString>& FOTGPlacedBuilding::Types()
 
 FString FOTGPlacedBuilding::TypeLabel(const FString& Type)
 {
+	if (otg::mods::IsThing(Type)) return otg::mods::ThingName(Type);
 	if (Type == TEXT("clubhouse")) return TEXT("Clubhouse");
 	if (Type == TEXT("garage")) return TEXT("Garage");
 	if (Type == TEXT("shed")) return TEXT("Shed");
@@ -157,6 +172,13 @@ TArray<TPair<FString, FVector2f>> FOTGPlacedBuilding::Sizes(const FString& Type)
 	auto Of = [](FVector2f S, FVector2f M, FVector2f L) {
 		return TArray<TPair<FString, FVector2f>>{ { TEXT("Small"), S }, { TEXT("Medium"), M }, { TEXT("Large"), L } };
 	};
+	if (otg::mods::IsThing(Type))
+	{
+		// (as it was made, half that and twice; where its mod isn't here, nothing to go by)
+		const otg::mods::FThing* T = otg::mods::Thing(Type);
+		const FVector2f S = T ? FVector2f(T->Width, T->Depth) : FVector2f(5, 5);
+		return { { TEXT("Half size"), S * 0.5f }, { TEXT("As made"), S }, { TEXT("Double size"), S * 2.f } };
+	}
 	if (Type == TEXT("clubhouse")) return Of({ 24, 14 }, { 36, 18 }, { 54, 24 });
 	if (Type == TEXT("garage")) return Of({ 4, 6.5f }, { 7, 7 }, { 10.5f, 7.5f });
 	if (Type == TEXT("shed")) return Of({ 3, 2.4f }, { 4.5f, 3 }, { 6, 4 });
@@ -171,7 +193,8 @@ TArray<TPair<FString, FVector2f>> FOTGPlacedBuilding::Sizes(const FString& Type)
 void FOTGPlacedBuilding::Limits(const FString& Type, float& OutLo, float& OutHi)
 {
 	OutLo = 6; OutHi = 40;
-	if (Type == TEXT("clubhouse")) { OutLo = 8; OutHi = 90; }
+	if (otg::mods::IsThing(Type)) { OutLo = 0.02f; OutHi = 400; }   // (either side: its size goes by ModSize)
+	else if (Type == TEXT("clubhouse")) { OutLo = 8; OutHi = 90; }
 	else if (Type == TEXT("garage")) { OutLo = 3.5f; OutHi = 20; }
 	else if (Type == TEXT("shed")) { OutLo = 2; OutHi = 12; }
 	else if (Type == TEXT("barn")) { OutLo = 6; OutHi = 60; }
@@ -200,8 +223,37 @@ bool FOTGPlacedBuilding::Over(const FVector2D& P, double MarginM) const
 	return false;
 }
 
+bool FOTGPlacedBuilding::IsMod() const { return otg::mods::IsThing(Type); }
+
+void FOTGPlacedBuilding::FromMod(bool bSize)
+{
+	const otg::mods::FThing* T = otg::mods::Thing(Type);
+	if (!T) return;
+	if (bSize) { Width = T->Width; Depth = T->Depth; }
+	else Depth = Width * T->Depth / FMath::Max(T->Width, 0.001f);
+	Tall = T->Height / FMath::Max(T->Width, 0.001f);
+	Shape = T->Outline;
+	bSolid = T->bSolid;
+	bObject = T->bObject;
+	Storeys = 0;
+	Style.Empty();
+}
+
+void FOTGPlacedBuilding::SetWidth(float W)
+{
+	if (IsMod()) Depth *= W / FMath::Max(Width, 0.001f);
+	Width = W;
+}
+
+float FOTGPlacedBuilding::ModSize() const
+{
+	const otg::mods::FThing* T = otg::mods::Thing(Type);
+	return T ? Width / FMath::Max(T->Width, 0.001f) : 0.f;
+}
+
 double FOTGPlacedBuilding::HeightM() const
 {
+	if (IsMod()) return FMath::Clamp(double(Tall) * Width, 0.0, 400.0);
 	if (Type == TEXT("house")) return Storeys ? 2.9 * Storeys + 2.3 : 6.0;
 	if (Type == TEXT("clubhouse")) return 3.9 * FMath::Max(Storeys, 1) + 2.5;
 	if (Type == TEXT("commercial")) return 3.7 * FMath::Max(Storeys, 1) + 1.0;
@@ -212,7 +264,18 @@ double FOTGPlacedBuilding::HeightM() const
 
 void FOTGPlacedBuilding::SetType(const FString& To)
 {
-	if (To == Type || !Types().Contains(To)) return;
+	if (To == Type || !(Types().Contains(To) || otg::mods::Thing(To))) return;
+	if (IsMod() || otg::mods::IsThing(To))
+	{
+		// (from a mod's or to one: the new one's own size and outline)
+		Type = To;
+		Shape.Reset();
+		Tall = 0; bSolid = true; bObject = false; Storeys = 0;
+		const FVector2f S = Sizes(To)[1].Value;
+		Width = S.X; Depth = S.Y;
+		FromMod(true);
+		return;
+	}
 	if (!Shape.Num())
 	{
 		const auto Was = Sizes(Type), Now = Sizes(To);
@@ -594,6 +657,13 @@ void FOTGStructures::Solids(TArray<FOTGPlacedSolid>& Out, TFunctionRef<double(do
 	auto Low = [&](const TArray<FVector2D>& Pts) { double L = 1e300; for (const FVector2D& P : Pts) L = FMath::Min(L, GroundAt(P.X, P.Y)); return L; };
 	for (const FOTGPlacedBuilding& B : Buildings)
 	{
+		if (B.IsMod() && B.bObject)
+		{
+			// (an object stands on the lowest ground under it: OTGModModels.cpp)
+			if (B.bSolid && B.HeightM() > 0.02) Out.Add({ B.Footprint(), B.HeightM(), true });
+			continue;
+		}
+		if (B.IsMod() && !B.bSolid) continue;
 		if (B.Type != TEXT("shelter")) 
 		{
 			// (it stands on the highest ground under it, its foundation down to the lowest)

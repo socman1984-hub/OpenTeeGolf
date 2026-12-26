@@ -11,6 +11,13 @@ land are `.glb` files (the web version's `public/js/export-unreal.js`).
 - `otg::FGlbMesh`: `Positions`, `Normals`, `Colors`, `UVs` and `Indices`, in the file's own frame.
 - `otg::ReadGlb(file, out)`: false if the file is missing or not a glb.
 
+`Glb/OTGGlbModel.h`, for files from anyone (players' mods), where nothing in the file is trusted:
+
+- `otg::FGlbModel`: the model's parts by material, with normals, tangents, UVs and vertex colours, its
+  materials and its PNG or JPEG pictures (still packed).
+- `otg::ReadGlbModel(file, out, problem)`: false, with the reason in words for the player, if it can't be
+  used. Every offset and index is checked, and `FGlbLimits` caps the file's size and triangles.
+
 ## How the game uses it
 
 The runtime course (`World/`) reads each export's `.glb` files and makes meshes of them

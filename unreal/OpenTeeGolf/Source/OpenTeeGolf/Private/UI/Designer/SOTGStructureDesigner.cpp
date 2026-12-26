@@ -3,6 +3,7 @@
 #include "UI/Designer/SOTGStructureDesigner.h"
 
 #include "UI/OTGUi.h"
+#include "App/OTGMods.h"
 #include "World/OTGRuntimeCourse.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
@@ -108,6 +109,7 @@ void SOTGStructureDesigner::Place(const FVector2D& At)
 	const FVector2f* Own = NewSize.Find(What);
 	const FVector2f S = Own ? *Own : FOTGPlacedBuilding::Sizes(What)[1].Value;
 	B.Width = S.X; B.Depth = S.Y;
+	B.FromMod(false);
 	B.Yaw = NewYaw;
 	B.Storeys = FMath::Min(NewStoreys, FOTGPlacedBuilding::MaxStoreys(What));
 	B.Seed = FMath::RandRange(1, MAX_int32 - 1);
@@ -117,7 +119,7 @@ void SOTGStructureDesigner::Place(const FVector2D& At)
 	Pick(B.Id);
 	Tool = ETool::Pick;
 	Apply();
-	Status = FString::Printf(TEXT("%s placed (not saved yet): turn it, size it, or Randomize look"), *FOTGPlacedBuilding::TypeLabel(What));
+	Status = FOTGPlacedBuilding::TypeLabel(What) + (B.IsMod() ? TEXT(" placed (not saved yet): turn it, size it or move it") : TEXT(" placed (not saved yet): turn it, size it, or Randomize look"));
 	UE_LOG(LogTemp, Display, TEXT("Structure %s: %s at %.1f %.1f, %.1f x %.1f m"), *B.Id, *B.Type, B.X, B.Z, B.Width, B.Depth);
 }
 
@@ -263,7 +265,7 @@ void SOTGStructureDesigner::MakeMine()
 void SOTGStructureDesigner::Randomize(bool bBack)
 {
 	const FOTGPlacedBuilding* Had = Edit.Building(Sel);
-	if (!Had) return;
+	if (!Had || Had->IsMod()) return;
 	TArray<TPair<int32, FString>>& Before = Looks.FindOrAdd(Sel);
 	if (bBack && !Before.Num()) return;
 	Change();
@@ -329,8 +331,8 @@ void SOTGStructureDesigner::TestEdit(const FString& Field, const FString& Value)
 		float Lo, Hi;
 		FOTGPlacedBuilding::Limits(B->Type, Lo, Hi);
 		if (Field == TEXT("yaw")) B->Yaw = V;
-		else if (Field == TEXT("width")) B->Width = FMath::Clamp(V, Lo, Hi);
-		else if (Field == TEXT("depth")) B->Depth = FMath::Clamp(V, Lo, Hi);
+		else if (Field == TEXT("width")) B->SetWidth(FMath::Clamp(V, Lo, Hi));
+		else if (Field == TEXT("depth") && !B->IsMod()) B->Depth = FMath::Clamp(V, Lo, Hi);
 		else if (Field == TEXT("storeys")) B->Storeys = FMath::Clamp(int32(V), 0, FOTGPlacedBuilding::MaxStoreys(B->Type));
 		else if (Field == TEXT("seed")) B->Seed = int32(V);
 		else if (Field == TEXT("style")) B->Style = FOTGPlacedBuilding::Styles().Contains(Value) ? Value : FString();
@@ -390,24 +392,31 @@ TSharedRef<SWidget> SOTGStructureDesigner::BuildingPanel()
 	};
 
 	// what it is
-	AddRow(V, TEXT("Type"), Sized(Dropdown(FOTGPlacedBuilding::Types(), B.Type, &FOTGPlacedBuilding::TypeLabel, [this, Set](const FString& K) {
+	TArray<FString> Types = FOTGPlacedBuilding::Types();
+	Types.Append(otg::mods::ThingTypes());
+	Types.AddUnique(B.Type);
+	AddRow(V, TEXT("Type"), Sized(Dropdown(Types, B.Type, &FOTGPlacedBuilding::TypeLabel, [this, Set](const FString& K) {
 		const FOTGPlacedBuilding* Had = Edit.Building(Sel);
-		if (Had && Had->Type != K) Set([K](FOTGPlacedBuilding& X) { X.SetType(K); }, *(TEXT("Now a ") + FOTGPlacedBuilding::TypeLabel(K).ToLower())); })));
+		if (Had && Had->Type != K) Set([K](FOTGPlacedBuilding& X) { X.SetType(K); }, otg::mods::IsThing(K) ? *(TEXT("Now it's ") + FOTGPlacedBuilding::TypeLabel(K)) : *(TEXT("Now a ") + FOTGPlacedBuilding::TypeLabel(K).ToLower())); })));
 
 	// its look
-	V->AddSlot().AutoHeight().Padding(18, 6, 0, 2)
+	const bool bMod = B.IsMod(), bHere = otg::mods::Thing(B.Type) != nullptr;
+	if (bMod) V->AddSlot().AutoHeight().Padding(18, 6, 0, 2)[Words(!bHere ? TEXT("It's from a mod that isn't here, or is turned off, so something about its size stands in for it. Put the mod in your mods folder to see it.")
+		: B.bSolid ? TEXT("It's from a mod. It keeps its look, and the ball bounces off its outline.") : TEXT("It's from a mod. It keeps its look, and the ball goes through it."))];
+	else V->AddSlot().AutoHeight().Padding(18, 6, 0, 2)
 	[
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Randomize look"), [this]() { Randomize(false); }, 14, true)]
 		+ SHorizontalBox::Slot().AutoWidth()[Looks.Contains(Sel) && Looks[Sel].Num() ? StaticCastSharedRef<SWidget>(Button(TEXT("Previous look"), [this]() { Randomize(true); }, 12)) : SNullWidget::NullWidget]
 	];
-	V->AddSlot().AutoHeight().Padding(18, 0, 0, 2)[Words(B.Type == TEXT("house") ? TEXT("Another house the same size: walls, roof, windows, porch and colors. Pick a style to keep to it.") : TEXT("Another look at the same size: walls, roof and colors."))];
+	if (!bMod) V->AddSlot().AutoHeight().Padding(18, 0, 0, 2)[Words(B.Type == TEXT("house") ? TEXT("Another house the same size: walls, roof, windows, porch and colors. Pick a style to keep to it.") : TEXT("Another look at the same size: walls, roof and colors."))];
 	if (B.Type == TEXT("house"))
 		AddRow(V, TEXT("Style"), Sized(Dropdown(FOTGPlacedBuilding::Styles(), B.Style, &FOTGPlacedBuilding::StyleLabel, [this, Set](const FString& K) {
 			if (const FOTGPlacedBuilding* H = Edit.Building(Sel)) Looks.FindOrAdd(Sel).Add({ H->Seed, H->Style });
 			NewStyle = K; Set([K](FOTGPlacedBuilding& X) { X.Style = K; }, TEXT("Style changed")); })));
 
 	// its size
+	if (!bMod || bHere)
 	{
 		const auto Sizes = FOTGPlacedBuilding::Sizes(B.Type);
 		TArray<FString> Names;
@@ -432,8 +441,26 @@ TSharedRef<SWidget> SOTGStructureDesigner::BuildingPanel()
 	};
 	float Lo, Hi;
 	FOTGPlacedBuilding::Limits(B.Type, Lo, Hi);
-	Slider(TEXT("Width"), Lo, Hi, 0.5f, &FOTGPlacedBuilding::Width, TEXT(" m"));
-	Slider(TEXT("Depth"), Lo, Hi, 0.5f, &FOTGPlacedBuilding::Depth, TEXT(" m"));
+	if (!bMod)
+	{
+		Slider(TEXT("Width"), Lo, Hi, 0.5f, &FOTGPlacedBuilding::Width, TEXT(" m"));
+		Slider(TEXT("Depth"), Lo, Hi, 0.5f, &FOTGPlacedBuilding::Depth, TEXT(" m"));
+	}
+	else if (bHere)   // (in proportion, from a quarter to four times what it was made)
+		AddRow(V, TEXT("Scale"), Slide(-2, 2, [this]() { const FOTGPlacedBuilding* X = Edit.Building(Sel); return X ? FMath::Log2(FMath::Max(X->ModSize(), 0.01f)) : 0.f; },
+			[this](float F) {
+				FOTGPlacedBuilding* X = Edit.Building(Sel);
+				if (!X || X->ModSize() <= 0) return;
+				if (!bSliding) { bSliding = true; Change(); X = Edit.Building(Sel); }
+				X->SetWidth(X->Width / X->ModSize() * FMath::RoundToFloat(FMath::Pow(2.f, F) * 20) / 20);
+			},
+			[this]() {
+				if (!bSliding) return;
+				bSliding = false;
+				if (const FOTGPlacedBuilding* X = Edit.Building(Sel)) NewSize.Add(X->Type, FVector2f(X->Width, X->Depth));
+				Apply(); Status = TEXT("Changed (not saved yet)"); Rebuild();
+			},
+			[](float F) { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(FMath::Pow(2.f, F) * 100)); }));
 	if (const int32 Max = FOTGPlacedBuilding::MaxStoreys(B.Type); Max > 1)
 	{
 		TArray<FString> Opts;
@@ -458,7 +485,7 @@ TSharedRef<SWidget> SOTGStructureDesigner::BuildingPanel()
 			N.X = P.X; N.Z = P.Y;
 			Edit.Buildings.Add(N);
 			Sel = N.Id;
-			Apply(); Status = TEXT("Another one, its own look (not saved yet)"); Rebuild();
+			Apply(); Status = N.IsMod() ? TEXT("Another one (not saved yet)") : TEXT("Another one, its own look (not saved yet)"); Rebuild();
 		}, 12)]
 		+ SWrapBox::Slot().Padding(0, 0, 6, 4)[Button(TEXT("Take it out"), [this]() { Change(); Edit.Remove(Sel); Sel.Empty(); Tool = ETool::Pick; Apply(); Status = TEXT("Taken out (not saved yet)"); Rebuild(); }, 12)]
 		+ SWrapBox::Slot().Padding(0, 0, 0, 4)[Button(TEXT("Done"), [this]() { Sel.Empty(); Finish(FString()); }, 12)]
@@ -544,6 +571,8 @@ void SOTGStructureDesigner::Rebuild()
 	// what to put up
 	TArray<FString> All = FOTGPlacedBuilding::Types();
 	All.Append(FOTGPlacedLine::Kinds());
+	All.Append(otg::mods::ThingTypes());
+	if (!All.Contains(What)) What = All[0];   // (a mod's, turned off since)
 	V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
 	[
 		SNew(SHorizontalBox)
@@ -554,6 +583,7 @@ void SOTGStructureDesigner::Rebuild()
 	V->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Words(Tool == ETool::Move ? TEXT("Click on the ground where its middle should be.")
 		: Tool == ETool::Pick ? TEXT("Click any building, or a fence, road or track you put up, to change it or take it out. Buildings, fences and rails stop the ball; it bounces and rolls on roads.")
 		: IsLine() ? TEXT("Click where it starts, then each point it goes through. Roads and tracks curve through their points. Finish when it's done.")
+		: otg::mods::IsThing(What) ? TEXT("Click on the ground where it goes. You can turn it, move it and change its size after.")
 		: TEXT("Click on the ground where it goes: it's built at once, and you can turn it, size it and give it other looks."))];
 	// (the look the next line gets, before it's drawn)
 	if (Tool == ETool::Add && IsLine() && What != TEXT("track") && !Edit.Line(Drawing))

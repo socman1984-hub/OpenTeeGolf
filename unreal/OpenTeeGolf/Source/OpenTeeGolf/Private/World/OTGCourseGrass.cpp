@@ -45,6 +45,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOTGRuntimeCourse, Log, All);
 
 #include "World/OTGCourseShared.h"
 #include "App/OTGMods.h"
+#include "World/OTGModModels.h"
 
 // The grass: each kind's turf patch and its material (reading this course's pictures), grown round
 // the camera as it moves (otg::FGrass): the game's kinds as the course's grass designer left them
@@ -103,6 +104,39 @@ TMap<FString, TArray<TPair<UStaticMesh*, UMaterialInterface*>>> FOTGCourseTurf::
 				GrassTints.FindOrAdd(K.Name).Add(T);
 				TurfMeshes.Add(Mesh);
 				V.Add(TPair<UStaticMesh*, UMaterialInterface*>(Mesh, M));
+			}
+		}
+		else if (K.IsMod())
+		{
+			// A mod's: every model of it, in the materials made for them (their pictures' own colours)
+			for (const otg::mods::FThing* T : otg::mods::GrassOf(K.Fab[0]))
+				if (UStaticMesh* Mesh = otg::ModPlantMesh(*T))
+				{
+					TurfMeshes.Add(Mesh);
+					V.Add(TPair<UStaticMesh*, UMaterialInterface*>(Mesh, nullptr));
+					for (const FStaticMaterial& SM : Mesh->GetStaticMaterials())
+						if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(SM.MaterialInterface))
+						{
+							FOTGCourseTurf::FGrassTint X{ M };
+							X.bMod = true;
+							GrassTints.FindOrAdd(K.Name).Add(X);
+						}
+				}
+			// (not here: the game's own tall wild grass in its place, as tall - FGrass::SetKinds)
+			if (!V.Num())
+			{
+				UStaticMesh* Mesh = Find<UStaticMesh>(TEXT("SM_Turf_native"));
+				UMaterialInterface* Base = Load<UMaterialInterface>(TEXT("M_Turf_native"));
+				UE_LOG(LogOTGRuntimeCourse, Display, TEXT("Grass %s isn't here: the game's tall wild grass in its place"), *K.Name);
+				if (Mesh && Base)
+				{
+					UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, Course);
+					Course->SetPictures(M);
+					TurfMats.Add(M);
+					GrassTints.FindOrAdd(K.Name).Add(FOTGCourseTurf::FGrassTint{ M });
+					TurfMeshes.Add(Mesh);
+					V.Add(TPair<UStaticMesh*, UMaterialInterface*>(Mesh, M));
+				}
 			}
 		}
 		else if (K.Fab.Num())
@@ -577,6 +611,12 @@ void FOTGCourseTurf::TintGrass()
 			{
 				UMaterialInstanceDynamic* M = T.M.Get();
 				if (!M) continue;
+				if (T.bMod)
+				{
+					// (its own colours, turned as the designer turned them: the material does it, whatever they are)
+					M->SetVectorParameterValue(TEXT("Turn"), FLinearColor(K.Hue / 360.f, K.Sat, K.Bright, 0.f));
+					continue;
+				}
 				if (!T.GtSurface.IsEmpty())
 				{
 					// (the golf turf pack's tufts: their root and tip scaled so their mean is the palette's colour for
@@ -609,7 +649,9 @@ void FOTGCourseTurf::TintGrass()
 					const float Cut1 = K.Name == TEXT("cut1") ? CVarPalCut1.GetValueOnGameThread() : 1.f;
 					const FLinearColor CutTint = K.Name == TEXT("cut1") ? PhotoCutTint(otg::Palette::Of(TEXT("rough"))) : FLinearColor::White;
 					const FLinearColor Trim = S == TEXT("rough") ? FLinearColor(CVarPalRoughRed.GetValueOnGameThread(), 1.f, 1.f) * BladeLit() : FLinearColor::White;
-					M->SetVectorParameterValue(TEXT("Tint"), K.TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Local(S,K) * Cut1 * Trim * CutTint * ModTurfTint(K.Name == TEXT("cut1") ? K.Name : S)));
+					// (in a missing mod's place: as the game's own tall wild grass is coloured)
+					const otg::FGrassKind* Wild = K.IsMod() ? otg::FGrass::DefaultKinds().FindByPredicate([](const otg::FGrassKind& X) { return X.Name == TEXT("native"); }) : nullptr;
+					M->SetVectorParameterValue(TEXT("Tint"), (Wild ? *Wild : K).TintFor(TurfGreen) * (S.IsEmpty() ? FLinearColor::White : otg::Palette::Factor(S) * Local(S,K) * Cut1 * Trim * CutTint * ModTurfTint(K.Name == TEXT("cut1") ? K.Name : S)));
 					M->SetScalarParameterValue(TEXT("FirstCutM"), FirstCut);
 					M->SetScalarParameterValue(TEXT("RoughVary"), FMath::Max(0.f, CVarRoughVary.GetValueOnGameThread()));
 					// (the fairways' and greens' blades take the look their ground does: SetTurfLook)
@@ -664,6 +706,7 @@ TArray<FString> FOTGCourseTurf::GrassPlants() const
 	}
 	TArray<FString> Out = Folders.Array();
 	Out.Sort();
+	Out.Insert(otg::mods::GrassTypes(), 0);   // (the player's own first)
 	// (and KiteDemo's and Greenleaf's, where the pack is in the game)
 	IAssetRegistry& AR = FAssetRegistryModule::GetRegistry();
 	for (const otgkite::FPlant& P : otgkite::Plants())
