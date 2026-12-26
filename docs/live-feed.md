@@ -35,15 +35,25 @@ Each has a `type`. Ignore any type or field you don't know: more may be added.
 | `shot` | A ball has been hit |
 | `result` | That ball has stopped |
 | `hole` | A player has finished a hole |
+| `roundStart` | A round has started, or an unfinished one has been picked up again |
+| `holeStart` | A hole has started |
+| `turn` | A player is to hit: sent before every shot, whether or not the player has changed |
+| `mulligan` | The last shot has been taken back |
+| `replay` | A replay of a shot has started or stopped |
+| `roundEnd` | The round is over, or was left part way |
+
+When several happen at once they come in the order they make sense: `result`, `hole`, `holeStart`, `turn`.
+If you connect part way through a round, you get `state` but not the events you missed.
 
 **Units are always the same**, whatever the player has picked in the game: yards, feet, mph, degrees
-and rpm. For angles and sideways distances, **+ is right and - is left**. A value that wasn't measured
+and rpm. Each field's name ends with its unit (`distanceYd`, `elevationFt`, `speedMph`). For angles and sideways distances, **+ is right and - is left**. A value that wasn't measured
 or doesn't apply is `null`.
 
 ### hello
 
 ```json
-{ "type": "hello", "app": "Big Splash Golf", "version": "0.46.1", "feed": 1 }
+{ "type": "hello", "app": "Big Splash Golf", "version": "0.46.1", "feed": 1,
+  "units": { "distance": "yd", "height": "ft", "speed": "mph", "angle": "deg", "spin": "rpm" } }
 ```
 
 `feed` only goes up if a change would break programs made for the earlier one.
@@ -60,19 +70,22 @@ twice, for example when another program connects.
   "phase": "ready",
   "ready": true,
   "course": "Example Golf Club",
+  "tee": "White",
   "club": { "code": "I7", "name": "7 Iron" },
   "hand": "right",
   "lie": { "code": "fairway", "name": "Fairway" },
   "hole": { "number": 4, "par": 4, "index": 7, "lengthYd": 388 },
   "stroke": 2,
   "pin": { "distanceYd": 152.4, "elevationFt": -6.2, "playsLikeYd": 149 },
+  "slope": { "alongDeg": 2.1, "acrossDeg": -1.4 },
   "aim": { "distanceYd": 152.4, "offPinDeg": 1.5 },
   "wind": { "mph": 9, "fromDeg": -40 },
   "weather": { "name": "Breezy", "tempF": 70, "rainMm": 0 },
   "format": "Stroke play",
   "holes": [ { "number": 1, "par": 4 }, { "number": 2, "par": 3 } ],
   "players": [
-    { "name": "Sam", "hitter": "Sam", "up": true, "strokesThisHole": 1, "total": 8, "toPar": 1, "scores": [ 5, 3 ] }
+    { "id": "p1", "name": "Sam", "tee": "White", "hitterId": "p1", "hitter": "Sam",
+      "up": true, "strokesThisHole": 1, "total": 8, "toPar": 1, "scores": [ 5, 3 ] }
   ]
 }
 ```
@@ -88,21 +101,25 @@ twice, for example when another program connects.
 | `pin.distanceYd` | From the ball to the flag. While the ball is moving, from where it was hit. On the green, multiply by 3 for feet. |
 | `pin.elevationFt` | How far the flag is above the ball (- is below) |
 | `pin.playsLikeYd` | The distance the shot plays like, with wind, slope and lie. Only on approach shots, with club suggestions on. |
+| `slope.alongDeg` | The ground under the ball, along the aim: + is uphill, - is downhill |
+| `slope.acrossDeg` | The ground under the ball, across the aim: + rises to the right, - to the left. For a right-handed player, + means the ball is above their feet. |
 | `aim.offPinDeg` | How far the aim is from the flag |
-| `wind.fromDeg` | Where the wind comes from, seen along the aim: 0 is a headwind, 180 a tailwind, 90 from the right, -90 from the left |
+| `wind.fromDeg` | Where the wind comes from, seen along the aim: 0 is a headwind, 180 a tailwind, 90 from the right, -90 from the left. It turns with the aim, so add `aim.offPinDeg` to measure it from the line to the flag. |
 | `holes`, `scores` | The holes in this round, and each player's score on them in the same order. `null` is not played yet. |
+| `tee` | The round's tees. `players[].tee` is each player's own. |
+| `players[].id` | The same for a saved player in every round. A player without a profile gets their place in the order (`1`, `2`), and a team that plays one ball gets `team-A` or `team-B`. |
 | `players[].hitter` | Who hits next for that side. It differs from `name` when a team plays one ball. |
 | `players[].up` | Whose turn it is |
 | `total`, `toPar` | Holes finished so far, before handicap |
 
-On the driving range and in range games, `lie`, `hole`, `stroke`, `pin` and `format` are `null`: use
+On the driving range and in range games, `lie`, `hole`, `stroke`, `pin`, `slope` and `format` are `null`: use
 `aim.distanceYd`.
 
 ### shot
 
 ```json
 {
-  "type": "shot", "shot": 12, "player": "Sam", "hole": 4, "stroke": 2,
+  "type": "shot", "shot": 12, "playerId": "p1", "player": "Sam", "hole": 4, "stroke": 2,
   "club": "I7", "from": "fairway", "putt": false, "remote": false,
   "ball": { "speedMph": 118.6, "launchDeg": 17.8, "directionDeg": -1.2, "spinRpm": 6100, "backSpinRpm": 6094, "sideSpinRpm": -266, "spinAxisDeg": -2.5 },
   "clubData": { "speedMph": 86.5, "attackDeg": null, "pathDeg": 1.5, "faceToTargetDeg": -0.5, "loftDeg": null, "smash": 1.37 }
@@ -133,8 +150,66 @@ the ball is in the air.
 ### hole
 
 ```json
-{ "type": "hole", "player": "Sam", "hole": 4, "par": 4, "strokes": 4, "toPar": 0, "pickedUp": false }
+{ "type": "hole", "playerId": "p1", "player": "Sam", "hole": 4, "par": 4, "strokes": 4, "toPar": 0,
+  "how": "gimme", "puttsAdded": 1, "pickedUp": false }
 ```
+
+| `how` | What happened |
+|---|---|
+| `holed` | The ball went in |
+| `gimme` | The last putt was given. `puttsAdded` is 1. |
+| `autoPutt` | Auto-putt finished the hole. `puttsAdded` is 1 or 2. |
+| `finished` | The player chose **Finish this hole** in the menu. The game estimates the strokes left and adds a penalty stroke. |
+| `pickedUp` | They reached the most strokes allowed (`pickedUp` is also `true`) |
+| `other` | A player on another computer finished, and the game wasn't told how |
+
+`strokes` already includes the added putts. No `shot` or `result` is sent for them.
+
+### roundStart and roundEnd
+
+```json
+{ "type": "roundStart", "course": "Example Golf Club", "format": "Stroke play", "tee": "White",
+  "holes": 18, "resumed": false,
+  "players": [ { "id": "p1", "name": "Sam", "tee": "White", "holesPlayed": 0, "total": 0, "toPar": 0 } ] }
+```
+
+```json
+{ "type": "roundEnd", "course": "Example Golf Club", "finished": true,
+  "players": [ { "id": "p1", "name": "Sam", "tee": "White", "holesPlayed": 18, "total": 84, "toPar": 12 } ] }
+```
+
+`finished` is `false` and `players` is empty when the round was left part way. If the game is closed,
+the connection just drops. Practice and the range don't send these.
+
+### holeStart and turn
+
+```json
+{ "type": "holeStart", "hole": 4, "par": 4, "index": 7, "lengthYd": 388 }
+```
+
+```json
+{ "type": "turn", "playerId": "p1", "player": "Sam", "hole": 4, "stroke": 2 }
+```
+
+For the distance, lie and slope of that shot, read the `state` that follows.
+
+### mulligan
+
+```json
+{ "type": "mulligan", "shot": 12, "playerId": "p1", "player": "Sam", "hole": 4, "stroke": 2 }
+```
+
+Undo the `shot` with that number. A `turn` for the same player and stroke follows. The next shot gets a new
+number, so numbers are never used twice in a round. On the driving range nothing is sent, as nothing is scored.
+
+### replay
+
+```json
+{ "type": "replay", "on": true }
+```
+
+Someone is watching a shot again. There's nothing to undo: no `shot` or `result` is sent for it, and
+`state.phase` is `replay` until it stops.
 
 ## Good to know
 
