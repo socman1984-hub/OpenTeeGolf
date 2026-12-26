@@ -2,6 +2,7 @@
 Binaries/
 Intermediate/
 Saved/
+Saved_*/
 DerivedDataCache/
 .vs/
 *.sln
