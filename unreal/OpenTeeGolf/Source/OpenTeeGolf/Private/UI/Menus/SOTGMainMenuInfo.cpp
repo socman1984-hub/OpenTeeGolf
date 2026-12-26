@@ -498,6 +498,9 @@ TSharedRef<SWidget> SOTGMainMenu::SettingsPage()
 				[this](const FString& Pl) { otg::prefs::SetHudPlace(TEXT("pintag"), Pl); Rebuild(); }, 14)));
 		C.Add(TEXT("The shot data (ball speed, carry...)"), FString(), SetDrop(Dropdown(SOTGHud::ShotPlaces(), SOTGHud::ShotPlace(), [](const FString& Pl) { return SOTGHud::ShotPlaceLabel(Pl); },
 			[this](const FString& Pl) { SOTGHud::SetShotPlace(Pl); Rebuild(); }, 14)));
+		C.Add(TEXT("The shot data's size"), TEXT("How big its numbers are. When they don't fit in one row or column, they take another. The second screen has a size of its own."),
+			SetDrop(Dropdown(otg::prefs::ShotSizes(), otg::prefs::ShotSize(), [](const FString& V) { return V + TEXT("%"); },
+				[this](const FString& V) { otg::prefs::SetShotSize(V); Rebuild(); }, 14)));
 		Cards.Add(C.Make(TEXT("The round's screen"), FString(),
 			Button(TEXT("Put them all back"), [this]() { otg::prefs::ResetHudPlaces(); SOTGHud::SetShotPlace(TEXT("bottom")); Rebuild(); }, 13)));
 		// the second screen: a window on another monitor with the parts sent there, each dragged where

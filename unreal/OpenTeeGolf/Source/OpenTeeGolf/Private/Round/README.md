@@ -91,6 +91,14 @@ With players taking turns, the list shows each ball's distance to the pin and
 `FOTGRoundTurns::UpNext` names who plays after this shot: the likely player (furthest
 of the others) until the ball stops, then whoever's turn it really is.
 
+## The shot data's size
+
+Settings > Screen layout > The shot data's size, or the round's shot data panel
+(`otg::prefs::ShotSize`, 75% to 300%): `SOTGHud::BuildTiles` scales the tiles as one and
+wraps them onto another row or column when they'd run off the screen. It is kept with
+the HUD's places, so "Put them all back" resets it too. `OTG.Hud.Place shotsize 200`
+sets it from the console. The second screen has a size of its own (`SecondSize`).
+
 ## Camera and club suggestions
 
 Camera settings offer broadcast coverage on replays, live and replays,

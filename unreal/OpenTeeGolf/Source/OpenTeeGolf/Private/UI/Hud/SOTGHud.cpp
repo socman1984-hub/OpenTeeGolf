@@ -20,6 +20,7 @@
 #include "RenderCore.h"
 #include "RHI.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SDPIScaler.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SWrapBox.h"
@@ -799,31 +800,28 @@ void SOTGHud::BuildTiles()
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Text(Value.IsEmpty() ? FString(TEXT("–")) : Value, 19, Value.IsEmpty() ? Soft : Ink, "Bold")]
 		];
 	};
+	// (the player's size for them: scaled as one, and wrapped onto another row or column where they'd run
+	// off the screen)
+	const float Size = FCString::Atof(*otg::prefs::ShotSize()) / 100.f;
+	const bool bColumn = W == TEXT("left") || W == TEXT("right");
+	const TSharedRef<SWrapBox> Wrap = SNew(SWrapBox).Orientation(bColumn ? Orient_Vertical : Orient_Horizontal).InnerSlotPadding(FVector2D(4, 4))
+		.HAlign(W == TEXT("bottomright") ? HAlign_Right : W == TEXT("bottomleft") || bColumn ? HAlign_Left : HAlign_Center)
+		.UseAllottedSize(W == TEXT("right"))   // (what's left under the top right's parts)
+		.PreferredSize_Lambda([this, Size, bColumn]() {
+			// (the HUD's own size, less the edges the tiles keep clear of: Construct's paddings. The left
+			// column's top and bottom ones differ, and Slate centres it lower by the whole difference, 136,
+			// so it's twice its top's 200 that keeps it off the keys)
+			const FVector2D Hud = GetTickSpaceGeometry().GetLocalSize();
+			const float Room = bColumn ? (Hud.Y > 1 ? Hud.Y : 1080) - 400 : (Hud.X > 1 ? Hud.X : 1920) - 48;
+			return FMath::Max(Room, 100.f) / Size;
+		});
 	int32 N = 0;
-	if (W == TEXT("right"))
-	{
-		TSharedRef<SWrapBox> V = SNew(SWrapBox).Orientation(Orient_Vertical).UseAllottedSize(true).InnerSlotPadding(FVector2D(4, 4));
-		for (const FShotItem* P : OrderedShotItems())
-			if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { V->AddSlot()[SNew(SBox).MinDesiredWidth(130)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
-		SideSlot->SetContent(V);
-		SideSlot->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
-		return;
-	}
-	if (W == TEXT("left"))
-	{
-		TSharedRef<SVerticalBox> V = SNew(SVerticalBox);
-		for (const FShotItem* P : OrderedShotItems())
-			if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { V->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[SNew(SBox).MinDesiredWidth(130)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
-		TileSlot->SetContent(V);
-		TileSlot->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
-		return;
-	}
-	TSharedRef<SHorizontalBox> H = SNew(SHorizontalBox);
 	for (const FShotItem* P : OrderedShotItems())
-		if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { H->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[SNew(SBox).MinDesiredWidth(92)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
+		if (const FShotItem& I = *P; ShotShown.Contains(I.Id) && ShotValues.Contains(I.Id)) { Wrap->AddSlot()[SNew(SBox).MinDesiredWidth(bColumn ? 130 : 92)[Tile(I.Label, ShotValues[I.Id])]]; N++; }
 	const int32 At = W == TEXT("top") ? 1 : W == TEXT("bottomleft") ? 3 : W == TEXT("bottomright") ? 5 : 4;
-	StackTiles[At]->SetContent(H);
-	StackTiles[At]->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	const TSharedPtr<SBox> Slot = W == TEXT("right") ? SideSlot : W == TEXT("left") ? TileSlot : StackTiles[At];
+	Slot->SetContent(SNew(SDPIScaler).DPIScale(Size)[Wrap]);
+	Slot->SetVisibility(N ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
 }
 
 // ------------------------------------------------------------------ where the parts go
@@ -912,8 +910,9 @@ void SOTGHud::LayoutHud()
 	}
 	for (int32 i = 0; i < 6; i++)
 	{
-		// (the right side's column of tiles fills what's left of the top right, down to the keys)
-		if (i == 2) Stacks[i]->AddSlot().FillHeight(1).HAlign(HAlign_Right)[SideSlot.ToSharedRef()];
+		// (the right side's column of tiles fills what's left of the top right, down to the keys -
+		// clear of them, as big tiles take columns that reach out over them)
+		if (i == 2) Stacks[i]->AddSlot().FillHeight(1).HAlign(HAlign_Right).Padding(0, 0, 0, 24)[SideSlot.ToSharedRef()];
 		Stacks[i]->AddSlot().AutoHeight().HAlign(Align[i])[StackTiles[i].ToSharedRef()];
 	}
 	bCaddieMain = otg::prefs::OnMainScreen(TEXT("caddie"));
@@ -1250,6 +1249,8 @@ TSharedRef<SWidget> SOTGHud::LayoutSettings()
 		[this](const FString& Pl) { otg::prefs::SetHudPlace(TEXT("pintag"), Pl); BuildShotSettings(); }, 13));
 	Row(TEXT("The shot data"), otg::ui::Dropdown(ShotPlaces(), ShotWhere, [](const FString& Pl) { return ShotPlaceLabel(Pl); },
 		[this](const FString& Pl) { ShotWhere = Pl; SaveShotSettings(); BuildTiles(); BuildShotSettings(); }, 13));
+	Row(TEXT("The shot data's size"), otg::ui::Dropdown(otg::prefs::ShotSizes(), otg::prefs::ShotSize(), [](const FString& V) { return V + TEXT("%"); },
+		[this](const FString& V) { otg::prefs::SetShotSize(V); BuildTiles(); BuildShotSettings(); }, 13));
 	// the second screen: on or off, and which screen each part shows on (Settings > Screen layout has
 	// the monitor too)
 	if (!otg::addons::On(TEXT("secondscreen"))) return V;

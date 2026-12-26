@@ -705,6 +705,20 @@ namespace otg::prefs
 	{
 		return P == TEXT("left") ? TEXT("Left of the flag") : P == TEXT("right") ? TEXT("Right of the flag") : P == TEXT("off") ? TEXT("Hidden") : TEXT("Above the flag");
 	}
+	// How big the shot data's tiles are on the course's screen, in percent (SOTGHud::BuildTiles; the second
+	// screen has a size of its own, SecondSize). Put back with the HUD's places
+	inline const TArray<FString>& ShotSizes()
+	{
+		static const TArray<FString> L = { TEXT("75"), TEXT("100"), TEXT("125"), TEXT("150"), TEXT("175"), TEXT("200"), TEXT("250"), TEXT("300") };
+		return L;
+	}
+	inline FString ShotSize()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf.Hud"), TEXT("shotsize"), S, GGameUserSettingsIni);
+		return ShotSizes().Contains(S) ? S : FString(TEXT("100"));
+	}
+	inline void SetShotSize(const FString& Pct) { SetHudPlace(TEXT("shotsize"), Pct); }
 	inline void ResetHudPlaces()
 	{
 		if (!GConfig) return;
