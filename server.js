@@ -928,7 +928,10 @@ const httpServer = http.createServer(async (req, res) => {
     if (p === '/api/helper/queue/clear' && req.method === 'POST') return json(res, clearFinished());
     if (p === '/api/helper/quit' && req.method === 'POST' && HELPER) { json(res, { ok: true }); cancelExport(); setTimeout(() => process.exit(0), 100); return; }
     // (the caddie's voice: the game's question put into words, heard and spoken - lib/caddie.js)
-    if (p === '/api/helper/caddie') return json(res, await caddieStatus());
+    if (p === '/api/helper/caddie') {
+      initCaddie(process.env.OTG_DATA_DIR || path.join(ROOT, 'data'));   // (the recorded voices are looked for there)
+      return json(res, await caddieStatus());
+    }
     if (p.startsWith('/api/helper/caddie/') && req.method === 'POST') {
       const b = await readBody(req);
       initCaddie(process.env.OTG_DATA_DIR || path.join(ROOT, 'data'));
@@ -943,8 +946,11 @@ const httpServer = http.createServer(async (req, res) => {
     // (the commentators' lines for what's just happened in the round: lib/commentary.js)
     if (p === '/api/helper/commentary/script' && req.method === 'POST') {
       const b = await readBody(req);
-      // (whole: Claude is likely to write all of it in a moment, the lead's call too - worth a short wait)
-      return json(res, { ...commentaryScript({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, skill: b.skill, handicap: b.handicap }), whole: claudeNext(b.brain) });
+      initCaddie(process.env.OTG_DATA_DIR || path.join(ROOT, 'data'));   // (the recorded voices are looked for there)
+      // (whole: Claude is likely to write all of it in a moment, the lead's call too - worth a short wait. Not with
+      // recorded voices: they can only say what they've recorded)
+      const script = commentaryScript({ event: b.event, round: b.round, id: b.id, mood: b.mood, count: b.count, level: b.level, voices: b.voices, facts: b.facts, metric: b.metric, name: b.name, skill: b.skill, handicap: b.handicap });
+      return json(res, { ...script, whole: !script.recorded && claudeNext(b.brain) });
     }
     // (and a line of the moment, written by the caddie's model: there in a second or several, or not at all)
     if (p === '/api/helper/commentary/colour' && req.method === 'POST') {

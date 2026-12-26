@@ -436,10 +436,19 @@ namespace otg::prefs
 		if (GConfig) GConfig->GetBool(TEXT("OpenTeeGolf"), TEXT("CommentaryColour"), b, GGameUserSettingsIni);
 		return b;
 	}
+	// (two commentators recorded ahead of time, chosen as a pair in place of a voice each: their voices as the helper
+	// names them, "recorded:arthur,recorded:walt" - lib/recorded.js - or "" for the voices below. SetCommentary sets it)
+	inline FString CommentaryPair()
+	{
+		FString S;
+		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CommentaryPair"), S, GGameUserSettingsIni);
+		return S;
+	}
 	// (how much of what they say the caddie's model writes: "talk" - the holes' introductions, what came of each
 	// shot and the scores, different every round - "line", a sentence now and then, or "stock", none of it)
 	inline FString CommentaryWriting()
 	{
+		if (!CommentaryPair().IsEmpty()) return TEXT("stock");   // (recorded voices say only what they've recorded)
 		FString S;
 		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), TEXT("CommentaryWriting"), S, GGameUserSettingsIni);
 		// (never picked: what the tick box before it said, if that was turned off)
@@ -488,6 +497,13 @@ namespace otg::prefs
 		FString S;
 		if (GConfig) GConfig->GetString(TEXT("OpenTeeGolf"), Key, S, GGameUserSettingsIni);
 		return S;
+	}
+	// (the lead's voice, 0, or the analyst's, 1: the recorded pair's, if that's what's chosen)
+	inline FString CommentaryVoice(int32 Who)
+	{
+		FString A, C;
+		if (CommentaryPair().Split(TEXT(","), &A, &C)) return Who ? C : A;
+		return Voice(Who ? TEXT("CommentaryVoice2") : TEXT("CommentaryVoice1"));
 	}
 	inline void SetVoice(const TCHAR* Key, const FString& S)
 	{

@@ -24,6 +24,8 @@
 // setting of its own turns it off (the Commentary page, the round menu).
 // The caddie and the commentators take turns: a commentator waits for the caddie to finish, the
 // caddie's unasked thoughts wait for the commentators, and a question of the player's own quiets them.
+// Two recorded ahead of time (Arthur and Walt, lib/recorded.js) may be chosen as a pair: the helper gives them lines of
+// their own, nothing's written for them, and they name no players.
 // Two commentators answer each other: each line says how soon after the one before it comes (a quick
 // reply, a beat before a punchline, cutting straight in) and how big a moment it is - the big ones said
 // quicker by the voice, and played a touch higher and louder here.
@@ -211,7 +213,7 @@ TSharedRef<FJsonObject> FOTGRoundCommentary::Telling(const TCHAR* What, const TS
 	B->SetStringField(TEXT("skill"), otg::prefs::CommentarySkill());
 	if (R->Turns.Game && R->Turns.Game->Sides.IsValidIndex(R->Turns.SideIdx)) B->SetNumberField(TEXT("handicap"), R->Turns.Game->Sides[R->Turns.SideIdx].Handicap);
 	B->SetBoolField(TEXT("metric"), otg::units::Metric());
-	B->SetArrayField(TEXT("voices"), { MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice1"))), MakeShared<FJsonValueString>(otg::prefs::Voice(TEXT("CommentaryVoice2"))) });
+	B->SetArrayField(TEXT("voices"), { MakeShared<FJsonValueString>(otg::prefs::CommentaryVoice(0)), MakeShared<FJsonValueString>(otg::prefs::CommentaryVoice(1)) });
 	B->SetObjectField(TEXT("facts"), Facts);
 	return B;
 }
@@ -619,7 +621,9 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	// (a big moment a touch higher and louder: more than that and it stops sounding like the same person)
 	static const float Pitch[] = { 1.f, 1.025f, 1.05f }, Volume[] = { 1.f, 1.08f, 1.15f };
 	const int32 E = FMath::Clamp(L.Excite, 0, 2);
-	Sound = UGameplayStatics::CreateSound2D(R, Wave, Volume[E], Pitch[E], 0.0f, nullptr, false, false);
+	// (a recorded voice has the excitement in it already: louder only)
+	const float High = L.Voice.StartsWith(TEXT("recorded:")) ? 1.f : Pitch[E];
+	Sound = UGameplayStatics::CreateSound2D(R, Wave, Volume[E], High, 0.0f, nullptr, false, false);
 	if (!Sound) { Wave = nullptr; return; }
 	Sound->bIsUISound = true;
 	Sound->Play();
@@ -631,7 +635,7 @@ void FOTGRoundCommentary::Play(const FLine& L)
 	const FString After = PlayUntil > 0 && Now < PlayUntil + 10 ? FString::Printf(TEXT(", %.2f s after the line before, meant %.2f"), Now - PlayUntil, L.Gap) : FString();
 	LastWho = L.Who;
 	LineStart = Now;
-	LastSecs = double(Bytes) / 2 / FMath::Max(1u, Rate) / Pitch[E];
+	LastSecs = double(Bytes) / 2 / FMath::Max(1u, Rate) / High;
 	// (a word said over a longer line's end doesn't bring the next one in on top of it)
 	PlayUntil = FMath::Max(PlayUntil, Now + LastSecs);
 	UE_LOG(LogOTGCommentary, Display, TEXT("Commentary: \"%s\" (%s%s, %.1f s after it was asked for%s)"), *L.Text, L.bWritten ? TEXT("written, ") : TEXT(""), L.Who ? TEXT("the analyst") : TEXT("the lead"), Now - L.Since, *After);

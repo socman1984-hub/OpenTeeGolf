@@ -416,6 +416,23 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 	const FString Level = otg::prefs::Commentary();
 	const int32 Count = otg::prefs::CommentaryCount();
 	const FString Mood = otg::prefs::CommentaryMood();
+	// (the pairs recorded ahead of time that are on this computer: lib/recorded.js. One chosen that's gone is let go)
+	TArray<TPair<FString, FString>> Pairs = { { FString(), TEXT("A voice each, picked below") } };
+	TMap<FString, TArray<FString>> PairNames;
+	const TArray<TSharedPtr<FJsonValue>>* Ps = nullptr;
+	if (S->TryGetArrayField(TEXT("pairs"), Ps))
+		for (const TSharedPtr<FJsonValue>& P : *Ps)
+		{
+			const TSharedPtr<FJsonObject>* O = nullptr;
+			FString Name;
+			TArray<FString> Voices, Names;
+			if (!P.IsValid() || !P->TryGetObject(O) || !(*O)->TryGetStringField(TEXT("name"), Name) || !(*O)->TryGetStringArrayField(TEXT("voices"), Voices) || !(*O)->TryGetStringArrayField(TEXT("names"), Names) || Voices.Num() != 2 || Names.Num() != 2) continue;
+			const FString Id = Voices[0] + TEXT(",") + Voices[1];
+			Pairs.Emplace(Id, Name + TEXT(" (recorded)"));
+			PairNames.Add(Id, Names);
+		}
+	if (!otg::prefs::CommentaryPair().IsEmpty() && !PairNames.Contains(otg::prefs::CommentaryPair())) otg::prefs::SetCommentary(TEXT("CommentaryPair"), FString());
+	const FString Pair = otg::prefs::CommentaryPair();
 	// ---- the commentators
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
@@ -447,28 +464,33 @@ TSharedRef<SWidget> SOTGMainMenu::CommentaryPage()
 			W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(Skill == TEXT("handicap")
 				? TEXT("Shots and scores are judged by each player's handicap, set on the Players page. A handicap of 0 counts as not set, and is judged as an average golfer.")
 				: TEXT("Everyone who plays is judged at this level, whatever their handicap."), 12, Dim)];
-			// (a line of the mood to hear each voice by)
+			if (Pairs.Num() > 1) PickRow(TEXT("Voices"), Pairs, Pair, [this](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryPair"), V); VoiceNote.Reset(); });
+			// (a line of the mood to hear each voice by - the recorded pair's, two they've recorded)
 			const FString LeadLine = Mood == TEXT("mean") ? TEXT("In the water. One stroke penalty, plus the cost of the ball.") : Mood == TEXT("funny") ? TEXT("Oh dear. That one has packed a swimsuit.") : TEXT("On the green, 12 feet away. A real chance.");
 			const FString AnalystLine = Mood == TEXT("mean") ? TEXT("It was never in doubt.") : Mood == TEXT("funny") ? TEXT("I could hole that from here. I won't be asked to.") : TEXT("Perfectly judged. That's the shot of the hole.");
+			const FString PairLead = Mood == TEXT("mean") ? TEXT("In the sand. This could take a few. 96 yards to the pin.") : Mood == TEXT("funny") ? TEXT("Now that's a golf shot. Putter in hand. 12 feet left.") : TEXT("On the green, and a real chance. 12 feet left.");
+			const FString PairAnalyst = Mood == TEXT("mean") ? TEXT("I'm not angry. I'm not even disappointed. No, I am. I'm both.") : Mood == TEXT("funny") ? TEXT("I could hole that from here. I won't be asked to.") : TEXT("Oh, you beauty. That never wanted to be anywhere else.");
 			auto Who = [&](const FString& Label, const TCHAR* Key, const FString& Line) {
 				W->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[SNew(SBox).MinDesiredWidth(120)[Text(Label, 14, Ink)]]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[VoicePicker(Key)]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)[Pair.IsEmpty() ? VoicePicker(Key) : StaticCastSharedRef<SWidget>(Text(PairNames[Pair][FCString::Strcmp(Key, TEXT("CommentaryVoice2")) == 0 ? 1 : 0], 14, Ink))]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(bVoiceTrying && VoiceTried == Key ? FString(TEXT("Getting it ready...")) : FString(TEXT("Hear it")), [this, Key, Line]() { VoiceTry(Key, Line); }, 13)]
 				];
 				if (!VoiceNote.IsEmpty() && VoiceTried == Key) W->AddSlot().AutoHeight().Padding(19, 4, 0, 0)[Para(VoiceNote, 12, Dim)];
 			};
-			Who(Count == 2 ? TEXT("The lead") : TEXT("Their voice"), TEXT("CommentaryVoice1"), LeadLine);
-			if (Count == 2) Who(TEXT("The analyst"), TEXT("CommentaryVoice2"), AnalystLine);
-			if (Count == 2) W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Two talk to each other: the analyst answers the lead, and they call each other by name when their voices have one. The first time a voice is used it downloads its speech model (90 MB or more)."), 12, Dim)];
+			Who(Count == 2 ? TEXT("The lead") : TEXT("Their voice"), TEXT("CommentaryVoice1"), Pair.IsEmpty() ? LeadLine : PairLead);
+			if (Count == 2) Who(TEXT("The analyst"), TEXT("CommentaryVoice2"), Pair.IsEmpty() ? AnalystLine : PairAnalyst);
+			if (!Pair.IsEmpty()) W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Recorded ahead of time, so they sound more like people and there's no wait for them. They say only what they've recorded: they don't name the players, and AI can't write for them."), 12, Dim)];
+			else if (Count == 2) W->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[Para(TEXT("Two talk to each other: the analyst answers the lead, and they call each other by name when their voices have one. The first time a voice is used it downloads its speech model (90 MB or more)."), 12, Dim)];
 		}
 		Section(TEXT("The commentators"), W);
 	}
 	if (Level == TEXT("off")) return Done();
 
-	// ---- a line written as you play, by whoever answers the caddie
+	// ---- a line written as you play, by whoever answers the caddie (nothing's written for the recorded pair)
+	if (Pair.IsEmpty())
 	{
 		TSharedRef<SVerticalBox> W = SNew(SVerticalBox);
 		const bool bPlain = otg::prefs::CaddieBrain() == TEXT("plain");
@@ -547,9 +569,11 @@ void SOTGMainMenu::VoiceTry(const TCHAR* Key, const FString& Words)
 	bVoiceTrying = true;
 	VoiceTried = Key;
 	// ("" picked: the usual voice - the commentators' own, not the caddie's)
-	FString Which = otg::prefs::Voice(Key);
+	const bool bAnalyst = FCString::Strcmp(Key, TEXT("CommentaryVoice2")) == 0;
+	FString Which = FCString::Strcmp(Key, TEXT("CaddieVoice")) == 0 ? otg::prefs::Voice(Key) : otg::prefs::CommentaryVoice(bAnalyst ? 1 : 0);
+	const bool bRecorded = Which.StartsWith(TEXT("recorded:"));
 	if (Which.IsEmpty() && FCString::Strcmp(Key, TEXT("CaddieVoice")) != 0) Which = FCString::Strcmp(Key, TEXT("CommentaryVoice2")) == 0 ? TEXT("kokoro:am_puck") : TEXT("kokoro:bm_george");
-	VoiceNote = TEXT("The first time a voice is used it's downloaded: a minute or more. After that, a second or two.");
+	VoiceNote = bRecorded ? FString() : FString(TEXT("The first time a voice is used it's downloaded: a minute or more. After that, a second or two."));
 	Rebuild();
 	FString Asked;
 	{
@@ -561,7 +585,7 @@ void SOTGMainMenu::VoiceTry(const TCHAR* Key, const FString& Words)
 	}
 	const double T0 = FPlatformTime::Seconds();
 	TWeakPtr<SOTGMainMenu> Weak = StaticCastSharedRef<SOTGMainMenu>(AsShared());
-	H->Request(TEXT("POST"), TEXT("/api/helper/caddie/say"), Asked, [Weak, T0](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
+	H->Request(TEXT("POST"), TEXT("/api/helper/caddie/say"), Asked, [Weak, T0, bRecorded](int32 Code, TSharedPtr<FJsonValue> Json, const FString& Raw) {
 		const TSharedPtr<SOTGMainMenu> Me = Weak.Pin();
 		if (!Me.IsValid()) return;
 		Me->bVoiceTrying = false;
@@ -598,6 +622,7 @@ void SOTGMainMenu::VoiceTry(const TCHAR* Key, const FString& Words)
 			bool bKept = false;
 			(*O)->TryGetBoolField(TEXT("kept"), bKept);
 			Me->VoiceNote = !Sound ? FString(TEXT("The voice was made, but its sound couldn't be played."))
+				: bRecorded ? FString()
 				: bKept ? FString(TEXT("Said before, so kept: no wait."))
 				: FString::Printf(TEXT("Made in %.1f seconds, for %.1f seconds of speech."), FPlatformTime::Seconds() - T0, double(Bytes) / 2 / FMath::Max(1u, Rate));
 		}

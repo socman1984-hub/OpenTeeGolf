@@ -310,8 +310,9 @@ void AOTGRound::ShowMenu(int32 Tab)
 				Row(TEXT("Judge me as"), Dropdown({ TEXT("handicap"), TEXT("beginner"), TEXT("average"), TEXT("good"), TEXT("pro") }, otg::prefs::CommentarySkill(),
 					[](const FString& V) { return otg::prefs::CommentarySkillName(V); },
 					[Again](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentarySkill"), V); Again(); }, 14));
-				// (a line about this round, written by whoever answers the caddie: none with "the game's own words")
-				if (otg::prefs::CaddieBrain() != TEXT("plain"))
+				// (a line about this round, written by whoever answers the caddie: none with "the game's own words"
+				// - and none for the recorded pair)
+				if (otg::prefs::CaddieBrain() != TEXT("plain") && otg::prefs::CommentaryPair().IsEmpty())
 					Row(TEXT("Written by AI"), Dropdown({ TEXT("talk"), TEXT("line"), TEXT("stock") }, otg::prefs::CommentaryWriting(),
 						[](const FString& V) { return otg::prefs::CommentaryWritingName(V); },
 						[Again](const FString& V) { otg::prefs::SetCommentary(TEXT("CommentaryWriting"), V); Again(); }, 14));
