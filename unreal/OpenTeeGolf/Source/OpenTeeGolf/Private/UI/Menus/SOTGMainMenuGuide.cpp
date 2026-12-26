@@ -21,7 +21,7 @@ using namespace otg::ui;
 
 namespace
 {
-	const TCHAR* HowToUrl = TEXT("https://socman1984-hub.github.io/BigSplashGolf/course-guide.html");
+	const TCHAR* HowToUrl = TEXT("https://bigsplashgolf.com/course-guide.html");
 	const TCHAR* HowToTip = TEXT("How to: press R to open the course designer, and R again to close it");
 
 	// the screens a step can be on, drawn as sketches; a part of one, in 0..1 of its width and height
